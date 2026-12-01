@@ -1,0 +1,2781 @@
+{
+ "note": "Pinned engine outputs for tests/test_hotpath_engine_pins.py (row = [winner, score0, score1, turns, hp0, hp1, energy0, energy1, shields0, shields1] per shield cell (0,0)..(2,2)).",
+ "cases": [
+  {
+   "label": "aegi_vs_azu",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Aegislash (Shield)",
+    "shadow": false,
+    "ivs": [
+     0,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "AEGISLASH_CHARGE_PSYCHO_CUT",
+    "charged": [
+     "SHADOW_BALL",
+     "GYRO_BALL"
+    ]
+   },
+   "opp": {
+    "species": "Azumarill",
+    "shadow": false,
+    "ivs": [
+     4,
+     15,
+     13
+    ],
+    "max_level": null,
+    "fast": "BUBBLE",
+    "charged": [
+     "ICE_BEAM",
+     "PLAY_ROUGH"
+    ]
+   }
+  },
+  {
+   "label": "azu_vs_aegi",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Azumarill",
+    "shadow": false,
+    "ivs": [
+     5,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "BUBBLE",
+    "charged": [
+     "ICE_BEAM",
+     "PLAY_ROUGH"
+    ]
+   },
+   "opp": {
+    "species": "Aegislash (Shield)",
+    "shadow": false,
+    "ivs": [
+     4,
+     14,
+     15
+    ],
+    "max_level": null,
+    "fast": "AEGISLASH_CHARGE_PSYCHO_CUT",
+    "charged": [
+     "SHADOW_BALL",
+     "GYRO_BALL"
+    ]
+   }
+  },
+  {
+   "label": "morpeko_vs_medicham",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Morpeko (Full Belly)",
+    "shadow": false,
+    "ivs": [
+     1,
+     14,
+     15
+    ],
+    "max_level": null,
+    "fast": "THUNDER_SHOCK",
+    "charged": [
+     "AURA_WHEEL_ELECTRIC",
+     "PSYCHIC_FANGS"
+    ]
+   },
+   "opp": {
+    "species": "Medicham",
+    "shadow": false,
+    "ivs": [
+     7,
+     15,
+     14
+    ],
+    "max_level": null,
+    "fast": "PSYCHO_CUT",
+    "charged": [
+     "ICE_PUNCH",
+     "DYNAMIC_PUNCH"
+    ]
+   }
+  },
+  {
+   "label": "cram_pogodives_vs_sableyeS",
+   "league": "great",
+   "policy": "pogodives",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Cramorant",
+    "shadow": false,
+    "ivs": [
+     2,
+     15,
+     14
+    ],
+    "max_level": null,
+    "fast": "PECK",
+    "charged": [
+     "SURF",
+     "FLY"
+    ]
+   },
+   "opp": {
+    "species": "Sableye",
+    "shadow": true,
+    "ivs": [
+     4,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "SHADOW_CLAW",
+    "charged": [
+     "FOUL_PLAY",
+     "DRAIN_PUNCH"
+    ]
+   }
+  },
+  {
+   "label": "sableyeS_vs_cram",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Sableye",
+    "shadow": true,
+    "ivs": [
+     0,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "SHADOW_CLAW",
+    "charged": [
+     "FOUL_PLAY",
+     "DRAIN_PUNCH"
+    ]
+   },
+   "opp": {
+    "species": "Cramorant",
+    "shadow": false,
+    "ivs": [
+     5,
+     15,
+     13
+    ],
+    "max_level": null,
+    "fast": "PECK",
+    "charged": [
+     "SURF",
+     "FLY"
+    ]
+   }
+  },
+  {
+   "label": "mimikyu_vs_lickitung",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Mimikyu",
+    "shadow": false,
+    "ivs": [
+     0,
+     14,
+     15
+    ],
+    "max_level": null,
+    "fast": "SHADOW_CLAW",
+    "charged": [
+     "SHADOW_SNEAK",
+     "PLAY_ROUGH"
+    ]
+   },
+   "opp": {
+    "species": "Lickitung",
+    "shadow": false,
+    "ivs": [
+     7,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "LICK",
+    "charged": [
+     "BODY_SLAM",
+     "POWER_WHIP"
+    ]
+   }
+  },
+  {
+   "label": "tinkaton_nobait_vs_talonflame",
+   "league": "great",
+   "policy": "nobait",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Tinkaton",
+    "shadow": false,
+    "ivs": [
+     1,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "FAIRY_WIND",
+    "charged": [
+     "GIGATON_HAMMER",
+     "BULLDOZE"
+    ]
+   },
+   "opp": {
+    "species": "Talonflame",
+    "shadow": false,
+    "ivs": [
+     4,
+     12,
+     15
+    ],
+    "max_level": null,
+    "fast": "INCINERATE",
+    "charged": [
+     "FLY",
+     "BRAVE_BIRD"
+    ]
+   }
+  },
+  {
+   "label": "scizorS_e2_vs_nidoqueen",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 2,
+   "focal": {
+    "species": "Scizor",
+    "shadow": true,
+    "ivs": [
+     3,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "FURY_CUTTER",
+    "charged": [
+     "NIGHT_SLASH",
+     "TRAILBLAZE"
+    ]
+   },
+   "opp": {
+    "species": "Nidoqueen",
+    "shadow": false,
+    "ivs": [
+     4,
+     14,
+     13
+    ],
+    "max_level": null,
+    "fast": "MUD_SLAP",
+    "charged": [
+     "EARTH_POWER",
+     "POISON_FANG"
+    ]
+   }
+  },
+  {
+   "label": "annihilape_vs_skeledirge",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Annihilape",
+    "shadow": false,
+    "ivs": [
+     0,
+     15,
+     14
+    ],
+    "max_level": null,
+    "fast": "LOW_KICK",
+    "charged": [
+     "RAGE_FIST",
+     "ICE_PUNCH"
+    ]
+   },
+   "opp": {
+    "species": "Skeledirge",
+    "shadow": false,
+    "ivs": [
+     4,
+     13,
+     11
+    ],
+    "max_level": null,
+    "fast": "INCINERATE",
+    "charged": [
+     "TORCH_SONG",
+     "SHADOW_BALL"
+    ]
+   }
+  },
+  {
+   "label": "medicham_l51_vs_galvantula",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Medicham",
+    "shadow": false,
+    "ivs": [
+     15,
+     15,
+     15
+    ],
+    "max_level": 51.0,
+    "fast": "PSYCHO_CUT",
+    "charged": [
+     "ICE_PUNCH",
+     "DYNAMIC_PUNCH"
+    ]
+   },
+   "opp": {
+    "species": "Galvantula",
+    "shadow": false,
+    "ivs": [
+     4,
+     15,
+     9
+    ],
+    "max_level": null,
+    "fast": "VOLT_SWITCH",
+    "charged": [
+     "DISCHARGE",
+     "LUNGE"
+    ]
+   }
+  },
+  {
+   "label": "corvi_vs_clodsire",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Corviknight",
+    "shadow": false,
+    "ivs": [
+     0,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "SAND_ATTACK",
+    "charged": [
+     "AIR_CUTTER",
+     "IRON_HEAD"
+    ]
+   },
+   "opp": {
+    "species": "Clodsire",
+    "shadow": false,
+    "ivs": [
+     4,
+     14,
+     10
+    ],
+    "max_level": null,
+    "fast": "POISON_STING",
+    "charged": [
+     "EARTHQUAKE",
+     "STONE_EDGE"
+    ]
+   }
+  },
+  {
+   "label": "machampS_vs_quagS",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Machamp",
+    "shadow": true,
+    "ivs": [
+     4,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "KARATE_CHOP",
+    "charged": [
+     "CROSS_CHOP",
+     "ROCK_SLIDE"
+    ]
+   },
+   "opp": {
+    "species": "Quagsire",
+    "shadow": true,
+    "ivs": [
+     4,
+     15,
+     10
+    ],
+    "max_level": null,
+    "fast": "MUD_SHOT",
+    "charged": [
+     "AQUA_TAIL",
+     "STONE_EDGE"
+    ]
+   }
+  },
+  {
+   "label": "registeel_vs_lapras",
+   "league": "great",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Registeel",
+    "shadow": false,
+    "ivs": [
+     0,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "LOCK_ON",
+    "charged": [
+     "FLASH_CANNON",
+     "FOCUS_BLAST"
+    ]
+   },
+   "opp": {
+    "species": "Lapras",
+    "shadow": false,
+    "ivs": [
+     4,
+     11,
+     12
+    ],
+    "max_level": null,
+    "fast": "PSYWAVE",
+    "charged": [
+     "SPARKLING_ARIA",
+     "ICE_BEAM"
+    ]
+   }
+  },
+  {
+   "label": "feraS_nobait_e1_vs_venuS",
+   "league": "great",
+   "policy": "nobait",
+   "energy_mult": 1,
+   "focal": {
+    "species": "Feraligatr",
+    "shadow": true,
+    "ivs": [
+     0,
+     14,
+     14
+    ],
+    "max_level": null,
+    "fast": "SHADOW_CLAW",
+    "charged": [
+     "HYDRO_CANNON",
+     "ICE_BEAM"
+    ]
+   },
+   "opp": {
+    "species": "Venusaur",
+    "shadow": true,
+    "ivs": [
+     4,
+     13,
+     14
+    ],
+    "max_level": null,
+    "fast": "VINE_WHIP",
+    "charged": [
+     "FRENZY_PLANT",
+     "SLUDGE"
+    ]
+   }
+  },
+  {
+   "label": "cram_pogodives_nobait_vs_morpeko",
+   "league": "great",
+   "policy": "pogodives_nobait",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Cramorant",
+    "shadow": false,
+    "ivs": [
+     0,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "PECK",
+    "charged": [
+     "SURF",
+     "FLY"
+    ]
+   },
+   "opp": {
+    "species": "Morpeko (Full Belly)",
+    "shadow": false,
+    "ivs": [
+     5,
+     14,
+     15
+    ],
+    "max_level": null,
+    "fast": "THUNDER_SHOCK",
+    "charged": [
+     "AURA_WHEEL_ELECTRIC",
+     "PSYCHIC_FANGS"
+    ]
+   }
+  },
+  {
+   "label": "swampertS_vs_giratina",
+   "league": "ultra",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Swampert",
+    "shadow": true,
+    "ivs": [
+     0,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "MUD_SHOT",
+    "charged": [
+     "HYDRO_CANNON",
+     "EARTHQUAKE"
+    ]
+   },
+   "opp": {
+    "species": "Giratina (Altered)",
+    "shadow": false,
+    "ivs": [
+     5,
+     15,
+     8
+    ],
+    "max_level": null,
+    "fast": "DRAGON_BREATH",
+    "charged": [
+     "ANCIENT_POWER",
+     "SHADOW_FORCE"
+    ]
+   }
+  },
+  {
+   "label": "jellicent_vs_morpeko",
+   "league": "ultra",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Jellicent",
+    "shadow": false,
+    "ivs": [
+     0,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "HEX",
+    "charged": [
+     "SURF",
+     "SHADOW_BALL"
+    ]
+   },
+   "opp": {
+    "species": "Morpeko (Full Belly)",
+    "shadow": false,
+    "ivs": [
+     15,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "THUNDER_SHOCK",
+    "charged": [
+     "AURA_WHEEL_ELECTRIC",
+     "PSYCHIC_FANGS"
+    ]
+   }
+  },
+  {
+   "label": "aegi_vs_cram_ul",
+   "league": "ultra",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Aegislash (Shield)",
+    "shadow": false,
+    "ivs": [
+     0,
+     14,
+     15
+    ],
+    "max_level": null,
+    "fast": "AEGISLASH_CHARGE_PSYCHO_CUT",
+    "charged": [
+     "SHADOW_BALL",
+     "FLASH_CANNON"
+    ]
+   },
+   "opp": {
+    "species": "Cramorant",
+    "shadow": false,
+    "ivs": [
+     15,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "PECK",
+    "charged": [
+     "DIVE",
+     "FLY"
+    ]
+   }
+  },
+  {
+   "label": "dialgaO_vs_mewtwo",
+   "league": "master",
+   "policy": "pvpoke",
+   "energy_mult": 0,
+   "focal": {
+    "species": "Dialga (Origin)",
+    "shadow": false,
+    "ivs": [
+     15,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "DRAGON_BREATH",
+    "charged": [
+     "ROAR_OF_TIME",
+     "IRON_HEAD"
+    ]
+   },
+   "opp": {
+    "species": "Mewtwo",
+    "shadow": false,
+    "ivs": [
+     15,
+     15,
+     15
+    ],
+    "max_level": null,
+    "fast": "PSYCHO_CUT",
+    "charged": [
+     "PSYSTRIKE",
+     "SHADOW_BALL"
+    ]
+   }
+  }
+ ],
+ "outcomes": {
+  "aegi_vs_azu": [
+   [
+    0,
+    757,
+    242,
+    36,
+    73,
+    0,
+    0,
+    11,
+    0,
+    0
+   ],
+   [
+    1,
+    342,
+    657,
+    48,
+    0,
+    60,
+    50,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    112,
+    887,
+    48,
+    0,
+    148,
+    50,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    757,
+    242,
+    36,
+    73,
+    0,
+    0,
+    11,
+    1,
+    0
+   ],
+   [
+    0,
+    626,
+    373,
+    49,
+    36,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    369,
+    630,
+    62,
+    0,
+    50,
+    39,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    757,
+    242,
+    36,
+    73,
+    0,
+    0,
+    11,
+    2,
+    0
+   ],
+   [
+    0,
+    626,
+    373,
+    49,
+    36,
+    0,
+    0,
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    517,
+    482,
+    66,
+    5,
+    0,
+    0,
+    6,
+    0,
+    0
+   ]
+  ],
+  "azu_vs_aegi": [
+   [
+    1,
+    248,
+    751,
+    36,
+    0,
+    70,
+    11,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    248,
+    751,
+    36,
+    0,
+    70,
+    11,
+    0,
+    0,
+    1
+   ],
+   [
+    1,
+    248,
+    751,
+    36,
+    0,
+    70,
+    11,
+    0,
+    0,
+    2
+   ],
+   [
+    0,
+    653,
+    346,
+    48,
+    59,
+    0,
+    0,
+    50,
+    0,
+    0
+   ],
+   [
+    1,
+    381,
+    618,
+    49,
+    0,
+    33,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    381,
+    618,
+    49,
+    0,
+    33,
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    888,
+    111,
+    48,
+    149,
+    0,
+    0,
+    50,
+    0,
+    0
+   ],
+   [
+    0,
+    619,
+    380,
+    55,
+    46,
+    0,
+    99,
+    27,
+    0,
+    1
+   ],
+   [
+    0,
+    619,
+    380,
+    55,
+    46,
+    0,
+    99,
+    27,
+    0,
+    2
+   ]
+  ],
+  "morpeko_vs_medicham": [
+   [
+    1,
+    347,
+    652,
+    11,
+    0,
+    43,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    347,
+    652,
+    11,
+    0,
+    43,
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    1,
+    163,
+    836,
+    11,
+    0,
+    95,
+    10,
+    0,
+    0,
+    2
+   ],
+   [
+    0,
+    920,
+    79,
+    20,
+    100,
+    0,
+    1,
+    41,
+    0,
+    0
+   ],
+   [
+    1,
+    421,
+    578,
+    22,
+    0,
+    22,
+    10,
+    5,
+    0,
+    0
+   ],
+   [
+    1,
+    223,
+    776,
+    21,
+    0,
+    78,
+    11,
+    5,
+    0,
+    1
+   ],
+   [
+    0,
+    920,
+    79,
+    20,
+    100,
+    0,
+    1,
+    41,
+    1,
+    0
+   ],
+   [
+    0,
+    882,
+    117,
+    29,
+    91,
+    0,
+    2,
+    37,
+    0,
+    0
+   ],
+   [
+    1,
+    297,
+    702,
+    29,
+    0,
+    57,
+    12,
+    1,
+    0,
+    0
+   ]
+  ],
+  "cram_pogodives_vs_sableyeS": [
+   [
+    0,
+    543,
+    456,
+    18,
+    11,
+    0,
+    27,
+    32,
+    0,
+    0
+   ],
+   [
+    1,
+    244,
+    756,
+    21,
+    0,
+    64,
+    35,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    244,
+    756,
+    21,
+    0,
+    64,
+    35,
+    0,
+    0,
+    1
+   ],
+   [
+    null,
+    500,
+    500,
+    23,
+    0,
+    0,
+    43,
+    8,
+    0,
+    0
+   ],
+   [
+    1,
+    320,
+    680,
+    23,
+    0,
+    45,
+    43,
+    8,
+    0,
+    0
+   ],
+   [
+    1,
+    320,
+    680,
+    23,
+    0,
+    45,
+    43,
+    8,
+    0,
+    1
+   ],
+   [
+    0,
+    630,
+    369,
+    25,
+    33,
+    0,
+    51,
+    16,
+    1,
+    0
+   ],
+   [
+    0,
+    682,
+    317,
+    26,
+    46,
+    0,
+    14,
+    24,
+    0,
+    0
+   ],
+   [
+    0,
+    531,
+    468,
+    34,
+    8,
+    0,
+    1,
+    8,
+    0,
+    0
+   ]
+  ],
+  "sableyeS_vs_cram": [
+   [
+    1,
+    476,
+    523,
+    20,
+    0,
+    6,
+    40,
+    35,
+    0,
+    0
+   ],
+   [
+    null,
+    500,
+    500,
+    23,
+    0,
+    0,
+    8,
+    43,
+    0,
+    0
+   ],
+   [
+    1,
+    269,
+    730,
+    24,
+    0,
+    58,
+    8,
+    6,
+    0,
+    0
+   ],
+   [
+    0,
+    759,
+    240,
+    21,
+    66,
+    0,
+    0,
+    35,
+    0,
+    0
+   ],
+   [
+    0,
+    681,
+    318,
+    23,
+    46,
+    0,
+    8,
+    43,
+    0,
+    0
+   ],
+   [
+    1,
+    317,
+    682,
+    27,
+    0,
+    46,
+    24,
+    14,
+    0,
+    0
+   ],
+   [
+    0,
+    759,
+    240,
+    21,
+    66,
+    0,
+    0,
+    35,
+    1,
+    0
+   ],
+   [
+    0,
+    681,
+    318,
+    23,
+    46,
+    0,
+    8,
+    43,
+    1,
+    0
+   ],
+   [
+    0,
+    602,
+    397,
+    31,
+    26,
+    0,
+    0,
+    30,
+    0,
+    0
+   ]
+  ],
+  "mimikyu_vs_lickitung": [
+   [
+    1,
+    435,
+    564,
+    32,
+    0,
+    24,
+    0,
+    10,
+    0,
+    0
+   ],
+   [
+    1,
+    260,
+    739,
+    32,
+    0,
+    89,
+    0,
+    10,
+    0,
+    0
+   ],
+   [
+    1,
+    86,
+    913,
+    32,
+    0,
+    154,
+    0,
+    10,
+    0,
+    0
+   ],
+   [
+    1,
+    451,
+    548,
+    38,
+    0,
+    18,
+    24,
+    28,
+    0,
+    0
+   ],
+   [
+    1,
+    276,
+    723,
+    38,
+    0,
+    83,
+    24,
+    28,
+    0,
+    0
+   ],
+   [
+    1,
+    102,
+    897,
+    38,
+    0,
+    148,
+    24,
+    28,
+    0,
+    0
+   ],
+   [
+    1,
+    446,
+    553,
+    36,
+    0,
+    20,
+    16,
+    100,
+    2,
+    0
+   ],
+   [
+    1,
+    271,
+    728,
+    36,
+    0,
+    85,
+    16,
+    100,
+    2,
+    0
+   ],
+   [
+    1,
+    96,
+    903,
+    36,
+    0,
+    150,
+    16,
+    100,
+    2,
+    0
+   ]
+  ],
+  "tinkaton_nobait_vs_talonflame": [
+   [
+    1,
+    285,
+    714,
+    21,
+    0,
+    58,
+    21,
+    25,
+    0,
+    0
+   ],
+   [
+    1,
+    70,
+    929,
+    21,
+    0,
+    116,
+    21,
+    25,
+    0,
+    0
+   ],
+   [
+    1,
+    70,
+    929,
+    21,
+    0,
+    116,
+    21,
+    25,
+    0,
+    1
+   ],
+   [
+    1,
+    307,
+    692,
+    27,
+    0,
+    52,
+    48,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    307,
+    692,
+    27,
+    0,
+    52,
+    48,
+    10,
+    0,
+    1
+   ],
+   [
+    1,
+    307,
+    692,
+    27,
+    0,
+    52,
+    48,
+    10,
+    0,
+    2
+   ],
+   [
+    0,
+    605,
+    394,
+    28,
+    30,
+    0,
+    11,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    348,
+    651,
+    35,
+    0,
+    41,
+    29,
+    100,
+    2,
+    0
+   ],
+   [
+    1,
+    348,
+    651,
+    35,
+    0,
+    41,
+    29,
+    100,
+    2,
+    1
+   ]
+  ],
+  "scizorS_e2_vs_nidoqueen": [
+   [
+    1,
+    312,
+    687,
+    16,
+    0,
+    52,
+    29,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    359,
+    640,
+    16,
+    0,
+    39,
+    19,
+    0,
+    0,
+    1
+   ],
+   [
+    1,
+    154,
+    845,
+    16,
+    0,
+    96,
+    29,
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    733,
+    266,
+    19,
+    49,
+    0,
+    6,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    460,
+    539,
+    26,
+    0,
+    11,
+    10,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    255,
+    744,
+    26,
+    0,
+    68,
+    30,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    733,
+    266,
+    19,
+    49,
+    0,
+    6,
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    528,
+    471,
+    28,
+    6,
+    0,
+    22,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    438,
+    561,
+    28,
+    0,
+    17,
+    3,
+    50,
+    1,
+    0
+   ]
+  ],
+  "annihilape_vs_skeledirge": [
+   [
+    1,
+    338,
+    661,
+    14,
+    0,
+    45,
+    8,
+    10,
+    0,
+    0
+   ],
+   [
+    1,
+    338,
+    661,
+    14,
+    0,
+    45,
+    8,
+    10,
+    0,
+    1
+   ],
+   [
+    1,
+    338,
+    661,
+    14,
+    0,
+    45,
+    8,
+    10,
+    0,
+    2
+   ],
+   [
+    0,
+    741,
+    258,
+    22,
+    68,
+    0,
+    0,
+    30,
+    0,
+    0
+   ],
+   [
+    1,
+    395,
+    604,
+    25,
+    0,
+    29,
+    8,
+    5,
+    0,
+    0
+   ],
+   [
+    1,
+    395,
+    604,
+    25,
+    0,
+    29,
+    8,
+    5,
+    0,
+    1
+   ],
+   [
+    0,
+    741,
+    258,
+    22,
+    68,
+    0,
+    0,
+    30,
+    1,
+    0
+   ],
+   [
+    0,
+    574,
+    425,
+    33,
+    21,
+    0,
+    0,
+    25,
+    0,
+    0
+   ],
+   [
+    1,
+    453,
+    546,
+    33,
+    0,
+    13,
+    0,
+    50,
+    0,
+    0
+   ]
+  ],
+  "medicham_l51_vs_galvantula": [
+   [
+    0,
+    576,
+    423,
+    23,
+    21,
+    0,
+    14,
+    35,
+    0,
+    0
+   ],
+   [
+    1,
+    323,
+    676,
+    24,
+    0,
+    43,
+    14,
+    6,
+    0,
+    0
+   ],
+   [
+    1,
+    163,
+    836,
+    24,
+    0,
+    82,
+    19,
+    6,
+    0,
+    0
+   ],
+   [
+    0,
+    777,
+    222,
+    23,
+    76,
+    0,
+    14,
+    35,
+    0,
+    0
+   ],
+   [
+    1,
+    360,
+    639,
+    28,
+    0,
+    34,
+    41,
+    22,
+    0,
+    0
+   ],
+   [
+    1,
+    200,
+    799,
+    28,
+    0,
+    73,
+    46,
+    22,
+    0,
+    0
+   ],
+   [
+    0,
+    777,
+    222,
+    23,
+    76,
+    0,
+    14,
+    35,
+    1,
+    0
+   ],
+   [
+    0,
+    686,
+    313,
+    31,
+    51,
+    0,
+    5,
+    22,
+    0,
+    0
+   ],
+   [
+    1,
+    377,
+    622,
+    36,
+    0,
+    30,
+    28,
+    9,
+    0,
+    0
+   ]
+  ],
+  "corvi_vs_clodsire": [
+   [
+    0,
+    632,
+    367,
+    37,
+    40,
+    0,
+    6,
+    43,
+    0,
+    0
+   ],
+   [
+    1,
+    377,
+    622,
+    41,
+    0,
+    51,
+    18,
+    6,
+    0,
+    0
+   ],
+   [
+    1,
+    322,
+    677,
+    41,
+    0,
+    74,
+    8,
+    6,
+    0,
+    0
+   ],
+   [
+    0,
+    784,
+    215,
+    37,
+    86,
+    0,
+    6,
+    43,
+    0,
+    0
+   ],
+   [
+    0,
+    615,
+    384,
+    47,
+    35,
+    0,
+    2,
+    24,
+    0,
+    0
+   ],
+   [
+    0,
+    605,
+    394,
+    52,
+    32,
+    0,
+    2,
+    51,
+    0,
+    0
+   ],
+   [
+    0,
+    937,
+    62,
+    37,
+    132,
+    0,
+    6,
+    43,
+    0,
+    0
+   ],
+   [
+    0,
+    768,
+    231,
+    47,
+    81,
+    0,
+    2,
+    24,
+    0,
+    0
+   ],
+   [
+    0,
+    758,
+    241,
+    52,
+    78,
+    0,
+    2,
+    51,
+    0,
+    0
+   ]
+  ],
+  "machampS_vs_quagS": [
+   [
+    0,
+    584,
+    415,
+    18,
+    21,
+    0,
+    2,
+    37,
+    0,
+    0
+   ],
+   [
+    1,
+    403,
+    596,
+    18,
+    0,
+    31,
+    2,
+    2,
+    0,
+    0
+   ],
+   [
+    1,
+    180,
+    819,
+    18,
+    0,
+    103,
+    2,
+    2,
+    0,
+    0
+   ],
+   [
+    0,
+    866,
+    133,
+    18,
+    91,
+    0,
+    2,
+    37,
+    0,
+    0
+   ],
+   [
+    0,
+    516,
+    483,
+    27,
+    4,
+    0,
+    3,
+    38,
+    0,
+    0
+   ],
+   [
+    1,
+    493,
+    506,
+    27,
+    0,
+    2,
+    3,
+    3,
+    0,
+    0
+   ],
+   [
+    0,
+    866,
+    133,
+    18,
+    91,
+    0,
+    2,
+    37,
+    1,
+    0
+   ],
+   [
+    0,
+    798,
+    201,
+    27,
+    74,
+    0,
+    3,
+    38,
+    0,
+    0
+   ],
+   [
+    null,
+    500,
+    500,
+    29,
+    0,
+    0,
+    12,
+    12,
+    0,
+    0
+   ]
+  ],
+  "registeel_vs_lapras": [
+   [
+    0,
+    640,
+    359,
+    30,
+    37,
+    0,
+    0,
+    18,
+    0,
+    0
+   ],
+   [
+    1,
+    293,
+    706,
+    37,
+    0,
+    74,
+    30,
+    1,
+    0,
+    0
+   ],
+   [
+    1,
+    100,
+    899,
+    37,
+    0,
+    143,
+    20,
+    1,
+    0,
+    0
+   ],
+   [
+    0,
+    765,
+    234,
+    30,
+    70,
+    0,
+    0,
+    18,
+    0,
+    0
+   ],
+   [
+    0,
+    587,
+    412,
+    44,
+    23,
+    0,
+    0,
+    25,
+    0,
+    0
+   ],
+   [
+    1,
+    486,
+    513,
+    49,
+    0,
+    5,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    890,
+    109,
+    30,
+    103,
+    0,
+    0,
+    18,
+    0,
+    0
+   ],
+   [
+    0,
+    712,
+    287,
+    44,
+    56,
+    0,
+    0,
+    25,
+    0,
+    0
+   ],
+   [
+    0,
+    549,
+    450,
+    53,
+    13,
+    0,
+    25,
+    16,
+    0,
+    0
+   ]
+  ],
+  "feraS_nobait_e1_vs_venuS": [
+   [
+    1,
+    325,
+    674,
+    10,
+    0,
+    43,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    101,
+    898,
+    10,
+    0,
+    98,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    101,
+    898,
+    10,
+    0,
+    98,
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    756,
+    244,
+    13,
+    64,
+    0,
+    1,
+    8,
+    0,
+    0
+   ],
+   [
+    1,
+    247,
+    752,
+    22,
+    0,
+    62,
+    33,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    227,
+    772,
+    20,
+    0,
+    67,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    760,
+    240,
+    13,
+    65,
+    0,
+    1,
+    48,
+    2,
+    0
+   ],
+   [
+    0,
+    520,
+    480,
+    24,
+    5,
+    0,
+    1,
+    96,
+    2,
+    0
+   ],
+   [
+    1,
+    276,
+    723,
+    24,
+    0,
+    55,
+    16,
+    100,
+    2,
+    0
+   ]
+  ],
+  "cram_pogodives_nobait_vs_morpeko": [
+   [
+    1,
+    84,
+    915,
+    11,
+    0,
+    98,
+    40,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    84,
+    915,
+    11,
+    0,
+    98,
+    40,
+    0,
+    0,
+    1
+   ],
+   [
+    1,
+    84,
+    915,
+    11,
+    0,
+    98,
+    40,
+    0,
+    0,
+    2
+   ],
+   [
+    null,
+    500,
+    500,
+    19,
+    0,
+    0,
+    27,
+    11,
+    0,
+    0
+   ],
+   [
+    1,
+    233,
+    766,
+    19,
+    0,
+    63,
+    27,
+    11,
+    0,
+    0
+   ],
+   [
+    1,
+    233,
+    766,
+    19,
+    0,
+    63,
+    27,
+    11,
+    0,
+    1
+   ],
+   [
+    0,
+    507,
+    492,
+    23,
+    2,
+    0,
+    51,
+    29,
+    0,
+    0
+   ],
+   [
+    1,
+    207,
+    792,
+    24,
+    0,
+    69,
+    51,
+    73,
+    1,
+    0
+   ],
+   [
+    1,
+    207,
+    792,
+    24,
+    0,
+    69,
+    51,
+    73,
+    1,
+    1
+   ]
+  ],
+  "swampertS_vs_giratina": [
+   [
+    1,
+    345,
+    654,
+    25,
+    0,
+    63,
+    43,
+    31,
+    0,
+    0
+   ],
+   [
+    1,
+    191,
+    808,
+    25,
+    0,
+    126,
+    19,
+    31,
+    0,
+    0
+   ],
+   [
+    1,
+    85,
+    914,
+    25,
+    0,
+    169,
+    19,
+    31,
+    0,
+    0
+   ],
+   [
+    1,
+    468,
+    531,
+    30,
+    0,
+    13,
+    21,
+    2,
+    0,
+    0
+   ],
+   [
+    1,
+    355,
+    644,
+    30,
+    0,
+    59,
+    12,
+    2,
+    0,
+    0
+   ],
+   [
+    1,
+    100,
+    899,
+    30,
+    0,
+    163,
+    37,
+    2,
+    0,
+    0
+   ],
+   [
+    0,
+    759,
+    240,
+    31,
+    93,
+    0,
+    5,
+    22,
+    0,
+    0
+   ],
+   [
+    0,
+    622,
+    377,
+    38,
+    44,
+    0,
+    17,
+    5,
+    0,
+    0
+   ],
+   [
+    1,
+    401,
+    598,
+    42,
+    0,
+    40,
+    26,
+    1,
+    0,
+    0
+   ]
+  ],
+  "jellicent_vs_morpeko": [
+   [
+    1,
+    320,
+    679,
+    19,
+    0,
+    50,
+    20,
+    1,
+    0,
+    0
+   ],
+   [
+    1,
+    75,
+    924,
+    19,
+    0,
+    118,
+    20,
+    1,
+    0,
+    0
+   ],
+   [
+    1,
+    75,
+    924,
+    19,
+    0,
+    118,
+    20,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    320,
+    679,
+    19,
+    0,
+    50,
+    20,
+    1,
+    0,
+    0
+   ],
+   [
+    1,
+    75,
+    924,
+    19,
+    0,
+    118,
+    20,
+    1,
+    0,
+    0
+   ],
+   [
+    1,
+    75,
+    924,
+    19,
+    0,
+    118,
+    20,
+    1,
+    0,
+    1
+   ],
+   [
+    0,
+    838,
+    161,
+    23,
+    136,
+    0,
+    1,
+    10,
+    0,
+    0
+   ],
+   [
+    1,
+    366,
+    633,
+    29,
+    0,
+    37,
+    14,
+    2,
+    0,
+    0
+   ],
+   [
+    1,
+    122,
+    877,
+    29,
+    0,
+    105,
+    14,
+    2,
+    0,
+    0
+   ]
+  ],
+  "aegi_vs_cram_ul": [
+   [
+    0,
+    542,
+    457,
+    34,
+    12,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    426,
+    573,
+    42,
+    0,
+    23,
+    36,
+    32,
+    0,
+    0
+   ],
+   [
+    1,
+    111,
+    888,
+    43,
+    0,
+    122,
+    36,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    542,
+    457,
+    34,
+    12,
+    0,
+    0,
+    0,
+    1,
+    0
+   ],
+   [
+    1,
+    426,
+    573,
+    42,
+    0,
+    23,
+    36,
+    32,
+    1,
+    0
+   ],
+   [
+    1,
+    124,
+    875,
+    44,
+    0,
+    118,
+    45,
+    48,
+    1,
+    0
+   ],
+   [
+    0,
+    542,
+    457,
+    34,
+    12,
+    0,
+    0,
+    0,
+    2,
+    0
+   ],
+   [
+    1,
+    426,
+    573,
+    42,
+    0,
+    23,
+    36,
+    32,
+    2,
+    0
+   ],
+   [
+    1,
+    124,
+    875,
+    44,
+    0,
+    118,
+    45,
+    48,
+    2,
+    0
+   ]
+  ],
+  "dialgaO_vs_mewtwo": [
+   [
+    0,
+    727,
+    272,
+    18,
+    84,
+    0,
+    3,
+    22,
+    0,
+    0
+   ],
+   [
+    1,
+    251,
+    748,
+    26,
+    0,
+    96,
+    46,
+    8,
+    0,
+    0
+   ],
+   [
+    1,
+    251,
+    748,
+    26,
+    0,
+    96,
+    46,
+    8,
+    0,
+    1
+   ],
+   [
+    0,
+    932,
+    67,
+    18,
+    160,
+    0,
+    3,
+    27,
+    0,
+    0
+   ],
+   [
+    0,
+    691,
+    308,
+    27,
+    71,
+    0,
+    0,
+    13,
+    0,
+    0
+   ],
+   [
+    1,
+    357,
+    642,
+    37,
+    0,
+    55,
+    36,
+    13,
+    0,
+    0
+   ],
+   [
+    0,
+    932,
+    67,
+    18,
+    160,
+    0,
+    3,
+    27,
+    1,
+    0
+   ],
+   [
+    0,
+    897,
+    102,
+    27,
+    147,
+    0,
+    0,
+    18,
+    0,
+    0
+   ],
+   [
+    0,
+    640,
+    359,
+    41,
+    52,
+    0,
+    2,
+    22,
+    0,
+    0
+   ]
+  ]
+ }
+}

@@ -1,0 +1,7460 @@
+{
+"moves": [
+{
+"archetype": "Debuff",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-2
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "ACID_SPRAY",
+"name": "Acid Spray",
+"power": 20,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "poison"
+},
+{
+"abbreviation": "Acr",
+"archetype": "General",
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "ACROBATICS",
+"name": "Acrobatics",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "flying"
+},
+{
+"abbreviation": "AS",
+"archetype": "Low Quality",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 6,
+"moveId": "AEGISLASH_CHARGE_AIR_SLASH",
+"name": "Air Slash",
+"power": 0,
+"turns": 3,
+"type": "flying",
+"unlisted": true
+},
+{
+"abbreviation": "PC",
+"archetype": "Low Quality",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 6,
+"moveId": "AEGISLASH_CHARGE_PSYCHO_CUT",
+"name": "Psycho Cut",
+"power": 0,
+"turns": 2,
+"type": "psychic",
+"unlisted": true
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "AERIAL_ACE",
+"name": "Aerial Ace",
+"power": 60,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "flying"
+},
+{
+"archetype": "Boost Spam",
+"buffApplyChance": ".125",
+"buffTarget": "self",
+"buffs": [
+1,
+0
+],
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "AIR_CUTTER",
+"name": "Air Cutter",
+"power": 60,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "flying"
+},
+{
+"archetype": "General",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 9,
+"moveId": "AIR_SLASH",
+"name": "Air Slash",
+"power": 9,
+"turns": 3,
+"type": "flying"
+},
+{
+"archetype": "Boost",
+"buffApplyChance": ".1",
+"buffTarget": "self",
+"buffs": [
+1,
+1
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "ANCIENT_POWER",
+"name": "Ancient Power",
+"power": 60,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "rock"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "AQUA_JET",
+"name": "Aqua Jet",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "water"
+},
+{
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 35,
+"energyGain": 0,
+"moveId": "AQUA_TAIL",
+"name": "Aqua Tail",
+"power": 55,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "water"
+},
+{
+"abbreviation": "AuW",
+"archetype": "Boost",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+1,
+0
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "AURA_WHEEL_DARK",
+"name": "Aura Wheel",
+"power": 100,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dark"
+},
+{
+"abbreviation": "AuW",
+"archetype": "Boost",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+1,
+0
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "AURA_WHEEL_ELECTRIC",
+"name": "Aura Wheel",
+"power": 100,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "electric"
+},
+{
+"abbreviation": "Bi",
+"archetype": "Fast Charge",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 4,
+"moveId": "BITE",
+"name": "Bite",
+"power": 2,
+"turns": 1,
+"type": "dark"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "BLAST_BURN",
+"name": "Blast Burn",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fire"
+},
+{
+"abbreviation": "Bl",
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 75,
+"energyGain": 0,
+"moveId": "BLIZZARD",
+"name": "Blizzard",
+"power": 140,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ice"
+},
+{
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "BODY_SLAM",
+"name": "Body Slam",
+"power": 65,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "normal"
+},
+{
+"abbreviation": "BrB",
+"archetype": "Self-Debuff Nuke",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+0,
+-3
+],
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "BRAVE_BIRD",
+"name": "Brave Bird",
+"power": 130,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": true,
+"selfDefenseDebuffing": true,
+"turns": 1,
+"type": "flying"
+},
+{
+"abbreviation": "BkB",
+"archetype": "Debuff Spam",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "BRICK_BREAK",
+"name": "Brick Break",
+"power": 50,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fighting"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 11,
+"moveId": "BUBBLE",
+"name": "Bubble",
+"power": 8,
+"turns": 3,
+"type": "water"
+},
+{
+"abbreviation": "BuB",
+"archetype": "Debuff",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+-1,
+0
+],
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "BUBBLE_BEAM",
+"name": "Bubble Beam",
+"power": 50,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "water"
+},
+{
+"abbreviation": "BBu",
+"archetype": "Debuff",
+"buffApplyChance": ".3",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 60,
+"energyGain": 0,
+"moveId": "BUG_BUZZ",
+"name": "Bug Buzz",
+"power": 100,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "bug"
+},
+{
+"abbreviation": "Bd",
+"archetype": "High Energy Debuff",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "BULLDOZE",
+"name": "Bulldoze",
+"power": 80,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ground"
+},
+{
+"archetype": "General",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 7,
+"moveId": "BULLET_PUNCH",
+"name": "Bullet Punch",
+"power": 7,
+"turns": 2,
+"type": "steel"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 11,
+"moveId": "CHARGE_BEAM",
+"name": "Charge Beam",
+"power": 6,
+"turns": 3,
+"type": "electric"
+},
+{
+"archetype": "Self-Debuff",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+0,
+-2
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "CLOSE_COMBAT",
+"name": "Close Combat",
+"power": 100,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": true,
+"selfDefenseDebuffing": true,
+"turns": 1,
+"type": "fighting"
+},
+{
+"abbreviation": "Cf",
+"archetype": "Multipurpose",
+"cooldown": 2000,
+"energy": 0,
+"energyGain": 14,
+"moveId": "CONFUSION",
+"name": "Confusion",
+"power": 16,
+"turns": 4,
+"type": "psychic"
+},
+{
+"abbreviation": "C",
+"archetype": "Multipurpose",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 6,
+"moveId": "COUNTER",
+"name": "Counter",
+"power": 8,
+"turns": 2,
+"type": "fighting"
+},
+{
+"abbreviation": "CrC",
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 35,
+"energyGain": 0,
+"moveId": "CROSS_CHOP",
+"name": "Cross Chop",
+"power": 55,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fighting"
+},
+{
+"archetype": "Boost Spam",
+"buffApplyChance": ".125",
+"buffTarget": "self",
+"buffs": [
+2,
+0
+],
+"cooldown": 500,
+"energy": 35,
+"energyGain": 0,
+"moveId": "CROSS_POISON",
+"name": "Cross Poison",
+"power": 50,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "poison"
+},
+{
+"abbreviation": "Cr",
+"archetype": "Debuff",
+"buffApplyChance": "0.2",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "CRUNCH",
+"name": "Crunch",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dark"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "DAZZLING_GLEAM",
+"name": "Dazzling Gleam",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fairy"
+},
+{
+"abbreviation": "Dg",
+"archetype": "High Energy",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "DIG",
+"name": "Dig",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ground"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "DISARMING_VOICE",
+"name": "Disarming Voice",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fairy"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "DISCHARGE",
+"name": "Discharge",
+"power": 55,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "electric"
+},
+{
+"abbreviation": "Dve",
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "DIVE",
+"name": "Dive",
+"power": 50,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "water"
+},
+{
+"archetype": "Self-Debuff Nuke",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+-2,
+0
+],
+"cooldown": 500,
+"energy": 65,
+"energyGain": 0,
+"moveId": "DRACO_METEOR",
+"name": "Draco Meteor",
+"power": 150,
+"selfAttackDebuffing": true,
+"selfBuffing": false,
+"selfDebuffing": true,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dragon"
+},
+{
+"abbreviation": "DrA",
+"archetype": "Self-Debuff",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "DRAGON_ASCENT",
+"name": "Dragon Ascent",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "flying"
+},
+{
+"archetype": "Multipurpose",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 4,
+"moveId": "DRAGON_BREATH",
+"name": "Dragon Breath",
+"power": 3,
+"turns": 1,
+"type": "dragon"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "DRAGON_CLAW",
+"name": "Dragon Claw",
+"power": 80,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dragon"
+},
+{
+"abbreviation": "DgP",
+"archetype": "High Energy",
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "DRAGON_PULSE",
+"name": "Dragon Pulse",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dragon"
+},
+{
+"abbreviation": "DrP",
+"archetype": "Boost Spam",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+0,
+1
+],
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "DRAIN_PUNCH",
+"name": "Drain Punch",
+"power": 40,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fighting"
+},
+{
+"abbreviation": "DyP",
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "DYNAMIC_PUNCH",
+"name": "Dynamic Punch",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fighting"
+},
+{
+"abbreviation": "Eq",
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 65,
+"energyGain": 0,
+"moveId": "EARTHQUAKE",
+"name": "Earthquake",
+"power": 120,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ground"
+},
+{
+"archetype": "Debuff",
+"buffApplyChance": ".1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "EARTH_POWER",
+"name": "Earth Power",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ground"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 9,
+"moveId": "EMBER",
+"name": "Ember",
+"power": 4,
+"turns": 2,
+"type": "fire"
+},
+{
+"archetype": "Debuff",
+"buffApplyChance": ".1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "ENERGY_BALL",
+"name": "Energy Ball",
+"power": 80,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "grass"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 9,
+"moveId": "FAIRY_WIND",
+"name": "Fairy Wind",
+"power": 4,
+"turns": 2,
+"type": "fairy"
+},
+{
+"archetype": "General",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 6,
+"moveId": "FEINT_ATTACK",
+"name": "Feint Attack",
+"power": 6,
+"turns": 2,
+"type": "dark"
+},
+{
+"abbreviation": "FiB",
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 80,
+"energyGain": 0,
+"moveId": "FIRE_BLAST",
+"name": "Fire Blast",
+"power": 140,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fire"
+},
+{
+"archetype": "General",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 10,
+"moveId": "FIRE_SPIN",
+"name": "Fire Spin",
+"power": 11,
+"turns": 3,
+"type": "fire"
+},
+{
+"abbreviation": "Ft",
+"archetype": "High Energy",
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "FLAMETHROWER",
+"name": "Flamethrower",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fire"
+},
+{
+"abbreviation": "FmC",
+"archetype": "Boost",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+1,
+0
+],
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "FLAME_CHARGE",
+"name": "Flame Charge",
+"power": 65,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fire"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 65,
+"energyGain": 0,
+"moveId": "FLASH_CANNON",
+"name": "Flash Cannon",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "steel"
+},
+{
+"abbreviation": "Fl",
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "FLY",
+"name": "Fly",
+"power": 80,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "flying"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 75,
+"energyGain": 0,
+"moveId": "FOCUS_BLAST",
+"name": "Focus Blast",
+"power": 150,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fighting"
+},
+{
+"abbreviation": "FoP",
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "FOUL_PLAY",
+"name": "Foul Play",
+"power": 65,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dark"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "FRENZY_PLANT",
+"name": "Frenzy Plant",
+"power": 100,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "grass"
+},
+{
+"archetype": "Heavy Damage",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 5,
+"moveId": "FROST_BREATH",
+"name": "Frost Breath",
+"power": 7,
+"turns": 2,
+"type": "ice"
+},
+{
+"archetype": "Multipurpose",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 4,
+"moveId": "FURY_CUTTER",
+"name": "Fury Cutter",
+"power": 3,
+"turns": 1,
+"type": "bug"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 60,
+"energyGain": 0,
+"moveId": "GIGATON_HAMMER",
+"name": "Gigaton Hammer",
+"power": 130,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "steel"
+},
+{
+"archetype": "Debuff",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"category": "charged",
+"cooldown": 500,
+"damageMethod": "percentMaxHP",
+"energy": 0,
+"energyGain": 0,
+"moveId": "GULP_MISSILE_ARROKUDA",
+"name": "Gulp Missile (Arrokuda)",
+"power": 15,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"tags": [
+"instant",
+"ignoresFaint",
+"unlisted",
+"uneditable"
+],
+"turns": 1,
+"type": "water",
+"unlisted": true
+},
+{
+"archetype": "Debuff",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+-2,
+0
+],
+"category": "charged",
+"cooldown": 500,
+"damageMethod": "percentMaxHP",
+"energy": 0,
+"energyGain": 0,
+"moveId": "GULP_MISSILE_PIKACHU",
+"name": "Gulp Missile (Pikachu)",
+"power": 15,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"tags": [
+"instant",
+"ignoresFaint",
+"uneditable"
+],
+"turns": 1,
+"type": "water",
+"unlisted": true
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "GYRO_BALL",
+"name": "Gyro Ball",
+"power": 80,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "steel"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "HEAT_WAVE",
+"name": "Heat Wave",
+"power": 75,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fire"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "HEAVY_SLAM",
+"name": "Heavy Slam",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "steel"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 13,
+"moveId": "HEX",
+"name": "Hex",
+"power": 7,
+"turns": 3,
+"type": "ghost"
+},
+{
+"abbreviation": "Hu",
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 60,
+"energyGain": 0,
+"moveId": "HURRICANE",
+"name": "Hurricane",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "flying"
+},
+{
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "HYDRO_CANNON",
+"name": "Hydro Cannon",
+"power": 80,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "water"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 75,
+"energyGain": 0,
+"moveId": "HYDRO_PUMP",
+"name": "Hydro Pump",
+"power": 130,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "water"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 80,
+"energyGain": 0,
+"moveId": "HYPER_BEAM",
+"name": "Hyper Beam",
+"power": 150,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "normal"
+},
+{
+"archetype": "High Energy",
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "ICE_BEAM",
+"name": "Ice Beam",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ice"
+},
+{
+"archetype": "Multipurpose",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 6,
+"moveId": "ICE_FANG",
+"name": "Ice Fang",
+"power": 8,
+"turns": 2,
+"type": "ice"
+},
+{
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "ICE_PUNCH",
+"name": "Ice Punch",
+"power": 60,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ice"
+},
+{
+"archetype": "General",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 10,
+"moveId": "ICE_SHARD",
+"name": "Ice Shard",
+"power": 9,
+"turns": 3,
+"type": "ice"
+},
+{
+"archetype": "Multipurpose",
+"cooldown": 2500,
+"energy": 0,
+"energyGain": 20,
+"moveId": "INCINERATE",
+"name": "Incinerate",
+"power": 20,
+"turns": 5,
+"type": "fire"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "IRON_HEAD",
+"name": "Iron Head",
+"power": 85,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "steel"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 9,
+"moveId": "KARATE_CHOP",
+"name": "Karate Chop",
+"power": 5,
+"turns": 2,
+"type": "fighting"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 3,
+"moveId": "LICK",
+"name": "Lick",
+"power": 3,
+"turns": 1,
+"type": "ghost"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 5,
+"moveId": "LOCK_ON",
+"name": "Lock On",
+"power": 1,
+"turns": 1,
+"type": "normal"
+},
+{
+"archetype": "Multipurpose",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 8,
+"moveId": "LOW_KICK",
+"name": "Low Kick",
+"power": 6,
+"turns": 2,
+"type": "fighting"
+},
+{
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "LOW_SWEEP",
+"name": "Low Sweep",
+"power": 40,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fighting"
+},
+{
+"abbreviation": "Lu",
+"archetype": "Debuff",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+-1,
+0
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "LUNGE",
+"name": "Lunge",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "bug"
+},
+{
+"abbreviation": "Mh",
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "MEGAHORN",
+"name": "Megahorn",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "bug"
+},
+{
+"archetype": "General",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 7,
+"moveId": "METAL_CLAW",
+"name": "Metal Claw",
+"power": 5,
+"turns": 2,
+"type": "steel"
+},
+{
+"archetype": "Debuff Spam",
+"buffApplyChance": ".3",
+"buffTarget": "opponent",
+"buffs": [
+-1,
+0
+],
+"cooldown": 1000,
+"energy": 35,
+"energyGain": 0,
+"moveId": "MUDDY_WATER",
+"name": "Muddy Water",
+"power": 35,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 2,
+"type": "water"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "MUD_BOMB",
+"name": "Mud Bomb",
+"power": 65,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ground"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 9,
+"moveId": "MUD_SHOT",
+"name": "Mud Shot",
+"power": 3,
+"turns": 2,
+"type": "ground"
+},
+{
+"abbreviation": "MSl",
+"archetype": "Heavy Damage",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 10,
+"moveId": "MUD_SLAP",
+"name": "Mud Slap",
+"power": 11,
+"turns": 3,
+"type": "ground"
+},
+{
+"abbreviation": "NSh",
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "NIGHT_SHADE",
+"name": "Night Shade",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ghost"
+},
+{
+"archetype": "Boost Spam",
+"buffApplyChance": ".125",
+"buffTarget": "self",
+"buffs": [
+1,
+0
+],
+"cooldown": 500,
+"energy": 35,
+"energyGain": 0,
+"moveId": "NIGHT_SLASH",
+"name": "Night Slash",
+"power": 50,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dark"
+},
+{
+"abbreviation": "Ob",
+"archetype": "Boost Spam",
+"buffApplyChance": "1",
+"buffTarget": "both",
+"buffs": [
+0,
+1
+],
+"buffsOpponent": [
+0,
+-1
+],
+"buffsSelf": [
+0,
+1
+],
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "OBSTRUCT",
+"name": "Obstruct",
+"power": 15,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dark"
+},
+{
+"archetype": "Boost Spam",
+"buffApplyChance": ".1",
+"buffTarget": "self",
+"buffs": [
+1,
+1
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "OMINOUS_WIND",
+"name": "Ominous Wind",
+"power": 45,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ghost"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 60,
+"energyGain": 0,
+"moveId": "OUTRAGE",
+"name": "Outrage",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dragon"
+},
+{
+"abbreviation": "Pbk",
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 60,
+"energyGain": 0,
+"moveId": "PAYBACK",
+"name": "Payback",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dark"
+},
+{
+"abbreviation": "Pk",
+"archetype": "Multipurpose",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 8,
+"moveId": "PECK",
+"name": "Peck",
+"power": 6,
+"turns": 2,
+"type": "flying"
+},
+{
+"abbreviation": "PlB",
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 65,
+"energyGain": 0,
+"moveId": "PETAL_BLIZZARD",
+"name": "Petal Blizzard",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "grass"
+},
+{
+"archetype": "High Energy",
+"cooldown": 500,
+"energy": 60,
+"energyGain": 0,
+"moveId": "PLAY_ROUGH",
+"name": "Play Rough",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fairy"
+},
+{
+"archetype": "Debuff Spam",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "POISON_FANG",
+"name": "Poison Fang",
+"power": 50,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "poison"
+},
+{
+"archetype": "General",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 7,
+"moveId": "POISON_JAB",
+"name": "Poison Jab",
+"power": 7,
+"turns": 2,
+"type": "poison"
+},
+{
+"abbreviation": "PSt",
+"archetype": "Fast Charge",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 9,
+"moveId": "POISON_STING",
+"name": "Poison Sting",
+"power": 4,
+"turns": 2,
+"type": "poison"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "POWER_GEM",
+"name": "Power Gem",
+"power": 85,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "rock"
+},
+{
+"archetype": "Boost Spam",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+1,
+0
+],
+"cooldown": 500,
+"energy": 35,
+"energyGain": 0,
+"moveId": "POWER_UP_PUNCH",
+"name": "Power-Up Punch",
+"power": 20,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fighting"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "POWER_WHIP",
+"name": "Power Whip",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "grass"
+},
+{
+"archetype": "High Energy",
+"buffApplyChance": ".1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "PSYCHIC",
+"name": "Psychic",
+"power": 75,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "psychic"
+},
+{
+"abbreviation": "PsF",
+"archetype": "Debuff Spam",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 35,
+"energyGain": 0,
+"moveId": "PSYCHIC_FANGS",
+"name": "Psychic Fangs",
+"power": 40,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "psychic"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 9,
+"moveId": "PSYCHO_CUT",
+"name": "Psycho Cut",
+"power": 4,
+"turns": 2,
+"type": "psychic"
+},
+{
+"abbreviation": "Psh",
+"archetype": "General",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "PSYSHOCK",
+"name": "Psyshock",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "psychic"
+},
+{
+"abbreviation": "Pst",
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "PSYSTRIKE",
+"name": "Psystrike",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "psychic"
+},
+{
+"abbreviation": "Psy",
+"archetype": "Fast Charge",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 4,
+"moveId": "PSYWAVE",
+"name": "Psywave",
+"power": 3,
+"turns": 1,
+"type": "psychic"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 8,
+"moveId": "QUICK_ATTACK",
+"name": "Quick Attack",
+"power": 5,
+"turns": 2,
+"type": "normal"
+},
+{
+"archetype": "Boost Spam",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+1,
+0
+],
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "RAGE_FIST",
+"name": "Rage Fist",
+"power": 55,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ghost"
+},
+{
+"archetype": "Heavy Damage",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 4,
+"moveId": "RAZOR_LEAF",
+"name": "Razor Leaf",
+"power": 9,
+"turns": 2,
+"type": "grass"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 65,
+"energyGain": 0,
+"moveId": "ROAR_OF_TIME",
+"name": "Roar of Time",
+"power": 150,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "dragon"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "ROCK_SLIDE",
+"name": "Rock Slide",
+"power": 75,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "rock"
+},
+{
+"abbreviation": "RSm",
+"archetype": "Low Quality",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 7,
+"moveId": "ROCK_SMASH",
+"name": "Rock Smash",
+"power": 9,
+"turns": 3,
+"type": "fighting"
+},
+{
+"abbreviation": "RO",
+"archetype": "Fast Charge",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 13,
+"moveId": "ROLLOUT",
+"name": "Rollout",
+"power": 7,
+"turns": 3,
+"type": "rock"
+},
+{
+"abbreviation": "SSw",
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 35,
+"energyGain": 0,
+"moveId": "SACRED_SWORD",
+"name": "Sacred Sword",
+"power": 60,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fighting"
+},
+{
+"abbreviation": "SdA",
+"archetype": "Fast Charge",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 4,
+"moveId": "SAND_ATTACK",
+"name": "Sand Attack",
+"power": 2,
+"turns": 1,
+"type": "ground"
+},
+{
+"abbreviation": "Scr",
+"archetype": "Multipurpose",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 4,
+"moveId": "SCRATCH",
+"name": "Scratch",
+"power": 3,
+"turns": 1,
+"type": "normal"
+},
+{
+"abbreviation": "SeB",
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "SEED_BOMB",
+"name": "Seed Bomb",
+"power": 55,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "grass"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "SHADOW_BALL",
+"name": "Shadow Ball",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ghost"
+},
+{
+"archetype": "Multipurpose",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 8,
+"moveId": "SHADOW_CLAW",
+"name": "Shadow Claw",
+"power": 6,
+"turns": 2,
+"type": "ghost"
+},
+{
+"abbreviation": "ShF",
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 65,
+"energyGain": 0,
+"moveId": "SHADOW_FORCE",
+"name": "Shadow Force",
+"power": 120,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ghost"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "SHADOW_SNEAK",
+"name": "Shadow Sneak",
+"power": 75,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "ghost"
+},
+{
+"abbreviation": "SkB",
+"archetype": "Boost Nuke",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+0,
+1
+],
+"cooldown": 500,
+"energy": 75,
+"energyGain": 0,
+"moveId": "SKULL_BASH",
+"name": "Skull Bash",
+"power": 130,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "normal"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "SKY_ATTACK",
+"name": "Sky Attack",
+"power": 75,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "flying"
+},
+{
+"abbreviation": "Sl",
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "SLUDGE",
+"name": "Sludge",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "poison"
+},
+{
+"abbreviation": "SlB",
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "SLUDGE_BOMB",
+"name": "Sludge Bomb",
+"power": 80,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "poison"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 65,
+"energyGain": 0,
+"moveId": "SLUDGE_WAVE",
+"name": "Sludge Wave",
+"power": 110,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "poison"
+},
+{
+"abbreviation": "SoB",
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 80,
+"energyGain": 0,
+"moveId": "SOLAR_BEAM",
+"name": "Solar Beam",
+"power": 150,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "grass"
+},
+{
+"abbreviation": "SpA",
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "SPARKLING_ARIA",
+"name": "Sparkling Aria",
+"power": 80,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "water"
+},
+{
+"abbreviation": "Spl",
+"archetype": "Low Quality",
+"cooldown": 2000,
+"energy": 0,
+"energyGain": 12,
+"moveId": "SPLASH",
+"name": "Splash",
+"power": 0,
+"turns": 4,
+"type": "water"
+},
+{
+"abbreviation": "StW",
+"archetype": "Heavy Damage",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 5,
+"moveId": "STEEL_WING",
+"name": "Steel Wing",
+"power": 7,
+"turns": 2,
+"type": "steel"
+},
+{
+"abbreviation": "St",
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "STOMP",
+"name": "Stomp",
+"power": 55,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "normal"
+},
+{
+"archetype": "Nuke",
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "STONE_EDGE",
+"name": "Stone Edge",
+"power": 100,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "rock"
+},
+{
+"abbreviation": "Sm",
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "SUBMISSION",
+"name": "Submission",
+"power": 60,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fighting"
+},
+{
+"abbreviation": "SkP",
+"archetype": "Multipurpose",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 7,
+"moveId": "SUCKER_PUNCH",
+"name": "Sucker Punch",
+"power": 8,
+"turns": 2,
+"type": "dark"
+},
+{
+"archetype": "Self-Debuff Spam",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+-1,
+-1
+],
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "SUPER_POWER",
+"name": "Superpower",
+"power": 85,
+"selfAttackDebuffing": true,
+"selfBuffing": false,
+"selfDebuffing": true,
+"selfDefenseDebuffing": true,
+"turns": 1,
+"type": "fighting"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "SURF",
+"name": "Surf",
+"power": 75,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "water"
+},
+{
+"abbreviation": "Sw",
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 35,
+"energyGain": 0,
+"moveId": "SWIFT",
+"name": "Swift",
+"power": 55,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "normal"
+},
+{
+"abbreviation": "Tk",
+"archetype": "General",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 3,
+"moveId": "TACKLE",
+"name": "Tackle",
+"power": 3,
+"turns": 1,
+"type": "normal"
+},
+{
+"archetype": "Multipurpose",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 9,
+"moveId": "TAKE_DOWN",
+"name": "Take Down",
+"power": 14,
+"turns": 3,
+"type": "normal"
+},
+{
+"archetype": "High Energy",
+"cooldown": 500,
+"energy": 60,
+"energyGain": 0,
+"moveId": "THUNDER",
+"name": "Thunder",
+"power": 100,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "electric"
+},
+{
+"abbreviation": "Tb",
+"archetype": "High Energy",
+"cooldown": 500,
+"energy": 55,
+"energyGain": 0,
+"moveId": "THUNDERBOLT",
+"name": "Thunderbolt",
+"power": 90,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "electric"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 9,
+"moveId": "THUNDER_SHOCK",
+"name": "Thunder Shock",
+"power": 4,
+"turns": 2,
+"type": "electric"
+},
+{
+"abbreviation": "TSo",
+"archetype": "Boost",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+1,
+0
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "TORCH_SONG",
+"name": "Torch Song",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "fire"
+},
+{
+"abbreviation": "TBl",
+"archetype": "Boost",
+"buffApplyChance": "1",
+"buffTarget": "self",
+"buffs": [
+1,
+0
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "TRAILBLAZE",
+"name": "Trailblaze",
+"power": 65,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "grass"
+},
+{
+"archetype": "Fast Charge",
+"cooldown": 1000,
+"energy": 0,
+"energyGain": 8,
+"moveId": "VINE_WHIP",
+"name": "Vine Whip",
+"power": 5,
+"turns": 2,
+"type": "grass"
+},
+{
+"archetype": "Multipurpose",
+"cooldown": 2000,
+"energy": 0,
+"energyGain": 16,
+"moveId": "VOLT_SWITCH",
+"name": "Volt Switch",
+"power": 14,
+"turns": 4,
+"type": "electric"
+},
+{
+"archetype": "Heavy Damage",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 10,
+"moveId": "WATERFALL",
+"name": "Waterfall",
+"power": 11,
+"turns": 3,
+"type": "water"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 0,
+"energyGain": 3,
+"moveId": "WATER_GUN",
+"name": "Water Gun",
+"power": 3,
+"turns": 1,
+"type": "water"
+},
+{
+"archetype": "General",
+"cooldown": 500,
+"energy": 50,
+"energyGain": 0,
+"moveId": "WATER_PULSE",
+"name": "Water Pulse",
+"power": 80,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "water"
+},
+{
+"abbreviation": "Wr",
+"archetype": "Debuff",
+"buffApplyChance": "1",
+"buffTarget": "opponent",
+"buffs": [
+0,
+-1
+],
+"cooldown": 500,
+"energy": 45,
+"energyGain": 0,
+"moveId": "WRAP",
+"name": "Wrap",
+"power": 70,
+"selfAttackDebuffing": false,
+"selfBuffing": true,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "normal"
+},
+{
+"archetype": "Spam/Bait",
+"cooldown": 500,
+"energy": 40,
+"energyGain": 0,
+"moveId": "X_SCISSOR",
+"name": "X-Scissor",
+"power": 65,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "bug"
+},
+{
+"archetype": "Debuff Nuke",
+"buffApplyChance": ".33",
+"buffTarget": "opponent",
+"buffs": [
+-1,
+0
+],
+"cooldown": 500,
+"energy": 80,
+"energyGain": 0,
+"moveId": "ZAP_CANNON",
+"name": "Zap Cannon",
+"power": 150,
+"selfAttackDebuffing": false,
+"selfBuffing": false,
+"selfDebuffing": false,
+"selfDefenseDebuffing": false,
+"turns": 1,
+"type": "electric"
+},
+{
+"archetype": "Low Quality",
+"cooldown": 1500,
+"energy": 0,
+"energyGain": 6,
+"moveId": "ZEN_HEADBUTT",
+"name": "Zen Headbutt",
+"power": 8,
+"turns": 3,
+"type": "psychic"
+}
+],
+"note": "Frozen subset of the PvPoke gamemaster (MIT) for tests/test_hotpath_engine_pins.py; regenerate with --repin.",
+"pokemon": [
+{
+"baseStats": {
+"atk": 272,
+"def": 97,
+"hp": 155
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"FLASH_CANNON",
+"GYRO_BALL",
+"SHADOW_BALL"
+],
+"defaultIVs": {
+"cp1500": [
+22,
+4,
+14,
+15
+],
+"cp2500": [
+38,
+15,
+15,
+15
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+7.5,
+4,
+15,
+15
+]
+},
+"dex": 681,
+"family": {
+"id": "FAMILY_HONEDGE",
+"parent": "doublade"
+},
+"fastMoves": [
+"PSYCHO_CUT",
+"AIR_SLASH"
+],
+"formChange": {
+"alternativeFormId": "aegislash_shield",
+"resetOnSwitch": true,
+"trigger": "activate_shield",
+"type": "set"
+},
+"originalFormId": "aegislash_blade",
+"released": false,
+"speciesId": "aegislash_blade",
+"speciesName": "Aegislash (Blade)",
+"thirdMoveCost": 75000,
+"types": [
+"steel",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 97,
+"def": 272,
+"hp": 155
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"FLASH_CANNON",
+"GYRO_BALL",
+"SHADOW_BALL"
+],
+"defaultIVs": {
+"cp1500": [
+46,
+4,
+14,
+15
+],
+"cp1500l40": [
+40,
+12,
+15,
+14
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+12.5,
+4,
+15,
+15
+]
+},
+"dex": 681,
+"family": {
+"id": "FAMILY_HONEDGE",
+"parent": "doublade"
+},
+"fastMoves": [
+"AEGISLASH_CHARGE_PSYCHO_CUT",
+"AEGISLASH_CHARGE_AIR_SLASH"
+],
+"formChange": {
+"alternativeFormId": "aegislash_blade",
+"moveId": "ANY",
+"resetOnSwitch": true,
+"trigger": "activate_charged",
+"type": "set"
+},
+"originalFormId": "aegislash_shield",
+"released": true,
+"searchPriority": 2,
+"speciesId": "aegislash_shield",
+"speciesName": "Aegislash (Shield)",
+"thirdMoveCost": 75000,
+"types": [
+"steel",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 220,
+"def": 178,
+"hp": 242
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CLOSE_COMBAT",
+"LOW_SWEEP",
+"NIGHT_SLASH",
+"ICE_PUNCH",
+"SHADOW_BALL",
+"RAGE_FIST"
+],
+"defaultIVs": {
+"cp1500": [
+17,
+4,
+13,
+13
+],
+"cp2500": [
+28,
+5,
+14,
+15
+],
+"cp500": [
+6,
+4,
+10,
+8
+]
+},
+"dex": 979,
+"eliteMoves": [
+"RAGE_FIST"
+],
+"family": {
+"id": "FAMILY_MANKEY",
+"parent": "primeape"
+},
+"fastMoves": [
+"LOW_KICK",
+"COUNTER"
+],
+"level25CP": 2037,
+"nicknames": [
+"ape"
+],
+"released": true,
+"searchPriority": 7,
+"speciesId": "annihilape",
+"speciesName": "Annihilape",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 112,
+"def": 152,
+"hp": 225
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"HYDRO_PUMP",
+"ICE_BEAM",
+"PLAY_ROUGH"
+],
+"defaultIVs": {
+"cp1500": [
+43,
+4,
+15,
+13
+],
+"cp1500l40": [
+38,
+12,
+14,
+14
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+12,
+4,
+15,
+15
+]
+},
+"dex": 184,
+"family": {
+"id": "FAMILY_MARILL",
+"parent": "marill"
+},
+"fastMoves": [
+"BUBBLE",
+"ROCK_SMASH"
+],
+"released": true,
+"searchPriority": 48,
+"speciesId": "azumarill",
+"speciesName": "Azumarill",
+"thirdMoveCost": 50000,
+"types": [
+"water",
+"fairy"
+]
+},
+{
+"baseStats": {
+"atk": 36,
+"def": 71,
+"hp": 137
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BODY_SLAM",
+"BUBBLE_BEAM",
+"ICE_BEAM"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+50,
+15,
+15,
+15
+]
+},
+"dex": 298,
+"family": {
+"evolutions": [
+"marill"
+],
+"id": "FAMILY_MARILL"
+},
+"fastMoves": [
+"BUBBLE",
+"SPLASH"
+],
+"released": true,
+"speciesId": "azurill",
+"speciesName": "Azurill",
+"thirdMoveCost": 10000,
+"types": [
+"normal",
+"fairy"
+]
+},
+{
+"baseStats": {
+"atk": 118,
+"def": 111,
+"hp": 128
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"POWER_WHIP",
+"SEED_BOMB",
+"SLUDGE_BOMB"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+17.5,
+3,
+14,
+12
+]
+},
+"dex": 1,
+"family": {
+"evolutions": [
+"ivysaur"
+],
+"id": "FAMILY_BULBASAUR"
+},
+"fastMoves": [
+"TACKLE",
+"VINE_WHIP"
+],
+"level25CP": 627,
+"released": true,
+"speciesId": "bulbasaur",
+"speciesName": "Bulbasaur",
+"tags": [
+"starter",
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"grass",
+"poison"
+]
+},
+{
+"baseStats": {
+"atk": 118,
+"def": 111,
+"hp": 128
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"POWER_WHIP",
+"SEED_BOMB",
+"SLUDGE_BOMB"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+17,
+5,
+15,
+14
+]
+},
+"dex": 1,
+"family": {
+"evolutions": [
+"ivysaur_shadow"
+],
+"id": "FAMILY_BULBASAUR"
+},
+"fastMoves": [
+"TACKLE",
+"VINE_WHIP"
+],
+"released": true,
+"speciesId": "bulbasaur_shadow",
+"speciesName": "Bulbasaur (Shadow)",
+"tags": [
+"starter",
+"shadow"
+],
+"thirdMoveCost": 10000,
+"types": [
+"grass",
+"poison"
+]
+},
+{
+"baseStats": {
+"atk": 127,
+"def": 151,
+"hp": 277
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"SLUDGE_BOMB",
+"EARTHQUAKE",
+"STONE_EDGE",
+"ACID_SPRAY",
+"WATER_PULSE",
+"MEGAHORN"
+],
+"defaultIVs": {
+"cp1500": [
+29.5,
+4,
+14,
+10
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+10,
+4,
+6,
+15
+]
+},
+"dex": 980,
+"eliteMoves": [
+"MEGAHORN"
+],
+"family": {
+"id": "FAMILY_WOOPER_PALDEAN",
+"parent": "wooper_paldean"
+},
+"fastMoves": [
+"POISON_STING",
+"MUD_SHOT"
+],
+"released": true,
+"searchPriority": 6,
+"speciesId": "clodsire",
+"speciesName": "Clodsire",
+"thirdMoveCost": 50000,
+"types": [
+"poison",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 163,
+"def": 192,
+"hp": 221
+},
+"buddyDistance": 1,
+"chargedMoves": [
+"SKY_ATTACK",
+"PAYBACK",
+"IRON_HEAD",
+"AIR_CUTTER"
+],
+"defaultIVs": {
+"cp1500": [
+23,
+4,
+12,
+14
+],
+"cp2500": [
+47,
+4,
+14,
+13
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+7.5,
+10,
+14,
+14
+]
+},
+"dex": 823,
+"eliteMoves": [
+"IRON_HEAD",
+"AIR_CUTTER"
+],
+"family": {
+"id": "FAMILY_ROOKIDEE",
+"parent": "corvisquire"
+},
+"fastMoves": [
+"STEEL_WING",
+"AIR_SLASH",
+"SAND_ATTACK"
+],
+"level25CP": 1497,
+"released": true,
+"searchPriority": 8,
+"speciesId": "corviknight",
+"speciesName": "Corviknight",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"flying",
+"steel"
+]
+},
+{
+"baseStats": {
+"atk": 129,
+"def": 110,
+"hp": 169
+},
+"buddyDistance": 1,
+"chargedMoves": [
+"SKY_ATTACK",
+"PAYBACK"
+],
+"defaultIVs": {
+"cp1500": [
+49.5,
+12,
+15,
+14
+],
+"cp1500l40": [
+40,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+14,
+4,
+15,
+12
+]
+},
+"dex": 822,
+"family": {
+"evolutions": [
+"corviknight"
+],
+"id": "FAMILY_ROOKIDEE",
+"parent": "rookidee"
+},
+"fastMoves": [
+"PECK",
+"AIR_SLASH",
+"SAND_ATTACK"
+],
+"level25CP": 784,
+"released": true,
+"speciesId": "corvisquire",
+"speciesName": "Corvisquire",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"flying",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 173,
+"def": 163,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"FLY",
+"HYDRO_PUMP",
+"SURF",
+"DIVE"
+],
+"defaultIVs": {
+"cp1500": [
+26,
+5,
+15,
+13
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9,
+4,
+8,
+11
+]
+},
+"dex": 845,
+"extraChargedMoves": [
+"GULP_MISSILE_ARROKUDA",
+"GULP_MISSILE_PIKACHU"
+],
+"fastMoves": [
+"PECK",
+"WATER_GUN"
+],
+"formChange": {
+"alternativeFormId": "variable",
+"moveIDs": [
+"DIVE",
+"SURF"
+],
+"resetOnSwitch": true,
+"trigger": "charged_move",
+"type": "set"
+},
+"originalFormId": "cramorant",
+"released": true,
+"searchPriority": 6,
+"speciesId": "cramorant",
+"speciesName": "Cramorant",
+"thirdMoveCost": 50000,
+"types": [
+"flying",
+"water"
+]
+},
+{
+"baseStats": {
+"atk": 173,
+"def": 163,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"FLY",
+"HYDRO_PUMP",
+"SURF",
+"DIVE"
+],
+"defaultIVs": {
+"cp1500": [
+26,
+5,
+15,
+13
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9,
+4,
+8,
+11
+]
+},
+"dex": 845,
+"extraChargedMoves": [
+"GULP_MISSILE_PIKACHU"
+],
+"fastMoves": [
+"PECK",
+"WATER_GUN"
+],
+"formChange": {
+"alternativeFormId": "cramorant",
+"moveId": "GULP_MISSILE_PIKACHU",
+"resetOnSwitch": true,
+"trigger": "charged_move",
+"type": "set"
+},
+"originalFormId": "cramorant",
+"released": false,
+"speciesId": "cramorant_gorging",
+"speciesName": "Cramorant (Gorging)",
+"thirdMoveCost": 50000,
+"types": [
+"flying",
+"water"
+]
+},
+{
+"baseStats": {
+"atk": 173,
+"def": 163,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"FLY",
+"HYDRO_PUMP",
+"SURF",
+"DIVE"
+],
+"defaultIVs": {
+"cp1500": [
+26,
+5,
+15,
+13
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9,
+4,
+8,
+11
+]
+},
+"dex": 845,
+"extraChargedMoves": [
+"GULP_MISSILE_ARROKUDA"
+],
+"fastMoves": [
+"PECK",
+"WATER_GUN"
+],
+"formChange": {
+"alternativeFormId": "cramorant",
+"moveId": "GULP_MISSILE_ARROKUDA",
+"resetOnSwitch": true,
+"trigger": "charged_move",
+"type": "set"
+},
+"originalFormId": "cramorant",
+"released": false,
+"speciesId": "cramorant_gulping",
+"speciesName": "Cramorant (Gulping)",
+"thirdMoveCost": 50000,
+"types": [
+"flying",
+"water"
+]
+},
+{
+"baseStats": {
+"atk": 162,
+"def": 134,
+"hp": 191
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"FLAMETHROWER",
+"DISARMING_VOICE",
+"CRUNCH"
+],
+"defaultIVs": {
+"cp1500": [
+29,
+4,
+13,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9.5,
+7,
+15,
+14
+]
+},
+"dex": 910,
+"family": {
+"evolutions": [
+"skeledirge"
+],
+"id": "FAMILY_FUECOCO",
+"parent": "fuecoco"
+},
+"fastMoves": [
+"INCINERATE",
+"BITE"
+],
+"released": true,
+"speciesId": "crocalor",
+"speciesName": "Crocalor",
+"thirdMoveCost": 10000,
+"types": [
+"fire",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 150,
+"def": 142,
+"hp": 163
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CRUNCH",
+"ICE_PUNCH",
+"WATER_PULSE"
+],
+"defaultIVs": {
+"cp1500": [
+35.5,
+4,
+15,
+14
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+11,
+4,
+15,
+11
+]
+},
+"dex": 159,
+"family": {
+"evolutions": [
+"feraligatr"
+],
+"id": "FAMILY_TOTODILE",
+"parent": "totodile"
+},
+"fastMoves": [
+"SCRATCH",
+"WATER_GUN"
+],
+"level25CP": 1018,
+"released": true,
+"speciesId": "croconaw",
+"speciesName": "Croconaw",
+"tags": [
+"starter",
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 150,
+"def": 142,
+"hp": 163
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CRUNCH",
+"ICE_PUNCH",
+"WATER_PULSE"
+],
+"defaultIVs": {
+"cp1500": [
+35.5,
+4,
+15,
+14
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+11,
+4,
+15,
+11
+]
+},
+"dex": 159,
+"family": {
+"evolutions": [
+"feraligatr_shadow"
+],
+"id": "FAMILY_TOTODILE",
+"parent": "totodile_shadow"
+},
+"fastMoves": [
+"SCRATCH",
+"WATER_GUN"
+],
+"released": true,
+"speciesId": "croconaw_shadow",
+"speciesName": "Croconaw (Shadow)",
+"tags": [
+"starter",
+"shadow"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 270,
+"def": 225,
+"hp": 205
+},
+"buddyDistance": 20,
+"chargedMoves": [
+"DRACO_METEOR",
+"IRON_HEAD",
+"THUNDER",
+"ROAR_OF_TIME"
+],
+"defaultIVs": {
+"cp1500": [
+13.5,
+5,
+15,
+8
+],
+"cp2500": [
+22,
+7,
+14,
+14
+],
+"cp500": [
+4.5,
+15,
+14,
+11
+]
+},
+"dex": 483,
+"fastMoves": [
+"DRAGON_BREATH",
+"METAL_CLAW"
+],
+"legacyMoves": [
+"ROAR_OF_TIME"
+],
+"nicknames": [
+"dialgao"
+],
+"released": true,
+"searchPriority": 11,
+"speciesId": "dialga_origin",
+"speciesName": "Dialga (Origin)",
+"tags": [
+"legendary"
+],
+"thirdMoveCost": 100000,
+"types": [
+"steel",
+"dragon"
+]
+},
+{
+"baseStats": {
+"atk": 188,
+"def": 206,
+"hp": 153
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"IRON_HEAD",
+"GYRO_BALL",
+"SACRED_SWORD"
+],
+"defaultIVs": {
+"cp1500": [
+22.5,
+6,
+15,
+15
+],
+"cp2500": [
+46.5,
+4,
+15,
+14
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+7.5,
+11,
+15,
+13
+]
+},
+"dex": 680,
+"family": {
+"evolutions": [
+"aegislash_shield"
+],
+"id": "FAMILY_HONEDGE",
+"parent": "honedge"
+},
+"fastMoves": [
+"PSYCHO_CUT",
+"TACKLE",
+"SHADOW_CLAW"
+],
+"released": true,
+"speciesId": "doublade",
+"speciesName": "Doublade",
+"thirdMoveCost": 75000,
+"types": [
+"steel",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 205,
+"def": 188,
+"hp": 198
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CRUNCH",
+"HYDRO_CANNON",
+"HYDRO_PUMP",
+"ICE_BEAM"
+],
+"defaultIVs": {
+"cp1500": [
+19.5,
+5,
+11,
+14
+],
+"cp2500": [
+35,
+4,
+15,
+11
+],
+"cp500": [
+6.5,
+9,
+15,
+14
+]
+},
+"dex": 160,
+"eliteMoves": [
+"WATER_GUN",
+"HYDRO_CANNON"
+],
+"family": {
+"id": "FAMILY_TOTODILE",
+"parent": "croconaw"
+},
+"fastMoves": [
+"BITE",
+"WATER_GUN",
+"WATERFALL",
+"ICE_FANG",
+"SHADOW_CLAW"
+],
+"level25CP": 1764,
+"nicknames": [
+"gatr",
+"gator"
+],
+"released": true,
+"searchPriority": 5,
+"speciesId": "feraligatr",
+"speciesName": "Feraligatr",
+"tags": [
+"starter",
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 205,
+"def": 188,
+"hp": 198
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CRUNCH",
+"HYDRO_CANNON",
+"HYDRO_PUMP",
+"ICE_BEAM"
+],
+"defaultIVs": {
+"cp1500": [
+19.5,
+5,
+11,
+14
+],
+"cp2500": [
+35,
+4,
+15,
+11
+],
+"cp500": [
+6.5,
+9,
+15,
+14
+]
+},
+"dex": 160,
+"eliteMoves": [
+"WATER_GUN",
+"HYDRO_CANNON"
+],
+"family": {
+"id": "FAMILY_TOTODILE",
+"parent": "croconaw_shadow"
+},
+"fastMoves": [
+"BITE",
+"WATER_GUN",
+"WATERFALL",
+"ICE_FANG",
+"SHADOW_CLAW"
+],
+"nicknames": [
+"gatr",
+"gator"
+],
+"released": true,
+"searchPriority": 3,
+"speciesId": "feraligatr_shadow",
+"speciesName": "Feraligatr (Shadow)",
+"tags": [
+"starter",
+"shadow"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 145,
+"def": 110,
+"hp": 158
+},
+"buddyDistance": 1,
+"chargedMoves": [
+"AERIAL_ACE",
+"HEAT_WAVE",
+"FLAME_CHARGE",
+"FLY"
+],
+"defaultIVs": {
+"cp1500": [
+47.5,
+4,
+14,
+15
+],
+"cp1500l40": [
+40,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+13,
+4,
+11,
+15
+]
+},
+"dex": 662,
+"family": {
+"evolutions": [
+"talonflame"
+],
+"id": "FAMILY_FLETCHLING",
+"parent": "fletchling"
+},
+"fastMoves": [
+"PECK",
+"EMBER",
+"STEEL_WING"
+],
+"level25CP": 852,
+"released": true,
+"speciesId": "fletchinder",
+"speciesName": "Fletchinder",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"fire",
+"flying"
+]
+},
+{
+"baseStats": {
+"atk": 95,
+"def": 80,
+"hp": 128
+},
+"buddyDistance": 1,
+"chargedMoves": [
+"AERIAL_ACE",
+"HEAT_WAVE",
+"SWIFT",
+"FLY"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+24,
+5,
+15,
+15
+]
+},
+"dex": 661,
+"family": {
+"evolutions": [
+"fletchinder"
+],
+"id": "FAMILY_FLETCHLING"
+},
+"fastMoves": [
+"PECK",
+"QUICK_ATTACK"
+],
+"level25CP": 428,
+"released": true,
+"speciesId": "fletchling",
+"speciesName": "Fletchling",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"normal",
+"flying"
+]
+},
+{
+"baseStats": {
+"atk": 115,
+"def": 134,
+"hp": 146
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"NIGHT_SHADE",
+"ICE_BEAM",
+"OMINOUS_WIND"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+15.5,
+4,
+12,
+12
+]
+},
+"dex": 592,
+"family": {
+"evolutions": [
+"jellicent"
+],
+"id": "FAMILY_FRILLISH"
+},
+"fastMoves": [
+"BUBBLE",
+"HEX"
+],
+"released": true,
+"speciesId": "frillish",
+"speciesName": "Frillish",
+"thirdMoveCost": 50000,
+"types": [
+"water",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 112,
+"def": 96,
+"hp": 167
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"FLAMETHROWER",
+"DISARMING_VOICE",
+"CRUNCH"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+17,
+4,
+14,
+15
+]
+},
+"dex": 909,
+"family": {
+"evolutions": [
+"crocalor"
+],
+"id": "FAMILY_FUECOCO"
+},
+"fastMoves": [
+"INCINERATE",
+"BITE"
+],
+"released": true,
+"speciesId": "fuecoco",
+"speciesName": "Fuecoco",
+"thirdMoveCost": 10000,
+"types": [
+"fire",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 201,
+"def": 128,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CROSS_POISON",
+"BUG_BUZZ",
+"DISCHARGE",
+"ENERGY_BALL",
+"LUNGE"
+],
+"defaultIVs": {
+"cp1500": [
+25.5,
+4,
+15,
+9
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+8.5,
+4,
+15,
+13
+]
+},
+"dex": 596,
+"family": {
+"id": "FAMILY_JOLTIK",
+"parent": "joltik"
+},
+"fastMoves": [
+"VOLT_SWITCH",
+"FURY_CUTTER"
+],
+"level25CP": 1330,
+"released": true,
+"searchPriority": 3,
+"speciesId": "galvantula",
+"speciesName": "Galvantula",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"bug",
+"electric"
+]
+},
+{
+"baseStats": {
+"atk": 187,
+"def": 225,
+"hp": 284
+},
+"buddyDistance": 20,
+"chargedMoves": [
+"ANCIENT_POWER",
+"DRAGON_CLAW",
+"SHADOW_SNEAK",
+"SHADOW_FORCE"
+],
+"defaultIVs": {
+"cp1500": [
+16.5,
+6,
+15,
+6
+],
+"cp2500": [
+27.5,
+5,
+15,
+8
+],
+"cp500": [
+5.5,
+14,
+13,
+11
+]
+},
+"dex": 487,
+"eliteMoves": [
+"SHADOW_FORCE"
+],
+"fastMoves": [
+"DRAGON_BREATH",
+"SHADOW_CLAW"
+],
+"level25CP": 2108,
+"nicknames": [
+"tina",
+"gira a",
+"tinaa",
+"tina a"
+],
+"released": true,
+"searchPriority": 7,
+"speciesId": "giratina_altered",
+"speciesName": "Giratina (Altered)",
+"tags": [
+"legendary",
+"shadoweligible"
+],
+"thirdMoveCost": 100000,
+"types": [
+"ghost",
+"dragon"
+]
+},
+{
+"baseStats": {
+"atk": 135,
+"def": 139,
+"hp": 128
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"IRON_HEAD",
+"GYRO_BALL"
+],
+"defaultIVs": {
+"cp1500": [
+47,
+13,
+15,
+15
+],
+"cp1500l40": [
+40,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+13.5,
+6,
+13,
+15
+]
+},
+"dex": 679,
+"family": {
+"evolutions": [
+"doublade"
+],
+"id": "FAMILY_HONEDGE"
+},
+"fastMoves": [
+"TACKLE",
+"PSYCHO_CUT"
+],
+"released": true,
+"speciesId": "honedge",
+"speciesName": "Honedge",
+"thirdMoveCost": 75000,
+"types": [
+"steel",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 151,
+"def": 143,
+"hp": 155
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"POWER_WHIP",
+"SLUDGE_BOMB",
+"SOLAR_BEAM"
+],
+"defaultIVs": {
+"cp1500": [
+37.5,
+2,
+13,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+11,
+4,
+15,
+15
+]
+},
+"dex": 2,
+"family": {
+"evolutions": [
+"venusaur"
+],
+"id": "FAMILY_BULBASAUR",
+"parent": "bulbasaur"
+},
+"fastMoves": [
+"RAZOR_LEAF",
+"VINE_WHIP"
+],
+"level25CP": 1002,
+"released": true,
+"speciesId": "ivysaur",
+"speciesName": "Ivysaur",
+"tags": [
+"starter",
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"grass",
+"poison"
+]
+},
+{
+"baseStats": {
+"atk": 151,
+"def": 143,
+"hp": 155
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"POWER_WHIP",
+"SLUDGE_BOMB",
+"SOLAR_BEAM"
+],
+"defaultIVs": {
+"cp1500": [
+37,
+4,
+14,
+12
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+11,
+4,
+15,
+15
+]
+},
+"dex": 2,
+"family": {
+"evolutions": [
+"venusaur_shadow"
+],
+"id": "FAMILY_BULBASAUR",
+"parent": "bulbasaur_shadow"
+},
+"fastMoves": [
+"RAZOR_LEAF",
+"VINE_WHIP"
+],
+"released": true,
+"speciesId": "ivysaur_shadow",
+"speciesName": "Ivysaur (Shadow)",
+"tags": [
+"starter",
+"shadow"
+],
+"thirdMoveCost": 10000,
+"types": [
+"grass",
+"poison"
+]
+},
+{
+"baseStats": {
+"atk": 159,
+"def": 178,
+"hp": 225
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"SHADOW_BALL",
+"ICE_BEAM",
+"BUBBLE_BEAM",
+"SURF"
+],
+"defaultIVs": {
+"cp1500": [
+24,
+4,
+15,
+14
+],
+"cp2500": [
+47.5,
+12,
+14,
+12
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+8,
+7,
+13,
+15
+]
+},
+"dex": 593,
+"family": {
+"id": "FAMILY_FRILLISH",
+"parent": "frillish"
+},
+"fastMoves": [
+"BUBBLE",
+"HEX"
+],
+"released": true,
+"searchPriority": 6,
+"speciesId": "jellicent",
+"speciesName": "Jellicent",
+"thirdMoveCost": 50000,
+"types": [
+"water",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 110,
+"def": 98,
+"hp": 137
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CROSS_POISON",
+"BUG_BUZZ",
+"DISCHARGE"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+19,
+4,
+15,
+11
+]
+},
+"dex": 595,
+"family": {
+"evolutions": [
+"galvantula"
+],
+"id": "FAMILY_JOLTIK"
+},
+"fastMoves": [
+"CHARGE_BEAM",
+"SUCKER_PUNCH"
+],
+"level25CP": 568,
+"released": true,
+"speciesId": "joltik",
+"speciesName": "Joltik",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"bug",
+"electric"
+]
+},
+{
+"baseStats": {
+"atk": 253,
+"def": 174,
+"hp": 172
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"X_SCISSOR",
+"ROCK_SLIDE",
+"STONE_EDGE",
+"TRAILBLAZE"
+],
+"defaultIVs": {
+"cp1500": [
+17.5,
+4,
+13,
+15
+],
+"cp2500": [
+29,
+5,
+15,
+13
+],
+"cp500": [
+6,
+6,
+14,
+15
+]
+},
+"dex": 900,
+"family": {
+"id": "FAMILY_SCYTHER",
+"parent": "scyther"
+},
+"fastMoves": [
+"QUICK_ATTACK",
+"AIR_SLASH",
+"FURY_CUTTER"
+],
+"released": true,
+"speciesId": "kleavor",
+"speciesName": "Kleavor",
+"thirdMoveCost": 75000,
+"types": [
+"bug",
+"rock"
+]
+},
+{
+"baseStats": {
+"atk": 165,
+"def": 174,
+"hp": 277
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"BLIZZARD",
+"DRAGON_PULSE",
+"HYDRO_PUMP",
+"ICE_BEAM",
+"SURF",
+"SKULL_BASH",
+"SPARKLING_ARIA"
+],
+"defaultIVs": {
+"cp1500": [
+21.5,
+4,
+11,
+12
+],
+"cp2500": [
+40.5,
+4,
+15,
+15
+],
+"cp2500l40": [
+37.5,
+12,
+15,
+13
+],
+"cp500": [
+7,
+10,
+15,
+14
+]
+},
+"dex": 131,
+"eliteMoves": [
+"ICE_SHARD",
+"DRAGON_PULSE",
+"ICE_BEAM"
+],
+"fastMoves": [
+"FROST_BREATH",
+"ICE_SHARD",
+"WATER_GUN",
+"PSYWAVE"
+],
+"level25CP": 1616,
+"released": true,
+"searchPriority": 8,
+"speciesId": "lapras",
+"speciesName": "Lapras",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 75000,
+"types": [
+"water",
+"ice"
+]
+},
+{
+"baseStats": {
+"atk": 161,
+"def": 181,
+"hp": 242
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"EARTHQUAKE",
+"HYPER_BEAM",
+"SOLAR_BEAM",
+"SHADOW_BALL",
+"BODY_SLAM"
+],
+"defaultIVs": {
+"cp1500": [
+23,
+4,
+15,
+8
+],
+"cp2500": [
+47,
+4,
+13,
+13
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+7.5,
+8,
+15,
+15
+]
+},
+"dex": 463,
+"eliteMoves": [
+"BODY_SLAM"
+],
+"family": {
+"id": "FAMILY_LICKITUNG",
+"parent": "lickitung"
+},
+"fastMoves": [
+"LICK",
+"ZEN_HEADBUTT",
+"ROLLOUT"
+],
+"released": true,
+"searchPriority": 4,
+"speciesId": "lickilicky",
+"speciesName": "Lickilicky",
+"thirdMoveCost": 50000,
+"types": [
+"normal",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 108,
+"def": 137,
+"hp": 207
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"HYPER_BEAM",
+"POWER_WHIP",
+"STOMP",
+"BODY_SLAM",
+"WRAP"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+7,
+15,
+15
+],
+"cp1500l40": [
+40,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+13.5,
+5,
+15,
+14
+]
+},
+"dex": 108,
+"eliteMoves": [
+"BODY_SLAM"
+],
+"family": {
+"evolutions": [
+"lickilicky"
+],
+"id": "FAMILY_LICKITUNG"
+},
+"fastMoves": [
+"LICK",
+"ZEN_HEADBUTT"
+],
+"released": true,
+"searchPriority": 4,
+"speciesId": "lickitung",
+"speciesName": "Lickitung",
+"thirdMoveCost": 50000,
+"types": [
+"normal",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 234,
+"def": 159,
+"hp": 207
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CLOSE_COMBAT",
+"CROSS_CHOP",
+"DYNAMIC_PUNCH",
+"HEAVY_SLAM",
+"ROCK_SLIDE",
+"STONE_EDGE",
+"SUBMISSION",
+"PAYBACK"
+],
+"defaultIVs": {
+"cp1500": [
+18,
+5,
+15,
+12
+],
+"cp2500": [
+30,
+4,
+15,
+14
+],
+"cp500": [
+6.5,
+4,
+6,
+5
+]
+},
+"dex": 68,
+"eliteMoves": [
+"KARATE_CHOP",
+"STONE_EDGE",
+"SUBMISSION",
+"PAYBACK"
+],
+"family": {
+"id": "FAMILY_MACHOP",
+"parent": "machoke"
+},
+"fastMoves": [
+"BULLET_PUNCH",
+"COUNTER",
+"KARATE_CHOP"
+],
+"level25CP": 1893,
+"released": true,
+"searchPriority": 3,
+"speciesId": "machamp",
+"speciesName": "Machamp",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 234,
+"def": 159,
+"hp": 207
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CLOSE_COMBAT",
+"CROSS_CHOP",
+"DYNAMIC_PUNCH",
+"HEAVY_SLAM",
+"ROCK_SLIDE",
+"STONE_EDGE",
+"SUBMISSION",
+"PAYBACK"
+],
+"defaultIVs": {
+"cp1500": [
+18,
+5,
+15,
+12
+],
+"cp2500": [
+30,
+4,
+15,
+14
+],
+"cp500": [
+6.5,
+4,
+6,
+5
+]
+},
+"dex": 68,
+"eliteMoves": [
+"KARATE_CHOP",
+"STONE_EDGE",
+"SUBMISSION",
+"PAYBACK"
+],
+"family": {
+"id": "FAMILY_MACHOP",
+"parent": "machoke_shadow"
+},
+"fastMoves": [
+"BULLET_PUNCH",
+"COUNTER",
+"KARATE_CHOP"
+],
+"released": true,
+"searchPriority": 4,
+"speciesId": "machamp_shadow",
+"speciesName": "Machamp (Shadow)",
+"tags": [
+"shadow"
+],
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 177,
+"def": 125,
+"hp": 190
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BRICK_BREAK",
+"CROSS_CHOP",
+"DYNAMIC_PUNCH",
+"SUBMISSION"
+],
+"defaultIVs": {
+"cp1500": [
+27.5,
+4,
+14,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9,
+9,
+15,
+13
+]
+},
+"dex": 67,
+"eliteMoves": [
+"CROSS_CHOP"
+],
+"family": {
+"evolutions": [
+"machamp"
+],
+"id": "FAMILY_MACHOP",
+"parent": "machop"
+},
+"fastMoves": [
+"KARATE_CHOP",
+"LOW_KICK"
+],
+"level25CP": 1216,
+"released": true,
+"speciesId": "machoke",
+"speciesName": "Machoke",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 177,
+"def": 125,
+"hp": 190
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BRICK_BREAK",
+"CROSS_CHOP",
+"DYNAMIC_PUNCH",
+"SUBMISSION"
+],
+"defaultIVs": {
+"cp1500": [
+27.5,
+4,
+14,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9,
+9,
+15,
+13
+]
+},
+"dex": 67,
+"eliteMoves": [
+"CROSS_CHOP"
+],
+"family": {
+"evolutions": [
+"machamp_shadow"
+],
+"id": "FAMILY_MACHOP",
+"parent": "machop_shadow"
+},
+"fastMoves": [
+"KARATE_CHOP",
+"LOW_KICK"
+],
+"released": true,
+"speciesId": "machoke_shadow",
+"speciesName": "Machoke (Shadow)",
+"tags": [
+"shadow"
+],
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 137,
+"def": 82,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BRICK_BREAK",
+"CROSS_CHOP",
+"LOW_SWEEP"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+15,
+4,
+13,
+13
+]
+},
+"dex": 66,
+"eliteMoves": [
+"LOW_KICK"
+],
+"family": {
+"evolutions": [
+"machoke"
+],
+"id": "FAMILY_MACHOP"
+},
+"fastMoves": [
+"KARATE_CHOP",
+"LOW_KICK",
+"ROCK_SMASH"
+],
+"level25CP": 725,
+"released": true,
+"speciesId": "machop",
+"speciesName": "Machop",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 137,
+"def": 82,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BRICK_BREAK",
+"CROSS_CHOP",
+"LOW_SWEEP"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+15,
+4,
+13,
+13
+]
+},
+"dex": 66,
+"eliteMoves": [
+"LOW_KICK"
+],
+"family": {
+"evolutions": [
+"machoke_shadow"
+],
+"id": "FAMILY_MACHOP"
+},
+"fastMoves": [
+"KARATE_CHOP",
+"LOW_KICK",
+"ROCK_SMASH"
+],
+"released": true,
+"speciesId": "machop_shadow",
+"speciesName": "Machop (Shadow)",
+"tags": [
+"shadow"
+],
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 148,
+"def": 82,
+"hp": 120
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BRICK_BREAK",
+"CROSS_CHOP",
+"LOW_SWEEP"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+16,
+6,
+14,
+15
+]
+},
+"dex": 56,
+"family": {
+"evolutions": [
+"primeape"
+],
+"id": "FAMILY_MANKEY"
+},
+"fastMoves": [
+"KARATE_CHOP",
+"SCRATCH"
+],
+"level25CP": 654,
+"released": true,
+"speciesId": "mankey",
+"speciesName": "Mankey",
+"tags": [
+"include1500",
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 37,
+"def": 93,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"AQUA_TAIL",
+"BODY_SLAM",
+"BUBBLE_BEAM"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+50,
+13,
+14,
+15
+],
+"cp500l40": [
+40,
+15,
+15,
+15
+]
+},
+"dex": 183,
+"family": {
+"evolutions": [
+"azumarill"
+],
+"id": "FAMILY_MARILL",
+"parent": "azurill"
+},
+"fastMoves": [
+"BUBBLE",
+"TACKLE"
+],
+"released": true,
+"speciesId": "marill",
+"speciesName": "Marill",
+"thirdMoveCost": 50000,
+"types": [
+"water",
+"fairy"
+]
+},
+{
+"baseStats": {
+"atk": 156,
+"def": 133,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"MUD_BOMB",
+"SLUDGE",
+"SURF"
+],
+"defaultIVs": {
+"cp1500": [
+34.5,
+2,
+14,
+13
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+10.5,
+5,
+15,
+14
+]
+},
+"dex": 259,
+"family": {
+"evolutions": [
+"swampert"
+],
+"id": "FAMILY_MUDKIP",
+"parent": "mudkip"
+},
+"fastMoves": [
+"MUD_SHOT",
+"WATER_GUN"
+],
+"level25CP": 1052,
+"released": true,
+"speciesId": "marshtomp",
+"speciesName": "Marshtomp",
+"tags": [
+"starter",
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 156,
+"def": 133,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"MUD_BOMB",
+"SLUDGE",
+"SURF"
+],
+"defaultIVs": {
+"cp1500": [
+33.5,
+4,
+15,
+13
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+10.5,
+5,
+15,
+13
+]
+},
+"dex": 259,
+"family": {
+"evolutions": [
+"swampert_shadow"
+],
+"id": "FAMILY_MUDKIP",
+"parent": "mudkip_shadow"
+},
+"fastMoves": [
+"MUD_SHOT",
+"WATER_GUN"
+],
+"released": true,
+"speciesId": "marshtomp_shadow",
+"speciesName": "Marshtomp (Shadow)",
+"tags": [
+"starter",
+"shadow"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 121,
+"def": 152,
+"hp": 155
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"DYNAMIC_PUNCH",
+"ICE_PUNCH",
+"PSYCHIC",
+"POWER_UP_PUNCH"
+],
+"defaultIVs": {
+"cp1500": [
+49,
+7,
+15,
+14
+],
+"cp1500l40": [
+40,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+13.5,
+4,
+12,
+13
+]
+},
+"dex": 308,
+"family": {
+"id": "FAMILY_MEDITITE",
+"parent": "meditite"
+},
+"fastMoves": [
+"COUNTER",
+"PSYCHO_CUT"
+],
+"released": true,
+"searchPriority": 2,
+"speciesId": "medicham",
+"speciesName": "Medicham",
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"psychic"
+]
+},
+{
+"baseStats": {
+"atk": 78,
+"def": 107,
+"hp": 102
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"ICE_PUNCH",
+"LOW_SWEEP",
+"PSYSHOCK"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+29,
+4,
+12,
+15
+]
+},
+"dex": 307,
+"family": {
+"evolutions": [
+"medicham"
+],
+"id": "FAMILY_MEDITITE"
+},
+"fastMoves": [
+"CONFUSION",
+"ROCK_SMASH"
+],
+"released": true,
+"speciesId": "meditite",
+"speciesName": "Meditite",
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"psychic"
+]
+},
+{
+"baseStats": {
+"atk": 300,
+"def": 182,
+"hp": 214
+},
+"buddyDistance": 20,
+"chargedMoves": [
+"FLAMETHROWER",
+"FOCUS_BLAST",
+"HYPER_BEAM",
+"ICE_BEAM",
+"PSYCHIC",
+"SHADOW_BALL",
+"THUNDERBOLT",
+"PSYSTRIKE"
+],
+"defaultIVs": {
+"cp1500": [
+13,
+4,
+14,
+13
+],
+"cp2500": [
+21.5,
+8,
+13,
+14
+],
+"cp500": [
+4.5,
+12,
+14,
+14
+]
+},
+"dex": 150,
+"eliteMoves": [
+"PSYSTRIKE",
+"SHADOW_BALL",
+"HYPER_BEAM",
+"COUNTER"
+],
+"fastMoves": [
+"CONFUSION",
+"PSYCHO_CUT",
+"COUNTER"
+],
+"level25CP": 2641,
+"nicknames": [
+"m2"
+],
+"released": true,
+"speciesId": "mewtwo",
+"speciesName": "Mewtwo",
+"tags": [
+"legendary",
+"shadoweligible"
+],
+"thirdMoveCost": 100000,
+"types": [
+"psychic",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 177,
+"def": 199,
+"hp": 146
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"SHADOW_SNEAK",
+"PLAY_ROUGH",
+"THUNDER"
+],
+"defaultIVs": {
+"cp1500": [
+25,
+4,
+14,
+15
+],
+"cp2500": [
+50,
+13,
+15,
+15
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+8.5,
+4,
+12,
+14
+]
+},
+"dex": 778,
+"fastMoves": [
+"SHADOW_CLAW",
+"HEX"
+],
+"formChange": {
+"alternativeFormId": "mimikyu_busted",
+"effect": "protect",
+"moveId": "ANY",
+"resetOnSwitch": false,
+"trigger": "charged_move_damage",
+"type": "set"
+},
+"nativeStatBuffs": [
+0,
+0
+],
+"originalFormId": "mimikyu",
+"released": true,
+"searchPriority": 5,
+"speciesId": "mimikyu",
+"speciesName": "Mimikyu",
+"thirdMoveCost": 50000,
+"types": [
+"ghost",
+"fairy"
+]
+},
+{
+"baseStats": {
+"atk": 177,
+"def": 199,
+"hp": 146
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"SHADOW_SNEAK",
+"PLAY_ROUGH",
+"THUNDER"
+],
+"defaultIVs": {
+"cp1500": [
+25,
+5,
+13,
+15
+],
+"cp2500": [
+50,
+13,
+15,
+15
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+8.5,
+4,
+12,
+14
+]
+},
+"dex": 778,
+"fastMoves": [
+"SHADOW_CLAW",
+"HEX"
+],
+"formChange": {
+"resetOnSwitch": false,
+"trigger": "none",
+"type": "set"
+},
+"nativeStatBuffs": [
+0,
+-1
+],
+"originalFormId": "mimikyu",
+"released": false,
+"speciesId": "mimikyu_busted",
+"speciesName": "Mimikyu (Busted)",
+"thirdMoveCost": 50000,
+"types": [
+"ghost",
+"fairy"
+]
+},
+{
+"baseStats": {
+"atk": 218,
+"def": 131,
+"hp": 155
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"POWER_GEM",
+"ANCIENT_POWER",
+"ACROBATICS"
+],
+"defaultIVs": {
+"cp1500": [
+24,
+5,
+14,
+15
+],
+"cp2500": [
+48,
+13,
+14,
+15
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+8,
+8,
+15,
+14
+]
+},
+"dex": 774,
+"fastMoves": [
+"ROLLOUT",
+"TAKE_DOWN"
+],
+"formChange": {
+"alternativeFormId": "minior_meteor",
+"resetOnSwitch": false,
+"trigger": "battle_start",
+"type": "set"
+},
+"originalFormId": "minior_core",
+"released": true,
+"searchPriority": 4,
+"speciesId": "minior_core",
+"speciesName": "Minior (Core)",
+"thirdMoveCost": 50000,
+"types": [
+"rock",
+"flying"
+]
+},
+{
+"baseStats": {
+"atk": 116,
+"def": 194,
+"hp": 155
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"POWER_GEM",
+"ANCIENT_POWER",
+"ACROBATICS"
+],
+"defaultIVs": {
+"cp1500": [
+44,
+5,
+14,
+13
+],
+"cp1500l40": [
+39.5,
+13,
+14,
+14
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+12.5,
+4,
+11,
+15
+]
+},
+"dex": 774,
+"fastMoves": [
+"ROLLOUT",
+"TAKE_DOWN"
+],
+"formChange": {
+"alternativeFormId": "minior_core",
+"amount": 0.5,
+"animationTime": 5000,
+"resetOnSwitch": false,
+"trigger": "hp",
+"type": "set"
+},
+"originalFormId": "minior_meteor",
+"released": false,
+"speciesId": "minior_meteor",
+"speciesName": "Minior (Meteor)",
+"thirdMoveCost": 50000,
+"types": [
+"rock",
+"flying"
+]
+},
+{
+"baseStats": {
+"atk": 192,
+"def": 121,
+"hp": 151
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"SEED_BOMB",
+"OUTRAGE",
+"PSYCHIC_FANGS",
+"AURA_WHEEL_ELECTRIC"
+],
+"defaultIVs": {
+"cp1500": [
+28.5,
+5,
+14,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9.5,
+7,
+15,
+12
+]
+},
+"dex": 877,
+"fastMoves": [
+"CHARGE_BEAM",
+"BITE",
+"THUNDER_SHOCK"
+],
+"formChange": {
+"alternativeFormId": "morpeko_hangry",
+"defaultFormId": "morpeko_full_belly",
+"moveId": "ANY",
+"resetOnSwitch": true,
+"trigger": "charged_move",
+"type": "toggle"
+},
+"originalFormId": "morpeko_full_belly",
+"released": true,
+"searchPriority": 4,
+"speciesId": "morpeko_full_belly",
+"speciesName": "Morpeko (Full Belly)",
+"tags": [
+"include2500"
+],
+"thirdMoveCost": 50000,
+"types": [
+"electric",
+"dark"
+]
+},
+{
+"baseStats": {
+"atk": 192,
+"def": 121,
+"hp": 151
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"SEED_BOMB",
+"OUTRAGE",
+"PSYCHIC_FANGS",
+"AURA_WHEEL_DARK"
+],
+"defaultIVs": {
+"cp1500": [
+28.5,
+5,
+14,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9.5,
+7,
+15,
+12
+]
+},
+"dex": 877,
+"fastMoves": [
+"CHARGE_BEAM",
+"BITE",
+"THUNDER_SHOCK"
+],
+"formChange": {
+"alternativeFormId": "morpeko_full_belly",
+"defaultFormId": "morpeko_full_belly",
+"moveId": "ANY",
+"resetOnSwitch": true,
+"trigger": "charged_move",
+"type": "toggle"
+},
+"originalFormId": "morpeko_full_belly",
+"released": false,
+"speciesId": "morpeko_hangry",
+"speciesName": "Morpeko (Hangry)",
+"thirdMoveCost": 50000,
+"types": [
+"electric",
+"dark"
+]
+},
+{
+"baseStats": {
+"atk": 126,
+"def": 93,
+"hp": 137
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"DIG",
+"SLUDGE",
+"STOMP"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+17.5,
+2,
+15,
+8
+]
+},
+"dex": 258,
+"family": {
+"evolutions": [
+"marshtomp"
+],
+"id": "FAMILY_MUDKIP"
+},
+"fastMoves": [
+"TACKLE",
+"WATER_GUN"
+],
+"level25CP": 634,
+"released": true,
+"speciesId": "mudkip",
+"speciesName": "Mudkip",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 126,
+"def": 93,
+"hp": 137
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"DIG",
+"SLUDGE",
+"STOMP"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+17,
+4,
+13,
+15
+]
+},
+"dex": 258,
+"family": {
+"evolutions": [
+"marshtomp_shadow"
+],
+"id": "FAMILY_MUDKIP"
+},
+"fastMoves": [
+"TACKLE",
+"WATER_GUN"
+],
+"released": true,
+"speciesId": "mudkip_shadow",
+"speciesName": "Mudkip (Shadow)",
+"tags": [
+"shadow"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 180,
+"def": 173,
+"hp": 207
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"EARTHQUAKE",
+"SLUDGE_WAVE",
+"STONE_EDGE",
+"EARTH_POWER",
+"POISON_FANG"
+],
+"defaultIVs": {
+"cp1500": [
+22.5,
+4,
+14,
+13
+],
+"cp2500": [
+45.5,
+4,
+13,
+15
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+7.5,
+7,
+14,
+15
+]
+},
+"dex": 31,
+"family": {
+"id": "FAMILY_NIDORAN_FEMALE",
+"parent": "nidorina"
+},
+"fastMoves": [
+"BITE",
+"POISON_JAB",
+"POISON_STING",
+"MUD_SLAP"
+],
+"level25CP": 1519,
+"nicknames": [
+"queen"
+],
+"released": true,
+"searchPriority": 3,
+"speciesId": "nidoqueen",
+"speciesName": "Nidoqueen",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"poison",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 86,
+"def": 89,
+"hp": 146
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BODY_SLAM",
+"POISON_FANG",
+"SLUDGE_BOMB"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+24,
+5,
+14,
+14
+]
+},
+"dex": 29,
+"family": {
+"evolutions": [
+"nidorina"
+],
+"id": "FAMILY_NIDORAN_FEMALE"
+},
+"fastMoves": [
+"BITE",
+"POISON_STING"
+],
+"level25CP": 437,
+"released": true,
+"speciesId": "nidoran_female",
+"speciesName": "Nidoran Female",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"poison",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 117,
+"def": 120,
+"hp": 172
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"DIG",
+"POISON_FANG",
+"SLUDGE_BOMB",
+"THUNDERBOLT"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+14.5,
+4,
+15,
+15
+]
+},
+"dex": 30,
+"family": {
+"evolutions": [
+"nidoqueen"
+],
+"id": "FAMILY_NIDORAN_FEMALE",
+"parent": "nidoran_female"
+},
+"fastMoves": [
+"BITE",
+"POISON_STING"
+],
+"level25CP": 749,
+"released": true,
+"searchPriority": 1,
+"speciesId": "nidorina",
+"speciesName": "Nidorina",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"poison",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 207,
+"def": 138,
+"hp": 163
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"CLOSE_COMBAT",
+"CROSS_CHOP",
+"LOW_SWEEP",
+"NIGHT_SLASH",
+"ICE_PUNCH",
+"RAGE_FIST"
+],
+"defaultIVs": {
+"cp1500": [
+24,
+5,
+15,
+15
+],
+"cp2500": [
+48.5,
+12,
+15,
+14
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+8,
+9,
+15,
+13
+]
+},
+"dex": 57,
+"eliteMoves": [
+"KARATE_CHOP",
+"CROSS_CHOP",
+"RAGE_FIST"
+],
+"family": {
+"evolutions": [
+"annihilape"
+],
+"id": "FAMILY_MANKEY",
+"parent": "mankey"
+},
+"fastMoves": [
+"COUNTER",
+"KARATE_CHOP",
+"LOW_KICK"
+],
+"level25CP": 1385,
+"released": true,
+"searchPriority": 3,
+"speciesId": "primeape",
+"speciesName": "Primeape",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"fighting",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 152,
+"def": 143,
+"hp": 216
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"EARTHQUAKE",
+"SLUDGE_BOMB",
+"STONE_EDGE",
+"ACID_SPRAY",
+"MUD_BOMB",
+"AQUA_TAIL",
+"DRAIN_PUNCH"
+],
+"defaultIVs": {
+"cp1500": [
+28.5,
+4,
+15,
+10
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9.5,
+4,
+15,
+12
+]
+},
+"dex": 195,
+"eliteMoves": [
+"AQUA_TAIL"
+],
+"family": {
+"id": "FAMILY_WOOPER",
+"parent": "wooper"
+},
+"fastMoves": [
+"MUD_SHOT",
+"WATER_GUN"
+],
+"level25CP": 1191,
+"released": true,
+"searchPriority": 5,
+"speciesId": "quagsire",
+"speciesName": "Quagsire",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"water",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 152,
+"def": 143,
+"hp": 216
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"EARTHQUAKE",
+"SLUDGE_BOMB",
+"STONE_EDGE",
+"ACID_SPRAY",
+"MUD_BOMB",
+"AQUA_TAIL",
+"DRAIN_PUNCH"
+],
+"defaultIVs": {
+"cp1500": [
+28.5,
+4,
+15,
+10
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+9.5,
+4,
+15,
+12
+]
+},
+"dex": 195,
+"eliteMoves": [
+"AQUA_TAIL"
+],
+"family": {
+"id": "FAMILY_WOOPER",
+"parent": "wooper_shadow"
+},
+"fastMoves": [
+"MUD_SHOT",
+"WATER_GUN"
+],
+"released": true,
+"searchPriority": 6,
+"speciesId": "quagsire_shadow",
+"speciesName": "Quagsire (Shadow)",
+"tags": [
+"shadow"
+],
+"thirdMoveCost": 50000,
+"types": [
+"water",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 143,
+"def": 285,
+"hp": 190
+},
+"buddyDistance": 20,
+"chargedMoves": [
+"FLASH_CANNON",
+"FOCUS_BLAST",
+"HYPER_BEAM",
+"ZAP_CANNON"
+],
+"defaultIVs": {
+"cp1500": [
+22.5,
+8,
+15,
+14
+],
+"cp2500": [
+49,
+4,
+6,
+14
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+8,
+4,
+11,
+5
+]
+},
+"dex": 379,
+"eliteMoves": [
+"ZAP_CANNON"
+],
+"fastMoves": [
+"METAL_CLAW",
+"ROCK_SMASH",
+"LOCK_ON"
+],
+"level25CP": 1484,
+"released": true,
+"searchPriority": 5,
+"speciesId": "registeel",
+"speciesName": "Registeel",
+"tags": [
+"legendary",
+"shadoweligible"
+],
+"thirdMoveCost": 100000,
+"types": [
+"steel",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 88,
+"def": 67,
+"hp": 116
+},
+"buddyDistance": 1,
+"chargedMoves": [
+"SKY_ATTACK",
+"PAYBACK"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+29.5,
+4,
+14,
+15
+]
+},
+"dex": 821,
+"family": {
+"evolutions": [
+"corvisquire"
+],
+"id": "FAMILY_ROOKIDEE"
+},
+"fastMoves": [
+"PECK",
+"AIR_SLASH",
+"SAND_ATTACK"
+],
+"level25CP": 346,
+"released": true,
+"speciesId": "rookidee",
+"speciesName": "Rookidee",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"flying",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 141,
+"def": 136,
+"hp": 137
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"FOUL_PLAY",
+"POWER_GEM",
+"SHADOW_SNEAK",
+"DAZZLING_GLEAM",
+"DRAIN_PUNCH"
+],
+"defaultIVs": {
+"cp1500": [
+47,
+4,
+15,
+15
+],
+"cp1500l40": [
+40,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+13,
+4,
+11,
+13
+]
+},
+"dex": 302,
+"fastMoves": [
+"FEINT_ATTACK",
+"SHADOW_CLAW"
+],
+"level25CP": 858,
+"released": true,
+"searchPriority": 7,
+"speciesId": "sableye",
+"speciesName": "Sableye",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 75000,
+"types": [
+"dark",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 141,
+"def": 136,
+"hp": 137
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"FOUL_PLAY",
+"POWER_GEM",
+"SHADOW_SNEAK",
+"DAZZLING_GLEAM",
+"DRAIN_PUNCH"
+],
+"defaultIVs": {
+"cp1500": [
+47,
+4,
+15,
+15
+],
+"cp1500l40": [
+40,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+13,
+4,
+11,
+13
+]
+},
+"dex": 302,
+"fastMoves": [
+"FEINT_ATTACK",
+"SHADOW_CLAW"
+],
+"released": true,
+"searchPriority": 8,
+"speciesId": "sableye_shadow",
+"speciesName": "Sableye (Shadow)",
+"tags": [
+"shadow"
+],
+"thirdMoveCost": 75000,
+"types": [
+"dark",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 236,
+"def": 181,
+"hp": 172
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"IRON_HEAD",
+"NIGHT_SLASH",
+"X_SCISSOR",
+"TRAILBLAZE"
+],
+"defaultIVs": {
+"cp1500": [
+18.5,
+4,
+14,
+12
+],
+"cp2500": [
+31,
+4,
+15,
+14
+],
+"cp500": [
+6.5,
+4,
+8,
+10
+]
+},
+"dex": 212,
+"family": {
+"id": "FAMILY_SCYTHER",
+"parent": "scyther"
+},
+"fastMoves": [
+"BULLET_PUNCH",
+"FURY_CUTTER"
+],
+"level25CP": 1857,
+"released": true,
+"searchPriority": 6,
+"speciesId": "scizor",
+"speciesName": "Scizor",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 75000,
+"types": [
+"bug",
+"steel"
+]
+},
+{
+"baseStats": {
+"atk": 236,
+"def": 181,
+"hp": 172
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"IRON_HEAD",
+"NIGHT_SLASH",
+"X_SCISSOR",
+"TRAILBLAZE"
+],
+"defaultIVs": {
+"cp1500": [
+18.5,
+4,
+14,
+12
+],
+"cp2500": [
+31,
+4,
+15,
+14
+],
+"cp500": [
+6.5,
+4,
+8,
+10
+]
+},
+"dex": 212,
+"family": {
+"id": "FAMILY_SCYTHER",
+"parent": "scyther_shadow"
+},
+"fastMoves": [
+"BULLET_PUNCH",
+"FURY_CUTTER"
+],
+"released": true,
+"searchPriority": 8,
+"speciesId": "scizor_shadow",
+"speciesName": "Scizor (Shadow)",
+"tags": [
+"shadow"
+],
+"thirdMoveCost": 75000,
+"types": [
+"bug",
+"steel"
+]
+},
+{
+"baseStats": {
+"atk": 218,
+"def": 170,
+"hp": 172
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"AERIAL_ACE",
+"BUG_BUZZ",
+"NIGHT_SLASH",
+"X_SCISSOR",
+"TRAILBLAZE"
+],
+"defaultIVs": {
+"cp1500": [
+20.5,
+5,
+11,
+15
+],
+"cp2500": [
+38,
+4,
+14,
+15
+],
+"cp500": [
+7,
+4,
+15,
+13
+]
+},
+"dex": 123,
+"eliteMoves": [
+"STEEL_WING",
+"BUG_BUZZ"
+],
+"family": {
+"evolutions": [
+"scizor",
+"kleavor"
+],
+"id": "FAMILY_SCYTHER"
+},
+"fastMoves": [
+"AIR_SLASH",
+"FURY_CUTTER",
+"STEEL_WING"
+],
+"level25CP": 1663,
+"released": true,
+"speciesId": "scyther",
+"speciesName": "Scyther",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 75000,
+"types": [
+"bug",
+"flying"
+]
+},
+{
+"baseStats": {
+"atk": 218,
+"def": 170,
+"hp": 172
+},
+"buddyDistance": 5,
+"chargedMoves": [
+"AERIAL_ACE",
+"BUG_BUZZ",
+"NIGHT_SLASH",
+"X_SCISSOR",
+"TRAILBLAZE"
+],
+"defaultIVs": {
+"cp1500": [
+20.5,
+5,
+11,
+15
+],
+"cp2500": [
+38,
+4,
+14,
+15
+],
+"cp500": [
+7,
+4,
+15,
+13
+]
+},
+"dex": 123,
+"eliteMoves": [
+"STEEL_WING",
+"BUG_BUZZ"
+],
+"family": {
+"evolutions": [
+"scizor_shadow",
+"kleavor_shadow"
+],
+"id": "FAMILY_SCYTHER"
+},
+"fastMoves": [
+"AIR_SLASH",
+"FURY_CUTTER",
+"STEEL_WING"
+],
+"released": true,
+"speciesId": "scyther_shadow",
+"speciesName": "Scyther (Shadow)",
+"tags": [
+"shadow"
+],
+"thirdMoveCost": 75000,
+"types": [
+"bug",
+"flying"
+]
+},
+{
+"baseStats": {
+"atk": 207,
+"def": 178,
+"hp": 232
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"FLAMETHROWER",
+"DISARMING_VOICE",
+"CRUNCH",
+"SHADOW_BALL",
+"BLAST_BURN",
+"TORCH_SONG"
+],
+"defaultIVs": {
+"cp1500": [
+18.5,
+4,
+13,
+11
+],
+"cp2500": [
+30.5,
+6,
+15,
+13
+],
+"cp500": [
+6.5,
+4,
+10,
+4
+]
+},
+"dex": 911,
+"eliteMoves": [
+"BLAST_BURN"
+],
+"family": {
+"id": "FAMILY_FUECOCO",
+"parent": "crocalor"
+},
+"fastMoves": [
+"INCINERATE",
+"BITE",
+"HEX"
+],
+"nicknames": [
+"dirge"
+],
+"released": true,
+"searchPriority": 6,
+"speciesId": "skeledirge",
+"speciesName": "Skeledirge",
+"thirdMoveCost": 10000,
+"types": [
+"fire",
+"ghost"
+]
+},
+{
+"baseStats": {
+"atk": 208,
+"def": 175,
+"hp": 225
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"EARTHQUAKE",
+"SLUDGE_WAVE",
+"SURF",
+"HYDRO_CANNON",
+"MUDDY_WATER",
+"SLUDGE"
+],
+"defaultIVs": {
+"cp1500": [
+18.5,
+6,
+15,
+12
+],
+"cp2500": [
+32,
+4,
+15,
+14
+],
+"cp500": [
+6.5,
+4,
+9,
+14
+]
+},
+"dex": 260,
+"eliteMoves": [
+"HYDRO_CANNON"
+],
+"family": {
+"id": "FAMILY_MUDKIP",
+"parent": "marshtomp"
+},
+"fastMoves": [
+"MUD_SHOT",
+"WATER_GUN"
+],
+"level25CP": 1841,
+"released": true,
+"searchPriority": 7,
+"speciesId": "swampert",
+"speciesName": "Swampert",
+"tags": [
+"starter",
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 208,
+"def": 175,
+"hp": 225
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"EARTHQUAKE",
+"SLUDGE_WAVE",
+"SURF",
+"HYDRO_CANNON",
+"MUDDY_WATER",
+"SLUDGE"
+],
+"defaultIVs": {
+"cp1500": [
+18.5,
+6,
+15,
+12
+],
+"cp2500": [
+32,
+4,
+15,
+14
+],
+"cp500": [
+6.5,
+4,
+9,
+14
+]
+},
+"dex": 260,
+"eliteMoves": [
+"HYDRO_CANNON"
+],
+"family": {
+"id": "FAMILY_MUDKIP",
+"parent": "marshtomp_shadow"
+},
+"fastMoves": [
+"MUD_SHOT",
+"WATER_GUN"
+],
+"released": true,
+"speciesId": "swampert_shadow",
+"speciesName": "Swampert (Shadow)",
+"tags": [
+"starter",
+"shadow"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 176,
+"def": 155,
+"hp": 186
+},
+"buddyDistance": 1,
+"chargedMoves": [
+"BRAVE_BIRD",
+"FIRE_BLAST",
+"FLAME_CHARGE",
+"HURRICANE",
+"FLY"
+],
+"defaultIVs": {
+"cp1500": [
+25.5,
+4,
+12,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+8.5,
+4,
+15,
+15
+]
+},
+"dex": 663,
+"eliteMoves": [
+"INCINERATE"
+],
+"family": {
+"id": "FAMILY_FLETCHLING",
+"parent": "fletchinder"
+},
+"fastMoves": [
+"PECK",
+"FIRE_SPIN",
+"STEEL_WING",
+"INCINERATE"
+],
+"level25CP": 1333,
+"released": true,
+"searchPriority": 9,
+"speciesId": "talonflame",
+"speciesName": "Talonflame",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"fire",
+"flying"
+]
+},
+{
+"baseStats": {
+"atk": 85,
+"def": 110,
+"hp": 137
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"PLAY_ROUGH",
+"FLASH_CANNON"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+23,
+4,
+13,
+15
+]
+},
+"dex": 957,
+"family": {
+"evolutions": [
+"tinkatuff"
+],
+"id": "FAMILY_TINKATINK"
+},
+"fastMoves": [
+"FAIRY_WIND",
+"ROCK_SMASH"
+],
+"released": true,
+"speciesId": "tinkatink",
+"speciesName": "Tinkatink",
+"thirdMoveCost": 75000,
+"types": [
+"fairy",
+"steel"
+]
+},
+{
+"baseStats": {
+"atk": 155,
+"def": 196,
+"hp": 198
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"PLAY_ROUGH",
+"FLASH_CANNON",
+"HEAVY_SLAM",
+"BULLDOZE",
+"GIGATON_HAMMER"
+],
+"defaultIVs": {
+"cp1500": [
+25,
+4,
+15,
+14
+],
+"cp2500": [
+50,
+12,
+15,
+15
+],
+"cp2500l40": [
+40,
+15,
+15,
+15
+],
+"cp500": [
+8.5,
+4,
+11,
+14
+]
+},
+"dex": 959,
+"eliteMoves": [
+"GIGATON_HAMMER"
+],
+"family": {
+"id": "FAMILY_TINKATINK",
+"parent": "tinkatuff"
+},
+"fastMoves": [
+"FAIRY_WIND",
+"ROCK_SMASH"
+],
+"released": true,
+"searchPriority": 10,
+"speciesId": "tinkaton",
+"speciesName": "Tinkaton",
+"thirdMoveCost": 75000,
+"types": [
+"fairy",
+"steel"
+]
+},
+{
+"baseStats": {
+"atk": 109,
+"def": 145,
+"hp": 163
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"PLAY_ROUGH",
+"FLASH_CANNON"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+14.5,
+6,
+15,
+14
+]
+},
+"dex": 958,
+"family": {
+"evolutions": [
+"tinkaton"
+],
+"id": "FAMILY_TINKATINK",
+"parent": "tinkatink"
+},
+"fastMoves": [
+"FAIRY_WIND",
+"ROCK_SMASH"
+],
+"released": true,
+"speciesId": "tinkatuff",
+"speciesName": "Tinkatuff",
+"thirdMoveCost": 75000,
+"types": [
+"fairy",
+"steel"
+]
+},
+{
+"baseStats": {
+"atk": 117,
+"def": 109,
+"hp": 137
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"AQUA_JET",
+"CRUNCH",
+"WATER_PULSE"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+17,
+4,
+15,
+13
+]
+},
+"dex": 158,
+"family": {
+"evolutions": [
+"croconaw"
+],
+"id": "FAMILY_TOTODILE"
+},
+"fastMoves": [
+"SCRATCH",
+"WATER_GUN"
+],
+"level25CP": 637,
+"released": true,
+"speciesId": "totodile",
+"speciesName": "Totodile",
+"tags": [
+"starter",
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 117,
+"def": 109,
+"hp": 137
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"AQUA_JET",
+"CRUNCH",
+"WATER_PULSE"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+17,
+4,
+15,
+13
+]
+},
+"dex": 158,
+"family": {
+"evolutions": [
+"croconaw_shadow"
+],
+"id": "FAMILY_TOTODILE"
+},
+"fastMoves": [
+"SCRATCH",
+"WATER_GUN"
+],
+"released": true,
+"speciesId": "totodile_shadow",
+"speciesName": "Totodile (Shadow)",
+"tags": [
+"starter",
+"shadow"
+],
+"thirdMoveCost": 10000,
+"types": [
+"water",
+"none"
+]
+},
+{
+"baseStats": {
+"atk": 198,
+"def": 189,
+"hp": 190
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"FRENZY_PLANT",
+"PETAL_BLIZZARD",
+"SLUDGE_BOMB",
+"SOLAR_BEAM",
+"SLUDGE"
+],
+"defaultIVs": {
+"cp1500": [
+20.5,
+4,
+13,
+14
+],
+"cp2500": [
+38,
+4,
+14,
+15
+],
+"cp500": [
+7,
+5,
+14,
+11
+]
+},
+"dex": 3,
+"eliteMoves": [
+"FRENZY_PLANT"
+],
+"family": {
+"id": "FAMILY_BULBASAUR",
+"parent": "ivysaur"
+},
+"fastMoves": [
+"RAZOR_LEAF",
+"VINE_WHIP"
+],
+"level25CP": 1673,
+"released": true,
+"searchPriority": 4,
+"speciesId": "venusaur",
+"speciesName": "Venusaur",
+"tags": [
+"starter",
+"shadoweligible"
+],
+"thirdMoveCost": 10000,
+"types": [
+"grass",
+"poison"
+]
+},
+{
+"baseStats": {
+"atk": 198,
+"def": 189,
+"hp": 190
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"FRENZY_PLANT",
+"PETAL_BLIZZARD",
+"SLUDGE_BOMB",
+"SOLAR_BEAM",
+"SLUDGE"
+],
+"defaultIVs": {
+"cp1500": [
+20.5,
+4,
+13,
+14
+],
+"cp2500": [
+38,
+4,
+14,
+15
+],
+"cp500": [
+7,
+5,
+14,
+11
+]
+},
+"dex": 3,
+"eliteMoves": [
+"FRENZY_PLANT"
+],
+"family": {
+"id": "FAMILY_BULBASAUR",
+"parent": "ivysaur_shadow"
+},
+"fastMoves": [
+"RAZOR_LEAF",
+"VINE_WHIP"
+],
+"released": true,
+"speciesId": "venusaur_shadow",
+"speciesName": "Venusaur (Shadow)",
+"tags": [
+"starter",
+"shadow"
+],
+"thirdMoveCost": 10000,
+"types": [
+"grass",
+"poison"
+]
+},
+{
+"baseStats": {
+"atk": 75,
+"def": 66,
+"hp": 146
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BODY_SLAM",
+"DIG",
+"MUD_BOMB"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+33,
+4,
+14,
+13
+]
+},
+"dex": 194,
+"family": {
+"evolutions": [
+"quagsire"
+],
+"id": "FAMILY_WOOPER"
+},
+"fastMoves": [
+"MUD_SHOT",
+"WATER_GUN"
+],
+"level25CP": 328,
+"released": true,
+"speciesId": "wooper",
+"speciesName": "Wooper",
+"tags": [
+"shadoweligible"
+],
+"thirdMoveCost": 50000,
+"types": [
+"water",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 75,
+"def": 66,
+"hp": 146
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BODY_SLAM",
+"DIG",
+"SLUDGE_WAVE"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+33,
+4,
+14,
+13
+]
+},
+"dex": 194,
+"family": {
+"evolutions": [
+"clodsire"
+],
+"id": "FAMILY_WOOPER_PALDEAN"
+},
+"fastMoves": [
+"MUD_SHOT",
+"POISON_JAB"
+],
+"level25CP": 328,
+"released": true,
+"speciesId": "wooper_paldean",
+"speciesName": "Wooper (Paldean)",
+"tags": [
+"paldean"
+],
+"thirdMoveCost": 50000,
+"types": [
+"poison",
+"ground"
+]
+},
+{
+"baseStats": {
+"atk": 75,
+"def": 66,
+"hp": 146
+},
+"buddyDistance": 3,
+"chargedMoves": [
+"BODY_SLAM",
+"DIG",
+"MUD_BOMB"
+],
+"defaultIVs": {
+"cp1500": [
+50,
+15,
+15,
+15
+],
+"cp2500": [
+50,
+15,
+15,
+15
+],
+"cp500": [
+33,
+4,
+14,
+13
+]
+},
+"dex": 194,
+"family": {
+"evolutions": [
+"quagsire_shadow"
+],
+"id": "FAMILY_WOOPER"
+},
+"fastMoves": [
+"MUD_SHOT",
+"WATER_GUN"
+],
+"released": true,
+"speciesId": "wooper_shadow",
+"speciesName": "Wooper (Shadow)",
+"tags": [
+"shadow"
+],
+"thirdMoveCost": 50000,
+"types": [
+"water",
+"ground"
+]
+}
+]
+}
