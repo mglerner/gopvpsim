@@ -965,7 +965,7 @@ def _calc_turns_to_live(
             # Keep the historical return types: int for finite, math.inf
             # otherwise (turn counts are small, exact in float64).
             return math.inf if ttl == math.inf else int(ttl)
-        # stack overflow (never expected) → fall through to Python loop
+        # stack overflow (rare) → fall through to the exact Python loop
 
     # Pure-Python fallback (numba unavailable). Same algorithm as the JIT
     # in _dp_jit.py -- kept so the project still runs without numba.
@@ -1239,7 +1239,7 @@ class _DPState:
 
 
 def _optimize_move_timing(attacker: "BattlePokemon", defender: "BattlePokemon",
-                          mechanics: str = 'new') -> bool:
+                          mechanics: str = 'new', ttl: "float | None" = None) -> bool:
     """
     Port of ActionLogic.js lines 237-344 (optimizeMoveTiming).
 
@@ -1329,7 +1329,10 @@ def _optimize_move_timing(attacker: "BattlePokemon", defender: "BattlePokemon",
     turns_planned = atk_turns + (attacker.energy // slot0_energy)
     if attacker.cmp_atk < defender.cmp_atk:
         turns_planned += 1
-    ttl = _calc_turns_to_live(attacker, defender, mechanics=mechanics)
+    # ``ttl``: the raw (unadjusted) turnsToLive the caller already computed
+    # on this same state; None computes it here.
+    if ttl is None:
+        ttl = _calc_turns_to_live(attacker, defender, mechanics=mechanics)
     if turns_planned > ttl:
         return False
 
@@ -1877,6 +1880,7 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     # Port of ActionLogic.js lines 38-207
     # ------------------------------------------------------------------ #
     turns_to_live = _calc_turns_to_live(attacker, defender, mechanics=mechanics)
+    raw_turns_to_live = turns_to_live   # unadjusted, reused by OMT below
 
     # Adjustments (ActionLogic.js lines 142-161) -- always applied
     if attacker.hp <= opp_fast_damage * 2 and opp_fast_cd == 500:
@@ -1990,7 +1994,10 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     # ------------------------------------------------------------------ #
     # optimizeMoveTiming (ActionLogic.js lines 237-344)
     # ------------------------------------------------------------------ #
-    if _optimize_move_timing(attacker, defender, mechanics=mechanics):
+    # Nothing between the turnsToLive call above and here changes battle
+    # state, so OMT reuses the raw (pre-adjustment) value.
+    if _optimize_move_timing(attacker, defender, mechanics=mechanics,
+                             ttl=raw_turns_to_live):
         return None
 
     # ------------------------------------------------------------------ #
@@ -2181,14 +2188,12 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         # The root-stage damage row of the stage table is computed by the
         # same calc_damage inputs as _cached_charged_dmgs, so it doubles
         # as the cm_dmgs argument (root-stage ordering tiebreak).
-        cm_dmgs_stage_np = dp_cache['cm_dmgs_stage_np']
+        # The kernel takes that row itself, and the five per-move arrays
+        # arrive packed in one (5, n_cms) int64 array.
         (found, _first, _max_idx, _has_deb, _deb_cnt,
          _f_turn, _f_hp, _f_sh, iters) = _NEAR_KO_DP_JIT(
-            cm_dmgs_stage_np[root_atk_stage + 4],
-            dp_cache['cm_energy_np'], dp_cache['cm_self_db_np'],
-            dp_cache['cm_db_dlt_np'],
-            dp_cache['cm_buff_dlt_np'], dp_cache['cm_stack_ok_np'],
-            cm_dmgs_stage_np,
+            dp_cache['cm_meta_np'],
+            dp_cache['cm_dmgs_stage_np'],
             dp_cache['fast_dmg_stage_np'],
             int(root_atk_stage),
             n_cms,
@@ -3625,11 +3630,10 @@ class BattlePokemon:
             'farm_swap_idx':  farm_swap_idx,
         }
         if _NEAR_KO_DP_JIT is not None:
-            dp['cm_energy_np']      = _np.asarray(dp['cm_energy'], dtype=_np.int64)
-            dp['cm_self_db_np']     = _np.asarray(dp['cm_self_debuf'], dtype=_np.int8)
-            dp['cm_db_dlt_np']      = _np.asarray(dp['cm_debuf_delta'], dtype=_np.int8)
-            dp['cm_buff_dlt_np']    = _np.asarray(dp['cm_buff_delta'], dtype=_np.int8)
-            dp['cm_stack_ok_np']    = _np.asarray(dp['cm_stack_ok'], dtype=_np.int8)
+            dp['cm_meta_np']        = _np.asarray(
+                (dp['cm_energy'], dp['cm_self_debuf'], dp['cm_debuf_delta'],
+                 dp['cm_buff_delta'], dp['cm_stack_ok']),
+                dtype=_np.int64).reshape(5, len(cms))
             dp['cm_dmgs_stage_np']  = _np.asarray(cm_dmgs_by_stage, dtype=_np.float64)
             dp['fast_dmg_stage_np'] = _np.asarray(fast_dmg_by_stage, dtype=_np.int64)
         self._dp_cache = dp

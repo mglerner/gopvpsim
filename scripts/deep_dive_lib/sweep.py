@@ -466,6 +466,83 @@ def _sweep_worker_init(species, focal_types, fm_template, cms_template,
             _base_dp, bait_shields=False)
 
 
+# ---------------------------------------------------------------------------
+# One worker pool for the whole dive
+# ---------------------------------------------------------------------------
+#
+# A dive runs many pool phases (Phase-2 sweeps, per-mode re-sweeps, the
+# mirror-population sweeps, every slayer round). Under the spawn and
+# forkserver start methods each fresh Pool re-imports numpy, numba and the
+# dive modules and reloads the cached kernels in every worker, which costs a
+# fraction of a second per phase. ``pool_imap_unordered`` keeps one pool
+# alive instead and ships each phase's worker state with its tasks as a
+# pickled blob under a fresh key; a worker runs the phase's initializer the
+# first time it sees the key, so every task runs against exactly the state a
+# fresh pool's initializer would have installed. Under the fork start method
+# a fresh pool inherits the parent's state as of the phase, which a long-lived
+# pool would not, so that path keeps a fresh pool per phase.
+
+_shared_pool = None     # (processes, multiprocessing.pool.Pool) or None
+_state_seq = 0          # parent side: key of the latest phase's state
+_installed_key = None   # worker side: key of the state this worker holds
+
+
+def _run_with_state(task):
+    """Worker side of ``pool_imap_unordered``: install the phase's state on
+    first sight of its key, then run the phase's worker on one item."""
+    global _installed_key
+    key, initializer, blob, func, item = task
+    if key != _installed_key:
+        import pickle
+        initializer(*pickle.loads(blob))
+        _installed_key = key
+    return func(item)
+
+
+def _discard_shared_pool():
+    global _shared_pool
+    if _shared_pool is not None:
+        _shared_pool[1].terminate()
+        _shared_pool = None
+
+
+def pool_imap_unordered(processes, initializer, initargs, func, items):
+    """``Pool(processes, initializer, initargs).imap_unordered(func, items)``,
+    on the dive's long-lived pool when the start method allows it.
+
+    The pool is replaced when ``processes`` differs from its size, so a
+    caller's worker count (``--reserve-cpus``) is honored exactly. Results
+    come back unordered, as from a fresh pool's ``imap_unordered``.
+    """
+    import multiprocessing
+    global _shared_pool, _state_seq
+    if multiprocessing.get_start_method() == 'fork':
+        with multiprocessing.Pool(processes=processes,
+                                  initializer=initializer,
+                                  initargs=initargs) as pool:
+            yield from pool.imap_unordered(func, items)
+        return
+    import pickle
+    if _shared_pool is not None and _shared_pool[0] != processes:
+        _discard_shared_pool()
+    if _shared_pool is None:
+        _shared_pool = (processes, multiprocessing.Pool(processes=processes))
+        # Shut it down before interpreter teardown, not in Pool.__del__.
+        import atexit
+        atexit.unregister(_discard_shared_pool)
+        atexit.register(_discard_shared_pool)
+    _state_seq += 1
+    blob = pickle.dumps(initargs, protocol=pickle.HIGHEST_PROTOCOL)
+    tasks = [(_state_seq, initializer, blob, func, item) for item in items]
+    try:
+        yield from _shared_pool[1].imap_unordered(_run_with_state, tasks)
+    except BaseException:
+        # A worker error or an interrupt leaves tasks queued on the pool;
+        # drop it, as leaving a fresh pool's ``with`` block would.
+        _discard_shared_pool()
+        raise
+
+
 def _sweep_worker(pair_chunk):
     """
     Sim a chunk of (focal stat profile, opponent index) pairs across the
@@ -851,29 +928,27 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
     sim_start = _time.time()
     chunk_results = []
     if chunks:  # all-columns-hit sweeps skip the pool entirely
-        with multiprocessing.Pool(
-            processes=n_workers,
-            initializer=_sweep_worker_init,
-            initargs=(species, focal_types, fm_template, cms_template,
-                      opp_cache, shield_scenarios, focal_bait,
-                      log_path, verbose,
-                      focal_mon, LEAGUE_CAPS[league], shadow,
-                      focal_energy, mechanics, capture_metrics,
-                      policy_tier),
-        ) as pool:
-            last_print = sim_start
-            completed = 0
-            for result in pool.imap_unordered(_sweep_worker, chunks):
-                chunk_results.append(result)
-                completed += 1
-                now = _time.time()
-                if now - last_print >= 10 and completed < len(chunks):
-                    elapsed = now - sim_start
-                    frac = completed / len(chunks)
-                    eta = (elapsed / frac) * (1 - frac)
-                    logger.info(f"      progress: {completed}/{len(chunks)} chunks "
-                                f"({frac*100:.0f}%), eta {eta:.0f}s")
-                    last_print = now
+        last_print = sim_start
+        completed = 0
+        for result in pool_imap_unordered(
+            n_workers, _sweep_worker_init,
+            (species, focal_types, fm_template, cms_template,
+             opp_cache, shield_scenarios, focal_bait,
+             log_path, verbose,
+             focal_mon, LEAGUE_CAPS[league], shadow,
+             focal_energy, mechanics, capture_metrics,
+             policy_tier),
+            _sweep_worker, chunks):
+            chunk_results.append(result)
+            completed += 1
+            now = _time.time()
+            if now - last_print >= 10 and completed < len(chunks):
+                elapsed = now - sim_start
+                frac = completed / len(chunks)
+                eta = (elapsed / frac) * (1 - frac)
+                logger.info(f"      progress: {completed}/{len(chunks)} chunks "
+                            f"({frac*100:.0f}%), eta {eta:.0f}s")
+                last_print = now
 
     # Merge pair results, then fan each representative's scores out to
     # every profile in its signature group. Energy is always present (the

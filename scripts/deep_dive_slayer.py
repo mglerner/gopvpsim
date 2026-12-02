@@ -26,7 +26,8 @@ from deep_dive_logging import get_logger, worker_log_setup
 # The (focal, opponent) pair construction is shared with the sweep worker
 # (D10) -- see build_battle_pair. The two workers stay separate: they
 # iterate different grids.
-from deep_dive_lib.sweep import BattleSide, build_battle_pair
+from deep_dive_lib.sweep import (BattleSide, build_battle_pair,
+                                 pool_imap_unordered)
 
 logger = get_logger()
 
@@ -415,29 +416,27 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
                          shield_scenarios, log_path, verbose, focal_mon,
                          mechanics)
             sim_start = _time.time()
-            with multiprocessing.Pool(
-                processes=min(n_workers, len(chunks)),
-                initializer=slayer_worker_init,
-                initargs=init_args,
-            ) as pool:
-                worker_args = [(chunk, opps_needing_sim) for chunk in chunks]
-                # Use imap_unordered so we can report progress as workers finish
-                chunk_results = []
-                completed = 0
-                last_print = sim_start
-                for result in pool.imap_unordered(slayer_iter_worker, worker_args):
-                    chunk_results.append(result)
-                    completed += 1
-                    now = _time.time()
-                    # Print every 10s or every chunk, whichever is less frequent
-                    if now - last_print >= 10 or completed == len(chunks):
-                        elapsed = now - sim_start
-                        frac = completed / len(chunks)
-                        eta = (elapsed / frac) * (1 - frac) if frac > 0 else 0
-                        logger.info(f"      sim progress: {completed}/{len(chunks)} chunks "
-                                    f"({frac*100:.0f}%), elapsed {elapsed:.0f}s, "
-                                    f"eta {eta:.0f}s")
-                        last_print = now
+            worker_args = [(chunk, opps_needing_sim) for chunk in chunks]
+            # Use imap_unordered so we can report progress as workers finish
+            # (on the dive's long-lived pool: sweep.pool_imap_unordered).
+            chunk_results = []
+            completed = 0
+            last_print = sim_start
+            for result in pool_imap_unordered(
+                    min(n_workers, len(chunks)), slayer_worker_init,
+                    init_args, slayer_iter_worker, worker_args):
+                chunk_results.append(result)
+                completed += 1
+                now = _time.time()
+                # Print every 10s or every chunk, whichever is less frequent
+                if now - last_print >= 10 or completed == len(chunks):
+                    elapsed = now - sim_start
+                    frac = completed / len(chunks)
+                    eta = (elapsed / frac) * (1 - frac) if frac > 0 else 0
+                    logger.info(f"      sim progress: {completed}/{len(chunks)} chunks "
+                                f"({frac*100:.0f}%), elapsed {elapsed:.0f}s, "
+                                f"eta {eta:.0f}s")
+                    last_print = now
 
             sim_elapsed = _time.time() - sim_start
             logger.info(f"      sim done in {sim_elapsed:.1f}s "

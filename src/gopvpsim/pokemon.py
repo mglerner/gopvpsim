@@ -11,6 +11,7 @@ Note: the gamemaster uses 'hp' (not 'sta') for the base stamina stat.
 
 Validate all stat calculations against PvPoke before using battle logic.
 """
+import bisect
 import math
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -187,14 +188,20 @@ def best_level(base_atk, base_def, base_sta, atk_iv, def_iv, sta_iv,
     or None if no level in that range fits. min_level supports mons that are
     already powered up: levels can't go down, so a mon above the cap at its
     current level has no legal build for the league."""
+    # cp() is non-decreasing in level (CPM rises strictly with level and the
+    # floor and the 10-CP minimum keep order), so the levels under the cap are
+    # a prefix of the range: bisect for its last element.
+    lo = bisect.bisect_left(_LEVELS, min_level)
+    hi = bisect.bisect_right(_LEVELS, max_level)
     best = None
-    for level in _LEVELS:
-        if level > max_level:
-            break
-        if level < min_level:
-            continue
+    while lo < hi:
+        mid = (lo + hi) // 2
+        level = _LEVELS[mid]
         if cp(base_atk, base_def, base_sta, atk_iv, def_iv, sta_iv, level) <= max_cp:
             best = level
+            lo = mid + 1
+        else:
+            hi = mid
     return best
 
 
