@@ -2902,6 +2902,19 @@ class BattlePokemon:
     # the dominant cost of the 2026-04-15 stage-aware DP fix.
     _dp_cache: "dict | None" = field(init=False, repr=False)
 
+    # Per-stat-stage memo for the two caches above, vs the opponent they
+    # currently hold: (atk_stage, def_stage) -> the cache contents built at
+    # that stage pair, plus the _dp_init_cache object they were built under.
+    # A stat-stage change (Bulldoze, Rock Tomb, a would_shield projection)
+    # then swaps the stored entry back in instead of rebuilding it. Each
+    # store is used only while its cache still holds the same opponent
+    # reference, and is dropped on the first rebuild after the cache was
+    # set to None (form change, init-cache rebuild, reset_for_battle) or
+    # pointed at another opponent, so it is invalidated wherever the
+    # single-entry caches are.
+    _dmg_stage_store: dict = field(init=False, repr=False)
+    _dp_stage_store:  dict = field(init=False, repr=False)
+
     # pvpoke_dp INIT cache (vs current opponent, frozen at stage (0,0)).
     # PvPoke runs resetMoves() once at battle start (Battle.js:112) with both
     # mons at stat stage 0; that call FREEZES the activeChargedMoves ordering,
@@ -2969,6 +2982,8 @@ class BattlePokemon:
         self._refresh_mega_mults()
         self._dp_cache = None
         self._dp_init_cache = None
+        self._dmg_stage_store = {}
+        self._dp_stage_store = {}
         # Form change state
         self._form_change = None
         self._form_idx = 0
@@ -3185,10 +3200,20 @@ class BattlePokemon:
     def _ensure_dmg_cache(self, defender: "BattlePokemon") -> None:
         """Populate _cached_fast_dmg and _cached_charged_dmgs vs `defender`
         at the current stat stages, if not already valid."""
-        if (self._dmg_cache_opp is defender
-                and self._dmg_cache_atk_stage == self.atk_stage
-                and self._dmg_cache_def_stage == defender.def_stage):
-            return
+        if self._dmg_cache_opp is defender:
+            if (self._dmg_cache_atk_stage == self.atk_stage
+                    and self._dmg_cache_def_stage == defender.def_stage):
+                return
+            ent = self._dmg_stage_store.get((self.atk_stage,
+                                             defender.def_stage))
+            if ent is not None and ent[0] is self._dp_init_cache:
+                (_, self._cached_fast_dmg, self._cached_charged_dmgs,
+                 self._cached_charged_dmgs_np, self._cm_energy_np) = ent
+                self._dmg_cache_atk_stage = self.atk_stage
+                self._dmg_cache_def_stage = defender.def_stage
+                return
+        else:
+            self._dmg_stage_store = {}
         _stage_mult = _stat_stage_mult(self.atk_stage)
         atk_eff = self.atk * _stage_mult
         cm_atk_eff = self._charged_atk_base() * _stage_mult
@@ -3241,6 +3266,10 @@ class BattlePokemon:
         self._dmg_cache_opp       = defender
         self._dmg_cache_atk_stage = self.atk_stage
         self._dmg_cache_def_stage = defender.def_stage
+        self._dmg_stage_store[(self.atk_stage, defender.def_stage)] = (
+            self._dp_init_cache, self._cached_fast_dmg,
+            self._cached_charged_dmgs, self._cached_charged_dmgs_np,
+            self._cm_energy_np)
 
     def _ensure_dp_init_cache(self, defender: "BattlePokemon") -> dict:
         """Return the FROZEN move-selection quantities vs `defender`.
@@ -3443,11 +3472,17 @@ class BattlePokemon:
         on form change.
         """
         dp = self._dp_cache
-        if (dp is not None
-                and dp['opp'] is defender
-                and dp['atk_stage'] == self.atk_stage
-                and dp['def_stage'] == defender.def_stage):
-            return dp
+        if dp is not None and dp['opp'] is defender:
+            if (dp['atk_stage'] == self.atk_stage
+                    and dp['def_stage'] == defender.def_stage):
+                return dp
+            ent = self._dp_stage_store.get((self.atk_stage,
+                                            defender.def_stage))
+            if ent is not None and ent[0] is self._dp_init_cache:
+                self._dp_cache = ent[1]
+                return ent[1]
+        else:
+            self._dp_stage_store = {}
         init = self._ensure_dp_init_cache(defender)
         self._ensure_dmg_cache(defender)
         cm_dmgs_root = self._cached_charged_dmgs
@@ -3574,6 +3609,8 @@ class BattlePokemon:
             dp['cm_dmgs_stage_np']  = _np.asarray(cm_dmgs_by_stage, dtype=_np.float64)
             dp['fast_dmg_stage_np'] = _np.asarray(fast_dmg_by_stage, dtype=_np.int64)
         self._dp_cache = dp
+        self._dp_stage_store[(self.atk_stage, defender.def_stage)] = (
+            init, dp)
         return dp
 
     def fast_move_damage(self, defender: "BattlePokemon") -> int:
