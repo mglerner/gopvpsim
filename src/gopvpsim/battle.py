@@ -1808,6 +1808,22 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     # buff-adjusted", but still type-effectiveness-aware.
     dp_cache  = attacker._ensure_dp_cache(defender)
 
+    # Early wait: every return path below yields None when no charged move
+    # is affordable, so skip straight to it -- but only where the skipped
+    # calls (turnsToLive, OMT, would_shield, the near-KO DP) leave no state
+    # a later decision reads: neither side has a form change or a
+    # self-debuffing move (both init caches say so), and no debug/trace log
+    # is being collected.
+    _a_init = attacker._dp_init_cache
+    _d_init = defender._dp_init_cache
+    if (_a_init is not None and _a_init['opp'] is defender
+            and attacker.energy < _a_init['min_cm_energy']
+            and _a_init['quiet_wait_ok']
+            and _d_init is not None and _d_init['opp'] is attacker
+            and _d_init['quiet_wait_ok']
+            and not (_policy_debug or _dp_trace or _shield_trace)):
+        return None
+
     fast_turns       = dp_cache['fast_turns']
     fast_energy      = dp_cache['fast_energy']
     fast_damage      = dp_cache['fast_root']
@@ -3436,6 +3452,14 @@ class BattlePokemon:
             'best_idx':       best_idx,
             'min_cycle_thr':  min_cycle_thr,
             'farm_swap_idx':  farm_swap_idx,
+            # pvpoke_dp's early wait (see there): the cheapest move's energy,
+            # and whether this side's DP calls are free of memo side effects
+            # that matter -- no form change (which rebuilds this cache
+            # lazily) and no self-debuffing move (whose bandaid[866] reads
+            # the `_cached_damage` memo that OMT / would_shield refresh).
+            'min_cm_energy':  min(cm_energy_l) if cms else 0,
+            'quiet_wait_ok':  (self._form_change is None
+                               and not any(cm_self_debuf)),
         }
         self._dp_init_cache = init
         # The TTL kernel's defender-side arrays are laid out in this frozen
