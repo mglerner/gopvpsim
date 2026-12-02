@@ -201,13 +201,17 @@ def slayer_iter_worker(args):
                            shadow, fm_template, cms_template,
                            focal_mon, (opp_a, opp_d, opp_s), opp_lv),
                 league_cp)
+            # The first scenario records the shield-independent opening;
+            # the others start from it (simulate's `opening`).
+            opening = {}
             for s_focal, s_opp in shield_scenarios:
                 bp0.reset_for_battle(s_focal, opponent=bp1)
                 bp1.reset_for_battle(s_opp, opponent=bp0)
                 res = simulate(bp0, bp1,
                                charged_policy_0=pvpoke_dp,
                                charged_policy_1=pvpoke_dp,
-                               mechanics=mechanics)
+                               mechanics=mechanics,
+                               opening=opening)
                 scores.append(round(res.pvpoke_score(0)))
             results[(profile_key, opp_iv_idx)] = tuple(scores)
     return results

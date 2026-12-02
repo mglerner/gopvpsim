@@ -5226,6 +5226,35 @@ def main():
         # mode) that weren't run originally. The cached Phase 2 result
         # corresponds to ``opp_iv_mode`` at bait-on (the Phase 2 default).
         cached_mode = opp_iv_mode  # bait-on, no :nobait suffix
+        # Every (moveset, mode) re-sweep is known now and independent of
+        # the others, so they run as one batch on the worker pool
+        # (iv_sweep_batch: no idle pool between sweeps), then are filed in
+        # the order the one-at-a-time loop used.
+        _resweeps = []
+        for fast_id, charged_ids, results, cs, cm, ce in all_moveset_results:
+            _done = {cached_mode}
+            for mode in opp_iv_modes_to_run:
+                if mode in _done:
+                    continue
+                _done.add(mode)
+                logger.info(f"  Running {moveset_label(fast_id, charged_ids)} "
+                            f"({mode_pretty_label(mode)})...")
+                _resweeps.append(dict(
+                    species=args.species, fast_id=fast_id,
+                    charged_ids=charged_ids, league=args.league,
+                    shadow=args.shadow, opponents=opponents,
+                    opp_movesets=opp_movesets_full,
+                    shield_scenarios=shield_scenarios,
+                    opp_iv_mode=mode,
+                    capture_energy=args.compare_energy,
+                    **sweep_kwargs,
+                ))
+        t0 = time.time()
+        _resweep_out = iter(sweep.iv_sweep_batch(
+            _resweeps, take=lambda r: (r[1], r[2], r[4])))
+        if _resweeps:
+            logger.info(f"    {len(_resweeps)} batched sweeps in "
+                        f"{time.time() - t0:.1f}s")
         new_results = []
         for fast_id, charged_ids, results, cs, cm, ce in all_moveset_results:
             scores_by_mode = {cached_mode: cs}
@@ -5233,19 +5262,9 @@ def main():
             for mode in opp_iv_modes_to_run:
                 if mode in scores_by_mode:
                     continue
-                mode_label = mode_pretty_label(mode)
-                logger.info(f"  Running {moveset_label(fast_id, charged_ids)} "
-                            f"({mode_label})...")
-                t0 = time.time()
-                _, n2, cs2, _, ce2 = iv_sweep(
-                    args.species, fast_id, charged_ids, args.league, args.shadow,
-                    opponents, opp_movesets_full, shield_scenarios,
-                    opp_iv_mode=mode,
-                    capture_energy=args.compare_energy,
-                    **sweep_kwargs,
-                )
-                elapsed = time.time() - t0
-                logger.info(f"    {n2:,} sims in {elapsed:.1f}s")
+                n2, cs2, ce2 = next(_resweep_out)
+                logger.info(f"    {moveset_label(fast_id, charged_ids)} "
+                            f"({mode_pretty_label(mode)}): {n2:,} sims")
                 scores_by_mode[mode] = cs2
                 if energy_by_mode is not None:
                     energy_by_mode[mode] = ce2
@@ -5567,7 +5586,7 @@ def main():
                 state,
                 [(e[0], e[1]) for e in all_moveset_results],
                 {bm: compose_mode('pvpoke', bm) for bm in _bait_modes},
-                iv_sweep, sweep_kwargs)
+                sweep.iv_sweep_batch, sweep_kwargs)
         if not args.no_replay_dump:
             _replay_path = dump_replay_state(state)
             if _replay_path:

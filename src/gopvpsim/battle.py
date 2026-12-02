@@ -3814,6 +3814,59 @@ def _legacy_mechanics_allowed() -> bool:
     return os.environ.get(_ALLOW_LEGACY_ENV) == '1'
 
 
+def _is_plain_dp(policy) -> bool:
+    """pvpoke_dp itself, or a functools.partial of it fixing bait_shields."""
+    if policy is pvpoke_dp:
+        return True
+    return (getattr(policy, 'func', None) is pvpoke_dp
+            and not policy.args
+            and set(policy.keywords) <= {'bait_shields'})
+
+
+def _opening_shareable(p0, p1, policies, log, mechanics) -> bool:
+    """Whether simulate() may share the opening across shield scenarios:
+    the opening is shield-independent exactly when every decision before a charged move is affordable is
+    pvpoke_dp's early wait (same conditions as there) and nothing logs."""
+    if log or mechanics != 'new':
+        return False
+    if not (_is_plain_dp(policies[0][0]) and _is_plain_dp(policies[1][0])):
+        return False
+    i0, i1 = p0._dp_init_cache, p1._dp_init_cache
+    return (i0 is not None and i1 is not None
+            and i0['opp'] is p1 and i1['opp'] is p0
+            and i0['quiet_wait_ok'] and i1['quiet_wait_ok'])
+
+
+def _record_opening(rec, p0, p1, start, turn, done) -> None:
+    rec['pair'] = (p0, p1)
+    rec['start'] = start
+    rec['turn'] = turn
+    rec['done'] = done
+    rec['state'] = tuple(
+        (p.hp, p.energy, p.cooldown, tuple(p._queued_fasts),
+         p._fm_since_charge) for p in (p0, p1))
+
+
+def _opening_result(p0, p1, turn) -> "BattleResult":
+    """The result of a battle that ended inside a shared opening, with this
+    scenario's (untouched) shields."""
+    if p0.hp > 0 and p1.hp <= 0:
+        winner = 0
+    elif p1.hp > 0 and p0.hp <= 0:
+        winner = 1
+    else:
+        winner = None
+    return BattleResult(
+        winner            = winner,
+        turns             = turn,
+        hp_remaining      = [p0.hp, p1.hp],
+        max_hp            = [p0.max_hp, p1.max_hp],
+        energy_remaining  = [p0.energy, p1.energy],
+        shields_remaining = [p0.shields, p1.shields],
+        timeline          = [],
+    )
+
+
 def simulate(
     p0: BattlePokemon,
     p1: BattlePokemon,
@@ -3827,6 +3880,7 @@ def simulate(
     trace_shields: bool = False,
     trace_dp: bool = False,
     mechanics: str = 'new',
+    opening: "dict | None" = None,
 ) -> BattleResult:
     """
     Run a 1v1 battle between p0 and p1 and return the result.
@@ -3857,6 +3911,17 @@ def simulate(
     trace_shields=True logs every shield policy call with inputs and results.
     trace_dp=True logs DP queue plan and bandaid decisions.
     Both imply log=True and debug=True.
+
+    opening: share the shield-independent opening across the shield
+    scenarios of ONE (p0, p1) pair. Pass the same dict, empty at first, to
+    every scenario's call (each after reset_for_battle): the first call
+    records the state at the top of the first turn where either side can
+    afford its cheapest charged move (or the finished battle, if a KO comes
+    first), and later calls start from that state instead of turn 0. Until
+    then every decision is pvpoke_dp's early wait, which reads no shields,
+    so the skipped turns are the same operations on the same state and the
+    result is identical. Honoured only under that gate (see
+    _opening_shareable); otherwise ignored, and the battle runs from turn 0.
     """
     global _policy_debug, _policy_log, _shield_trace, _dp_trace
 
@@ -3962,6 +4027,28 @@ def simulate(
     use_priority = (p0.cmp_atk != p1.cmp_atk) or (
         _base_species_id(p0) == 'cramorant'
         and _base_species_id(p1) == 'cramorant')
+
+    # Shared opening (see the docstring): resume from a recorded snapshot,
+    # or arm the recorder for this call.
+    _rec = None
+    if opening is not None and _opening_shareable(p0, p1, policies, log,
+                                                  mechanics):
+        if opening:
+            if (opening['pair'][0] is p0 and opening['pair'][1] is p1
+                    and opening['start'] == (p0.hp, p0.energy,
+                                             p1.hp, p1.energy)):
+                turn = opening['turn']
+                for p, st in zip(pokemon, opening['state']):
+                    (p.hp, p.energy, p.cooldown, _qf,
+                     p._fm_since_charge) = st
+                    p._queued_fasts = list(_qf)
+                if opening['done']:
+                    return _opening_result(p0, p1, turn)
+        else:
+            _rec = opening
+            _rec_start = (p0.hp, p0.energy, p1.hp, p1.energy)
+            _rec_m0 = p0._dp_init_cache['min_cm_energy']
+            _rec_m1 = p1._dp_init_cache['min_cm_energy']
 
     def log_event(msg: str):
         # Call sites must gate on `if log:` themselves -- the f-string
@@ -4169,6 +4256,10 @@ def simulate(
                 log_event(f"{defender.species} changed form (hp)")
 
     while turn < MAX_TURNS:
+        if _rec is not None and (p0.energy >= _rec_m0
+                                 or p1.energy >= _rec_m1):
+            _record_opening(_rec, p0, p1, _rec_start, turn, False)
+            _rec = None
         turn += 1
 
         # --- 1. Decrement cooldowns ---
@@ -4450,6 +4541,10 @@ def simulate(
         # the fast that would KO its user, makes the situation unreachable.
         if p0.hp <= 0 or p1.hp <= 0:
             break
+
+    if _rec is not None:
+        # Ended inside the opening: every scenario of this pair ends here.
+        _record_opening(_rec, p0, p1, _rec_start, turn, True)
 
     # Determine winner
     if p0.hp > 0 and p1.hp <= 0:
