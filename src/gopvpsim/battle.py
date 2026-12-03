@@ -3939,6 +3939,48 @@ def _record_opening(rec, p0, p1, start, turn, done) -> None:
          p._fm_since_charge) for p in (p0, p1))
 
 
+def _quiet_side(p, opp, turn, below):
+    """One side's part of a quiet stretch starting after `turn`: the turn
+    its stretch must stop (its energy reaches `below` or `opp` faints), the
+    fast move's turns k, its damage and its energy gain; or None unless the
+    side is idle (cooldown 0, nothing queued), which is how every stretch
+    starts after the opening or a charged move (the per-turn body handles
+    any other state).
+
+    From idle, the side queues its fast move every k turns from turn + 1,
+    and the j-th one lands at turn + j*k (a 1-turn fast lands as it is
+    queued). Energy and damage per landing are constant (no stage or form
+    change).
+    """
+    if p.cooldown or p._queued_fasts:
+        return None
+    fm = p.fast_move
+    k = fm['_turns']
+    d = p.fast_move_damage(opp)
+    g = fm['energyGain']
+    m = -(-opp.hp // d) if d > 0 else MAX_TURNS
+    if g > 0:
+        m_e = -(-(below - p.energy) // g)
+        if m_e < m:
+            m = m_e
+    return turn + k * m, k, d, g
+
+
+def _quiet_apply(p, opp, turn, end, side) -> None:
+    """Advance an idle `p` from `turn` to the end of turn `end` of a quiet
+    stretch: the state the per-turn quiet body leaves there."""
+    _stop, k, d, g = side
+    last_queued = turn + 1 + k * ((end - turn - 1) // k)
+    p.cooldown = k - (end - last_queued)
+    if last_queued + k - 1 > end:
+        p._queued_fasts.append((last_queued, p.fast_move))
+    n = (end - turn) // k
+    if n:
+        p.energy = min(ENERGY_CAP, p.energy + n * g)
+        opp.hp = max(0, opp.hp - n * d)
+        p._fm_since_charge += n
+
+
 def _opening_result(p0, p1, turn) -> "BattleResult":
     """The result of a battle that ended inside a shared opening, with this
     scenario's (untouched) shields."""
@@ -4372,6 +4414,23 @@ def simulate(
             _record_opening(_rec, p0, p1, _rec_start, turn, False)
             _rec = None
         if p0.energy < _wait_below[0] and p1.energy < _wait_below[1]:
+            # Whole quiet stretch in one step: each side's landings are
+            # periodic and their energy and damage constant, so jump to the
+            # first turn either side reaches its cheapest charged move or
+            # either faints (or MAX_TURNS) and apply each side's landings up
+            # to it. Energy is capped and hp floored once instead of per
+            # landing, which is the same since both only move one way.
+            s0 = _quiet_side(p0, p1, turn, _wait_below[0])
+            if s0 is not None:
+                s1 = _quiet_side(p1, p0, turn, _wait_below[1])
+                if s1 is not None:
+                    end = min(s0[0], s1[0], MAX_TURNS)
+                    _quiet_apply(p0, p1, turn, end, s0)
+                    _quiet_apply(p1, p0, turn, end, s1)
+                    turn = end
+                    if p0.hp <= 0 or p1.hp <= 0:
+                        break
+                    continue
             # Quiet turn: both sides are below their cheapest charged move
             # under the hoisted early wait, so every decision is a fast move
             # and no charged move, form change or log line can happen. This
