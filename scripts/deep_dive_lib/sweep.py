@@ -484,18 +484,23 @@ def _sweep_worker_init(species, focal_types, fm_template, cms_template,
 
 _shared_pool = None     # (processes, multiprocessing.pool.Pool) or None
 _state_seq = 0          # parent side: key of the latest phase's state
-_installed_key = None   # worker side: key of the state this worker holds
+_installed_keys = {}    # worker side: initializer -> key of the state it holds
+_background = None      # parent side: the active _BackgroundSweeps, if any
 
 
 def _run_with_state(task):
     """Worker side of ``pool_imap_unordered``: install the phase's state on
-    first sight of its key, then run the phase's worker on one item."""
-    global _installed_key
+    first sight of its key, then run the phase's worker on one item.
+
+    Each initializer owns its own module state (the sweep's
+    ``_worker_state``, the slayer's ``_slayer_state``), so the installed key
+    is kept per initializer: tasks of a slayer round and of a sweep can
+    alternate on one worker without reinstalling either state."""
     key, initializer, blob, func, item = task
-    if key != _installed_key:
+    if _installed_keys.get(initializer) != key:
         import pickle
         initializer(*pickle.loads(blob))
-        _installed_key = key
+        _installed_keys[initializer] = key
     return func(item)
 
 
@@ -516,6 +521,12 @@ def pool_imap_unordered(processes, initializer, initargs, func, items):
     """
     import multiprocessing
     global _shared_pool, _state_seq
+    if _background is not None:
+        # Sweeps are running beside this phase on the pool: run its items
+        # ahead of theirs on the same stream (see background_sweeps).
+        yield from _background.run_priority(initializer, initargs, func,
+                                            items)
+        return
     if multiprocessing.get_start_method() == 'fork':
         with multiprocessing.Pool(processes=processes,
                                   initializer=initializer,
@@ -735,7 +746,7 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
              threshold_registry=None, reserve_cpus=0, signature_dedup=True,
              use_sweep_cache=False, mechanics='new',
              focal_max_level=None, opp_max_level=None, capture_energy=False,
-             capture_metrics=False, opp_ivs=None):
+             capture_metrics=False, opp_ivs=None, column_memo=None):
     """
     Sim all 4096 IV spreads for one moveset against all opponents.
     Parallelized across focal stat profiles (deduped by atk/def/hp) using
@@ -797,6 +808,11 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
     level exactly like every other column, so nothing about how existing
     columns are keyed or computed changes. ``None`` = today's behavior.
 
+    ``column_memo`` (opt-in, used only while ``use_sweep_cache`` is off) is
+    a dict shared between the sweeps of one run: a column an earlier sweep
+    simmed under the same disk-cache key is served from it instead of
+    simmed again (see ``_memo_key``). ``None`` = always sim.
+
     Returns (results, n_sims, canonical_scores, canonical_meta, canonical_energy)
     where results is one dict per IV, sorted by avg_score desc, and
     canonical_energy is None unless ``capture_energy``.
@@ -809,7 +825,8 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
         signature_dedup=signature_dedup, use_sweep_cache=use_sweep_cache,
         mechanics=mechanics, focal_max_level=focal_max_level,
         opp_max_level=opp_max_level, capture_energy=capture_energy,
-        capture_metrics=capture_metrics, opp_ivs=opp_ivs)
+        capture_metrics=capture_metrics, opp_ivs=opp_ivs,
+        column_memo=column_memo)
 
     import time as _time
     sim_start = _time.time()
@@ -892,6 +909,157 @@ def iv_sweep_batch(calls, take=None):
     return out
 
 
+class _BackgroundSweeps:
+    """Independent sweeps fed to the long-lived pool behind a priority
+    phase (see ``background_sweeps``). One ``imap_unordered`` over a queue
+    carries both; at most ``cap`` tasks are in flight, and each free slot
+    takes the priority phase's next task first, so the pool's FIFO task
+    queue never holds a long run of sweep chunks ahead of it."""
+
+    def __init__(self, calls, takes, processes, cap):
+        import collections
+        import queue
+        self._calls = calls
+        self._takes = takes
+        self.out = [None] * len(calls)
+        self._next_call = 0
+        self._preps = {}
+        self._n_back = {}
+        self._high = collections.deque()
+        self._low = collections.deque()
+        self._in_flight = 0
+        self._cap = cap
+        self._q = queue.SimpleQueue()
+        self._it = _ensure_shared_pool(processes).imap_unordered(
+            _run_tagged, iter(self._q.get, None))
+
+    def _fill(self):
+        global _state_seq
+        import pickle
+        while self._in_flight < self._cap:
+            if self._high:
+                self._q.put(self._high.popleft())
+            elif self._low:
+                self._q.put(self._low.popleft())
+            elif self._next_call < len(self._calls):
+                # Prepare the next sweep only when its chunks are needed.
+                i = self._next_call
+                self._next_call += 1
+                p = _sweep_prepare(**self._calls[i])
+                if not p.chunks:
+                    self.out[i] = self._takes[i](_sweep_finish(p))
+                    continue
+                self._preps[i] = p
+                self._n_back[i] = 0
+                _state_seq += 1
+                blob = pickle.dumps(p.initargs,
+                                    protocol=pickle.HIGHEST_PROTOCOL)
+                for chunk in p.chunks:
+                    self._low.append((('sweep', i), (
+                        _state_seq, _sweep_worker_init, blob, _sweep_worker,
+                        chunk)))
+                continue
+            else:
+                return
+            self._in_flight += 1
+
+    def _receive(self):
+        """The next result off the pool: a sweep's is merged here and None
+        returned; a priority task's result is returned."""
+        tag, result = next(self._it)
+        self._in_flight -= 1
+        if tag[0] != 'sweep':
+            return (result,)
+        i = tag[1]
+        p = self._preps[i]
+        _sweep_merge(p, result)
+        self._n_back[i] += 1
+        if self._n_back[i] == len(p.chunks):
+            self.out[i] = self._takes[i](_sweep_finish(p))
+            del self._preps[i]
+        return None
+
+    def run_priority(self, initializer, initargs, func, items):
+        """``pool_imap_unordered`` for a phase run while the sweeps are
+        queued: its items go ahead of theirs; results come back unordered."""
+        import pickle
+        global _state_seq
+        _state_seq += 1
+        key = _state_seq
+        blob = pickle.dumps(initargs, protocol=pickle.HIGHEST_PROTOCOL)
+        n = 0
+        for item in items:
+            self._high.append((('high', key),
+                               (key, initializer, blob, func, item)))
+            n += 1
+        while n:
+            self._fill()
+            got = self._receive()
+            if got is not None:
+                n -= 1
+                yield got[0]
+
+    def drain(self):
+        """Run the sweeps still queued or unprepared to the end."""
+        while True:
+            self._fill()
+            if not self._in_flight:
+                break
+            self._receive()
+        self._q.put(None)
+
+
+def background_sweeps(calls, takes, fn):
+    """Run ``fn()`` with the independent sweeps ``calls`` (one ``iv_sweep``
+    keyword dict each) filling the pool beside it; return ``(fn(), outs)``,
+    ``outs[i]`` being ``takes[i](iv_sweep(**calls[i]))``.
+
+    While ``fn`` runs, every ``pool_imap_unordered`` phase it starts (the
+    slayer rounds) goes ahead of the sweeps' chunks on the same stream, and
+    the sweeps' chunks keep the workers busy through the phase's last wave
+    and between its rounds; the rest of the sweeps run after ``fn``
+    returns. Each sweep's chunks, worker state and merge are those of
+    ``iv_sweep``, and each phase's tasks run against the state its own
+    initializer installs, so the results are those of running ``fn`` and
+    then each sweep in turn; only the interleaving of log lines differs.
+    Under the fork start method (a fresh pool per phase) that is what runs.
+    """
+    import multiprocessing
+    global _background
+    if (not calls or _background is not None
+            or multiprocessing.get_start_method() == 'fork'):
+        r = fn()
+        return r, [take(iv_sweep(**kw)) for kw, take in zip(calls, takes)]
+    processes = max(1, multiprocessing.cpu_count()
+                    - calls[0].get('reserve_cpus', 0))
+    bg = _BackgroundSweeps(list(calls), list(takes), processes,
+                           cap=processes + max(4, processes // 2))
+    _background = bg
+    try:
+        r = fn()
+        bg.drain()
+    except BaseException:
+        # As in pool_imap_unordered: drop a pool left with queued tasks.
+        bg._q.put(None)
+        _discard_shared_pool()
+        raise
+    finally:
+        _background = None
+    return r, bg.out
+
+
+# Column memo (iv_sweep's ``column_memo``): a dict the caller shares
+# between the sweeps of one run while the disk sweep cache is off
+# (deep_dive.main under --no-sweep-cache). A column one sweep simmed is
+# served to a later sweep with the same disk-cache key (focal_key_fields +
+# column_key_fields), plus the signature_dedup flag, since the stored rows
+# are per signature-group representative. None (the default) = off, so
+# library callers and tests always sim.
+def _memo_key(fields):
+    import json
+    return json.dumps(fields, sort_keys=True, separators=(',', ':'))
+
+
 class _SweepPrep:
     """One sweep's parent-side state between ``_sweep_prepare`` and
     ``_sweep_finish``."""
@@ -906,7 +1074,8 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
                    verbose=False, threshold_registry=None, reserve_cpus=0,
                    signature_dedup=True, use_sweep_cache=False,
                    mechanics='new', focal_max_level=None, opp_max_level=None,
-                   capture_energy=False, capture_metrics=False, opp_ivs=None):
+                   capture_energy=False, capture_metrics=False, opp_ivs=None,
+                   column_memo=None):
     """``iv_sweep``'s parent-side setup, up to the chunks for the pool."""
     # Split composite mode into opponent-IV, bait, and energy-lead axes.
     opp_iv_mode_simple, bait_mode = parse_mode(opp_iv_mode)
@@ -1094,8 +1263,40 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
         trivial = [(pos, [pos]) for pos in range(n_profiles)]
         groups_by_opp = {oi: trivial for oi in sim_ois}
 
+    # Column memo (see iv_sweep's column_memo): a hit's rows are merged below
+    # instead of simmed. Only representative columns (sim_ois) are memoized;
+    # their opponent-dedup duplicates are filled from them in _sweep_merge.
+    # The opponent stays in missing_ois, so the merge's per-profile dicts
+    # keep the key order of a run without the memo.
+    memo_keys = {}
+    memo_rows = {}
+    if (column_memo is not None and sweep_cache is None
+            and not capture_metrics and sim_ois):
+        import numpy as _np
+        import sweep_cache as swc
+        focal_mk = _memo_key([swc.focal_key_fields(
+            species, league, shadow, fast_id, charged_ids,
+            iv_floor, shield_scenarios, bait_mode,
+            energy_lead=focal_energy, focal_max_level=_eff_focal_cap,
+            mechanics=mechanics), bool(signature_dedup)])
+        for oi in sim_ois:
+            opp = opp_cache[oi]
+            mk = (focal_mk, _memo_key(swc.column_key_fields(
+                opp['species'], opp['shadow'], opp['ivs'], opp['level'],
+                opp['fast_id'], opp['charged_ids'],
+                policy=swc.normalize_policy_for_pair(
+                    policy_tier, species, opp['species']))))
+            memo_keys[oi] = mk
+            hit = column_memo.get(mk)
+            if hit is not None and _np.array_equal(
+                    hit[0], [rep_pos for rep_pos, _m in groups_by_opp[oi]]):
+                memo_rows[oi] = hit
+        logger.info(f"      column memo: {len(memo_rows)}/"
+                    f"{len(sim_ois)} opponent columns hit")
+
     pair_list = [(profile_list[rep_pos], oi)
                  for oi, groups in groups_by_opp.items()
+                 if oi not in memo_rows
                  for rep_pos, _members in groups]
     total_pairs = n_profiles * len(sim_ois)
     if signature_dedup and pair_list:
@@ -1126,7 +1327,7 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
                 focal_mon, LEAGUE_CAPS[league], shadow,
                 focal_energy, mechanics, capture_metrics,
                 policy_tier)
-    return _SweepPrep(
+    p = _SweepPrep(
         species=species, shield_scenarios=shield_scenarios,
         capture_energy=capture_energy, capture_metrics=capture_metrics,
         policy_tier=policy_tier, opp_cache=opp_cache, iv_meta=iv_meta,
@@ -1137,7 +1338,23 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
         dups_of_rep=dups_of_rep,
         chunks=chunks, n_workers=n_workers, initargs=initargs,
         profile_per_opp={}, profile_energy_per_opp={},
-        profile_metrics_per_opp={}, n_sims=0, rep_members=None)
+        profile_metrics_per_opp={}, n_sims=0, rep_members=None,
+        column_memo=column_memo, memo_keys=memo_keys, memo_rows=memo_rows,
+        rep_scores={}, rep_energy={})
+    if memo_rows:
+        # The stored rows as a chunk of the pool's results would return them
+        # (Python ints, one row per representative), merged the same way.
+        hit_res = {}
+        hit_en = {}
+        for oi, (_reps, score_rows, energy_rows) in memo_rows.items():
+            for (rep_pos, _m), sc, en in zip(groups_by_opp[oi],
+                                              score_rows.tolist(),
+                                              energy_rows.tolist()):
+                rep_key = (profile_list[rep_pos][0], oi)
+                hit_res[rep_key] = sc
+                hit_en[rep_key] = en
+        _sweep_merge(p, (hit_res, hit_en, {}, 0))
+    return p
 
 
 def _sweep_merge(p, chunk_result):
@@ -1198,6 +1415,9 @@ def _sweep_merge(p, chunk_result):
                 if m_per_opp is not None:
                     for si, mt in enumerate(metrics):
                         m_per_opp[(si, oi)] = mt
+    if p.memo_keys:
+        p.rep_scores.update(pair_res)
+        p.rep_energy.update(pair_en)
     p.n_sims += chunk_sims
 
 
@@ -1279,6 +1499,27 @@ def _sweep_finish(p):
                     policy=swc.normalize_policy_for_pair(
                         policy_tier, species, opp['species'])),
                 {'score': score_col, 'energy': energy_col, **metric_planes})
+
+    # Column memo: keep each freshly simmed column's representative rows,
+    # in groups_by_opp order, when every value is a Python int (so a later
+    # hit returns the very same values and types).
+    if p.memo_keys:
+        import numpy as _np
+        profile_list = p.profile_list
+        for oi, mk in p.memo_keys.items():
+            if oi in p.memo_rows:
+                continue
+            reps = [rep_pos for rep_pos, _m in p.groups_by_opp[oi]]
+            keys = [(profile_list[rep_pos][0], oi) for rep_pos in reps]
+            sc = _np.asarray([p.rep_scores[k] for k in keys])
+            en = _np.asarray([p.rep_energy[k] for k in keys])
+            # An integer dtype means every value was an int (a float, a
+            # numpy scalar of another kind or a bool-only row would not be).
+            if sc.dtype == _np.int64 and en.dtype == _np.int64:
+                p.column_memo[mk] = (_np.asarray(reps, dtype=_np.int32),
+                                    sc.astype(_np.int32),
+                                    en.astype(_np.int32))
+        p.rep_scores = p.rep_energy = None
 
     # Build per-IV results by expanding profile sims to all matching IVs.
     # The list is built in canonical iteration order (matches iv_meta order).

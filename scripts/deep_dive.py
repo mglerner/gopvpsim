@@ -1271,8 +1271,13 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                               which_build_cards=None,
                               which_build_html_l51=None,
                               which_build_cards_l51=None,
+                              write_file=True,
                               ):
     """Generate a single-page interactive HTML with JS-driven dropdowns.
+
+    write_file: False returns the page's text instead of writing it to
+        ``html_path`` (render_dive_html's concurrent split pages, which the
+        caller writes with ``_write_dive_html``).
 
     moveset_data: list of dicts, each with:
         'label': str (e.g. "COUNTER / DYNAMIC_PUNCH, ICE_PUNCH")
@@ -3188,6 +3193,12 @@ _energyReady.then(function() { if (window.cmpRender) window.cmpRender(); });
 
     html += '</body>\n</html>\n'
 
+    if not write_file:
+        return html
+    _write_dive_html(html, html_path)
+
+
+def _write_dive_html(html, html_path):
     import time as _time
     _write_start = _time.time()
     logger.info(f"  Writing HTML ({len(html) / 1024 / 1024:.1f} MB) "
@@ -3708,6 +3719,93 @@ def write_vintage_stamp(html_path, league, cup=None, mirror_population=None):
                        f"({type(e).__name__}: {e})")
 
 
+# Split pages after the landing one render on the dive's long-lived worker
+# pool (sweep.pool_imap_unordered), concurrently with the landing page. Two
+# module-global counters number the pages' "+N more" toggle ids and run on
+# from one page to the next (deep_dive_rendering._flip_toggle_seq and
+# deep_dive_card._toggle_seq), so a worker numbers its page from a sentinel
+# base and the parent renumbers those ids once it knows where the pages
+# before it left the counters. A sentinel in a place no toggle id puts it
+# (not right after a letter) makes the parent render that page itself.
+_SPLIT_ID_BASE = (7310000000000000000, 7320000000000000000)
+
+
+def _render_split_page_job(blob):
+    """Worker side of ``_render_split_pages``: render one page from its
+    pickled arguments, numbering toggle ids from ``_SPLIT_ID_BASE``."""
+    import pickle
+    import deep_dive_card
+    args, kwargs, registry = pickle.loads(blob)
+    _OPPONENT_VARIANT_REGISTRY.clear()
+    _OPPONENT_VARIANT_REGISTRY.update(registry)
+    rendering._flip_toggle_seq, deep_dive_card._toggle_seq = _SPLIT_ID_BASE
+    html = generate_interactive_html(*args, write_file=False, **kwargs)
+    return (html, rendering._flip_toggle_seq - _SPLIT_ID_BASE[0],
+            deep_dive_card._toggle_seq - _SPLIT_ID_BASE[1])
+
+
+def _renumber_split_page_ids(html, used, offsets):
+    """Replace a worker page's sentinel toggle ids with the numbers the
+    serial render would have given them; None when any sentinel is not an
+    id the counters made."""
+    import re
+    out = []
+    pos = 0
+    for m in re.finditer(r'73([12])(\d{16})(?![0-9])', html):
+        c = int(m.group(1)) - 1
+        k = int(m.group(2))
+        st = m.start()
+        if not (st and html[st - 1].isascii() and html[st - 1].isalpha()
+                and 1 <= k <= used[c]):
+            return None
+        out.append(html[pos:st])
+        out.append(str(offsets[c] + k))
+        pos = m.end()
+    out.append(html[pos:])
+    return ''.join(out)
+
+
+def _render_split_pages(pages):
+    """``generate_interactive_html(*args, **kwargs)`` for each page in order,
+    the pages after the first on the dive's worker pool when one is alive
+    (spawn/forkserver dives); same files, same bytes as the serial loop."""
+    import pickle
+    import deep_dive_card
+    pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
+    # The job is pickled by name: when this file runs under a wrapper such
+    # as `python -m cProfile`, its module is not the one registered as
+    # __main__, the name does not resolve, and the pages render serially.
+    if pool is not None and getattr(
+            sys.modules.get(_render_split_page_job.__module__),
+            '_render_split_page_job', None) is not _render_split_page_job:
+        pool = None
+    jobs = []
+    if pool is not None:
+        registry = dict(_OPPONENT_VARIANT_REGISTRY)
+        # Pickled here, before the first page renders, so every worker gets
+        # the inputs exactly as the serial loop handed them to page one.
+        jobs = [pool.apply_async(_render_split_page_job, (pickle.dumps(
+                    (args, kwargs, registry),
+                    protocol=pickle.HIGHEST_PROTOCOL),))
+                for args, kwargs in pages[1:]]
+    for i, (args, kwargs) in enumerate(pages):
+        if i == 0 or pool is None:
+            generate_interactive_html(*args, **kwargs)
+            continue
+        html, n_flip, n_card = jobs[i - 1].get()
+        html = _renumber_split_page_ids(
+            html, (n_flip, n_card),
+            (rendering._flip_toggle_seq, deep_dive_card._toggle_seq))
+        if html is None:
+            logger.info(f"  {args[3]}: re-rendered in the parent (an id "
+                        f"sentinel occurs outside a toggle id)")
+            generate_interactive_html(*args, **kwargs)
+            continue
+        _write_dive_html(html, args[3])
+        rendering._flip_toggle_seq += n_flip
+        deep_dive_card._toggle_seq += n_card
+
+
 def render_dive_html(state):
     """Render the interactive HTML output (split or single) from a
     replayable state dict. Keys mirror generate_interactive_html's
@@ -3742,14 +3840,15 @@ def render_dive_html(state):
         # re-optimize INSIDE generate_analysis_sections with
         # moveset-keyed caching, never by sharing rendered HTML
         # across files.)
+        pages = []
         for finfo in split_files:
             mi = finfo['moveset_idx']
             filtered_md, filtered_ref_idx = _filter_moveset_data_for_split(
                 moveset_data, mi, reference_idx,
             )
             split_info = {'files': split_files, 'current': mi}
-            generate_interactive_html(
-                state['species'], state['league'], filtered_md, finfo['path'],
+            pages.append(((state['species'], state['league'], filtered_md,
+                           finfo['path']), dict(
                 thresholds=state['thresholds'],
                 opponent_label=state['opponent_label'],
                 shield_scenarios=state['shield_scenarios'],
@@ -3779,7 +3878,8 @@ def render_dive_html(state):
                 which_build_cards=which_build_cards.get(mi),
                 which_build_html_l51=which_build_l51.get(mi),
                 which_build_cards_l51=which_build_cards_l51.get(mi),
-            )
+            )))
+        _render_split_pages(pages)
         _remove_stale_split_siblings(
             state['html_path'], [f['path'] for f in split_files])
         write_vintage_stamp(state['html_path'], state['league'],
@@ -3824,6 +3924,68 @@ def render_dive_html(state):
         write_vintage_stamp(state['html_path'], state['league'],
                             state.get('cup'),
                             state.get('mirror_population'))
+
+
+def _composite_modes(args, opp_iv_mode):
+    """The interactive page's composite (opp_iv, bait, energy, policy)
+    modes, in the order the re-sweeps and the page use them, and the bait
+    modes they span."""
+    if args.opp_ivs == 'both':
+        _base_opp_modes = ['pvpoke', 'rank1']
+    else:
+        _base_opp_modes = [opp_iv_mode]
+    if args.bait == 'both':
+        _bait_modes = ['bait', 'nobait']
+    elif args.bait == 'off':
+        _bait_modes = ['nobait']
+    else:
+        _bait_modes = ['bait']
+    # Energy-lead values are fast-move MULTIPLES (0 = cold start);
+    # iv_sweep converts to raw energy per moveset and caps at the
+    # reachable bound, so the mode strings stay uniform across
+    # movesets with different fast moves.
+    _energy_leads = [0, 1, 2] if args.energy_lead == 'on' else [0]
+    if args.policy == 'both':
+        _policy_tiers = ['pvpoke', 'pogodives']
+    else:
+        _policy_tiers = [args.policy]
+    # Policy tier is the INNERMOST loop and the pvpoke tier collapses
+    # in compose_mode, so opp_iv_modes_to_run[0] stays the bare base
+    # mode -- load-bearing: analysis sections, the anchor overlay and
+    # the JS default all read modes[0].
+    return [
+        compose_mode(om, bm, el, pol)
+        for om in _base_opp_modes
+        for bm in _bait_modes
+        for el in _energy_leads
+        for pol in _policy_tiers
+    ], _bait_modes
+
+
+def _resweep_calls(args, movesets, cached_mode, opp_iv_modes_to_run,
+                   opponents, opp_movesets_full, shield_scenarios,
+                   sweep_kwargs):
+    """Every (moveset, mode) re-sweep the interactive page needs beyond the
+    Phase 2 sweep (``cached_mode``): a list of (fast_id, charged_ids, mode,
+    iv_sweep keyword dict), in the order the page files them."""
+    out = []
+    for fast_id, charged_ids in movesets:
+        _done = {cached_mode}
+        for mode in opp_iv_modes_to_run:
+            if mode in _done:
+                continue
+            _done.add(mode)
+            out.append((fast_id, charged_ids, mode, dict(
+                species=args.species, fast_id=fast_id,
+                charged_ids=charged_ids, league=args.league,
+                shadow=args.shadow, opponents=opponents,
+                opp_movesets=opp_movesets_full,
+                shield_scenarios=shield_scenarios,
+                opp_iv_mode=mode,
+                capture_energy=args.compare_energy,
+                **sweep_kwargs,
+            )))
+    return out
 
 
 def main():
@@ -4798,10 +4960,19 @@ def main():
     sweep_kwargs = SweepConfig.from_args(
         args, log_path=log_path,
         threshold_registry=threshold_registry).as_kwargs()
+    # Without the disk cache, a column that two sweeps of this run share
+    # (same focal and column keys) is simmed once and served from memory.
+    if args.no_sweep_cache:
+        sweep_kwargs['column_memo'] = {}
 
     # Phase 2: Full IV sweep for each surviving moveset
     all_moveset_results = []
     main_slayer_iter_result = None  # populated by first moveset's --mirror-slayer pass
+    # Sweeps run beside the slayer (filled in at the slayer call): Phase 2
+    # results for movesets 2..N by moveset index, and the page's re-sweep
+    # outputs in _resweep_calls order. Empty / None = run in place.
+    _bg_phase2 = {}
+    _bg_resweep_out = None
     for mi, (fast_id, charged_ids) in enumerate(surviving):
         label = moveset_label(fast_id, charged_ids)
         logger.info(f"  Phase 2 [{mi+1}/{len(surviving)}]: {label}")
@@ -4809,13 +4980,18 @@ def main():
                     f"× {len(shield_scenarios)} scenario(s)...")
         t0 = time.time()
 
-        results, n_sims, canonical_scores, canonical_meta, canonical_energy = iv_sweep(
-            args.species, fast_id, charged_ids, args.league, args.shadow,
-            opponents, opp_movesets_full, shield_scenarios,
-            opp_iv_mode=opp_iv_mode,
-            capture_energy=args.compare_energy,
-            **sweep_kwargs,
-        )
+        if mi in _bg_phase2:
+            # Already run beside the slayer (sweep.background_sweeps).
+            (results, n_sims, canonical_scores, canonical_meta,
+             canonical_energy) = _bg_phase2.pop(mi)
+        else:
+            results, n_sims, canonical_scores, canonical_meta, canonical_energy = iv_sweep(
+                args.species, fast_id, charged_ids, args.league, args.shadow,
+                opponents, opp_movesets_full, shield_scenarios,
+                opp_iv_mode=opp_iv_mode,
+                capture_energy=args.compare_energy,
+                **sweep_kwargs,
+            )
 
         elapsed = time.time() - t0
         rate = n_sims / elapsed if elapsed > 0 else 0
@@ -4941,19 +5117,47 @@ def main():
 
             if initial_opp_iv:
                 t_iter = time.time()
-                slayer_iter_result = iterative_slayer_discovery(
-                    args.species, args.league, args.shadow,
-                    fast_id, charged_ids, shield_scenarios,
-                    initial_opp_iv,
-                    max_rounds=args.mirror_slayer_rounds,
-                    top_per_round=args.mirror_slayer_pool,
-                    cache=slayer_cache,
-                    metric=args.mirror_slayer_metric,
-                    iv_floor=args.iv_floor,
-                    log_path=log_path, verbose=args.verbose,
-                    reserve_cpus=args.reserve_cpus,
-                    mechanics=args.mechanics,
-                )
+                # The slayer reads none of the sweeps below (the remaining
+                # Phase 2 movesets and the page's re-sweeps), and they read
+                # nothing it produces, so they fill the pool beside its
+                # rounds instead of each running alone after it.
+                _bg_calls = [dict(
+                    species=args.species, fast_id=f2, charged_ids=c2,
+                    league=args.league, shadow=args.shadow,
+                    opponents=opponents, opp_movesets=opp_movesets_full,
+                    shield_scenarios=shield_scenarios,
+                    opp_iv_mode=opp_iv_mode,
+                    capture_energy=args.compare_energy,
+                    **sweep_kwargs,
+                ) for f2, c2 in surviving[1:]]
+                _bg_takes = [lambda r: r] * len(_bg_calls)
+                if args.html:
+                    _bg_re = _resweep_calls(
+                        args, surviving, opp_iv_mode,
+                        _composite_modes(args, opp_iv_mode)[0], opponents,
+                        opp_movesets_full, shield_scenarios, sweep_kwargs)
+                    _bg_calls += [kw for *_, kw in _bg_re]
+                    _bg_takes += ([lambda r: (r[1], r[2], r[4])]
+                                  * len(_bg_re))
+                slayer_iter_result, _bg_outs = sweep.background_sweeps(
+                    _bg_calls, _bg_takes,
+                    lambda: iterative_slayer_discovery(
+                        args.species, args.league, args.shadow,
+                        fast_id, charged_ids, shield_scenarios,
+                        initial_opp_iv,
+                        max_rounds=args.mirror_slayer_rounds,
+                        top_per_round=args.mirror_slayer_pool,
+                        cache=slayer_cache,
+                        metric=args.mirror_slayer_metric,
+                        iv_floor=args.iv_floor,
+                        log_path=log_path, verbose=args.verbose,
+                        reserve_cpus=args.reserve_cpus,
+                        mechanics=args.mechanics,
+                    ))
+                _n_p2 = len(surviving) - 1
+                _bg_phase2 = {m + 1: o for m, o in enumerate(_bg_outs[:_n_p2])}
+                if args.html:
+                    _bg_resweep_out = _bg_outs[_n_p2:]
                 # Early-exit shapes from iterative_slayer_discovery return
                 # a dict with only an 'error' key (e.g. when the initial
                 # opponent IV is pruned by --species-iv-floor). Convert
@@ -5188,36 +5392,7 @@ def main():
         # modes are encoded as a string ('pvpoke', 'pvpoke:nobait',
         # 'rank1:e1', 'rank1:nobait:e2', ...) so score_arrays key
         # format ``f'{mi}_{mode}'`` doesn't need schema changes.
-        if args.opp_ivs == 'both':
-            _base_opp_modes = ['pvpoke', 'rank1']
-        else:
-            _base_opp_modes = [opp_iv_mode]
-        if args.bait == 'both':
-            _bait_modes = ['bait', 'nobait']
-        elif args.bait == 'off':
-            _bait_modes = ['nobait']
-        else:
-            _bait_modes = ['bait']
-        # Energy-lead values are fast-move MULTIPLES (0 = cold start);
-        # iv_sweep converts to raw energy per moveset and caps at the
-        # reachable bound, so the mode strings stay uniform across
-        # movesets with different fast moves.
-        _energy_leads = [0, 1, 2] if args.energy_lead == 'on' else [0]
-        if args.policy == 'both':
-            _policy_tiers = ['pvpoke', 'pogodives']
-        else:
-            _policy_tiers = [args.policy]
-        # Policy tier is the INNERMOST loop and the pvpoke tier collapses
-        # in compose_mode, so opp_iv_modes_to_run[0] stays the bare base
-        # mode -- load-bearing: analysis sections, the anchor overlay and
-        # the JS default all read modes[0].
-        opp_iv_modes_to_run = [
-            compose_mode(om, bm, el, pol)
-            for om in _base_opp_modes
-            for bm in _bait_modes
-            for el in _energy_leads
-            for pol in _policy_tiers
-        ]
+        opp_iv_modes_to_run, _bait_modes = _composite_modes(args, opp_iv_mode)
 
         # Scenario expansion for interactive mode happens BEFORE Phase 2
         # (see the parse block after format_cli_args), so Phase 2 already
@@ -5230,31 +5405,25 @@ def main():
         # the others, so they run as one batch on the worker pool
         # (iv_sweep_batch: no idle pool between sweeps), then are filed in
         # the order the one-at-a-time loop used.
-        _resweeps = []
-        for fast_id, charged_ids, results, cs, cm, ce in all_moveset_results:
-            _done = {cached_mode}
-            for mode in opp_iv_modes_to_run:
-                if mode in _done:
-                    continue
-                _done.add(mode)
-                logger.info(f"  Running {moveset_label(fast_id, charged_ids)} "
-                            f"({mode_pretty_label(mode)})...")
-                _resweeps.append(dict(
-                    species=args.species, fast_id=fast_id,
-                    charged_ids=charged_ids, league=args.league,
-                    shadow=args.shadow, opponents=opponents,
-                    opp_movesets=opp_movesets_full,
-                    shield_scenarios=shield_scenarios,
-                    opp_iv_mode=mode,
-                    capture_energy=args.compare_energy,
-                    **sweep_kwargs,
-                ))
-        t0 = time.time()
-        _resweep_out = iter(sweep.iv_sweep_batch(
-            _resweeps, take=lambda r: (r[1], r[2], r[4])))
-        if _resweeps:
-            logger.info(f"    {len(_resweeps)} batched sweeps in "
-                        f"{time.time() - t0:.1f}s")
+        _resweeps = _resweep_calls(
+            args, [(f, c) for f, c, *_ in all_moveset_results], cached_mode,
+            opp_iv_modes_to_run, opponents, opp_movesets_full,
+            shield_scenarios, sweep_kwargs)
+        for fast_id, charged_ids, mode, _kw in _resweeps:
+            logger.info(f"  Running {moveset_label(fast_id, charged_ids)} "
+                        f"({mode_pretty_label(mode)})...")
+        if _bg_resweep_out is not None:
+            # Already run beside the slayer (sweep.background_sweeps).
+            assert len(_bg_resweep_out) == len(_resweeps)
+            _resweep_out = iter(_bg_resweep_out)
+        else:
+            t0 = time.time()
+            _resweep_out = iter(sweep.iv_sweep_batch(
+                [kw for *_, kw in _resweeps],
+                take=lambda r: (r[1], r[2], r[4])))
+            if _resweeps:
+                logger.info(f"    {len(_resweeps)} batched sweeps in "
+                            f"{time.time() - t0:.1f}s")
         new_results = []
         for fast_id, charged_ids, results, cs, cm, ce in all_moveset_results:
             scores_by_mode = {cached_mode: cs}
