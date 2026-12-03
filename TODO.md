@@ -27,7 +27,7 @@ detail lives in the sections below.
 - Publishing waits on Michael's go: Tinkaton GL + UL and the Minior pages
   are local only ("PvPoke sync 2026-11-17", "Minior -- open items"); a
   Cramorant UL re-dive is owed before any Cramorant publish.
-- Cold dives are about 4x faster since 2026-12-03 (auto-optimize merge
+- Cold dives are 1.6x (form-changers) to 5x faster since 2026-12-03 (auto-optimize merge
   `cf93768`, CHANGELOG 2026-12-03), outputs byte-identical on nine GL
   species. Timing claims in docs predate it. Candidate follow-up: a second
   search with a looser page gate (sim planes identical, pages functionally
