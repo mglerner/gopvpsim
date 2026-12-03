@@ -257,13 +257,16 @@ def check_guards(pop):
                         f"is not a column")
 
 
-def bake(state, movesets, bait_modes, sweep_fn, sweep_kwargs,
+def bake(state, movesets, bait_modes, sweep_batch_fn, sweep_kwargs,
          n_rank=N_RANK):
     """Choose the population and sweep every arm against it.
 
     ``movesets`` is ``[(fast, charged)]`` parallel to ``moveset_data``;
     ``bait_modes`` maps a bait tag ('bait' / 'nobait') to the composite mode
-    string ``sweep_fn`` (``iv_sweep``) is called with. Returns the schema
+    string each sweep is run with. ``sweep_batch_fn`` (``iv_sweep_batch``)
+    takes a list of ``iv_sweep`` keyword dicts and a ``take`` function and
+    returns ``take`` of each result in order; every (arm, bait) sweep goes
+    in one batch. Returns the schema
     dict, or None when the focal form has no moveset to sim.
     """
     import sweep_cache
@@ -277,26 +280,34 @@ def bake(state, movesets, bait_modes, sweep_fn, sweep_kwargs,
     n_sc = len(state['shield_scenarios'])
     members = pop['members']
     n_cols = 0
+    calls = []
     for arm, a in enumerate(pop['arms']):
         if a is None:
             continue
         cols = [members[m] for m in a['members']]
-        n_iv = len(state['moveset_data'][arm]['meta'])
         fast, charged = movesets[arm]
-        a['scores'] = {}
         for tag, mode in bait_modes.items():
-            _res, _n, cs, _meta, _en = sweep_fn(
-                state['species'], fast, charged, state['league'],
-                state['shadow'],
-                [c['name'] for c in cols],
-                [(c['fast'], c['charged']) for c in cols],
-                state['shield_scenarios'],
+            calls.append(dict(
+                species=state['species'], fast_id=fast, charged_ids=charged,
+                league=state['league'], shadow=state['shadow'],
+                opponents=[c['name'] for c in cols],
+                opp_movesets=[(c['fast'], c['charged']) for c in cols],
+                shield_scenarios=state['shield_scenarios'],
                 opp_iv_mode=mode,
                 opp_ivs=[c['ivs'] for c in cols],
-                **sweep_kwargs)
+                **sweep_kwargs))
+    swept = iter(sweep_batch_fn(calls, take=lambda r: r[2]))
+    for arm, a in enumerate(pop['arms']):
+        if a is None:
+            continue
+        n_c = len(a['members'])
+        n_iv = len(state['moveset_data'][arm]['meta'])
+        a['scores'] = {}
+        for tag in bait_modes:
+            cs = next(swept)
             a['scores'][tag] = np.asarray(cs, dtype=np.int16).reshape(
-                n_iv, n_sc, len(cols))
-            n_cols += len(cols)
+                n_iv, n_sc, n_c)
+            n_cols += n_c
     pop['bait_modes'] = dict(bait_modes)
     pop['engine_hash'] = sweep_cache.engine_hash()
     pop['gamemaster_hash'] = sweep_cache.gamemaster_hash()

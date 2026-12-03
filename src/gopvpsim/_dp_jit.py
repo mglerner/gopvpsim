@@ -30,8 +30,10 @@ Performance contract:
 - The queue is preallocated as parallel numpy arrays of fixed capacity
   (QUEUE_CAP). The Python version's queue rarely exceeds ~50 entries at
   steady state; capacity 1024 is comfortable headroom.
-- Pop from front is O(n) (memmove of the queue tails). Same as the
-  Python `list.pop(0)` we are replacing — not worth a circular buffer.
+- Pop from front advances a head index (O(1)); only inserts and the
+  dedup removal shift elements, and only the tail past their position.
+  The live span is moved back to index 0 when an iteration's inserts
+  could run past the end of the arrays.
 """
 from __future__ import annotations
 
@@ -39,7 +41,7 @@ import numpy as np
 
 QUEUE_CAP = 1024
 MAX_ITERS = 500
-TTL_STACK_CAP = 2048
+TTL_STACK_CAP = 64
 
 try:
     from numba import njit
@@ -64,12 +66,7 @@ def _make_jit():
     # on first call in every worker process.
     _i8, _f8, _b1 = _nbt.int64, _nbt.float64, _nbt.boolean
     _sig = _nbt.Tuple((_b1, _i8, _i8, _i8, _i8, _i8, _f8, _i8, _i8))(
-        _f8[:],            # cm_dmgs
-        _i8[:],            # cm_energy
-        _nbt.int8[:],      # cm_self_debuf
-        _nbt.int8[:],      # cm_debuf_delta
-        _nbt.int8[:],      # cm_buff_delta
-        _nbt.int8[:],      # cm_stack_ok
+        _i8[:, :],         # cm_meta
         _f8[:, :],         # cm_dmgs_stage
         _i8[:],            # fast_dmg_stage
         _i8,               # root_atk_stage
@@ -83,12 +80,12 @@ def _make_jit():
 
     @njit(_sig, cache=True)
     def _near_ko_dp_jit(
-        cm_dmgs,            # float64[:] (root-stage damage; used for max-dmg ordering)
-        cm_energy,          # int64[:]
-        cm_self_debuf,      # int8[:]   (0/1 per move)
-        cm_debuf_delta,     # int8[:]   (-1/0/+1 per move)
-        cm_buff_delta,      # int8[:]   (atk-stage delta per throw)
-        cm_stack_ok,        # int8[:]   (0/1: eligible for the stack-two expansion)
+        cm_meta,            # int64[:,:] shape (5, n_cms), one row each:
+                            #   0 energy, 1 self_debuf (0/1),
+                            #   2 debuf_delta (-1/0/+1), 3 buff_delta
+                            #   (atk-stage delta per throw), 4 stack_ok
+                            #   (0/1: eligible for the stack-two expansion).
+                            # Packed so one call unboxes one array, not five.
         cm_dmgs_stage,      # float64[:,:] shape (9, n_cms); indexed by stage+4
         fast_dmg_stage,     # int64[:]    shape (9,); indexed by stage+4
         root_atk_stage,     # int
@@ -109,6 +106,14 @@ def _make_jit():
         plan is the trivial farm-down (no charged moves); the caller should
         return None (PvPoke "no action") in that case.
         """
+        # Root-stage damage row (used for max-dmg ordering) and the
+        # per-move rows, taken here so the caller passes no views.
+        cm_dmgs        = cm_dmgs_stage[root_atk_stage + 4]
+        cm_energy      = cm_meta[0]
+        cm_self_debuf  = cm_meta[1]
+        cm_debuf_delta = cm_meta[2]
+        cm_buff_delta  = cm_meta[3]
+        cm_stack_ok    = cm_meta[4]
         # Preallocated queue (struct of arrays).
         q_energy   = np.empty(QUEUE_CAP, dtype=np.int64)
         q_hp       = np.empty(QUEUE_CAP, dtype=np.float64)
@@ -130,6 +135,7 @@ def _make_jit():
         q_deb_cnt[0] = 0
         q_atk_stg[0] = root_atk_stage
         q_size = 1
+        h = 0          # head: the live queue is [h, h + q_size)
 
         found = False
         # Set when a non-dominated state is DROPPED because the
@@ -150,27 +156,34 @@ def _make_jit():
         while q_size > 0 and iters < MAX_ITERS:
             iters += 1
 
-            # ---- Pop from front (O(n) shift, mirrors list.pop(0)) ----
-            curr_e       = q_energy[0]
-            curr_hp      = q_hp[0]
-            curr_t       = q_turn[0]
-            curr_sh      = q_shields[0]
-            curr_first   = q_first[0]
-            curr_max_idx = q_max_idx[0]
-            curr_has_deb = q_has_deb[0]
-            curr_deb_cnt = q_deb_cnt[0]
-            curr_atk_stg = q_atk_stg[0]
-            for k in range(q_size - 1):
-                q_energy[k]  = q_energy[k + 1]
-                q_hp[k]      = q_hp[k + 1]
-                q_turn[k]    = q_turn[k + 1]
-                q_shields[k] = q_shields[k + 1]
-                q_first[k]   = q_first[k + 1]
-                q_max_idx[k] = q_max_idx[k + 1]
-                q_has_deb[k] = q_has_deb[k + 1]
-                q_deb_cnt[k] = q_deb_cnt[k + 1]
-                q_atk_stg[k] = q_atk_stg[k + 1]
+            # ---- Pop from front: advance the head (O(1)) ----
+            curr_e       = q_energy[h]
+            curr_hp      = q_hp[h]
+            curr_t       = q_turn[h]
+            curr_sh      = q_shields[h]
+            curr_first   = q_first[h]
+            curr_max_idx = q_max_idx[h]
+            curr_has_deb = q_has_deb[h]
+            curr_deb_cnt = q_deb_cnt[h]
+            curr_atk_stg = q_atk_stg[h]
+            h += 1
             q_size -= 1
+            # This iteration inserts at most 1 + 2 * n_cms states. If they
+            # could run past the end of the arrays, move the live span
+            # back to index 0 first, so the `q_size >= QUEUE_CAP` overflow
+            # checks below keep their meaning (same order, same drops).
+            if h + q_size + 1 + 2 * n_cms > QUEUE_CAP:
+                for k in range(q_size):
+                    q_energy[k]  = q_energy[h + k]
+                    q_hp[k]      = q_hp[h + k]
+                    q_turn[k]    = q_turn[h + k]
+                    q_shields[k] = q_shields[h + k]
+                    q_first[k]   = q_first[h + k]
+                    q_max_idx[k] = q_max_idx[h + k]
+                    q_has_deb[k] = q_has_deb[h + k]
+                    q_deb_cnt[k] = q_deb_cnt[h + k]
+                    q_atk_stg[k] = q_atk_stg[h + k]
+                h = 0
 
             # KO achieved → first plan reached is fastest (BFS-by-turn).
             if curr_hp <= 0.0:
@@ -205,14 +218,14 @@ def _make_jit():
 
                 # Insert AFTER same-turn (<=). (PvPoke's blocking check
                 # here is dead code in the JS -- no pruning.)
-                i = 0
-                while i < q_size and q_turn[i] <= fd_turn:
+                i = h
+                while i < h + q_size and q_turn[i] <= fd_turn:
                     i += 1
 
                 if q_size >= QUEUE_CAP:
                     overflowed = True
                 else:
-                    for k in range(q_size, i, -1):
+                    for k in range(h + q_size, i, -1):
                         q_energy[k]  = q_energy[k - 1]
                         q_hp[k]      = q_hp[k - 1]
                         q_turn[k]    = q_turn[k - 1]
@@ -268,14 +281,14 @@ def _make_jit():
                     # same-atk_stage → keep the lower-debuff one;
                     # same-hp+atk_stage different-energy → drop the new state.
                     insert_element = True
-                    i = 0
+                    i = h
                     qsz = q_size
-                    while i < qsz and q_turn[i] == new_t:
+                    while i < h + qsz and q_turn[i] == new_t:
                         if q_hp[i] == new_hp and q_atk_stg[i] == new_atk_stg:
                             if q_energy[i] == new_e:
                                 if q_deb_cnt[i] > new_deb_cnt:
                                     # Pop existing worse state at i.
-                                    for k in range(i, qsz - 1):
+                                    for k in range(i, h + qsz - 1):
                                         q_energy[k]  = q_energy[k + 1]
                                         q_hp[k]      = q_hp[k + 1]
                                         q_turn[k]    = q_turn[k + 1]
@@ -301,15 +314,15 @@ def _make_jit():
                         # (PvPoke's Phase-2 dominance check here is dead
                         # code in the JS — see _dp_insert_ready — so no
                         # pruning: just find the <= insertion point.)
-                        i = 0
-                        while i < q_size and q_turn[i] <= new_t:
+                        i = h
+                        while i < h + q_size and q_turn[i] <= new_t:
                             i += 1
 
                         if q_size >= QUEUE_CAP:
                             overflowed = True
                         else:
                             # Insert at position i (shift right).
-                            for k in range(q_size, i, -1):
+                            for k in range(h + q_size, i, -1):
                                 q_energy[k]  = q_energy[k - 1]
                                 q_hp[k]      = q_hp[k - 1]
                                 q_turn[k]    = q_turn[k - 1]
@@ -348,14 +361,14 @@ def _make_jit():
                                 st_hp -= move_dmg
                             st_t = curr_t + fm_stack * fast_turns + 1
 
-                            i = 0
-                            while i < q_size and q_turn[i] <= st_t:
+                            i = h
+                            while i < h + q_size and q_turn[i] <= st_t:
                                 i += 1
 
                             if q_size >= QUEUE_CAP:
                                 overflowed = True
                             else:
-                                for k in range(q_size, i, -1):
+                                for k in range(h + q_size, i, -1):
                                     q_energy[k]  = q_energy[k - 1]
                                     q_hp[k]      = q_hp[k - 1]
                                     q_turn[k]    = q_turn[k - 1]
@@ -391,14 +404,14 @@ def _make_jit():
                         new_hp = curr_hp - curr_fast_dmg * fm_needed - move_dmg
 
                     # (Dominance check dead in PvPoke — no pruning.)
-                    i = 0
-                    while i < q_size and q_turn[i] < new_t:
+                    i = h
+                    while i < h + q_size and q_turn[i] < new_t:
                         i += 1
 
                     if q_size >= QUEUE_CAP:
                         overflowed = True
                     else:
-                        for k in range(q_size, i, -1):
+                        for k in range(h + q_size, i, -1):
                             q_energy[k]  = q_energy[k - 1]
                             q_hp[k]      = q_hp[k - 1]
                             q_turn[k]    = q_turn[k - 1]
@@ -433,14 +446,14 @@ def _make_jit():
                             st_hp -= move_dmg
                         st_t = curr_t + fm_stack * fast_turns + 1
 
-                        i = 0
-                        while i < q_size and q_turn[i] < st_t:
+                        i = h
+                        while i < h + q_size and q_turn[i] < st_t:
                             i += 1
 
                         if q_size >= QUEUE_CAP:
                             overflowed = True
                         else:
-                            for k in range(q_size, i, -1):
+                            for k in range(h + q_size, i, -1):
                                 q_energy[k]  = q_energy[k - 1]
                                 q_hp[k]      = q_hp[k - 1]
                                 q_turn[k]    = q_turn[k - 1]
@@ -483,7 +496,7 @@ def _make_ttl_jit():
     the entire savings.
 
     Returns (ok, ttl). ok=False means the preallocated stack overflowed
-    (never observed in practice; capacity is generous) and the caller
+    (rare: the far-future prune keeps the stack shallow) and the caller
     must fall back to the pure-Python loop. ttl is float64 (np.inf when
     no KO is found).
     """
@@ -533,11 +546,14 @@ def _make_ttl_jit():
                 if d_cm_energy[n] < fastest_cm_energy:
                     fastest_cm_energy = d_cm_energy[n]
 
-        # Preallocated LIFO stack (struct of arrays).
-        s_hp = np.empty(TTL_STACK_CAP, dtype=np.int64)
-        s_e  = np.empty(TTL_STACK_CAP, dtype=np.int64)
-        s_t  = np.empty(TTL_STACK_CAP, dtype=np.int64)
-        s_sh = np.empty(TTL_STACK_CAP, dtype=np.int64)
+        # Preallocated LIFO stack (struct of arrays), one small allocation:
+        # the far-future prune keeps it a few entries deep, and an overflow
+        # returns ok=False so the caller runs the exact pure-Python loop.
+        stack = np.empty((4, TTL_STACK_CAP), dtype=np.int64)
+        s_hp = stack[0]
+        s_e  = stack[1]
+        s_t  = stack[2]
+        s_sh = stack[3]
         s_hp[0] = start_hp
         s_e[0]  = start_op_e
         s_t[0]  = start_turn

@@ -93,6 +93,54 @@ _policy_debug: bool = False
 _shield_trace: bool = False
 _dp_trace: bool = False
 
+# Bait-sensitivity probe. None (the default) = off. A caller sets it to a
+# three-item list [bp, False, refine] around a simulate() in which ``bp``
+# decides with pvpoke_dp(bait_shields=True); pvpoke_dp then sets item 1 to
+# True at every decision of ``bp`` where bait_shields=False could act
+# differently: a different return value, or a would_shield() call (it
+# writes the move's ``_cached_damage`` memo) that the no-bait decision
+# would not make. A battle that ends with item 1 still False is therefore
+# the battle bait_shields=False would have fought, decision for decision.
+#
+# Item 2 (refine): when True, a decision that would set the flag is
+# re-decided with bait_shields=False (_bait_probe_refined), and the flag
+# is set only when the two picks differ -- where that second call leaves
+# no state a later decision of either side reads (both init caches built
+# against each other with quiet_wait_ok: no form change, so no Cramorant,
+# and no self-debuffing move, whose bandaid[866] is the only reader of
+# the `_cached_damage` memo besides OMT right after its own write; no
+# debug/trace log). Otherwise the coarse flag stands.
+_BAIT_PROBE: "list | None" = None
+
+
+def _bait_probe_refined(attacker, defender, mechanics):
+    """pvpoke_dp(attacker, defender, bait_shields=True) under the refine
+    mode of _BAIT_PROBE (see there); returns the bait pick."""
+    global _BAIT_PROBE
+    probe = _BAIT_PROBE
+    inner = [attacker, False, False]
+    _BAIT_PROBE = inner
+    try:
+        pick = pvpoke_dp(attacker, defender, bait_shields=True,
+                         mechanics=mechanics)
+        if inner[1]:
+            a_init = attacker._dp_init_cache
+            d_init = defender._dp_init_cache
+            if (a_init is not None and a_init['opp'] is defender
+                    and a_init['quiet_wait_ok']
+                    and d_init is not None and d_init['opp'] is attacker
+                    and d_init['quiet_wait_ok']
+                    and not (_policy_debug or _dp_trace or _shield_trace)):
+                _BAIT_PROBE = None
+                if pvpoke_dp(attacker, defender, bait_shields=False,
+                             mechanics=mechanics) != pick:
+                    probe[1] = True
+            else:
+                probe[1] = True
+    finally:
+        _BAIT_PROBE = probe
+    return pick
+
 # ---------------------------------------------------------------------------
 # Optimal charge-move timing
 #
@@ -924,6 +972,17 @@ def _calc_turns_to_live(
     checks whether any charged move would KO.
     """
     opp_fast_damage   = defender.fast_move_damage(attacker)
+    if _CALC_TTL_JIT is not None:
+        # fast_move_damage() above left the defender holding its damage
+        # entry vs this attacker at the current stages; the entry's memo
+        # covers every other kernel input (see BattlePokemon._ttl_memo).
+        memo = defender._ttl_memo
+        if memo is not None:
+            memo_key = (attacker.hp, attacker.shields,
+                        defender.energy, defender.cooldown)
+            hit = memo.get(memo_key)
+            if hit is not None:
+                return hit
     opp_fast_energy   = defender.fast_move.get('energyGain', 5)
     opp_fast_turns    = defender.fast_move.get('_turns', 1)
     atk_fast_turns    = attacker.fast_move.get('_turns', 1)
@@ -964,8 +1023,11 @@ def _calc_turns_to_live(
         if ok:
             # Keep the historical return types: int for finite, math.inf
             # otherwise (turn counts are small, exact in float64).
-            return math.inf if ttl == math.inf else int(ttl)
-        # stack overflow (never expected) → fall through to Python loop
+            res = math.inf if ttl == math.inf else int(ttl)
+            if memo is not None:
+                memo[memo_key] = res
+            return res
+        # stack overflow (rare) → fall through to the exact Python loop
 
     # Pure-Python fallback (numba unavailable). Same algorithm as the JIT
     # in _dp_jit.py -- kept so the project still runs without numba.
@@ -1239,7 +1301,7 @@ class _DPState:
 
 
 def _optimize_move_timing(attacker: "BattlePokemon", defender: "BattlePokemon",
-                          mechanics: str = 'new') -> bool:
+                          mechanics: str = 'new', ttl: "float | None" = None) -> bool:
     """
     Port of ActionLogic.js lines 237-344 (optimizeMoveTiming).
 
@@ -1329,7 +1391,10 @@ def _optimize_move_timing(attacker: "BattlePokemon", defender: "BattlePokemon",
     turns_planned = atk_turns + (attacker.energy // slot0_energy)
     if attacker.cmp_atk < defender.cmp_atk:
         turns_planned += 1
-    ttl = _calc_turns_to_live(attacker, defender, mechanics=mechanics)
+    # ``ttl``: the raw (unadjusted) turnsToLive the caller already computed
+    # on this same state; None computes it here.
+    if ttl is None:
+        ttl = _calc_turns_to_live(attacker, defender, mechanics=mechanics)
     if turns_planned > ttl:
         return False
 
@@ -1795,6 +1860,13 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         the max-damage move as the first throw. Useful for "can I win
         this without needing the bait to be called?" analysis.
     """
+    # Bait probe in refine mode (item 2 True, see _BAIT_PROBE): decide
+    # through _bait_probe_refined, which sets the flag only when the
+    # no-bait decision really differs.
+    if (_BAIT_PROBE is not None and _BAIT_PROBE[2] and bait_shields
+            and _BAIT_PROBE[0] is attacker and not _BAIT_PROBE[1]):
+        return _bait_probe_refined(attacker, defender, mechanics)
+
     # Energy-sorted, priority-shuffled move order plus the per-move scalar
     # arrays, per-atk-stage damage tables, and the key-stable selections
     # (bestChargedMove, farm-down threshold/swap), cached per (opponent,
@@ -1807,6 +1879,23 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     # the CURRENT opponent. So it's "raw" in the sense of "not
     # buff-adjusted", but still type-effectiveness-aware.
     dp_cache  = attacker._ensure_dp_cache(defender)
+
+    # Early wait: every return path below yields None when no charged move
+    # is affordable, so skip straight to it -- but only where the skipped
+    # calls (turnsToLive, OMT, would_shield, the near-KO DP) leave no state
+    # a later decision reads: neither side has a form change or a
+    # self-debuffing move (both init caches say so), and no debug/trace log
+    # is being collected.
+    _a_init = attacker._dp_init_cache
+    _d_init = defender._dp_init_cache
+    if (_a_init is not None and _a_init['opp'] is defender
+            and attacker.energy < _a_init['min_cm_energy']
+            and _d_init is not None and _d_init['opp'] is attacker
+            and not (_policy_debug or _dp_trace or _shield_trace)
+            and ((_a_init['quiet_wait_ok'] and _d_init['quiet_wait_ok'])
+                 or (_a_init['memo_wait_ok'] and _d_init['memo_wait_ok']
+                     and _sd_memos_fresh(attacker, defender)))):
+        return None
 
     fast_turns       = dp_cache['fast_turns']
     fast_energy      = dp_cache['fast_energy']
@@ -1861,6 +1950,7 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     # Port of ActionLogic.js lines 38-207
     # ------------------------------------------------------------------ #
     turns_to_live = _calc_turns_to_live(attacker, defender, mechanics=mechanics)
+    raw_turns_to_live = turns_to_live   # unadjusted, reused by OMT below
 
     # Adjustments (ActionLogic.js lines 142-161) -- always applied
     if attacker.hp <= opp_fast_damage * 2 and opp_fast_cd == 500:
@@ -1951,6 +2041,13 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                             f"{cms[_n].get('moveId')} (energy={attacker.energy})"
                         )
                     return cm_orig_idx[_n]
+        # Bait probe: no-bait also tests slot 1, and would fire it here.
+        if (_BAIT_PROBE is not None and bait_shields
+                and _BAIT_PROBE[0] is attacker and n_cms > 1
+                and attacker.energy >= cm_energy[1]
+                and cm_dmgs[1] >= d_hp and not cm_self_debuf[1]
+                and d_hp > _fast_dmg):
+            _BAIT_PROBE[1] = True
 
     # ------------------------------------------------------------------ #
     # Minior (pvpoke 4d2908fac, ActionLogic.js:254-263): while a Meteor
@@ -1974,7 +2071,10 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     # ------------------------------------------------------------------ #
     # optimizeMoveTiming (ActionLogic.js lines 237-344)
     # ------------------------------------------------------------------ #
-    if _optimize_move_timing(attacker, defender, mechanics=mechanics):
+    # Nothing between the turnsToLive call above and here changes battle
+    # state, so OMT reuses the raw (pre-adjustment) value.
+    if _optimize_move_timing(attacker, defender, mechanics=mechanics,
+                             ttl=raw_turns_to_live):
         return None
 
     # ------------------------------------------------------------------ #
@@ -2107,6 +2207,16 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
             selected_idx = 0
         else:
             selected_idx = dp_cache['farm_swap_idx']
+        # Bait probe: no-bait keeps farm_swap_idx and makes no would_shield
+        # call; that call's one lasting write, the move's _cached_damage
+        # memo, is read only by bandaid[866], for a self-debuffing move.
+        if (_BAIT_PROBE is not None and bait_shields
+                and _BAIT_PROBE[0] is attacker
+                and defender.shields > 0 and not cm_self_debuf[0]
+                and (n_cms > 1 or _AL_FARM_BAIT_MERGE)
+                and (selected_idx != dp_cache['farm_swap_idx']
+                     or any(cm_self_debuf))):
+            _BAIT_PROBE[1] = True
 
         if attacker.energy < cm_energy[selected_idx]:
             if _policy_debug:
@@ -2165,14 +2275,12 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         # The root-stage damage row of the stage table is computed by the
         # same calc_damage inputs as _cached_charged_dmgs, so it doubles
         # as the cm_dmgs argument (root-stage ordering tiebreak).
-        cm_dmgs_stage_np = dp_cache['cm_dmgs_stage_np']
+        # The kernel takes that row itself, and the five per-move arrays
+        # arrive packed in one (5, n_cms) int64 array.
         (found, _first, _max_idx, _has_deb, _deb_cnt,
          _f_turn, _f_hp, _f_sh, iters) = _NEAR_KO_DP_JIT(
-            cm_dmgs_stage_np[root_atk_stage + 4],
-            dp_cache['cm_energy_np'], dp_cache['cm_self_db_np'],
-            dp_cache['cm_db_dlt_np'],
-            dp_cache['cm_buff_dlt_np'], dp_cache['cm_stack_ok_np'],
-            cm_dmgs_stage_np,
+            dp_cache['cm_meta_np'],
+            dp_cache['cm_dmgs_stage_np'],
             dp_cache['fast_dmg_stage_np'],
             int(root_atk_stage),
             n_cms,
@@ -2446,6 +2554,8 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                 if _dp_trace:
                     _policy_log.append(
                         f"  DP-trace[{attacker.species}]: bait-wait for {cms[_i].get('moveId')}")
+                if _BAIT_PROBE is not None and _BAIT_PROBE[0] is attacker:
+                    _BAIT_PROBE[1] = True
                 return None
 
     # PvPoke sorts plan by damage descending only when baitShields is falsy or
@@ -2455,6 +2565,10 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         first_idx = final_max_dmg_idx
     else:
         first_idx = final_first_thrown
+        # Bait probe: no-bait takes the max-damage move here.
+        if (_BAIT_PROBE is not None and _BAIT_PROBE[0] is attacker
+                and final_max_dmg_idx != final_first_thrown):
+            _BAIT_PROBE[1] = True
 
     # Don't-bait-if-won't-shield (ActionLogic.js lines 856-865):
     # This one uses actual damage (move.damage / move.energy). PvPoke reads
@@ -2511,10 +2625,17 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
             if not (fm0_dpe > 0 and attacker.energy >= cm_energy[_i]):
                 continue
             dpe_ratio = (cm_dmgs[_i] / cm_energy[_i]) / fm0_dpe
-            if dpe_ratio > 1.5 and not would_shield(attacker, defender,
-                                                    cms[_i],
-                                                    mechanics=mechanics):
-                first_idx = _i
+            if dpe_ratio > 1.5:
+                _shields = would_shield(attacker, defender, cms[_i],
+                                        mechanics=mechanics)
+                # Bait probe: this would_shield call runs only under bait
+                # (its memo write matters only for a self-debuffing move,
+                # see the farm-down probe).
+                if (_BAIT_PROBE is not None and _BAIT_PROBE[0] is attacker
+                        and (not _shields or any(cm_self_debuf))):
+                    _BAIT_PROBE[1] = True
+                if not _shields:
+                    first_idx = _i
 
     first_move = cms[first_idx]
 
@@ -2626,6 +2747,8 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                     _policy_log.append(
                         f"  DP-trace[{attacker.species}]: bandaid[886] no-debuff-bait:"
                         f" {first_move.get('moveId')} → {cms[_i].get('moveId')}")
+                if _BAIT_PROBE is not None and _BAIT_PROBE[0] is attacker:
+                    _BAIT_PROBE[1] = True
                 first_idx  = _i
                 first_move = cms[first_idx]
 
@@ -2673,6 +2796,11 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                 # Is the second move close in energy and DPE? (raw dpe)
                 if (cm_energy[_i] - cm_energy[0] <= 10
                         and cm_dpe[_i] / cm_dpe[0] > 0.7):
+                    # Bait probe: no-bait reaches here only on the HP test.
+                    if (bait_shields and _BAIT_PROBE is not None
+                            and _BAIT_PROBE[0] is attacker
+                            and not (defender.hp - cm_dmgs[0] > 10)):
+                        _BAIT_PROBE[1] = True
                     if _dp_trace:
                         _policy_log.append(
                             f"  DP-trace[{attacker.species}]: bandaid[895] shields-up-prefer-non-debuff:"
@@ -2902,6 +3030,29 @@ class BattlePokemon:
     # the dominant cost of the 2026-04-15 stage-aware DP fix.
     _dp_cache: "dict | None" = field(init=False, repr=False)
 
+    # Per-stat-stage memo for the two caches above, vs the opponent they
+    # currently hold: (atk_stage, def_stage) -> the cache contents built at
+    # that stage pair, plus the _dp_init_cache object they were built under.
+    # A stat-stage change (Bulldoze, Rock Tomb, a would_shield projection)
+    # then swaps the stored entry back in instead of rebuilding it. Each
+    # store is used only while its cache still holds the same opponent
+    # reference, and is dropped on the first rebuild after the cache was
+    # set to None (form change, init-cache rebuild, reset_for_battle) or
+    # pointed at another opponent, so it is invalidated wherever the
+    # single-entry caches are.
+    _dmg_stage_store: dict = field(init=False, repr=False)
+    _dp_stage_store:  dict = field(init=False, repr=False)
+
+    # turnsToLive memo for the damage-cache entry currently held: when this
+    # mon is the DEFENDER of _calc_turns_to_live, every kernel input other
+    # than (attacker hp, attacker shields, own energy, own cooldown) is a
+    # constant of that entry (own fast damage and frozen-order charged
+    # arrays at these stages, both fast moves, CMP), so results are kept
+    # per entry and dropped with it. None (no memo) when either side has a
+    # form change: every form change and reset drops the entry, so such a
+    # memo would almost never be read back.
+    _ttl_memo: "dict | None" = field(init=False, repr=False)
+
     # pvpoke_dp INIT cache (vs current opponent, frozen at stage (0,0)).
     # PvPoke runs resetMoves() once at battle start (Battle.js:112) with both
     # mons at stat stage 0; that call FREEZES the activeChargedMoves ordering,
@@ -2969,6 +3120,9 @@ class BattlePokemon:
         self._refresh_mega_mults()
         self._dp_cache = None
         self._dp_init_cache = None
+        self._dmg_stage_store = {}
+        self._dp_stage_store = {}
+        self._ttl_memo = None
         # Form change state
         self._form_change = None
         self._form_idx = 0
@@ -3185,10 +3339,21 @@ class BattlePokemon:
     def _ensure_dmg_cache(self, defender: "BattlePokemon") -> None:
         """Populate _cached_fast_dmg and _cached_charged_dmgs vs `defender`
         at the current stat stages, if not already valid."""
-        if (self._dmg_cache_opp is defender
-                and self._dmg_cache_atk_stage == self.atk_stage
-                and self._dmg_cache_def_stage == defender.def_stage):
-            return
+        if self._dmg_cache_opp is defender:
+            if (self._dmg_cache_atk_stage == self.atk_stage
+                    and self._dmg_cache_def_stage == defender.def_stage):
+                return
+            ent = self._dmg_stage_store.get((self.atk_stage,
+                                             defender.def_stage))
+            if ent is not None and ent[0] is self._dp_init_cache:
+                (_, self._cached_fast_dmg, self._cached_charged_dmgs,
+                 self._cached_charged_dmgs_np, self._cm_energy_np,
+                 self._ttl_memo) = ent
+                self._dmg_cache_atk_stage = self.atk_stage
+                self._dmg_cache_def_stage = defender.def_stage
+                return
+        else:
+            self._dmg_stage_store = {}
         _stage_mult = _stat_stage_mult(self.atk_stage)
         atk_eff = self.atk * _stage_mult
         cm_atk_eff = self._charged_atk_base() * _stage_mult
@@ -3241,6 +3406,12 @@ class BattlePokemon:
         self._dmg_cache_opp       = defender
         self._dmg_cache_atk_stage = self.atk_stage
         self._dmg_cache_def_stage = defender.def_stage
+        self._ttl_memo = ({} if self._form_change is None
+                          and defender._form_change is None else None)
+        self._dmg_stage_store[(self.atk_stage, defender.def_stage)] = (
+            self._dp_init_cache, self._cached_fast_dmg,
+            self._cached_charged_dmgs, self._cached_charged_dmgs_np,
+            self._cm_energy_np, self._ttl_memo)
 
     def _ensure_dp_init_cache(self, defender: "BattlePokemon") -> dict:
         """Return the FROZEN move-selection quantities vs `defender`.
@@ -3407,6 +3578,32 @@ class BattlePokemon:
             'best_idx':       best_idx,
             'min_cycle_thr':  min_cycle_thr,
             'farm_swap_idx':  farm_swap_idx,
+            # pvpoke_dp's early wait (see there): the cheapest move's energy,
+            # and whether this side's DP calls are free of memo side effects
+            # that matter -- no form change (which rebuilds this cache
+            # lazily) and no self-debuffing move (whose bandaid[866] reads
+            # the `_cached_damage` memo that OMT / would_shield refresh).
+            'min_cm_energy':  min(cm_energy_l) if cms else 0,
+            'quiet_wait_ok':  (self._form_change is None
+                               and not any(cm_self_debuf)),
+            # simulate()'s shared opening (see _opening_shareable): no form
+            # change can fire before a charged move. Every trigger here
+            # needs one; 'hp' (fast damage) and 'battle_start' do not.
+            'opening_wait_ok': (self._form_change is None
+                                or all(fd.trigger in _OPENING_FC_TRIGGERS
+                                       for fd in self._form_change.forms)),
+            # The early wait past the opening for a side with no form change
+            # but a self-debuffing move: allowed at a decision where every
+            # such move's memo already holds its current damage
+            # (_sd_memos_fresh), so the skipped calls' writes are no-ops.
+            'memo_wait_ok':   self._form_change is None,
+            # The early wait past the opening for a side whose form changes
+            # only on a charged move: no self-debuffing move in this form
+            # (so no skipped memo write is ever read), and the wait holds
+            # only while this cache is built (a form change resets it).
+            'form_wait_ok':   not any(cm_self_debuf),
+            'sd_cms':         tuple(m for m, sd in zip(cms, cm_self_debuf)
+                                    if sd),
         }
         self._dp_init_cache = init
         # The TTL kernel's defender-side arrays are laid out in this frozen
@@ -3443,11 +3640,17 @@ class BattlePokemon:
         on form change.
         """
         dp = self._dp_cache
-        if (dp is not None
-                and dp['opp'] is defender
-                and dp['atk_stage'] == self.atk_stage
-                and dp['def_stage'] == defender.def_stage):
-            return dp
+        if dp is not None and dp['opp'] is defender:
+            if (dp['atk_stage'] == self.atk_stage
+                    and dp['def_stage'] == defender.def_stage):
+                return dp
+            ent = self._dp_stage_store.get((self.atk_stage,
+                                            defender.def_stage))
+            if ent is not None and ent[0] is self._dp_init_cache:
+                self._dp_cache = ent[1]
+                return ent[1]
+        else:
+            self._dp_stage_store = {}
         init = self._ensure_dp_init_cache(defender)
         self._ensure_dmg_cache(defender)
         cm_dmgs_root = self._cached_charged_dmgs
@@ -3566,14 +3769,15 @@ class BattlePokemon:
             'farm_swap_idx':  farm_swap_idx,
         }
         if _NEAR_KO_DP_JIT is not None:
-            dp['cm_energy_np']      = _np.asarray(dp['cm_energy'], dtype=_np.int64)
-            dp['cm_self_db_np']     = _np.asarray(dp['cm_self_debuf'], dtype=_np.int8)
-            dp['cm_db_dlt_np']      = _np.asarray(dp['cm_debuf_delta'], dtype=_np.int8)
-            dp['cm_buff_dlt_np']    = _np.asarray(dp['cm_buff_delta'], dtype=_np.int8)
-            dp['cm_stack_ok_np']    = _np.asarray(dp['cm_stack_ok'], dtype=_np.int8)
+            dp['cm_meta_np']        = _np.asarray(
+                (dp['cm_energy'], dp['cm_self_debuf'], dp['cm_debuf_delta'],
+                 dp['cm_buff_delta'], dp['cm_stack_ok']),
+                dtype=_np.int64).reshape(5, len(cms))
             dp['cm_dmgs_stage_np']  = _np.asarray(cm_dmgs_by_stage, dtype=_np.float64)
             dp['fast_dmg_stage_np'] = _np.asarray(fast_dmg_by_stage, dtype=_np.int64)
         self._dp_cache = dp
+        self._dp_stage_store[(self.atk_stage, defender.def_stage)] = (
+            init, dp)
         return dp
 
     def fast_move_damage(self, defender: "BattlePokemon") -> int:
@@ -3749,6 +3953,153 @@ def _legacy_mechanics_allowed() -> bool:
     return os.environ.get(_ALLOW_LEGACY_ENV) == '1'
 
 
+def _is_plain_dp(policy) -> bool:
+    """pvpoke_dp itself, or a functools.partial of it fixing bait_shields."""
+    if policy is pvpoke_dp:
+        return True
+    return (getattr(policy, 'func', None) is pvpoke_dp
+            and not policy.args
+            and set(policy.keywords) <= {'bait_shields'})
+
+
+# Form-change triggers that only a charged move can fire (None: a terminal
+# form). A side whose every form has one of these keeps its form, stages and
+# init cache until the first charged move.
+_OPENING_FC_TRIGGERS = frozenset({None, 'activate_charged', 'activate_shield',
+                                  'charged_move', 'charged_move_damage'})
+
+
+def _opening_shareable(p0, p1, policies, log, mechanics,
+                       flag='opening_wait_ok') -> bool:
+    """Whether simulate() may share the opening across shield scenarios:
+    the opening is shield-independent exactly when every decision before a charged move is affordable is
+    pvpoke_dp's early wait and nothing logs. Before a charged move no form
+    or stage changes, so pvpoke_dp returns None on every path and its only
+    lasting writes, the `_cached_damage` memos, equal the ones simulate()
+    stamps at battle start: the calls can be skipped. `flag` names the
+    init-cache condition; 'quiet_wait_ok' is the early wait's own condition
+    for skipping calls past the opening."""
+    if log or mechanics != 'new':
+        return False
+    if not (_is_plain_dp(policies[0][0]) and _is_plain_dp(policies[1][0])):
+        return False
+    i0, i1 = p0._dp_init_cache, p1._dp_init_cache
+    return (i0 is not None and i1 is not None
+            and i0['opp'] is p1 and i1['opp'] is p0
+            and i0[flag] and i1[flag])
+
+
+def _sd_memos_fresh(p0, p1) -> bool:
+    """Whether every self-debuffing charged move of either side (init
+    caches built against each other) already holds its damage at the
+    current stat stages in its `_cached_damage` memo. The skipped calls of
+    pvpoke_dp's early wait write only these memos (would_shield, OMT), each
+    with that same value, and bandaid[866] reads only a self-debuffing
+    move's memo: when this holds, skipping them leaves every memo a later
+    decision reads as it would have been."""
+    for me, opp in ((p0, p1), (p1, p0)):
+        for cm in me._dp_init_cache['sd_cms']:
+            if cm.get('_cached_damage') != me.charged_move_damage(cm, opp):
+                return False
+    return True
+
+
+def _form_wait_below(p0, p1) -> tuple:
+    """The early wait's energy thresholds past the opening for a pair whose
+    form changes only a charged move fires: each side's cheapest charged
+    move, read from the CURRENT init caches when both are built against
+    each other and allow it ('form_wait_ok'); else (-1, -1), no wait. A
+    form change resets the changer's cache, so the wait stays off until
+    its next pvpoke_dp call rebuilds it for the new form."""
+    i0 = p0._dp_init_cache
+    i1 = p1._dp_init_cache
+    if (i0 is not None and i1 is not None
+            and i0['opp'] is p1 and i1['opp'] is p0
+            and i0['form_wait_ok'] and i1['form_wait_ok']):
+        return (i0['min_cm_energy'], i1['min_cm_energy'])
+    return (-1, -1)
+
+
+def _opening_key(p0, p1) -> tuple:
+    """The battle-start state a recorded opening is valid for: hp, energy
+    and form state of both sides (no form change happens in an opening, so
+    the recorded end state keeps this form)."""
+    return (p0.hp, p0.energy, p0._form_idx, p0._form_disguise_active,
+            p1.hp, p1.energy, p1._form_idx, p1._form_disguise_active)
+
+
+def _record_opening(rec, p0, p1, start, turn, done) -> None:
+    rec['pair'] = (p0, p1)
+    rec['start'] = start
+    rec['turn'] = turn
+    rec['done'] = done
+    rec['state'] = tuple(
+        (p.hp, p.energy, p.cooldown, tuple(p._queued_fasts),
+         p._fm_since_charge) for p in (p0, p1))
+
+
+def _quiet_side(p, opp, turn, below):
+    """One side's part of a quiet stretch starting after `turn`: the turn
+    its stretch must stop (its energy reaches `below` or `opp` faints), the
+    fast move's turns k, its damage and its energy gain; or None unless the
+    side is idle (cooldown 0, nothing queued), which is how every stretch
+    starts after the opening or a charged move (the per-turn body handles
+    any other state).
+
+    From idle, the side queues its fast move every k turns from turn + 1,
+    and the j-th one lands at turn + j*k (a 1-turn fast lands as it is
+    queued). Energy and damage per landing are constant (no stage or form
+    change).
+    """
+    if p.cooldown or p._queued_fasts:
+        return None
+    fm = p.fast_move
+    k = fm['_turns']
+    d = p.fast_move_damage(opp)
+    g = fm['energyGain']
+    m = -(-opp.hp // d) if d > 0 else MAX_TURNS
+    if g > 0:
+        m_e = -(-(below - p.energy) // g)
+        if m_e < m:
+            m = m_e
+    return turn + k * m, k, d, g
+
+
+def _quiet_apply(p, opp, turn, end, side) -> None:
+    """Advance an idle `p` from `turn` to the end of turn `end` of a quiet
+    stretch: the state the per-turn quiet body leaves there."""
+    _stop, k, d, g = side
+    last_queued = turn + 1 + k * ((end - turn - 1) // k)
+    p.cooldown = k - (end - last_queued)
+    if last_queued + k - 1 > end:
+        p._queued_fasts.append((last_queued, p.fast_move))
+    n = (end - turn) // k
+    if n:
+        p.energy = min(ENERGY_CAP, p.energy + n * g)
+        opp.hp = max(0, opp.hp - n * d)
+        p._fm_since_charge += n
+
+
+def _opening_result(p0, p1, turn) -> "BattleResult":
+    """The result of a battle that ended inside a shared opening, with this
+    scenario's (untouched) shields."""
+    if p0.hp > 0 and p1.hp <= 0:
+        winner = 0
+    elif p1.hp > 0 and p0.hp <= 0:
+        winner = 1
+    else:
+        winner = None
+    return BattleResult(
+        winner            = winner,
+        turns             = turn,
+        hp_remaining      = [p0.hp, p1.hp],
+        max_hp            = [p0.max_hp, p1.max_hp],
+        energy_remaining  = [p0.energy, p1.energy],
+        shields_remaining = [p0.shields, p1.shields],
+        timeline          = [],
+    )
+
+
 def simulate(
     p0: BattlePokemon,
     p1: BattlePokemon,
@@ -3762,6 +4113,7 @@ def simulate(
     trace_shields: bool = False,
     trace_dp: bool = False,
     mechanics: str = 'new',
+    opening: "dict | None" = None,
 ) -> BattleResult:
     """
     Run a 1v1 battle between p0 and p1 and return the result.
@@ -3792,6 +4144,17 @@ def simulate(
     trace_shields=True logs every shield policy call with inputs and results.
     trace_dp=True logs DP queue plan and bandaid decisions.
     Both imply log=True and debug=True.
+
+    opening: share the shield-independent opening across the shield
+    scenarios of ONE (p0, p1) pair. Pass the same dict, empty at first, to
+    every scenario's call (each after reset_for_battle): the first call
+    records the state at the top of the first turn where either side can
+    afford its cheapest charged move (or the finished battle, if a KO comes
+    first), and later calls start from that state instead of turn 0. Until
+    then every decision is pvpoke_dp's early wait, which reads no shields,
+    so the skipped turns are the same operations on the same state and the
+    result is identical. Honoured only under that gate (see
+    _opening_shareable); otherwise ignored, and the battle runs from turn 0.
     """
     global _policy_debug, _policy_log, _shield_trace, _dp_trace
 
@@ -3897,6 +4260,27 @@ def simulate(
     use_priority = (p0.cmp_atk != p1.cmp_atk) or (
         _base_species_id(p0) == 'cramorant'
         and _base_species_id(p1) == 'cramorant')
+
+    # Shared opening (see the docstring): resume from a recorded snapshot,
+    # or arm the recorder for this call.
+    _rec = None
+    if opening is not None and _opening_shareable(p0, p1, policies, log,
+                                                  mechanics):
+        if opening:
+            if (opening['pair'][0] is p0 and opening['pair'][1] is p1
+                    and opening['start'] == _opening_key(p0, p1)):
+                turn = opening['turn']
+                for p, st in zip(pokemon, opening['state']):
+                    (p.hp, p.energy, p.cooldown, _qf,
+                     p._fm_since_charge) = st
+                    p._queued_fasts = list(_qf)
+                if opening['done']:
+                    return _opening_result(p0, p1, turn)
+        else:
+            _rec = opening
+            _rec_start = _opening_key(p0, p1)
+            _rec_m0 = p0._dp_init_cache['min_cm_energy']
+            _rec_m1 = p1._dp_init_cache['min_cm_energy']
 
     def log_event(msg: str):
         # Call sites must gate on `if log:` themselves -- the f-string
@@ -4100,10 +4484,129 @@ def simulate(
             # step of PvPoke's useMove (Battle.js:1644), after buffs, the
             # attacker's post-attack change, and the missile insertion --
             # so an inserted missile is resolved against the new form.
-            if _apply_hp_form_trigger(defender, attacker) and log:
+            if _any_fc and _apply_hp_form_trigger(defender, attacker) and log:
                 log_event(f"{defender.species} changed form (hp)")
 
+    # Per-battle constants hoisted out of the turn loop. _form_change is
+    # attached at construction (formchange.attach_form_change) and never
+    # changes during a battle, so with no form change on either side every
+    # _apply_hp_form_trigger call is a no-op returning False.
+    _new = mechanics == 'new'
+    _any_fc = p0._form_change is not None or p1._form_change is not None
+    _charged_pols = (charged_policy_0, charged_policy_1)
+    # pvpoke_dp's early wait, hoisted: when _opening_shareable holds (plain
+    # pvpoke_dp on both seats, both init caches built against each other with
+    # quiet_wait_ok, no log -- the early wait's own conditions) neither init
+    # cache changes mid-battle (no form change), so a side below its cheapest
+    # charged move's energy gets None without the call; -1 (never below)
+    # leaves every call in place. Otherwise, under the opening's condition
+    # (form changes no charged move fires, self-debuffing moves), it holds
+    # until either side first reaches its cheapest charged move, and after
+    # that at each turn where both current init caches allow it
+    # ('form_wait_ok').
+    # With no form change but a self-debuffing move on either side
+    # ('memo_wait_ok'), the wait holds at each turn where _sd_memos_fresh
+    # does (stages change only when a charged move lands, so a quiet
+    # stretch keeps it); at any other turn every call is made.
+    _open_wait = False
+    _form_wait = False
+    _memo_wait = False
+    if _opening_shareable(p0, p1, policies, log, mechanics, 'quiet_wait_ok'):
+        _wait_below = (p0._dp_init_cache['min_cm_energy'],
+                       p1._dp_init_cache['min_cm_energy'])
+    elif _opening_shareable(p0, p1, policies, log, mechanics, 'memo_wait_ok'):
+        _wait_below = (p0._dp_init_cache['min_cm_energy'],
+                       p1._dp_init_cache['min_cm_energy'])
+        _memo_wait = True
+    elif _opening_shareable(p0, p1, policies, log, mechanics):
+        _wait_below = (p0._dp_init_cache['min_cm_energy'],
+                       p1._dp_init_cache['min_cm_energy'])
+        _open_wait = True
+    else:
+        _wait_below = (-1, -1)
+
     while turn < MAX_TURNS:
+        if _rec is not None and (p0.energy >= _rec_m0
+                                 or p1.energy >= _rec_m1):
+            _record_opening(_rec, p0, p1, _rec_start, turn, False)
+            _rec = None
+        if _open_wait and (p0.energy >= _wait_below[0]
+                           or p1.energy >= _wait_below[1]):
+            _open_wait = False
+            _form_wait = True
+        if _form_wait:
+            _wait_below = _form_wait_below(p0, p1)
+        _wb = _wait_below
+        if (_memo_wait and (p0.energy < _wb[0] or p1.energy < _wb[1])
+                and not _sd_memos_fresh(p0, p1)):
+            _wb = (-1, -1)
+        if p0.energy < _wb[0] and p1.energy < _wb[1]:
+            # Whole quiet stretch in one step: each side's landings are
+            # periodic and their energy and damage constant, so jump to the
+            # first turn either side reaches its cheapest charged move or
+            # either faints (or MAX_TURNS) and apply each side's landings up
+            # to it. Energy is capped and hp floored once instead of per
+            # landing, which is the same since both only move one way.
+            s0 = _quiet_side(p0, p1, turn, _wb[0])
+            if s0 is not None:
+                s1 = _quiet_side(p1, p0, turn, _wb[1])
+                if s1 is not None:
+                    end = min(s0[0], s1[0], MAX_TURNS)
+                    _quiet_apply(p0, p1, turn, end, s0)
+                    _quiet_apply(p1, p0, turn, end, s1)
+                    turn = end
+                    if p0.hp <= 0 or p1.hp <= 0:
+                        break
+                    continue
+            # Quiet turn: both sides are below their cheapest charged move
+            # under the hoisted early wait, so every decision is a fast move
+            # and no charged move, form change or log line can happen. This
+            # is the full turn below with those parts left out, in the same
+            # order: decrement, landings of queued fasts, queue new fasts,
+            # then apply all landings against the start-of-step damage.
+            # Landings commute here (no form change, so nothing re-reads a
+            # damage), so per-seat order suffices.
+            turn += 1
+            n0 = n1 = 0
+            for i, p in enumerate(pokemon):
+                if p.cooldown > 0:
+                    p.cooldown -= 1
+                n = 0
+                qf = p._queued_fasts
+                if qf:
+                    keep = [e for e in qf if turn - e[0] < e[1]['_turns'] - 1]
+                    n = len(qf) - len(keep)
+                    if n:
+                        p._queued_fasts = keep
+                if p.cooldown == 0:
+                    fm = p.fast_move
+                    if fm['_turns'] == 1:
+                        n += 1
+                        p.cooldown = 1
+                    else:
+                        p._queued_fasts.append((turn, fm))
+                        p.cooldown = fm['_turns']
+                if i == 0:
+                    n0 = n
+                else:
+                    n1 = n
+            if p0.hp <= 0 or p1.hp <= 0:
+                break
+            if n0:
+                d0 = p0.fast_move_damage(p1)
+            if n1:
+                d1 = p1.fast_move_damage(p0)
+            for _ in range(n0):
+                p0.energy = min(ENERGY_CAP, p0.energy + p0.fast_move['energyGain'])
+                p1.hp = max(0, p1.hp - d0)
+                p0._fm_since_charge += 1
+            for _ in range(n1):
+                p1.energy = min(ENERGY_CAP, p1.energy + p1.fast_move['energyGain'])
+                p0.hp = max(0, p0.hp - d1)
+                p1._fm_since_charge += 1
+            if p0.hp <= 0 or p1.hp <= 0:
+                break
+            continue
         turn += 1
 
         # --- 1. Decrement cooldowns ---
@@ -4147,10 +4650,13 @@ def simulate(
         _pending: list = []   # (i, 'charged'|'fast_1'|'fast_multi', data)
         for i, p in enumerate(pokemon):
             opponent = pokemon[1 - i]
-            charged_pol, _ = policies[i]
+            charged_pol = _charged_pols[i]
 
             if p.cooldown == 0:
-                move_idx = charged_pol(p, opponent, mechanics=mechanics)
+                if p.energy < _wb[i]:
+                    move_idx = None
+                else:
+                    move_idx = charged_pol(p, opponent, mechanics=mechanics)
                 if move_idx is not None:
                     _pending.append((i, 'charged', move_idx))
                 else:
@@ -4209,14 +4715,15 @@ def simulate(
         #     fast attack is computed, so a self-defense-debuffing move makes
         #     you take MORE from the fast landing the same turn. Under legacy
         #     the fast damage was computed first.
-        if mechanics == 'new':
-            _resolve_charged(charged_actions)
+        if _new:
+            if charged_actions:
+                _resolve_charged(charged_actions)
             if p0.hp <= 0 or p1.hp <= 0:
                 break
 
         # --- 3. Resolve fast move landings ---
         # legacy: fast BEFORE charged. new: charged already went, at 2.5.
-        if mechanics == 'new':
+        if _new:
             # Spec changes 1+2: damage+energy resolve at the END of the turn,
             # so simultaneously-landing one-turn fast moves TIE -- neither can
             # pre-empt (KO) the other. We snapshot each landing's damage and
@@ -4239,7 +4746,8 @@ def simulate(
             # azumarill_vs_minior 1v1/2v1/2v2 and minior_mirror 2v2 oracle
             # cells were 5-23 points off until this; the Minior-as-p1 cells
             # matched because its own landing was already applied.)
-            fast_landings.sort(key=lambda ia: (_fast_queued_turn[ia[0]], ia[0]))
+            if len(fast_landings) > 1:
+                fast_landings.sort(key=lambda ia: (_fast_queued_turn[ia[0]], ia[0]))
             _round_form_animation = False
             _fast_results = []   # (defender_idx, dmg, attacker_idx, energy)
             for actor_idx, move in fast_landings:
@@ -4273,7 +4781,7 @@ def simulate(
                     )
                 # Form change: hp threshold -- PvPoke's useMove runs it for
                 # fast damage too (Minior flips to Core off a fast hit).
-                if _apply_hp_form_trigger(defender, attacker):
+                if _any_fc and _apply_hp_form_trigger(defender, attacker):
                     _round_form_animation = True
                     if log:
                         log_event(f"{defender.species} changed form (hp)")
@@ -4311,14 +4819,14 @@ def simulate(
                         f"{attacker.species} fast → {dmg} dmg, "
                         f"energy {attacker.energy}"
                     )
-                if _apply_hp_form_trigger(defender, attacker) and log:
+                if _any_fc and _apply_hp_form_trigger(defender, attacker) and log:
                     log_event(f"{defender.species} changed form (hp)")
 
         # --- 4. Resolve charged moves (higher priority first) ---
         # Skip if defender was already killed by the fast move this turn.
         # 'new' mode already resolved them at step 2.5, before the fast
         # landings, per the live game's charged-over-fast priority.
-        if mechanics != 'new':
+        if not _new:
             _resolve_charged(charged_actions)
 
         # After any charged move this turn, fire "floating" fast moves then reset.
@@ -4358,13 +4866,13 @@ def simulate(
                                     f"{p.species} floating fast → {dmg} dmg, "
                                     f"energy {p.energy}"
                                 )
-                            if _apply_hp_form_trigger(defender, p) and log:
+                            if _any_fc and _apply_hp_form_trigger(defender, p) and log:
                                 log_event(f"{defender.species} changed form (hp)")
             for p in pokemon:
                 p.cooldown = 0
                 p._queued_fasts = []
                 p._fm_since_charge = 0
-        elif mechanics == 'new' and _round_form_animation:
+        elif _new and _round_form_animation:
             # Battle.js:548 `if(roundChargedMoveUsed || roundFormAnimation)
             # poke.cooldown = 500` -- the form-animation arm (new in pvpoke
             # 4d2908fac; `roundFormAnimation` is set only by the hp-trigger
@@ -4385,6 +4893,10 @@ def simulate(
         # the fast that would KO its user, makes the situation unreachable.
         if p0.hp <= 0 or p1.hp <= 0:
             break
+
+    if _rec is not None:
+        # Ended inside the opening: every scenario of this pair ends here.
+        _record_opening(_rec, p0, p1, _rec_start, turn, True)
 
     # Determine winner
     if p0.hp > 0 and p1.hp <= 0:

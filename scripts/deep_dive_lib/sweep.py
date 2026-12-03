@@ -466,6 +466,148 @@ def _sweep_worker_init(species, focal_types, fm_template, cms_template,
             _base_dp, bait_shields=False)
 
 
+# ---------------------------------------------------------------------------
+# One worker pool for the whole dive
+# ---------------------------------------------------------------------------
+#
+# A dive runs many pool phases (Phase-2 sweeps, per-mode re-sweeps, the
+# mirror-population sweeps, every slayer round). Under the spawn and
+# forkserver start methods each fresh Pool re-imports numpy, numba and the
+# dive modules and reloads the cached kernels in every worker, which costs a
+# fraction of a second per phase. ``pool_imap_unordered`` keeps one pool
+# alive instead and ships each phase's worker state with its tasks as a
+# pickled blob under a fresh key; a worker runs the phase's initializer the
+# first time it sees the key, so every task runs against exactly the state a
+# fresh pool's initializer would have installed. Under the fork start method
+# a fresh pool inherits the parent's state as of the phase, which a long-lived
+# pool would not, so that path keeps a fresh pool per phase.
+
+_shared_pool = None     # (processes, multiprocessing.pool.Pool) or None
+_state_seq = 0          # parent side: key of the latest phase's state
+_installed_keys = {}    # worker side: initializer -> key of the state it holds
+_background = None      # parent side: the active _BackgroundSweeps, if any
+
+
+def _run_with_state(task):
+    """Worker side of ``pool_imap_unordered``: install the phase's state on
+    first sight of its key, then run the phase's worker on one item.
+
+    Each initializer owns its own module state (the sweep's
+    ``_worker_state``, the slayer's ``_slayer_state``), so the installed key
+    is kept per initializer: tasks of a slayer round and of a sweep can
+    alternate on one worker without reinstalling either state."""
+    key, initializer, blob, func, item = task
+    if _installed_keys.get(initializer) != key:
+        import pickle
+        initializer(*pickle.loads(blob))
+        _installed_keys[initializer] = key
+    return func(item)
+
+
+def _discard_shared_pool():
+    global _shared_pool
+    if _shared_pool is not None:
+        _shared_pool[1].terminate()
+        _shared_pool = None
+
+
+def pool_imap_unordered(processes, initializer, initargs, func, items):
+    """``Pool(processes, initializer, initargs).imap_unordered(func, items)``,
+    on the dive's long-lived pool when the start method allows it.
+
+    The pool is replaced when ``processes`` differs from its size, so a
+    caller's worker count (``--reserve-cpus``) is honored exactly. Results
+    come back unordered, as from a fresh pool's ``imap_unordered``.
+    """
+    import multiprocessing
+    global _shared_pool, _state_seq
+    if _background is not None:
+        # Sweeps are running beside this phase on the pool: run its items
+        # ahead of theirs on the same stream (see background_sweeps).
+        yield from _background.run_priority(initializer, initargs, func,
+                                            items)
+        return
+    if multiprocessing.get_start_method() == 'fork':
+        with multiprocessing.Pool(processes=processes,
+                                  initializer=initializer,
+                                  initargs=initargs) as pool:
+            yield from pool.imap_unordered(func, items)
+        return
+    import pickle
+    _ensure_shared_pool(processes)
+    _state_seq += 1
+    blob = pickle.dumps(initargs, protocol=pickle.HIGHEST_PROTOCOL)
+    tasks = [(_state_seq, initializer, blob, func, item) for item in items]
+    try:
+        yield from _shared_pool[1].imap_unordered(_run_with_state, tasks)
+    except BaseException:
+        # A worker error or an interrupt leaves tasks queued on the pool;
+        # drop it, as leaving a fresh pool's ``with`` block would.
+        _discard_shared_pool()
+        raise
+
+
+def _ensure_shared_pool(processes):
+    import multiprocessing
+    global _shared_pool
+    if _shared_pool is not None and _shared_pool[0] != processes:
+        _discard_shared_pool()
+    if _shared_pool is None:
+        _shared_pool = (processes, multiprocessing.Pool(processes=processes))
+        # Shut it down before interpreter teardown, not in Pool.__del__.
+        import atexit
+        atexit.unregister(_discard_shared_pool)
+        atexit.register(_discard_shared_pool)
+    return _shared_pool[1]
+
+
+def _run_tagged(task):
+    """Worker side of ``_PhaseStream``: ``_run_with_state`` on the inner
+    task, returned beside the phase's tag."""
+    tag, inner = task
+    return tag, _run_with_state(inner)
+
+
+class _PhaseStream:
+    """Several phases' tasks streamed through ONE ``imap_unordered`` on the
+    dive's long-lived pool (spawn/forkserver only; see
+    ``pool_imap_unordered``). ``submit`` queues a phase's items behind the
+    ones already queued, each carrying that phase's state key exactly as
+    ``pool_imap_unordered`` sends it; ``close`` ends the stream; iterating
+    yields ``(tag, result)`` in completion order.
+
+    The pool's task queue is FIFO, so a worker sees each phase's key once
+    and in order: it installs a phase's state once, as under
+    ``pool_imap_unordered``. ``_run_with_state`` reinstalls on any key
+    change, so correctness does not rest on that ordering.
+    """
+
+    def __init__(self, processes):
+        import queue
+        self._q = queue.SimpleQueue()
+        self._it = _ensure_shared_pool(processes).imap_unordered(
+            _run_tagged, iter(self._q.get, None))
+
+    def submit(self, tag, initializer, initargs, func, items):
+        import pickle
+        global _state_seq
+        _state_seq += 1
+        blob = pickle.dumps(initargs, protocol=pickle.HIGHEST_PROTOCOL)
+        for item in items:
+            self._q.put((tag, (_state_seq, initializer, blob, func, item)))
+
+    def close(self):
+        self._q.put(None)
+
+    def __iter__(self):
+        try:
+            yield from self._it
+        except BaseException:
+            # As in pool_imap_unordered: drop a pool left with queued tasks.
+            _discard_shared_pool()
+            raise
+
+
 def _sweep_worker(pair_chunk):
     """
     Sim a chunk of (focal stat profile, opponent index) pairs across the
@@ -475,6 +617,26 @@ def _sweep_worker(pair_chunk):
                           sta_iv, level), opp_idx) tuples.
     Returns ({(profile_key, opp_idx): [score per scenario]}, n_sims).
     """
+    return _sweep_chunk(pair_chunk, False)[0]
+
+
+def _sweep_worker_joint(pair_chunk):
+    """``_sweep_worker`` for a bait sweep and its no-bait twin at once (see
+    ``_twin_ok``): the worker state is the bait sweep's; returns the pair
+    ``(bait result, no-bait result)``, each shaped like ``_sweep_worker``'s.
+
+    Each cell's pair is built once and its 9 bait scenarios simmed with
+    battle._BAIT_PROBE on the focal side. A scenario whose probe stays
+    False is, decision for decision, the battle the no-bait policy fights
+    (the opponent baits in both and the focal's bait_shields reads are all
+    in pvpoke_dp), so its score, energy and metrics are copied; the others
+    are simmed again with the no-bait policy, from the same shared opening
+    (the opening is every decision's early wait, before any bait read)."""
+    return _sweep_chunk(pair_chunk, True)
+
+
+def _sweep_chunk(pair_chunk, joint):
+    import gopvpsim.battle as _battle
     ws = _worker_state
     species = ws['species']
     focal_types = ws['focal_types']
@@ -489,6 +651,33 @@ def _sweep_worker(pair_chunk):
     focal_energy = ws.get('focal_energy', 0)
     mechanics = ws.get('mechanics', 'new')
     capture_metrics = ws.get('capture_metrics', False)
+    if joint:
+        import functools
+        nobait_policy = functools.partial(pvpoke_dp, bait_shields=False)
+        # With a debug/trace log on, re-sim every no-bait scenario.
+        probe_on = not (_battle._policy_debug or _battle._dp_trace
+                        or _battle._shield_trace)
+
+    def sim_cell(bp0, bp1, s_focal, s_opp, policy, opening):
+        bp0.reset_for_battle(s_focal, opponent=bp1)
+        bp1.reset_for_battle(s_opp, opponent=bp0)
+        result = simulate(bp0, bp1,
+                          charged_policy_0=policy,
+                          charged_policy_1=pvpoke_dp,
+                          mechanics=mechanics,
+                          opening=opening)
+        sc0 = result.pvpoke_score(0)
+        # Focal's leftover energy (0..100) at battle end -- the post-match
+        # state for the compare widget's "banks N charged moves" line.
+        metric = None
+        if capture_metrics:
+            metric = (
+                sc0 > result.pvpoke_score(1),       # won
+                max(0, result.hp_remaining[0]),     # hp
+                result.max_hp[0],                   # max_hp
+                result.shields_remaining[0],        # shields
+            )
+        return sc0, result.energy_remaining[0], metric
 
     # Energy is always captured: it is a free read of result.energy_remaining
     # and is persisted alongside score so --compare-energy re-dives serve warm.
@@ -497,9 +686,7 @@ def _sweep_worker(pair_chunk):
     # result_metrics), so they too come from one shared sweep instead of a
     # separate sim loop. All are deterministic outputs of the same battle, so
     # the signature dedup fans them out exactly like score/energy.
-    results = {}
-    energy_results = {}
-    metrics_results = {}
+    outs = [({}, {}, {}) for _ in range(2 if joint else 1)]
     n_sims = 0
     for (profile_key, atk_stat, def_stat, hp_stat, a_iv, d_iv, s_iv, lv), oi in pair_chunk:
         opp = opp_cache[oi]
@@ -514,34 +701,71 @@ def _sweep_worker(pair_chunk):
                        opp['hp'], opp['shadow'], opp['fm'], opp['cms'],
                        opp['mon'], opp['ivs'], opp['level']),
             league_cp)
-        scores = []
-        energies = []
-        metrics = [] if capture_metrics else None
+        # The first scenario records the shield-independent opening; the
+        # others start from it (simulate's `opening`, identical results).
+        opening = {}
+        cells = []
+        sensitive = []
         for s_focal, s_opp in shield_scenarios:
-            bp0.reset_for_battle(s_focal, opponent=bp1)
-            bp1.reset_for_battle(s_opp, opponent=bp0)
-            result = simulate(bp0, bp1,
-                              charged_policy_0=focal_policy,
-                              charged_policy_1=pvpoke_dp,
-                              mechanics=mechanics)
-            sc0 = result.pvpoke_score(0)
-            scores.append(sc0)
-            # Focal's leftover energy (0..100) at battle end -- the post-match
-            # state for the compare widget's "banks N charged moves" line.
-            energies.append(result.energy_remaining[0])
-            if capture_metrics:
-                metrics.append((
-                    sc0 > result.pvpoke_score(1),       # won
-                    max(0, result.hp_remaining[0]),     # hp
-                    result.max_hp[0],                   # max_hp
-                    result.shields_remaining[0],        # shields
-                ))
+            if joint:
+                probe = [bp0, not probe_on, True]
+                _battle._BAIT_PROBE = probe if probe_on else None
+                try:
+                    cells.append(sim_cell(bp0, bp1, s_focal, s_opp,
+                                          focal_policy, opening))
+                finally:
+                    _battle._BAIT_PROBE = None
+                sensitive.append(probe[1])
+            else:
+                cells.append(sim_cell(bp0, bp1, s_focal, s_opp,
+                                      focal_policy, opening))
             n_sims += 1
-        results[(profile_key, oi)] = scores
-        energy_results[(profile_key, oi)] = energies
-        if capture_metrics:
-            metrics_results[(profile_key, oi)] = metrics
-    return results, energy_results, metrics_results, n_sims
+        rows = [cells]
+        if joint:
+            rows.append([
+                sim_cell(bp0, bp1, s_focal, s_opp, nobait_policy, opening)
+                if flagged else cell
+                for (s_focal, s_opp), cell, flagged
+                in zip(shield_scenarios, cells, sensitive)])
+        for (results, energy_results, metrics_results), row in zip(outs, rows):
+            results[(profile_key, oi)] = [c[0] for c in row]
+            energy_results[(profile_key, oi)] = [c[1] for c in row]
+            if capture_metrics:
+                metrics_results[(profile_key, oi)] = [c[2] for c in row]
+    return [(*o, n_sims) for o in outs]
+
+
+def _twin_ok(pb, pn):
+    """Whether prepared sweeps ``pb`` (bait) and ``pn`` (no-bait) may run as
+    one ``_sweep_worker_joint`` task per chunk: the same chunks and the same
+    worker state but for ``focal_bait``, the plain pvpoke policy tier and
+    the new mechanics (the probe covers pvpoke_dp's bait reads only)."""
+    a, b = pb.initargs, pn.initargs
+    return (bool(pb.chunks) and a[6] is True and b[6] is False
+            and a[15] == 'pvpoke' and a[13] == 'new'
+            and a[:6] == b[:6] and a[7:] == b[7:]
+            and pb.chunks == pn.chunks)
+
+
+def _twin_candidate(calls, i):
+    """The index j > i of the call that differs from ``calls[i]`` only by
+    the bait axis of its opp-IV mode, or None. A candidate only: the pair
+    runs jointly when its prepared sweeps pass ``_twin_ok``."""
+    kw = calls[i]
+    mode = kw.get('opp_iv_mode', 'pvpoke')
+    rest = {k: v for k, v in kw.items() if k != 'opp_iv_mode'}
+    om, bm = parse_mode(mode)
+    for j in range(i + 1, len(calls)):
+        kj = calls[j]
+        mj = kj.get('opp_iv_mode', 'pvpoke')
+        omj, bmj = parse_mode(mj)
+        if (omj == om and bmj != bm
+                and parse_energy(mj) == parse_energy(mode)
+                and parse_policy(mj) == parse_policy(mode)
+                and {k: v for k, v in kj.items()
+                     if k != 'opp_iv_mode'} == rest):
+            return j
+    return None
 
 
 @dataclass
@@ -600,7 +824,7 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
              threshold_registry=None, reserve_cpus=0, signature_dedup=True,
              use_sweep_cache=False, mechanics='new',
              focal_max_level=None, opp_max_level=None, capture_energy=False,
-             capture_metrics=False, opp_ivs=None):
+             capture_metrics=False, opp_ivs=None, column_memo=None):
     """
     Sim all 4096 IV spreads for one moveset against all opponents.
     Parallelized across focal stat profiles (deduped by atk/def/hp) using
@@ -662,16 +886,333 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
     level exactly like every other column, so nothing about how existing
     columns are keyed or computed changes. ``None`` = today's behavior.
 
+    ``column_memo`` (opt-in, used only while ``use_sweep_cache`` is off) is
+    a dict shared between the sweeps of one run: a column an earlier sweep
+    simmed under the same disk-cache key is served from it instead of
+    simmed again (see ``_memo_key``). ``None`` = always sim.
+
     Returns (results, n_sims, canonical_scores, canonical_meta, canonical_energy)
     where results is one dict per IV, sorted by avg_score desc, and
     canonical_energy is None unless ``capture_energy``.
     """
+    p = _sweep_prepare(
+        species, fast_id, charged_ids, league, shadow, opponents,
+        opp_movesets, shield_scenarios, opp_iv_mode=opp_iv_mode,
+        iv_floor=iv_floor, log_path=log_path, verbose=verbose,
+        threshold_registry=threshold_registry, reserve_cpus=reserve_cpus,
+        signature_dedup=signature_dedup, use_sweep_cache=use_sweep_cache,
+        mechanics=mechanics, focal_max_level=focal_max_level,
+        opp_max_level=opp_max_level, capture_energy=capture_energy,
+        capture_metrics=capture_metrics, opp_ivs=opp_ivs,
+        column_memo=column_memo)
+
+    import time as _time
+    sim_start = _time.time()
+    chunks = p.chunks
+    if chunks:  # all-columns-hit sweeps skip the pool entirely
+        last_print = sim_start
+        completed = 0
+        for result in pool_imap_unordered(
+                p.n_workers, _sweep_worker_init, p.initargs,
+                _sweep_worker, chunks):
+            _sweep_merge(p, result)
+            completed += 1
+            now = _time.time()
+            if now - last_print >= 10 and completed < len(chunks):
+                elapsed = now - sim_start
+                frac = completed / len(chunks)
+                eta = (elapsed / frac) * (1 - frac)
+                logger.info(f"      progress: {completed}/{len(chunks)} chunks "
+                            f"({frac*100:.0f}%), eta {eta:.0f}s")
+                last_print = now
+    return _sweep_finish(p)
+
+
+def iv_sweep_batch(calls, take=None):
+    """Run several independent ``iv_sweep`` calls as one stream on the pool.
+
+    ``calls`` is a list of keyword dicts, one ``iv_sweep(**kw)`` each; the
+    return is the list of their results, in the same order and identical to
+    calling ``iv_sweep`` on each in turn. ``take``, when given, is applied
+    to each result as soon as it is ready and its value is kept instead, so
+    the parts a caller discards (the per-IV dicts are large) are freed
+    sweep by sweep, as with one ``iv_sweep`` call at a time. Every sweep is prepared in the
+    parent (opponent stats, IV metadata, signature groups, chunks) and its
+    chunks are queued behind the previous sweep's, tagged with that sweep's
+    worker state, so the pool stays busy across the boundaries between
+    sweeps instead of draining and idling at each one. A sweep's merge runs
+    as soon as its last chunk is back, while later sweeps' chunks still run.
+    Each sweep's chunks, worker state and merge are the ones ``iv_sweep``
+    uses; only the interleaving of progress-log lines differs.
+
+    Under the fork start method (a fresh pool per sweep, see
+    ``pool_imap_unordered``) the sweeps run one after another.
+    """
+    import multiprocessing
+    if take is None:
+        def take(result):
+            return result
+    if len(calls) <= 1 or multiprocessing.get_start_method() == 'fork':
+        return [take(iv_sweep(**kw)) for kw in calls]
+    out = [None] * len(calls)
+    preps = [None] * len(calls)
+    n_back = [0] * len(calls)
+    stream = None
+    try:
+        for i, kw in enumerate(calls):
+            if preps[i] is not None or out[i] is not None:
+                continue        # prepared with its twin
+            p = preps[i] = _sweep_prepare(**kw)
+            # A bait sweep and its no-bait twin run as one joint task per
+            # chunk (see _sweep_worker_joint).
+            j = _twin_candidate(calls, i)
+            if j is not None and preps[j] is not None:
+                j = None
+            if j is not None:
+                preps[j] = _sweep_prepare_twin(p, calls[j])
+                ib, jn = (i, j) if p.initargs[6] else (j, i)
+                if _twin_ok(preps[ib], preps[jn]):
+                    if stream is None:
+                        stream = _PhaseStream(p.n_workers)
+                    stream.submit((ib, jn), _sweep_worker_init,
+                                  preps[ib].initargs, _sweep_worker_joint,
+                                  preps[ib].chunks)
+                    continue
+            for k in (i, j):
+                if k is None:
+                    continue
+                pk = preps[k]
+                if not pk.chunks:
+                    out[k] = take(_sweep_finish(pk))
+                    continue
+                if stream is None:
+                    stream = _PhaseStream(pk.n_workers)
+                stream.submit(k, _sweep_worker_init, pk.initargs,
+                              _sweep_worker, pk.chunks)
+    except BaseException:
+        if stream is not None:
+            stream.close()
+            _discard_shared_pool()
+        raise
+    if stream is not None:
+        stream.close()
+        for tag, result in stream:
+            pairs = (zip(tag, result) if isinstance(tag, tuple)
+                     else ((tag, result),))
+            for i, res in pairs:
+                _sweep_merge(preps[i], res)
+                n_back[i] += 1
+                if n_back[i] == len(preps[i].chunks):
+                    out[i] = take(_sweep_finish(preps[i]))
+                    preps[i] = None
+    return out
+
+
+class _BackgroundSweeps:
+    """Independent sweeps fed to the long-lived pool behind a priority
+    phase (see ``background_sweeps``). One ``imap_unordered`` over a queue
+    carries both; at most ``cap`` tasks are in flight, and each free slot
+    takes the priority phase's next task first, so the pool's FIFO task
+    queue never holds a long run of sweep chunks ahead of it."""
+
+    def __init__(self, calls, takes, processes, cap):
+        import collections
+        import queue
+        self._calls = calls
+        self._takes = takes
+        self.out = [None] * len(calls)
+        self._next_call = 0
+        self._preps = {}
+        self._n_back = {}
+        self._twin_done = set()
+        self._high = collections.deque()
+        self._low = collections.deque()
+        self._in_flight = 0
+        self._cap = cap
+        self._q = queue.SimpleQueue()
+        self._it = _ensure_shared_pool(processes).imap_unordered(
+            _run_tagged, iter(self._q.get, None))
+
+    def _fill(self):
+        global _state_seq
+        import pickle
+        while self._in_flight < self._cap:
+            if self._high:
+                self._q.put(self._high.popleft())
+            elif self._low:
+                self._q.put(self._low.popleft())
+            elif self._next_call < len(self._calls):
+                # Prepare the next sweep only when its chunks are needed.
+                i = self._next_call
+                self._next_call += 1
+                if i in self._twin_done:
+                    continue        # ran jointly with its twin
+                p = _sweep_prepare(**self._calls[i])
+                # Its bait/no-bait twin, if any, is prepared with it and
+                # the two run as one joint task per chunk.
+                j = _twin_candidate(self._calls, i)
+                q = None
+                if j is not None and j not in self._twin_done:
+                    q = _sweep_prepare_twin(p, self._calls[j])
+                    ib, pb, jn, pn = ((i, p, j, q) if p.initargs[6]
+                                      else (j, q, i, p))
+                    if _twin_ok(pb, pn):
+                        self._twin_done.add(j)
+                        for k, pk in ((ib, pb), (jn, pn)):
+                            self._preps[k] = pk
+                            self._n_back[k] = 0
+                        _state_seq += 1
+                        blob = pickle.dumps(pb.initargs,
+                                            protocol=pickle.HIGHEST_PROTOCOL)
+                        for chunk in pb.chunks:
+                            self._low.append((('joint', ib, jn), (
+                                _state_seq, _sweep_worker_init, blob,
+                                _sweep_worker_joint, chunk)))
+                        continue
+                for k, pk in ((i, p), (j, q)):
+                    if pk is None:
+                        continue
+                    if k == j:
+                        self._twin_done.add(j)
+                    if not pk.chunks:
+                        self.out[k] = self._takes[k](_sweep_finish(pk))
+                        continue
+                    self._preps[k] = pk
+                    self._n_back[k] = 0
+                    _state_seq += 1
+                    blob = pickle.dumps(pk.initargs,
+                                        protocol=pickle.HIGHEST_PROTOCOL)
+                    for chunk in pk.chunks:
+                        self._low.append((('sweep', k), (
+                            _state_seq, _sweep_worker_init, blob,
+                            _sweep_worker, chunk)))
+                continue
+            else:
+                return
+            self._in_flight += 1
+
+    def _receive(self):
+        """The next result off the pool: a sweep's is merged here and None
+        returned; a priority task's result is returned."""
+        tag, result = next(self._it)
+        self._in_flight -= 1
+        if tag[0] == 'sweep':
+            pairs = ((tag[1], result),)
+        elif tag[0] == 'joint':
+            pairs = zip(tag[1:], result)
+        else:
+            return (result,)
+        for i, res in pairs:
+            p = self._preps[i]
+            _sweep_merge(p, res)
+            self._n_back[i] += 1
+            if self._n_back[i] == len(p.chunks):
+                self.out[i] = self._takes[i](_sweep_finish(p))
+                del self._preps[i]
+        return None
+
+    def run_priority(self, initializer, initargs, func, items):
+        """``pool_imap_unordered`` for a phase run while the sweeps are
+        queued: its items go ahead of theirs; results come back unordered."""
+        import pickle
+        global _state_seq
+        _state_seq += 1
+        key = _state_seq
+        blob = pickle.dumps(initargs, protocol=pickle.HIGHEST_PROTOCOL)
+        n = 0
+        for item in items:
+            self._high.append((('high', key),
+                               (key, initializer, blob, func, item)))
+            n += 1
+        while n:
+            self._fill()
+            got = self._receive()
+            if got is not None:
+                n -= 1
+                yield got[0]
+
+    def drain(self):
+        """Run the sweeps still queued or unprepared to the end."""
+        while True:
+            self._fill()
+            if not self._in_flight:
+                break
+            self._receive()
+        self._q.put(None)
+
+
+def background_sweeps(calls, takes, fn):
+    """Run ``fn()`` with the independent sweeps ``calls`` (one ``iv_sweep``
+    keyword dict each) filling the pool beside it; return ``(fn(), outs)``,
+    ``outs[i]`` being ``takes[i](iv_sweep(**calls[i]))``.
+
+    While ``fn`` runs, every ``pool_imap_unordered`` phase it starts (the
+    slayer rounds) goes ahead of the sweeps' chunks on the same stream, and
+    the sweeps' chunks keep the workers busy through the phase's last wave
+    and between its rounds; the rest of the sweeps run after ``fn``
+    returns. Each sweep's chunks, worker state and merge are those of
+    ``iv_sweep``, and each phase's tasks run against the state its own
+    initializer installs, so the results are those of running ``fn`` and
+    then each sweep in turn; only the interleaving of log lines differs.
+    Under the fork start method (a fresh pool per phase) that is what runs.
+    """
+    import multiprocessing
+    global _background
+    if (not calls or _background is not None
+            or multiprocessing.get_start_method() == 'fork'):
+        r = fn()
+        return r, [take(iv_sweep(**kw)) for kw, take in zip(calls, takes)]
+    processes = max(1, multiprocessing.cpu_count()
+                    - calls[0].get('reserve_cpus', 0))
+    bg = _BackgroundSweeps(list(calls), list(takes), processes,
+                           cap=processes + max(4, processes // 2))
+    _background = bg
+    try:
+        r = fn()
+        bg.drain()
+    except BaseException:
+        # As in pool_imap_unordered: drop a pool left with queued tasks.
+        bg._q.put(None)
+        _discard_shared_pool()
+        raise
+    finally:
+        _background = None
+    return r, bg.out
+
+
+# Column memo (iv_sweep's ``column_memo``): a dict the caller shares
+# between the sweeps of one run while the disk sweep cache is off
+# (deep_dive.main under --no-sweep-cache). A column one sweep simmed is
+# served to a later sweep with the same disk-cache key (focal_key_fields +
+# column_key_fields), plus the signature_dedup flag, since the stored rows
+# are per signature-group representative. None (the default) = off, so
+# library callers and tests always sim.
+def _memo_key(fields):
+    import json
+    return json.dumps(fields, sort_keys=True, separators=(',', ':'))
+
+
+class _SweepPrep:
+    """One sweep's parent-side state between ``_sweep_prepare`` and
+    ``_sweep_finish``."""
+
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
+                   opponents, opp_movesets, shield_scenarios,
+                   opp_iv_mode='pvpoke', iv_floor=None, log_path=None,
+                   verbose=False, threshold_registry=None, reserve_cpus=0,
+                   signature_dedup=True, use_sweep_cache=False,
+                   mechanics='new', focal_max_level=None, opp_max_level=None,
+                   capture_energy=False, capture_metrics=False, opp_ivs=None,
+                   column_memo=None):
+    """``iv_sweep``'s parent-side setup, up to the chunks for the pool."""
     # Split composite mode into opponent-IV, bait, and energy-lead axes.
     opp_iv_mode_simple, bait_mode = parse_mode(opp_iv_mode)
-    focal_bait = (bait_mode == 'bait')
     energy_mult = parse_energy(opp_iv_mode)
     policy_tier = parse_policy(opp_iv_mode)
-    import multiprocessing
 
     fast_moves_db, charged_moves_db = get_moves()
 
@@ -803,12 +1344,41 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
     missing_ois = [oi for oi in range(len(opp_cache))
                    if oi not in cached_cols]
 
+    # Opponent-side dedup: two missing columns whose opponents are built
+    # from identical ingredients fight identical battles against every
+    # focal profile, so only the first (the representative) is simmed and
+    # its results are copied to the others in _sweep_merge. The key holds
+    # everything the worker's battle and the signature grouping read from
+    # an opp_cache entry: effective stats, the raw_atk _build_side derives
+    # for CMP, types, shadow, species (the gamemaster entry) and moves; plus
+    # the raw IVs and level when the species has a formChange, since
+    # attach_form_change builds the alt form from them. (The mirror
+    # population's stamina-only spreads with equal floored HP collapse.)
+    dups_of_rep = {}   # rep oi -> [duplicate ois], in missing_ois order
+    sim_ois = []
+    _rep_by_key = {}
+    for oi in missing_ois:
+        opp = opp_cache[oi]
+        mon = opp['mon']
+        key = (opp['species'], opp['shadow'], tuple(opp['types']),
+               opp['atk'], opp['def_'], opp['hp'],
+               (mon['baseStats']['atk'] + opp['ivs'][0]) * CPM[opp['level']],
+               opp['fast_id'], tuple(opp['charged_ids']))
+        if mon.get('formChange') is not None:
+            key += (opp['ivs'], opp['level'])
+        rep = _rep_by_key.get(key)
+        if rep is None:
+            _rep_by_key[key] = oi
+            sim_ois.append(oi)
+        else:
+            dups_of_rep.setdefault(rep, []).append(oi)
+
     # Signature dedup: per opponent, group profiles whose battles are
     # provably bit-identical (same damage tables both ways, same CMP
     # sign, same HP — see deep_dive_signature.py) and sim one
     # representative per group.
     n_profiles = len(profile_list)
-    if signature_dedup and missing_ois:
+    if signature_dedup and sim_ois:
         import deep_dive_signature as sig
         focal_side = sig.build_focal_side(
             focal_mon, focal_types, fm_template, cms_template,
@@ -817,21 +1387,136 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
             oi: sig.signature_groups(
                 focal_side,
                 sig.build_opp_side(opp_cache[oi], LEAGUE_CAPS[league]))
-            for oi in missing_ois
+            for oi in sim_ois
         }
     else:
         trivial = [(pos, [pos]) for pos in range(n_profiles)]
-        groups_by_opp = {oi: trivial for oi in missing_ois}
+        groups_by_opp = {oi: trivial for oi in sim_ois}
+
+    return _sweep_prepare_tail(dict(
+        species=species, fast_id=fast_id, charged_ids=charged_ids,
+        league=league, shadow=shadow, iv_floor=iv_floor,
+        shield_scenarios=shield_scenarios, bait_mode=bait_mode,
+        focal_energy=focal_energy, eff_focal_cap=_eff_focal_cap,
+        mechanics=mechanics, signature_dedup=signature_dedup,
+        column_memo=column_memo, sweep_cache=sweep_cache,
+        capture_metrics=capture_metrics, capture_energy=capture_energy,
+        sim_ois=sim_ois, opp_cache=opp_cache, policy_tier=policy_tier,
+        groups_by_opp=groups_by_opp, profile_list=profile_list,
+        missing_ois=missing_ois, dups_of_rep=dups_of_rep,
+        reserve_cpus=reserve_cpus, focal_types=focal_types,
+        fm_template=fm_template, cms_template=cms_template,
+        log_path=log_path, verbose=verbose, focal_mon=focal_mon,
+        iv_meta=iv_meta, focal_per_iv=focal_per_iv,
+        profile_to_indices=profile_to_indices, n_ivs_total=n_ivs_total,
+        cached_cols=cached_cols))
+
+
+def _sweep_prepare_twin(p, kw):
+    """``_sweep_prepare(**kw)`` where ``kw`` differs from the call that made
+    ``p`` only by the bait axis of its opp-IV mode (``_twin_candidate``).
+
+    Nothing up to the signature groups reads the bait axis (opponent stats,
+    IV metadata, opponent dedup and the groups come from the opp-IV, energy
+    and policy axes and the other keywords, all shared), so those are taken
+    from ``p``, which only reads them; the memo lookup, the chunks and the
+    worker state, which carry the bait axis, are built afresh. With the disk
+    sweep cache on, the column hits depend on the bait axis too, so the
+    whole prepare runs again."""
+    head = p.head
+    if head['sweep_cache'] is not None:
+        return _sweep_prepare(**kw)
+    _om, bait_mode = parse_mode(kw.get('opp_iv_mode', 'pvpoke'))
+    return _sweep_prepare_tail(dict(head, bait_mode=bait_mode,
+                                    column_memo=kw.get('column_memo')))
+
+
+def _sweep_prepare_tail(head):
+    """``_sweep_prepare`` from the column memo on: ``head`` holds what the
+    steps before it computed."""
+    species = head['species']
+    fast_id = head['fast_id']
+    charged_ids = head['charged_ids']
+    league = head['league']
+    shadow = head['shadow']
+    iv_floor = head['iv_floor']
+    shield_scenarios = head['shield_scenarios']
+    bait_mode = head['bait_mode']
+    focal_bait = (bait_mode == 'bait')
+    focal_energy = head['focal_energy']
+    _eff_focal_cap = head['eff_focal_cap']
+    mechanics = head['mechanics']
+    signature_dedup = head['signature_dedup']
+    column_memo = head['column_memo']
+    sweep_cache = head['sweep_cache']
+    capture_metrics = head['capture_metrics']
+    capture_energy = head['capture_energy']
+    sim_ois = head['sim_ois']
+    opp_cache = head['opp_cache']
+    policy_tier = head['policy_tier']
+    groups_by_opp = head['groups_by_opp']
+    profile_list = head['profile_list']
+    n_profiles = len(profile_list)
+    missing_ois = head['missing_ois']
+    dups_of_rep = head['dups_of_rep']
+    reserve_cpus = head['reserve_cpus']
+    focal_types = head['focal_types']
+    fm_template = head['fm_template']
+    cms_template = head['cms_template']
+    log_path = head['log_path']
+    verbose = head['verbose']
+    focal_mon = head['focal_mon']
+    iv_meta = head['iv_meta']
+    focal_per_iv = head['focal_per_iv']
+    profile_to_indices = head['profile_to_indices']
+    n_ivs_total = head['n_ivs_total']
+    cached_cols = head['cached_cols']
+    import multiprocessing
+
+    # Column memo (see iv_sweep's column_memo): a hit's rows are merged below
+    # instead of simmed. Only representative columns (sim_ois) are memoized;
+    # their opponent-dedup duplicates are filled from them in _sweep_merge.
+    # The opponent stays in missing_ois, so the merge's per-profile dicts
+    # keep the key order of a run without the memo.
+    memo_keys = {}
+    memo_rows = {}
+    if (column_memo is not None and sweep_cache is None
+            and not capture_metrics and sim_ois):
+        import numpy as _np
+        import sweep_cache as swc
+        focal_mk = _memo_key([swc.focal_key_fields(
+            species, league, shadow, fast_id, charged_ids,
+            iv_floor, shield_scenarios, bait_mode,
+            energy_lead=focal_energy, focal_max_level=_eff_focal_cap,
+            mechanics=mechanics), bool(signature_dedup)])
+        for oi in sim_ois:
+            opp = opp_cache[oi]
+            mk = (focal_mk, _memo_key(swc.column_key_fields(
+                opp['species'], opp['shadow'], opp['ivs'], opp['level'],
+                opp['fast_id'], opp['charged_ids'],
+                policy=swc.normalize_policy_for_pair(
+                    policy_tier, species, opp['species']))))
+            memo_keys[oi] = mk
+            hit = column_memo.get(mk)
+            if hit is not None and _np.array_equal(
+                    hit[0], [rep_pos for rep_pos, _m in groups_by_opp[oi]]):
+                memo_rows[oi] = hit
+        logger.info(f"      column memo: {len(memo_rows)}/"
+                    f"{len(sim_ois)} opponent columns hit")
 
     pair_list = [(profile_list[rep_pos], oi)
                  for oi, groups in groups_by_opp.items()
+                 if oi not in memo_rows
                  for rep_pos, _members in groups]
-    total_pairs = n_profiles * len(missing_ois)
+    total_pairs = n_profiles * len(sim_ois)
     if signature_dedup and pair_list:
         logger.info(f"      signature dedup: {n_profiles} profiles x "
-                    f"{len(missing_ois)} opponents -> {len(pair_list)} "
+                    f"{len(sim_ois)} opponents -> {len(pair_list)} "
                     f"representative pairs "
                     f"({total_pairs / len(pair_list):.2f}x)")
+    if dups_of_rep:
+        logger.info(f"      opponent dedup: {len(missing_ois)} columns -> "
+                    f"{len(sim_ois)} simmed")
 
     # Parallel sim: ~100 chunks across the worker pool. imap_unordered
     # hands chunks out as workers free up - finer granularity gives more
@@ -846,72 +1531,127 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
     # partitioning; the sweep is now ~100 chunks, so 16 needlessly capped
     # >16-core hosts.) Only used when `chunks` is non-empty (guarded below).
     n_workers = min(max(1, multiprocessing.cpu_count() - reserve_cpus), len(chunks))
+    initargs = (species, focal_types, fm_template, cms_template,
+                opp_cache, shield_scenarios, focal_bait,
+                log_path, verbose,
+                focal_mon, LEAGUE_CAPS[league], shadow,
+                focal_energy, mechanics, capture_metrics,
+                policy_tier)
+    p = _SweepPrep(
+        species=species, shield_scenarios=shield_scenarios,
+        capture_energy=capture_energy, capture_metrics=capture_metrics,
+        policy_tier=policy_tier, opp_cache=opp_cache, iv_meta=iv_meta,
+        focal_per_iv=focal_per_iv, profile_to_indices=profile_to_indices,
+        profile_list=profile_list, n_ivs_total=n_ivs_total,
+        sweep_cache=sweep_cache, cached_cols=cached_cols,
+        missing_ois=missing_ois, groups_by_opp=groups_by_opp,
+        dups_of_rep=dups_of_rep,
+        chunks=chunks, n_workers=n_workers, initargs=initargs,
+        profile_per_opp={}, profile_energy_per_opp={},
+        profile_metrics_per_opp={}, n_sims=0, rep_members=None,
+        column_memo=column_memo, memo_keys=memo_keys, memo_rows=memo_rows,
+        rep_scores={}, rep_energy={}, head=head)
+    if memo_rows:
+        # The stored rows as a chunk of the pool's results would return them
+        # (Python ints, one row per representative), merged the same way.
+        hit_res = {}
+        hit_en = {}
+        for oi, (_reps, score_rows, energy_rows) in memo_rows.items():
+            for (rep_pos, _m), sc, en in zip(groups_by_opp[oi],
+                                              score_rows.tolist(),
+                                              energy_rows.tolist()):
+                rep_key = (profile_list[rep_pos][0], oi)
+                hit_res[rep_key] = sc
+                hit_en[rep_key] = en
+        _sweep_merge(p, (hit_res, hit_en, {}, 0))
+    return p
 
-    import time as _time
-    sim_start = _time.time()
-    chunk_results = []
-    if chunks:  # all-columns-hit sweeps skip the pool entirely
-        with multiprocessing.Pool(
-            processes=n_workers,
-            initializer=_sweep_worker_init,
-            initargs=(species, focal_types, fm_template, cms_template,
-                      opp_cache, shield_scenarios, focal_bait,
-                      log_path, verbose,
-                      focal_mon, LEAGUE_CAPS[league], shadow,
-                      focal_energy, mechanics, capture_metrics,
-                      policy_tier),
-        ) as pool:
-            last_print = sim_start
-            completed = 0
-            for result in pool.imap_unordered(_sweep_worker, chunks):
-                chunk_results.append(result)
-                completed += 1
-                now = _time.time()
-                if now - last_print >= 10 and completed < len(chunks):
-                    elapsed = now - sim_start
-                    frac = completed / len(chunks)
-                    eta = (elapsed / frac) * (1 - frac)
-                    logger.info(f"      progress: {completed}/{len(chunks)} chunks "
-                                f"({frac*100:.0f}%), eta {eta:.0f}s")
-                    last_print = now
 
-    # Merge pair results, then fan each representative's scores out to
-    # every profile in its signature group. Energy is always present (the
-    # worker always returns it); whether it reaches the caller is gated by
-    # capture_energy at the end.
-    pair_scores = {}
-    pair_energy = {}
-    pair_metrics = {}
-    n_sims = 0
-    for pair_res, pair_en, pair_met, chunk_sims in chunk_results:
-        pair_scores.update(pair_res)
-        pair_energy.update(pair_en)
-        pair_metrics.update(pair_met)
-        n_sims += chunk_sims
-
-    profile_per_opp = {}
-    profile_energy_per_opp = {}
+def _sweep_merge(p, chunk_result):
+    """Merge one chunk of the pool's pair results into ``p``, fanning each
+    representative's scores out to every profile in its signature group, as
+    the chunk arrives: the parent does this while the workers are still
+    simming instead of after the pool. Energy is always present (the worker
+    always returns it); ``_sweep_finish`` passes it to the caller only
+    when capture_energy is true."""
+    pair_res, pair_en, pair_met, chunk_sims = chunk_result
+    profile_per_opp = p.profile_per_opp
+    profile_energy_per_opp = p.profile_energy_per_opp
     # profile_metrics_per_opp[pk][(si, oi)] = (won, hp, max_hp, shields),
     # in _METRIC_NAMES order. Only populated when capture_metrics.
-    profile_metrics_per_opp = {}
-    for oi, groups in groups_by_opp.items():
-        for rep_pos, members in groups:
-            rep_key = (profile_list[rep_pos][0], oi)
-            scores = pair_scores[rep_key]
-            energies = pair_energy[rep_key]
-            metrics = pair_metrics.get(rep_key)
-            for pos in members:
-                pk = profile_list[pos][0]
-                per_opp = profile_per_opp.setdefault(pk, {})
-                e_per_opp = profile_energy_per_opp.setdefault(pk, {})
+    profile_metrics_per_opp = p.profile_metrics_per_opp
+    rep_members = p.rep_members
+    if rep_members is None:
+        # Built once the first chunk is back, so the workers are busy
+        # meanwhile. Each profile's dicts are pre-created with every simmed
+        # (si, oi) key in the order a post-pool fan-out would insert them
+        # (profiles in first-occurrence order over groups_by_opp; keys
+        # oi-major in missing_ois order, then si), so filling in
+        # chunk-arrival order leaves every dict's key order unchanged.
+        profile_list = p.profile_list
+        groups_by_opp = p.groups_by_opp
+        rep_members = p.rep_members = {}
+        pk_order = {}
+        for oi, groups in groups_by_opp.items():
+            for rep_pos, members in groups:
+                pks = [profile_list[pos][0] for pos in members]
+                rep_members[(profile_list[rep_pos][0], oi)] = pks
+                for pk in pks:
+                    pk_order[pk] = None
+        skel_keys = [(si, oi) for oi in p.missing_ois
+                     for si in range(len(p.shield_scenarios))]
+        for pk in pk_order:
+            profile_per_opp[pk] = dict.fromkeys(skel_keys)
+            profile_energy_per_opp[pk] = dict.fromkeys(skel_keys)
+            if p.capture_metrics:
+                profile_metrics_per_opp[pk] = dict.fromkeys(skel_keys)
+    dups_of_rep = p.dups_of_rep
+    for rep_key, scores in pair_res.items():
+        rep_oi = rep_key[1]
+        energies = pair_en[rep_key]
+        metrics = pair_met.get(rep_key)
+        # The representative's column, then its opponent-dedup duplicates.
+        col_ois = [rep_oi] + dups_of_rep.get(rep_oi, [])
+        for pk in rep_members[rep_key]:
+            per_opp = profile_per_opp[pk]
+            e_per_opp = profile_energy_per_opp[pk]
+            m_per_opp = (profile_metrics_per_opp[pk]
+                         if metrics is not None else None)
+            for oi in col_ois:
                 for si, sc in enumerate(scores):
                     per_opp[(si, oi)] = sc
                 for si, en in enumerate(energies):
                     e_per_opp[(si, oi)] = en
-                if metrics is not None:
-                    m_per_opp = profile_metrics_per_opp.setdefault(pk, {})
+                if m_per_opp is not None:
                     for si, mt in enumerate(metrics):
                         m_per_opp[(si, oi)] = mt
+    if p.memo_keys:
+        p.rep_scores.update(pair_res)
+        p.rep_energy.update(pair_en)
+    p.n_sims += chunk_sims
+
+
+def _sweep_finish(p):
+    """``iv_sweep``'s parent-side tail, after every chunk of the pool's
+    results went through ``_sweep_merge``: its return value."""
+    species = p.species
+    shield_scenarios = p.shield_scenarios
+    capture_energy = p.capture_energy
+    capture_metrics = p.capture_metrics
+    policy_tier = p.policy_tier
+    opp_cache = p.opp_cache
+    iv_meta = p.iv_meta
+    focal_per_iv = p.focal_per_iv
+    profile_to_indices = p.profile_to_indices
+    n_ivs_total = p.n_ivs_total
+    sweep_cache = p.sweep_cache
+    cached_cols = p.cached_cols
+    missing_ois = p.missing_ois
+
+    profile_per_opp = p.profile_per_opp
+    profile_energy_per_opp = p.profile_energy_per_opp
+    profile_metrics_per_opp = p.profile_metrics_per_opp
+    n_sims = p.n_sims
 
     # Fill cache-hit columns: all IVs in a profile share effective
     # stats, hence identical battles, so the profile's first IV index
@@ -969,6 +1709,27 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
                     policy=swc.normalize_policy_for_pair(
                         policy_tier, species, opp['species'])),
                 {'score': score_col, 'energy': energy_col, **metric_planes})
+
+    # Column memo: keep each freshly simmed column's representative rows,
+    # in groups_by_opp order, when every value is a Python int (so a later
+    # hit returns the very same values and types).
+    if p.memo_keys:
+        import numpy as _np
+        profile_list = p.profile_list
+        for oi, mk in p.memo_keys.items():
+            if oi in p.memo_rows:
+                continue
+            reps = [rep_pos for rep_pos, _m in p.groups_by_opp[oi]]
+            keys = [(profile_list[rep_pos][0], oi) for rep_pos in reps]
+            sc = _np.asarray([p.rep_scores[k] for k in keys])
+            en = _np.asarray([p.rep_energy[k] for k in keys])
+            # An integer dtype means every value was an int (a float, a
+            # numpy scalar of another kind or a bool-only row would not be).
+            if sc.dtype == _np.int64 and en.dtype == _np.int64:
+                p.column_memo[mk] = (_np.asarray(reps, dtype=_np.int32),
+                                    sc.astype(_np.int32),
+                                    en.astype(_np.int32))
+        p.rep_scores = p.rep_energy = None
 
     # Build per-IV results by expanding profile sims to all matching IVs.
     # The list is built in canonical iteration order (matches iv_meta order).
