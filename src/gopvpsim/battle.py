@@ -4309,6 +4309,17 @@ def simulate(
     _new = mechanics == 'new'
     _any_fc = p0._form_change is not None or p1._form_change is not None
     _charged_pols = (charged_policy_0, charged_policy_1)
+    # pvpoke_dp's early wait, hoisted: when _opening_shareable holds (plain
+    # pvpoke_dp on both seats, both init caches built against each other with
+    # quiet_wait_ok, no log -- the early wait's own conditions) neither init
+    # cache changes mid-battle (no form change), so a side below its cheapest
+    # charged move's energy gets None without the call; -1 (never below)
+    # leaves every call in place.
+    if _opening_shareable(p0, p1, policies, log, mechanics):
+        _wait_below = (p0._dp_init_cache['min_cm_energy'],
+                       p1._dp_init_cache['min_cm_energy'])
+    else:
+        _wait_below = (-1, -1)
 
     while turn < MAX_TURNS:
         if _rec is not None and (p0.energy >= _rec_m0
@@ -4361,7 +4372,10 @@ def simulate(
             charged_pol = _charged_pols[i]
 
             if p.cooldown == 0:
-                move_idx = charged_pol(p, opponent, mechanics=mechanics)
+                if p.energy < _wait_below[i]:
+                    move_idx = None
+                else:
+                    move_idx = charged_pol(p, opponent, mechanics=mechanics)
                 if move_idx is not None:
                     _pending.append((i, 'charged', move_idx))
                 else:
