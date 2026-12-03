@@ -1,0 +1,210 @@
+"""simulate()'s early wait vs the every-call path, on pairs with a
+self-debuffing charged move.
+
+Below its cheapest charged move a side's pvpoke_dp decision is always "fast
+move", so simulate() skips the call (and steps whole quiet stretches at
+once) where the skipped call would leave no state a later decision reads.
+For a pair with a self-debuffing move that holds only on turns where every
+such move's ``_cached_damage`` memo is already fresh (``_sd_memos_fresh``);
+``_form_wait_below`` applies that rule to pairs with and without a form
+change alike.
+
+This is a pure differential inside one checkout: ``debug=True`` turns the
+wait off everywhere (simulate()'s hoist via ``log``, pvpoke_dp's own early
+return via ``_policy_debug``), so every decision is a real pvpoke_dp call.
+The two runs must agree on every outcome field for every shield cell, bait
+and no-bait.
+
+Until the 2026-12-03 widening, a form-changer pair with a self-debuffing
+move on either side never waited past the opening (0 memo-checked waits on
+form-changer pairs; see ``test_wait_reaches_self_debuff_pairs``).
+"""
+import functools
+
+import pytest
+
+from gopvpsim import battle
+from gopvpsim.battle import BattlePokemon, pvpoke_dp, simulate
+from gopvpsim.data import get_default_moveset
+from gopvpsim.moves import get_moves
+from gopvpsim.pokemon import LEAGUE_CAPS, Pokemon
+
+LEAGUE = 'great'
+SHIELD_CELLS = [(a, b) for a in (0, 1, 2) for b in (0, 1, 2)]
+POLICIES = {'bait': pvpoke_dp,
+            'nobait': functools.partial(pvpoke_dp, bait_shields=False)}
+
+# Form changers whose form only a charged move changes (the ones the wait
+# admits), and opponents whose default Great League moveset carries a
+# self-debuffing charged move (checked in the non-triviality test).
+FORM_CHANGERS = ['Aegislash (Shield)', 'Mimikyu', 'Cramorant',
+                 'Morpeko (Full Belly)']
+SELF_DEBUFFERS = ['Malamar', 'Talonflame', 'Skarmory', 'Kommo-o',
+                  'Electrode (Hisuian)', 'Deoxys (Defense)', 'Torkoal',
+                  'Pangoro']
+PLAIN = ['Azumarill', 'Tinkaton', 'Lapras']
+IVS = [(0, 15, 15), (4, 12, 9)]
+
+# (focal, opponent): form changer vs self-debuffer in both seats, and
+# ordinary pairs with a self-debuffer on one or both sides.
+PAIRS = ([(f, o) for f in FORM_CHANGERS for o in SELF_DEBUFFERS]
+         + [(o, f) for f in FORM_CHANGERS for o in SELF_DEBUFFERS[:4]]
+         + [(p, o) for p in PLAIN for o in SELF_DEBUFFERS]
+         + [(SELF_DEBUFFERS[i], SELF_DEBUFFERS[i + 1])
+            for i in range(len(SELF_DEBUFFERS) - 1)])
+
+
+def _build(species, ivs, shields):
+    fast_db, charged_db = get_moves()
+    fast, charged = get_default_moveset(species, LEAGUE, shadow=False)
+    pk = Pokemon.at_best_level(species, *ivs, league=LEAGUE)
+    return BattlePokemon.from_pokemon(
+        pk, dict(fast_db[fast]), [dict(charged_db[c]) for c in charged],
+        shields=shields, league_cp=LEAGUE_CAPS[LEAGUE])
+
+
+def _outcome(r, p0, p1):
+    return (r.winner, r.pvpoke_score(0), r.pvpoke_score(1), r.turns,
+            tuple(r.hp_remaining), tuple(r.energy_remaining),
+            tuple(r.shields_remaining),
+            p0.atk_stage, p0.def_stage, p1.atk_stage, p1.def_stage,
+            p0._form_idx, p1._form_idx)
+
+
+def _fight(focal, opp, ivs, cell, policy, every_call):
+    p0 = _build(focal, ivs, cell[0])
+    p1 = _build(opp, ivs[::-1], cell[1])
+    r = simulate(p0, p1, charged_policy_0=POLICIES[policy],
+                 charged_policy_1=pvpoke_dp, debug=every_call)
+    return _outcome(r, p0, p1)
+
+
+def _all_fights(every_call):
+    return {(f, o, ivs, cell, pol): _fight(f, o, ivs, cell, pol, every_call)
+            for f, o in PAIRS for ivs in IVS for cell in SHIELD_CELLS
+            for pol in POLICIES}
+
+
+@pytest.fixture
+def spies(monkeypatch):
+    """Counters: memo-checked waits that armed, split by whether the pair
+    has a form change, and turnsToLive calls (one per pvpoke_dp call that
+    gets past its early return)."""
+    n = {'armed_sd_form': 0, 'armed_sd_plain': 0, 'ttl': 0}
+    real_below = battle._form_wait_below
+    real_ttl = battle._calc_turns_to_live
+
+    def below(p0, p1):
+        r = real_below(p0, p1)
+        if (r[0] >= 0 and (p0.energy < r[0] or p1.energy < r[1])
+                and not (p0._dp_init_cache['form_wait_ok']
+                         and p1._dp_init_cache['form_wait_ok'])):
+            form = p0._form_change is not None or p1._form_change is not None
+            n['armed_sd_form' if form else 'armed_sd_plain'] += 1
+        return r
+
+    def ttl(*a, **k):
+        n['ttl'] += 1
+        return real_ttl(*a, **k)
+
+    monkeypatch.setattr(battle, '_form_wait_below', below)
+    monkeypatch.setattr(battle, '_calc_turns_to_live', ttl)
+    return n
+
+
+def test_self_debuffers_carry_a_self_debuffing_move():
+    """The pair list aims at self-debuffing moves; a rankings refresh that
+    moves a default moveset must not hollow it out silently."""
+    _fast_db, charged_db = get_moves()
+    have = [s for s in SELF_DEBUFFERS
+            if any(charged_db[c].get('selfDebuffing')
+                   for c in get_default_moveset(s, LEAGUE, shadow=False)[1])]
+    assert len(have) >= 6, have   # 8 of 8 on 2026-12-03
+
+
+def test_early_wait_matches_every_call(spies):
+    fast = _all_fights(every_call=False)
+    ttl_fast = spies['ttl']
+    spies['ttl'] = 0
+    armed = (spies['armed_sd_form'], spies['armed_sd_plain'])
+    slow = _all_fights(every_call=True)
+    ttl_slow = spies['ttl']
+
+    # The reference run really made the calls the fast run skipped, and
+    # never armed the wait.
+    assert (spies['armed_sd_form'], spies['armed_sd_plain']) == armed
+    assert ttl_slow > ttl_fast * 1.2, (ttl_fast, ttl_slow)
+
+    bad = [(k, fast[k], slow[k]) for k in fast if fast[k] != slow[k]]
+    assert not bad, (
+        f"{len(bad)} of {len(fast)} battles differ between the early wait "
+        f"and the every-call path; first 3 as (key, wait, every-call):\n"
+        + "\n".join(map(str, bad[:3])))
+    assert len({v[0] for v in fast.values()}) > 1   # both winners occur
+
+
+def test_wait_reaches_self_debuff_pairs(spies):
+    """The memo-checked wait arms on form-changer pairs (0 before the
+    2026-12-03 widening) and on ordinary pairs, which take the same path
+    (also 0 through _form_wait_below before the merge)."""
+    _all_fights(every_call=False)
+    assert spies['armed_sd_form'] >= 500, spies
+    assert spies['armed_sd_plain'] >= 500, spies
+
+
+def _shadow_counts(monkeypatch):
+    """Run every fight with the wait on; at each turn the wait arms, make
+    each skipped pvpoke_dp call for real (bait and no-bait) and count the
+    ones that return a move or change a self-debuffing move's memo. Memos
+    are restored after each call, so the battles themselves are unchanged."""
+    n = {'calls': 0, 'returned_move': 0, 'sd_memo_changed': 0}
+    real_below = battle._form_wait_below
+    busy = [False]
+
+    def below(p0, p1):
+        r = real_below(p0, p1)
+        if busy[0] or r[0] < 0:
+            return r
+        busy[0] = True
+        try:
+            for me, opp, thr in ((p0, p1, r[0]), (p1, p0, r[1])):
+                if me.energy >= thr:
+                    continue
+                for bait in (True, False):
+                    cms = [cm for p in (p0, p1) for cm in p.charged_moves]
+                    before = [cm.get('_cached_damage') for cm in cms]
+                    out = pvpoke_dp(me, opp, bait_shields=bait)
+                    n['calls'] += 1
+                    n['returned_move'] += out is not None
+                    n['sd_memo_changed'] += any(
+                        cm.get('selfDebuffing')
+                        and cm.get('_cached_damage') != v
+                        for cm, v in zip(cms, before))
+                    for cm, v in zip(cms, before):
+                        cm['_cached_damage'] = v
+        finally:
+            busy[0] = False
+        return r
+
+    monkeypatch.setattr(battle, '_form_wait_below', below)
+    _all_fights(every_call=False)
+    return n
+
+
+def test_skipped_calls_are_no_ops(monkeypatch):
+    """What the wait's safety rests on, checked directly: a skipped call
+    would have returned no move and left every self-debuffing move's memo
+    (the one value bandaid[866] reads later) as it was."""
+    n = _shadow_counts(monkeypatch)
+    assert n['calls'] >= 10_000, n
+    assert n['returned_move'] == 0, n
+    assert n['sd_memo_changed'] == 0, n
+
+
+def test_memo_freshness_check_is_load_bearing(monkeypatch):
+    """Positive control for the test above: without _sd_memos_fresh the
+    wait skips calls that would have rewritten a stale memo."""
+    monkeypatch.setattr(battle, '_sd_memos_fresh', lambda p0, p1: True)
+    n = _shadow_counts(monkeypatch)
+    assert n['returned_move'] == 0, n
+    assert n['sd_memo_changed'] >= 1, n

@@ -299,6 +299,28 @@ def test_signature_dedup_is_invisible_and_saves_sims():
     assert on[1] < off[1], (on[1], off[1])
 
 
+def test_signature_dedup_is_invisible_for_cramorant_pogodives():
+    """Dedup on == off over all 4096 Cramorant IVs under the pogodives tier
+    against Shadow Altaria with one opponent shield. A narrower dedup
+    signature (auto-optimize search iteration A45, 2026-12-03: rejected)
+    merged stat profiles that fight differently here -- 12 of 4096 cells,
+    e.g. IV 11/10/9 scored 184 with dedup against 326 without -- and passed
+    every other test; only a full Cramorant dive caught it."""
+    kw = dict(opp_iv_mode='pvpoke:pogodives',
+              reserve_cpus=max(0, multiprocessing.cpu_count() - 4))
+    args = ('Cramorant', 'PECK', ['DIVE', 'FLY'], 'great', False,
+            ['Altaria (Shadow)'],
+            [('DRAGON_BREATH', ['MOONBLAST', 'FLAMETHROWER'])], [(0, 1)])
+    on = iv_sweep(*args, **kw)
+    off = iv_sweep(*args, signature_dedup=False, **kw)
+    assert len(on[2]) >= 4000
+    assert len(set(on[2])) >= 5            # scores vary (10 on 2026-12-03)
+    bad = sum(a != b for a, b in zip(on[2], off[2]))
+    assert bad == 0, f'{bad} of {len(on[2])} cells differ, dedup on vs off'
+    assert on[0] == off[0] and on[2:] == off[2:]
+    assert on[1] < off[1], (on[1], off[1])
+
+
 # --------------------------------------------------------------------------
 # Phase 1 screen
 # --------------------------------------------------------------------------

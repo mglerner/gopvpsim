@@ -2,6 +2,31 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-03 -- Early wait covers form-changer pairs with a self-debuffing move; one wait path fewer
+
+Follow-up to the entry below. `simulate()` skips a side's `pvpoke_dp` call
+while it cannot afford any charged move. Pairs with a form change AND a
+self-debuffing move on either side never took that wait past the opening;
+they now do, on turns where every such move's `_cached_damage` memo is
+already fresh (`_sd_memos_fresh`, the rule ordinary pairs already used).
+With both kinds of pair on one rule, the separate memo-checked mode in
+`simulate()` is gone: `_form_wait_below` serves both (two wait modes, not
+three). Outputs unchanged: same result hash as before on 32,400
+form-changer battles and on the search's 43,848-battle set; every skipped
+call made for real (1.23 million) returned no move and changed no
+self-debuff memo. 27% fewer `pvpoke_dp` calls on form-changer battles; not
+slower on mixed battles (4.00 s vs 4.17 s). Full cold dives of the widening
+alone were byte-identical on Tinkaton, Aegislash (Shield), Mimikyu and
+Morpeko GL; the merged form was not run through a full dive (stopped in
+favour of unit tests). New `tests/test_early_wait_equivalence.py`: wait vs
+every-call differential, skipped-calls-are-no-ops, a positive control that
+the freshness check is load-bearing, and a reach test (0 armed waits on
+these pairs before). Also new: a dedup on == off test on the Cramorant
+pogodives sweep that the rejected A45 change broke (12 of 4096 cells), so
+that class fails in the fast tier instead of only in a full dive. Minior
+(hp / battle_start triggers) is still excluded from the wait. Engine hash
+moves again.
+
 ## 2026-12-03 -- Cold dives 1.6x to 5x faster, outputs bit-identical (auto-optimize search)
 
 An auto-optimize search (51 iterations, 2026-12-01 to 12-03) kept 15 changes
@@ -17,8 +42,8 @@ old code on those seven plus Tinkaton GL and Aegislash (Shield) GL. Largest
 gains: `pvpoke_dp` returns early when no charged move is affordable; damage
 and DP caches kept per stat-stage pair; one long-lived worker pool with
 batched sweeps; no-bait sweeps reuse their bait twin where no decision
-differs; quiet turns advanced in one step. Form-changers gain least (the
-early-return paths are gated off for them). Peak memory of the largest
+differs; quiet turns advanced in one step. Form-changers gain least (cause
+not profiled). Peak memory of the largest
 process rose about 7% on the benchmark. Rejected and not merged: a
 signature-dedup narrowing (search iteration A45) that changed 16 Cramorant
 planes and 2 pages. Engine files changed, so the engine hash moved and cached columns are
