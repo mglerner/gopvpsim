@@ -93,6 +93,16 @@ _policy_debug: bool = False
 _shield_trace: bool = False
 _dp_trace: bool = False
 
+# Bait-sensitivity probe. None (the default) = off. A caller sets it to a
+# two-item list [bp, False] around a simulate() in which ``bp`` decides with
+# pvpoke_dp(bait_shields=True); pvpoke_dp then sets item 1 to True at every
+# decision of ``bp`` where bait_shields=False could act differently: a
+# different return value, or a would_shield() call (it writes the move's
+# ``_cached_damage`` memo) that the no-bait decision would not make. A
+# battle that ends with item 1 still False is therefore the battle
+# bait_shields=False would have fought, decision for decision.
+_BAIT_PROBE: "list | None" = None
+
 # ---------------------------------------------------------------------------
 # Optimal charge-move timing
 #
@@ -1971,6 +1981,13 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                             f"{cms[_n].get('moveId')} (energy={attacker.energy})"
                         )
                     return cm_orig_idx[_n]
+        # Bait probe: no-bait also tests slot 1, and would fire it here.
+        if (_BAIT_PROBE is not None and bait_shields
+                and _BAIT_PROBE[0] is attacker and n_cms > 1
+                and attacker.energy >= cm_energy[1]
+                and cm_dmgs[1] >= d_hp and not cm_self_debuf[1]
+                and d_hp > _fast_dmg):
+            _BAIT_PROBE[1] = True
 
     # ------------------------------------------------------------------ #
     # Minior (pvpoke 4d2908fac, ActionLogic.js:254-263): while a Meteor
@@ -2130,6 +2147,16 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
             selected_idx = 0
         else:
             selected_idx = dp_cache['farm_swap_idx']
+        # Bait probe: no-bait keeps farm_swap_idx and makes no would_shield
+        # call; that call's one lasting write, the move's _cached_damage
+        # memo, is read only by bandaid[866], for a self-debuffing move.
+        if (_BAIT_PROBE is not None and bait_shields
+                and _BAIT_PROBE[0] is attacker
+                and defender.shields > 0 and not cm_self_debuf[0]
+                and (n_cms > 1 or _AL_FARM_BAIT_MERGE)
+                and (selected_idx != dp_cache['farm_swap_idx']
+                     or any(cm_self_debuf))):
+            _BAIT_PROBE[1] = True
 
         if attacker.energy < cm_energy[selected_idx]:
             if _policy_debug:
@@ -2467,6 +2494,8 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                 if _dp_trace:
                     _policy_log.append(
                         f"  DP-trace[{attacker.species}]: bait-wait for {cms[_i].get('moveId')}")
+                if _BAIT_PROBE is not None and _BAIT_PROBE[0] is attacker:
+                    _BAIT_PROBE[1] = True
                 return None
 
     # PvPoke sorts plan by damage descending only when baitShields is falsy or
@@ -2476,6 +2505,10 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         first_idx = final_max_dmg_idx
     else:
         first_idx = final_first_thrown
+        # Bait probe: no-bait takes the max-damage move here.
+        if (_BAIT_PROBE is not None and _BAIT_PROBE[0] is attacker
+                and final_max_dmg_idx != final_first_thrown):
+            _BAIT_PROBE[1] = True
 
     # Don't-bait-if-won't-shield (ActionLogic.js lines 856-865):
     # This one uses actual damage (move.damage / move.energy). PvPoke reads
@@ -2532,10 +2565,17 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
             if not (fm0_dpe > 0 and attacker.energy >= cm_energy[_i]):
                 continue
             dpe_ratio = (cm_dmgs[_i] / cm_energy[_i]) / fm0_dpe
-            if dpe_ratio > 1.5 and not would_shield(attacker, defender,
-                                                    cms[_i],
-                                                    mechanics=mechanics):
-                first_idx = _i
+            if dpe_ratio > 1.5:
+                _shields = would_shield(attacker, defender, cms[_i],
+                                        mechanics=mechanics)
+                # Bait probe: this would_shield call runs only under bait
+                # (its memo write matters only for a self-debuffing move,
+                # see the farm-down probe).
+                if (_BAIT_PROBE is not None and _BAIT_PROBE[0] is attacker
+                        and (not _shields or any(cm_self_debuf))):
+                    _BAIT_PROBE[1] = True
+                if not _shields:
+                    first_idx = _i
 
     first_move = cms[first_idx]
 
@@ -2647,6 +2687,8 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                     _policy_log.append(
                         f"  DP-trace[{attacker.species}]: bandaid[886] no-debuff-bait:"
                         f" {first_move.get('moveId')} → {cms[_i].get('moveId')}")
+                if _BAIT_PROBE is not None and _BAIT_PROBE[0] is attacker:
+                    _BAIT_PROBE[1] = True
                 first_idx  = _i
                 first_move = cms[first_idx]
 
@@ -2694,6 +2736,11 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                 # Is the second move close in energy and DPE? (raw dpe)
                 if (cm_energy[_i] - cm_energy[0] <= 10
                         and cm_dpe[_i] / cm_dpe[0] > 0.7):
+                    # Bait probe: no-bait reaches here only on the HP test.
+                    if (bait_shields and _BAIT_PROBE is not None
+                            and _BAIT_PROBE[0] is attacker
+                            and not (defender.hp - cm_dmgs[0] > 10)):
+                        _BAIT_PROBE[1] = True
                     if _dp_trace:
                         _policy_log.append(
                             f"  DP-trace[{attacker.species}]: bandaid[895] shields-up-prefer-non-debuff:"

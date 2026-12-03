@@ -617,6 +617,26 @@ def _sweep_worker(pair_chunk):
                           sta_iv, level), opp_idx) tuples.
     Returns ({(profile_key, opp_idx): [score per scenario]}, n_sims).
     """
+    return _sweep_chunk(pair_chunk, False)[0]
+
+
+def _sweep_worker_joint(pair_chunk):
+    """``_sweep_worker`` for a bait sweep and its no-bait twin at once (see
+    ``_twin_ok``): the worker state is the bait sweep's; returns the pair
+    ``(bait result, no-bait result)``, each shaped like ``_sweep_worker``'s.
+
+    Each cell's pair is built once and its 9 bait scenarios simmed with
+    battle._BAIT_PROBE on the focal side. A scenario whose probe stays
+    False is, decision for decision, the battle the no-bait policy fights
+    (the opponent baits in both and the focal's bait_shields reads are all
+    in pvpoke_dp), so its score, energy and metrics are copied; the others
+    are simmed again with the no-bait policy, from the same shared opening
+    (the opening is every decision's early wait, before any bait read)."""
+    return _sweep_chunk(pair_chunk, True)
+
+
+def _sweep_chunk(pair_chunk, joint):
+    import gopvpsim.battle as _battle
     ws = _worker_state
     species = ws['species']
     focal_types = ws['focal_types']
@@ -631,6 +651,33 @@ def _sweep_worker(pair_chunk):
     focal_energy = ws.get('focal_energy', 0)
     mechanics = ws.get('mechanics', 'new')
     capture_metrics = ws.get('capture_metrics', False)
+    if joint:
+        import functools
+        nobait_policy = functools.partial(pvpoke_dp, bait_shields=False)
+        # With a debug/trace log on, re-sim every no-bait scenario.
+        probe_on = not (_battle._policy_debug or _battle._dp_trace
+                        or _battle._shield_trace)
+
+    def sim_cell(bp0, bp1, s_focal, s_opp, policy, opening):
+        bp0.reset_for_battle(s_focal, opponent=bp1)
+        bp1.reset_for_battle(s_opp, opponent=bp0)
+        result = simulate(bp0, bp1,
+                          charged_policy_0=policy,
+                          charged_policy_1=pvpoke_dp,
+                          mechanics=mechanics,
+                          opening=opening)
+        sc0 = result.pvpoke_score(0)
+        # Focal's leftover energy (0..100) at battle end -- the post-match
+        # state for the compare widget's "banks N charged moves" line.
+        metric = None
+        if capture_metrics:
+            metric = (
+                sc0 > result.pvpoke_score(1),       # won
+                max(0, result.hp_remaining[0]),     # hp
+                result.max_hp[0],                   # max_hp
+                result.shields_remaining[0],        # shields
+            )
+        return sc0, result.energy_remaining[0], metric
 
     # Energy is always captured: it is a free read of result.energy_remaining
     # and is persisted alongside score so --compare-energy re-dives serve warm.
@@ -639,9 +686,7 @@ def _sweep_worker(pair_chunk):
     # result_metrics), so they too come from one shared sweep instead of a
     # separate sim loop. All are deterministic outputs of the same battle, so
     # the signature dedup fans them out exactly like score/energy.
-    results = {}
-    energy_results = {}
-    metrics_results = {}
+    outs = [({}, {}, {}) for _ in range(2 if joint else 1)]
     n_sims = 0
     for (profile_key, atk_stat, def_stat, hp_stat, a_iv, d_iv, s_iv, lv), oi in pair_chunk:
         opp = opp_cache[oi]
@@ -656,38 +701,71 @@ def _sweep_worker(pair_chunk):
                        opp['hp'], opp['shadow'], opp['fm'], opp['cms'],
                        opp['mon'], opp['ivs'], opp['level']),
             league_cp)
-        scores = []
-        energies = []
-        metrics = [] if capture_metrics else None
         # The first scenario records the shield-independent opening; the
         # others start from it (simulate's `opening`, identical results).
         opening = {}
+        cells = []
+        sensitive = []
         for s_focal, s_opp in shield_scenarios:
-            bp0.reset_for_battle(s_focal, opponent=bp1)
-            bp1.reset_for_battle(s_opp, opponent=bp0)
-            result = simulate(bp0, bp1,
-                              charged_policy_0=focal_policy,
-                              charged_policy_1=pvpoke_dp,
-                              mechanics=mechanics,
-                              opening=opening)
-            sc0 = result.pvpoke_score(0)
-            scores.append(sc0)
-            # Focal's leftover energy (0..100) at battle end -- the post-match
-            # state for the compare widget's "banks N charged moves" line.
-            energies.append(result.energy_remaining[0])
-            if capture_metrics:
-                metrics.append((
-                    sc0 > result.pvpoke_score(1),       # won
-                    max(0, result.hp_remaining[0]),     # hp
-                    result.max_hp[0],                   # max_hp
-                    result.shields_remaining[0],        # shields
-                ))
+            if joint:
+                probe = [bp0, not probe_on]
+                _battle._BAIT_PROBE = probe if probe_on else None
+                try:
+                    cells.append(sim_cell(bp0, bp1, s_focal, s_opp,
+                                          focal_policy, opening))
+                finally:
+                    _battle._BAIT_PROBE = None
+                sensitive.append(probe[1])
+            else:
+                cells.append(sim_cell(bp0, bp1, s_focal, s_opp,
+                                      focal_policy, opening))
             n_sims += 1
-        results[(profile_key, oi)] = scores
-        energy_results[(profile_key, oi)] = energies
-        if capture_metrics:
-            metrics_results[(profile_key, oi)] = metrics
-    return results, energy_results, metrics_results, n_sims
+        rows = [cells]
+        if joint:
+            rows.append([
+                sim_cell(bp0, bp1, s_focal, s_opp, nobait_policy, opening)
+                if flagged else cell
+                for (s_focal, s_opp), cell, flagged
+                in zip(shield_scenarios, cells, sensitive)])
+        for (results, energy_results, metrics_results), row in zip(outs, rows):
+            results[(profile_key, oi)] = [c[0] for c in row]
+            energy_results[(profile_key, oi)] = [c[1] for c in row]
+            if capture_metrics:
+                metrics_results[(profile_key, oi)] = [c[2] for c in row]
+    return [(*o, n_sims) for o in outs]
+
+
+def _twin_ok(pb, pn):
+    """Whether prepared sweeps ``pb`` (bait) and ``pn`` (no-bait) may run as
+    one ``_sweep_worker_joint`` task per chunk: the same chunks and the same
+    worker state but for ``focal_bait``, the plain pvpoke policy tier and
+    the new mechanics (the probe covers pvpoke_dp's bait reads only)."""
+    a, b = pb.initargs, pn.initargs
+    return (bool(pb.chunks) and a[6] is True and b[6] is False
+            and a[15] == 'pvpoke' and a[13] == 'new'
+            and a[:6] == b[:6] and a[7:] == b[7:]
+            and pb.chunks == pn.chunks)
+
+
+def _twin_candidate(calls, i):
+    """The index j > i of the call that differs from ``calls[i]`` only by
+    the bait axis of its opp-IV mode, or None. A candidate only: the pair
+    runs jointly when its prepared sweeps pass ``_twin_ok``."""
+    kw = calls[i]
+    mode = kw.get('opp_iv_mode', 'pvpoke')
+    rest = {k: v for k, v in kw.items() if k != 'opp_iv_mode'}
+    om, bm = parse_mode(mode)
+    for j in range(i + 1, len(calls)):
+        kj = calls[j]
+        mj = kj.get('opp_iv_mode', 'pvpoke')
+        omj, bmj = parse_mode(mj)
+        if (omj == om and bmj != bm
+                and parse_energy(mj) == parse_energy(mode)
+                and parse_policy(mj) == parse_policy(mode)
+                and {k: v for k, v in kj.items()
+                     if k != 'opp_iv_mode'} == rest):
+            return j
+    return None
 
 
 @dataclass
@@ -877,22 +955,40 @@ def iv_sweep_batch(calls, take=None):
     if len(calls) <= 1 or multiprocessing.get_start_method() == 'fork':
         return [take(iv_sweep(**kw)) for kw in calls]
     out = [None] * len(calls)
-    preps = []
-    n_back = []
+    preps = [None] * len(calls)
+    n_back = [0] * len(calls)
     stream = None
     try:
         for i, kw in enumerate(calls):
-            p = _sweep_prepare(**kw)
-            preps.append(p)
-            n_back.append(0)
-            if not p.chunks:
-                out[i] = take(_sweep_finish(p))
-                preps[i] = None
-                continue
-            if stream is None:
-                stream = _PhaseStream(p.n_workers)
-            stream.submit(i, _sweep_worker_init, p.initargs, _sweep_worker,
-                          p.chunks)
+            if preps[i] is not None or out[i] is not None:
+                continue        # prepared with its twin
+            p = preps[i] = _sweep_prepare(**kw)
+            # A bait sweep and its no-bait twin run as one joint task per
+            # chunk (see _sweep_worker_joint).
+            j = _twin_candidate(calls, i)
+            if j is not None and preps[j] is not None:
+                j = None
+            if j is not None:
+                preps[j] = _sweep_prepare(**calls[j])
+                ib, jn = (i, j) if p.initargs[6] else (j, i)
+                if _twin_ok(preps[ib], preps[jn]):
+                    if stream is None:
+                        stream = _PhaseStream(p.n_workers)
+                    stream.submit((ib, jn), _sweep_worker_init,
+                                  preps[ib].initargs, _sweep_worker_joint,
+                                  preps[ib].chunks)
+                    continue
+            for k in (i, j):
+                if k is None:
+                    continue
+                pk = preps[k]
+                if not pk.chunks:
+                    out[k] = take(_sweep_finish(pk))
+                    continue
+                if stream is None:
+                    stream = _PhaseStream(pk.n_workers)
+                stream.submit(k, _sweep_worker_init, pk.initargs,
+                              _sweep_worker, pk.chunks)
     except BaseException:
         if stream is not None:
             stream.close()
@@ -900,12 +996,15 @@ def iv_sweep_batch(calls, take=None):
         raise
     if stream is not None:
         stream.close()
-        for i, result in stream:
-            _sweep_merge(preps[i], result)
-            n_back[i] += 1
-            if n_back[i] == len(preps[i].chunks):
-                out[i] = take(_sweep_finish(preps[i]))
-                preps[i] = None
+        for tag, result in stream:
+            pairs = (zip(tag, result) if isinstance(tag, tuple)
+                     else ((tag, result),))
+            for i, res in pairs:
+                _sweep_merge(preps[i], res)
+                n_back[i] += 1
+                if n_back[i] == len(preps[i].chunks):
+                    out[i] = take(_sweep_finish(preps[i]))
+                    preps[i] = None
     return out
 
 
@@ -925,6 +1024,7 @@ class _BackgroundSweeps:
         self._next_call = 0
         self._preps = {}
         self._n_back = {}
+        self._twin_done = set()
         self._high = collections.deque()
         self._low = collections.deque()
         self._in_flight = 0
@@ -945,19 +1045,47 @@ class _BackgroundSweeps:
                 # Prepare the next sweep only when its chunks are needed.
                 i = self._next_call
                 self._next_call += 1
+                if i in self._twin_done:
+                    continue        # ran jointly with its twin
                 p = _sweep_prepare(**self._calls[i])
-                if not p.chunks:
-                    self.out[i] = self._takes[i](_sweep_finish(p))
-                    continue
-                self._preps[i] = p
-                self._n_back[i] = 0
-                _state_seq += 1
-                blob = pickle.dumps(p.initargs,
-                                    protocol=pickle.HIGHEST_PROTOCOL)
-                for chunk in p.chunks:
-                    self._low.append((('sweep', i), (
-                        _state_seq, _sweep_worker_init, blob, _sweep_worker,
-                        chunk)))
+                # Its bait/no-bait twin, if any, is prepared with it and
+                # the two run as one joint task per chunk.
+                j = _twin_candidate(self._calls, i)
+                q = None
+                if j is not None and j not in self._twin_done:
+                    q = _sweep_prepare(**self._calls[j])
+                    ib, pb, jn, pn = ((i, p, j, q) if p.initargs[6]
+                                      else (j, q, i, p))
+                    if _twin_ok(pb, pn):
+                        self._twin_done.add(j)
+                        for k, pk in ((ib, pb), (jn, pn)):
+                            self._preps[k] = pk
+                            self._n_back[k] = 0
+                        _state_seq += 1
+                        blob = pickle.dumps(pb.initargs,
+                                            protocol=pickle.HIGHEST_PROTOCOL)
+                        for chunk in pb.chunks:
+                            self._low.append((('joint', ib, jn), (
+                                _state_seq, _sweep_worker_init, blob,
+                                _sweep_worker_joint, chunk)))
+                        continue
+                for k, pk in ((i, p), (j, q)):
+                    if pk is None:
+                        continue
+                    if k == j:
+                        self._twin_done.add(j)
+                    if not pk.chunks:
+                        self.out[k] = self._takes[k](_sweep_finish(pk))
+                        continue
+                    self._preps[k] = pk
+                    self._n_back[k] = 0
+                    _state_seq += 1
+                    blob = pickle.dumps(pk.initargs,
+                                        protocol=pickle.HIGHEST_PROTOCOL)
+                    for chunk in pk.chunks:
+                        self._low.append((('sweep', k), (
+                            _state_seq, _sweep_worker_init, blob,
+                            _sweep_worker, chunk)))
                 continue
             else:
                 return
@@ -968,15 +1096,19 @@ class _BackgroundSweeps:
         returned; a priority task's result is returned."""
         tag, result = next(self._it)
         self._in_flight -= 1
-        if tag[0] != 'sweep':
+        if tag[0] == 'sweep':
+            pairs = ((tag[1], result),)
+        elif tag[0] == 'joint':
+            pairs = zip(tag[1:], result)
+        else:
             return (result,)
-        i = tag[1]
-        p = self._preps[i]
-        _sweep_merge(p, result)
-        self._n_back[i] += 1
-        if self._n_back[i] == len(p.chunks):
-            self.out[i] = self._takes[i](_sweep_finish(p))
-            del self._preps[i]
+        for i, res in pairs:
+            p = self._preps[i]
+            _sweep_merge(p, res)
+            self._n_back[i] += 1
+            if self._n_back[i] == len(p.chunks):
+                self.out[i] = self._takes[i](_sweep_finish(p))
+                del self._preps[i]
         return None
 
     def run_priority(self, initializer, initargs, func, items):
