@@ -27,13 +27,20 @@ detail lives in the sections below.
 - Publishing waits on Michael's go: Tinkaton GL + UL and the Minior pages
   are local only ("PvPoke sync 2026-11-17", "Minior -- open items"); a
   Cramorant UL re-dive is owed before any Cramorant publish.
-- Cold dives are 1.6x (form-changers) to 5x faster since 2026-12-03 (auto-optimize merge
-  `cf93768`, CHANGELOG 2026-12-03), outputs byte-identical on nine GL
-  species. Timing claims in docs predate it. Candidate follow-up: a second
+- Cold dives are 1.6x (form-changers) to 5x faster since 2026-12-03
+  (auto-optimize merge `cf93768`, plus the early-wait follow-up `88d81c4`;
+  CHANGELOG 2026-12-03, two entries). Timing claims in docs predate it.
+  The follow-up was verified by unit tests, not a full dive
+  (`tests/test_early_wait_equivalence.py`). Candidate follow-up: a second
   search with a looser page gate (sim planes identical, pages functionally
-  identical) aimed at blob storage, page payload and the analysis sections.
-- The next bake is cold (move update; the merge also moved the engine hash);
-  mega rankings are already current.
+  identical) aimed at blob storage, page payload and the analysis sections;
+  why form-changers gain least is not profiled.
+- RED since `../pvpoke` was pulled 2026-12-03: `test_rebalance_tripwire`
+  (PvPoke `actions/ActionLogic.js` changed since vetted `d02018eb6`). Do
+  `docs/rebalance_checklist.md` section B and refresh the data cache from
+  the new checkout before the next bake.
+- The next bake is cold (move update; engine hash moved twice on
+  2026-12-03); mega rankings are already current.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
