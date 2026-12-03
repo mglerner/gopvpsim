@@ -3597,6 +3597,11 @@ class BattlePokemon:
             # such move's memo already holds its current damage
             # (_sd_memos_fresh), so the skipped calls' writes are no-ops.
             'memo_wait_ok':   self._form_change is None,
+            # The early wait past the opening for a side whose form changes
+            # only on a charged move: no self-debuffing move in this form
+            # (so no skipped memo write is ever read), and the wait holds
+            # only while this cache is built (a form change resets it).
+            'form_wait_ok':   not any(cm_self_debuf),
             'sd_cms':         tuple(m for m, sd in zip(cms, cm_self_debuf)
                                     if sd),
         }
@@ -3997,6 +4002,22 @@ def _sd_memos_fresh(p0, p1) -> bool:
             if cm.get('_cached_damage') != me.charged_move_damage(cm, opp):
                 return False
     return True
+
+
+def _form_wait_below(p0, p1) -> tuple:
+    """The early wait's energy thresholds past the opening for a pair whose
+    form changes only a charged move fires: each side's cheapest charged
+    move, read from the CURRENT init caches when both are built against
+    each other and allow it ('form_wait_ok'); else (-1, -1), no wait. A
+    form change resets the changer's cache, so the wait stays off until
+    its next pvpoke_dp call rebuilds it for the new form."""
+    i0 = p0._dp_init_cache
+    i1 = p1._dp_init_cache
+    if (i0 is not None and i1 is not None
+            and i0['opp'] is p1 and i1['opp'] is p0
+            and i0['form_wait_ok'] and i1['form_wait_ok']):
+        return (i0['min_cm_energy'], i1['min_cm_energy'])
+    return (-1, -1)
 
 
 def _opening_key(p0, p1) -> tuple:
@@ -4480,12 +4501,15 @@ def simulate(
     # charged move's energy gets None without the call; -1 (never below)
     # leaves every call in place. Otherwise, under the opening's condition
     # (form changes no charged move fires, self-debuffing moves), it holds
-    # until either side first reaches its cheapest charged move.
+    # until either side first reaches its cheapest charged move, and after
+    # that at each turn where both current init caches allow it
+    # ('form_wait_ok').
     # With no form change but a self-debuffing move on either side
     # ('memo_wait_ok'), the wait holds at each turn where _sd_memos_fresh
     # does (stages change only when a charged move lands, so a quiet
     # stretch keeps it); at any other turn every call is made.
     _open_wait = False
+    _form_wait = False
     _memo_wait = False
     if _opening_shareable(p0, p1, policies, log, mechanics, 'quiet_wait_ok'):
         _wait_below = (p0._dp_init_cache['min_cm_energy'],
@@ -4508,8 +4532,10 @@ def simulate(
             _rec = None
         if _open_wait and (p0.energy >= _wait_below[0]
                            or p1.energy >= _wait_below[1]):
-            _wait_below = (-1, -1)
             _open_wait = False
+            _form_wait = True
+        if _form_wait:
+            _wait_below = _form_wait_below(p0, p1)
         _wb = _wait_below
         if (_memo_wait and (p0.energy < _wb[0] or p1.energy < _wb[1])
                 and not _sd_memos_fresh(p0, p1)):
