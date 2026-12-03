@@ -1045,12 +1045,41 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
     missing_ois = [oi for oi in range(len(opp_cache))
                    if oi not in cached_cols]
 
+    # Opponent-side dedup: two missing columns whose opponents are built
+    # from identical ingredients fight identical battles against every
+    # focal profile, so only the first (the representative) is simmed and
+    # its results are copied to the others in _sweep_merge. The key holds
+    # everything the worker's battle and the signature grouping read from
+    # an opp_cache entry: effective stats, the raw_atk _build_side derives
+    # for CMP, types, shadow, species (the gamemaster entry) and moves; plus
+    # the raw IVs and level when the species has a formChange, since
+    # attach_form_change builds the alt form from them. (The mirror
+    # population's stamina-only spreads with equal floored HP collapse.)
+    dups_of_rep = {}   # rep oi -> [duplicate ois], in missing_ois order
+    sim_ois = []
+    _rep_by_key = {}
+    for oi in missing_ois:
+        opp = opp_cache[oi]
+        mon = opp['mon']
+        key = (opp['species'], opp['shadow'], tuple(opp['types']),
+               opp['atk'], opp['def_'], opp['hp'],
+               (mon['baseStats']['atk'] + opp['ivs'][0]) * CPM[opp['level']],
+               opp['fast_id'], tuple(opp['charged_ids']))
+        if mon.get('formChange') is not None:
+            key += (opp['ivs'], opp['level'])
+        rep = _rep_by_key.get(key)
+        if rep is None:
+            _rep_by_key[key] = oi
+            sim_ois.append(oi)
+        else:
+            dups_of_rep.setdefault(rep, []).append(oi)
+
     # Signature dedup: per opponent, group profiles whose battles are
     # provably bit-identical (same damage tables both ways, same CMP
     # sign, same HP — see deep_dive_signature.py) and sim one
     # representative per group.
     n_profiles = len(profile_list)
-    if signature_dedup and missing_ois:
+    if signature_dedup and sim_ois:
         import deep_dive_signature as sig
         focal_side = sig.build_focal_side(
             focal_mon, focal_types, fm_template, cms_template,
@@ -1059,21 +1088,24 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
             oi: sig.signature_groups(
                 focal_side,
                 sig.build_opp_side(opp_cache[oi], LEAGUE_CAPS[league]))
-            for oi in missing_ois
+            for oi in sim_ois
         }
     else:
         trivial = [(pos, [pos]) for pos in range(n_profiles)]
-        groups_by_opp = {oi: trivial for oi in missing_ois}
+        groups_by_opp = {oi: trivial for oi in sim_ois}
 
     pair_list = [(profile_list[rep_pos], oi)
                  for oi, groups in groups_by_opp.items()
                  for rep_pos, _members in groups]
-    total_pairs = n_profiles * len(missing_ois)
+    total_pairs = n_profiles * len(sim_ois)
     if signature_dedup and pair_list:
         logger.info(f"      signature dedup: {n_profiles} profiles x "
-                    f"{len(missing_ois)} opponents -> {len(pair_list)} "
+                    f"{len(sim_ois)} opponents -> {len(pair_list)} "
                     f"representative pairs "
                     f"({total_pairs / len(pair_list):.2f}x)")
+    if dups_of_rep:
+        logger.info(f"      opponent dedup: {len(missing_ois)} columns -> "
+                    f"{len(sim_ois)} simmed")
 
     # Parallel sim: ~100 chunks across the worker pool. imap_unordered
     # hands chunks out as workers free up - finer granularity gives more
@@ -1102,6 +1134,7 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
         profile_list=profile_list, n_ivs_total=n_ivs_total,
         sweep_cache=sweep_cache, cached_cols=cached_cols,
         missing_ois=missing_ois, groups_by_opp=groups_by_opp,
+        dups_of_rep=dups_of_rep,
         chunks=chunks, n_workers=n_workers, initargs=initargs,
         profile_per_opp={}, profile_energy_per_opp={},
         profile_metrics_per_opp={}, n_sims=0, rep_members=None)
@@ -1138,28 +1171,33 @@ def _sweep_merge(p, chunk_result):
                 rep_members[(profile_list[rep_pos][0], oi)] = pks
                 for pk in pks:
                     pk_order[pk] = None
-        skel_keys = [(si, oi) for oi in groups_by_opp
+        skel_keys = [(si, oi) for oi in p.missing_ois
                      for si in range(len(p.shield_scenarios))]
         for pk in pk_order:
             profile_per_opp[pk] = dict.fromkeys(skel_keys)
             profile_energy_per_opp[pk] = dict.fromkeys(skel_keys)
             if p.capture_metrics:
                 profile_metrics_per_opp[pk] = dict.fromkeys(skel_keys)
+    dups_of_rep = p.dups_of_rep
     for rep_key, scores in pair_res.items():
-        oi = rep_key[1]
+        rep_oi = rep_key[1]
         energies = pair_en[rep_key]
         metrics = pair_met.get(rep_key)
+        # The representative's column, then its opponent-dedup duplicates.
+        col_ois = [rep_oi] + dups_of_rep.get(rep_oi, [])
         for pk in rep_members[rep_key]:
             per_opp = profile_per_opp[pk]
             e_per_opp = profile_energy_per_opp[pk]
-            for si, sc in enumerate(scores):
-                per_opp[(si, oi)] = sc
-            for si, en in enumerate(energies):
-                e_per_opp[(si, oi)] = en
-            if metrics is not None:
-                m_per_opp = profile_metrics_per_opp[pk]
-                for si, mt in enumerate(metrics):
-                    m_per_opp[(si, oi)] = mt
+            m_per_opp = (profile_metrics_per_opp[pk]
+                         if metrics is not None else None)
+            for oi in col_ois:
+                for si, sc in enumerate(scores):
+                    per_opp[(si, oi)] = sc
+                for si, en in enumerate(energies):
+                    e_per_opp[(si, oi)] = en
+                if m_per_opp is not None:
+                    for si, mt in enumerate(metrics):
+                        m_per_opp[(si, oi)] = mt
     p.n_sims += chunk_sims
 
 
