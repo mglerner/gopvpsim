@@ -969,7 +969,7 @@ def iv_sweep_batch(calls, take=None):
             if j is not None and preps[j] is not None:
                 j = None
             if j is not None:
-                preps[j] = _sweep_prepare(**calls[j])
+                preps[j] = _sweep_prepare_twin(p, calls[j])
                 ib, jn = (i, j) if p.initargs[6] else (j, i)
                 if _twin_ok(preps[ib], preps[jn]):
                     if stream is None:
@@ -1053,7 +1053,7 @@ class _BackgroundSweeps:
                 j = _twin_candidate(self._calls, i)
                 q = None
                 if j is not None and j not in self._twin_done:
-                    q = _sweep_prepare(**self._calls[j])
+                    q = _sweep_prepare_twin(p, self._calls[j])
                     ib, pb, jn, pn = ((i, p, j, q) if p.initargs[6]
                                       else (j, q, i, p))
                     if _twin_ok(pb, pn):
@@ -1211,10 +1211,8 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
     """``iv_sweep``'s parent-side setup, up to the chunks for the pool."""
     # Split composite mode into opponent-IV, bait, and energy-lead axes.
     opp_iv_mode_simple, bait_mode = parse_mode(opp_iv_mode)
-    focal_bait = (bait_mode == 'bait')
     energy_mult = parse_energy(opp_iv_mode)
     policy_tier = parse_policy(opp_iv_mode)
-    import multiprocessing
 
     fast_moves_db, charged_moves_db = get_moves()
 
@@ -1395,6 +1393,86 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
         trivial = [(pos, [pos]) for pos in range(n_profiles)]
         groups_by_opp = {oi: trivial for oi in sim_ois}
 
+    return _sweep_prepare_tail(dict(
+        species=species, fast_id=fast_id, charged_ids=charged_ids,
+        league=league, shadow=shadow, iv_floor=iv_floor,
+        shield_scenarios=shield_scenarios, bait_mode=bait_mode,
+        focal_energy=focal_energy, eff_focal_cap=_eff_focal_cap,
+        mechanics=mechanics, signature_dedup=signature_dedup,
+        column_memo=column_memo, sweep_cache=sweep_cache,
+        capture_metrics=capture_metrics, capture_energy=capture_energy,
+        sim_ois=sim_ois, opp_cache=opp_cache, policy_tier=policy_tier,
+        groups_by_opp=groups_by_opp, profile_list=profile_list,
+        missing_ois=missing_ois, dups_of_rep=dups_of_rep,
+        reserve_cpus=reserve_cpus, focal_types=focal_types,
+        fm_template=fm_template, cms_template=cms_template,
+        log_path=log_path, verbose=verbose, focal_mon=focal_mon,
+        iv_meta=iv_meta, focal_per_iv=focal_per_iv,
+        profile_to_indices=profile_to_indices, n_ivs_total=n_ivs_total,
+        cached_cols=cached_cols))
+
+
+def _sweep_prepare_twin(p, kw):
+    """``_sweep_prepare(**kw)`` where ``kw`` differs from the call that made
+    ``p`` only by the bait axis of its opp-IV mode (``_twin_candidate``).
+
+    Nothing up to the signature groups reads the bait axis (opponent stats,
+    IV metadata, opponent dedup and the groups come from the opp-IV, energy
+    and policy axes and the other keywords, all shared), so those are taken
+    from ``p``, which only reads them; the memo lookup, the chunks and the
+    worker state, which carry the bait axis, are built afresh. With the disk
+    sweep cache on, the column hits depend on the bait axis too, so the
+    whole prepare runs again."""
+    head = p.head
+    if head['sweep_cache'] is not None:
+        return _sweep_prepare(**kw)
+    _om, bait_mode = parse_mode(kw.get('opp_iv_mode', 'pvpoke'))
+    return _sweep_prepare_tail(dict(head, bait_mode=bait_mode,
+                                    column_memo=kw.get('column_memo')))
+
+
+def _sweep_prepare_tail(head):
+    """``_sweep_prepare`` from the column memo on: ``head`` holds what the
+    steps before it computed."""
+    species = head['species']
+    fast_id = head['fast_id']
+    charged_ids = head['charged_ids']
+    league = head['league']
+    shadow = head['shadow']
+    iv_floor = head['iv_floor']
+    shield_scenarios = head['shield_scenarios']
+    bait_mode = head['bait_mode']
+    focal_bait = (bait_mode == 'bait')
+    focal_energy = head['focal_energy']
+    _eff_focal_cap = head['eff_focal_cap']
+    mechanics = head['mechanics']
+    signature_dedup = head['signature_dedup']
+    column_memo = head['column_memo']
+    sweep_cache = head['sweep_cache']
+    capture_metrics = head['capture_metrics']
+    capture_energy = head['capture_energy']
+    sim_ois = head['sim_ois']
+    opp_cache = head['opp_cache']
+    policy_tier = head['policy_tier']
+    groups_by_opp = head['groups_by_opp']
+    profile_list = head['profile_list']
+    n_profiles = len(profile_list)
+    missing_ois = head['missing_ois']
+    dups_of_rep = head['dups_of_rep']
+    reserve_cpus = head['reserve_cpus']
+    focal_types = head['focal_types']
+    fm_template = head['fm_template']
+    cms_template = head['cms_template']
+    log_path = head['log_path']
+    verbose = head['verbose']
+    focal_mon = head['focal_mon']
+    iv_meta = head['iv_meta']
+    focal_per_iv = head['focal_per_iv']
+    profile_to_indices = head['profile_to_indices']
+    n_ivs_total = head['n_ivs_total']
+    cached_cols = head['cached_cols']
+    import multiprocessing
+
     # Column memo (see iv_sweep's column_memo): a hit's rows are merged below
     # instead of simmed. Only representative columns (sim_ois) are memoized;
     # their opponent-dedup duplicates are filled from them in _sweep_merge.
@@ -1472,7 +1550,7 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
         profile_per_opp={}, profile_energy_per_opp={},
         profile_metrics_per_opp={}, n_sims=0, rep_members=None,
         column_memo=column_memo, memo_keys=memo_keys, memo_rows=memo_rows,
-        rep_scores={}, rep_energy={})
+        rep_scores={}, rep_energy={}, head=head)
     if memo_rows:
         # The stored rows as a chunk of the pool's results would return them
         # (Python ints, one row per representative), merged the same way.

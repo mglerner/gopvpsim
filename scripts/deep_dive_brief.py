@@ -306,9 +306,36 @@ def arm_view(state, arm, mode, level='l50'):
     data = state['moveset_data'][arm]
     skey = 'scores' if level == 'l50' else 'scores_l51'
     mkey = 'meta' if level == 'l50' else 'meta_l51'
-    scores = np.asarray(data[skey][mode], dtype=np.int32).reshape(-1, n_sc, n_opp)
-    meta = np.asarray(data[mkey], dtype=float)
+    scores = _list_as_array(data[skey][mode], np.int32).reshape(-1, n_sc, n_opp)
+    meta = _list_as_array(data[mkey], float)
     return scores, meta
+
+
+# Per-process memo of arm_view's list -> ndarray conversions (one plane is a
+# ~663k-element list, ~9 ms to convert, and a dive asks for the same ~16
+# planes ~60 times). Keyed by (id(list), dtype); each entry holds a strong
+# reference to its list, so the id cannot be reused while the entry lives,
+# and the identity check on read rules out a stale hit. The score lists are
+# built once by the sweep and never mutated afterwards. Only plain lists are
+# memoized (np.asarray of an ndarray is a view, which callers may rely on),
+# and every hit returns a copy so no caller can change the stored array.
+# Bounded FIFO so long test sessions do not pin every fixture's lists.
+_LIST_ARRAY_CACHE: dict = {}
+_LIST_ARRAY_CACHE_MAX = 64
+
+
+def _list_as_array(obj, dtype):
+    if type(obj) is not list:
+        return np.asarray(obj, dtype=dtype)
+    key = (id(obj), np.dtype(dtype).str)
+    hit = _LIST_ARRAY_CACHE.get(key)
+    if hit is not None and hit[0] is obj:
+        return hit[1].copy()
+    arr = np.asarray(obj, dtype=dtype)
+    if len(_LIST_ARRAY_CACHE) >= _LIST_ARRAY_CACHE_MAX:
+        del _LIST_ARRAY_CACHE[next(iter(_LIST_ARRAY_CACHE))]
+    _LIST_ARRAY_CACHE[key] = (obj, arr)
+    return arr.copy()
 
 
 def stat_planes(meta):
