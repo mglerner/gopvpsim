@@ -4978,6 +4978,117 @@ def main():
         logger.info(f"  Phase 2 [{mi+1}/{len(surviving)}]: {label}")
         logger.info(f"    Simming 4096 IVs × {len(opponents)} opponents "
                     f"× {len(shield_scenarios)} scenario(s)...")
+        slayer_iter_result = None
+        if mi == 0:
+            # Prefer the form-matched mirror entry (shadow focal -> shadow
+            # opponent); fall back to a form-stripped match so a plain
+            # focal still finds a shadow-only pool entry.
+            _mirror_name = args.species + (' (Shadow)' if args.shadow else '')
+            mirror_idx = None
+            for oi, opp_name in enumerate(opponents):
+                if opp_name == _mirror_name:
+                    mirror_idx = oi
+                    break
+            if mirror_idx is None:
+                for oi, opp_name in enumerate(opponents):
+                    if opp_name.replace(' (Shadow)', '') == args.species:
+                        mirror_idx = oi
+                        break
+            # Moveset 0's sweep runs beside the slayer too: the slayer
+            # reads none of its results (only mirror_idx, from the
+            # opponent list), and they are post-processed below once
+            # both are done.
+            if args.mirror_slayer and mirror_idx is not None:
+                logger.info(f"  Mirror slayer iteration (metric={args.mirror_slayer_metric}, "
+                            f"max_rounds={args.mirror_slayer_rounds}):")
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                from slayer_cache import SlayerCache, compute_cache_key
+                base = get_species(args.species)
+                base_stats_dict = {'atk': base['atk'], 'def': base['def'], 'hp': base['hp']}
+                fast_moves_db, charged_moves_db = get_moves()
+                # The slayer iteration builds its mirror cohort at the league's
+                # effective focal level cap (iterative_slayer_discovery passes
+                # focal_max_level=None, so build_focal_meta falls back to this
+                # global — which --max-level mutates at parse time). Key on it so
+                # two runs at different --max-level can't serve each other's stale
+                # scores (bug #4, 2026-06-27).
+                _slayer_focal_cap = LEAGUE_MAX_LEVEL.get(args.league, MAX_CPM_LEVEL)
+                cache_key = compute_cache_key(
+                    args.species, args.league, args.shadow,
+                    fast_moves_db.get(fast_id, {}),
+                    [charged_moves_db.get(cid, {}) for cid in charged_ids],
+                    base_stats_dict,
+                    shield_scenarios=shield_scenarios,
+                    iv_floor=args.iv_floor,
+                    focal_max_level=_slayer_focal_cap,
+                    mechanics=args.mechanics,
+                )
+                # The turn-mechanics model is part of cache_key as of 2026-09-02
+                # (compute_cache_key, keyed so 'legacy' contributes nothing and no
+                # existing file was invalidated), so a 'new'-mechanics run keys
+                # distinctly and can be cached like any other. This used to
+                # force-disable the disk cache under --mechanics new, which made
+                # every new-mechanics re-dive cold forever.
+                slayer_cache = SlayerCache(
+                    cache_key=cache_key,
+                    disk=not args.no_cache,
+                    # Scenario fields for the v5 sidecar -> let migrate_cache apply
+                    # a predicate (e.g. bandaid[910] self-debuff) without unpickling.
+                    # Slayer is a MIRROR, so the focal moveset IS both sides.
+                    scenario={'species': args.species, 'league': args.league,
+                              'shadow': bool(args.shadow), 'fast': fast_id,
+                              'charged': list(charged_ids)})
+
+                # The first slayer round's opponent: PvPoke default
+                try:
+                    _lv, da, dd, ds = pvpoke_default_ivs(args.species, league=args.league)
+                    initial_opp_iv = (da, dd, ds)
+                except (KeyError, ValueError):
+                    initial_opp_iv = None
+
+                if initial_opp_iv:
+                    t_iter = time.time()
+                    # The slayer reads none of the sweeps below (the Phase 2
+                    # movesets and the page's re-sweeps), and they read
+                    # nothing it produces, so they fill the pool beside its
+                    # rounds instead of each running alone after it.
+                    _bg_calls = [dict(
+                        species=args.species, fast_id=f2, charged_ids=c2,
+                        league=args.league, shadow=args.shadow,
+                        opponents=opponents, opp_movesets=opp_movesets_full,
+                        shield_scenarios=shield_scenarios,
+                        opp_iv_mode=opp_iv_mode,
+                        capture_energy=args.compare_energy,
+                        **sweep_kwargs,
+                    ) for f2, c2 in surviving]
+                    _bg_takes = [lambda r: r] * len(_bg_calls)
+                    if args.html:
+                        _bg_re = _resweep_calls(
+                            args, surviving, opp_iv_mode,
+                            _composite_modes(args, opp_iv_mode)[0], opponents,
+                            opp_movesets_full, shield_scenarios, sweep_kwargs)
+                        _bg_calls += [kw for *_, kw in _bg_re]
+                        _bg_takes += ([lambda r: (r[1], r[2], r[4])]
+                                      * len(_bg_re))
+                    slayer_iter_result, _bg_outs = sweep.background_sweeps(
+                        _bg_calls, _bg_takes,
+                        lambda: iterative_slayer_discovery(
+                            args.species, args.league, args.shadow,
+                            fast_id, charged_ids, shield_scenarios,
+                            initial_opp_iv,
+                            max_rounds=args.mirror_slayer_rounds,
+                            top_per_round=args.mirror_slayer_pool,
+                            cache=slayer_cache,
+                            metric=args.mirror_slayer_metric,
+                            iv_floor=args.iv_floor,
+                            log_path=log_path, verbose=args.verbose,
+                            reserve_cpus=args.reserve_cpus,
+                            mechanics=args.mechanics,
+                        ))
+                    _n_p2 = len(surviving)
+                    _bg_phase2 = dict(enumerate(_bg_outs[:_n_p2]))
+                    if args.html:
+                        _bg_resweep_out = _bg_outs[_n_p2:]
         t0 = time.time()
 
         if mi in _bg_phase2:
@@ -5008,20 +5119,6 @@ def main():
 
         # Slayer discovery: always check for mirror slayer thresholds on first moveset
         if mi == 0:
-            # Prefer the form-matched mirror entry (shadow focal -> shadow
-            # opponent); fall back to a form-stripped match so a plain
-            # focal still finds a shadow-only pool entry.
-            _mirror_name = args.species + (' (Shadow)' if args.shadow else '')
-            mirror_idx = None
-            for oi, opp_name in enumerate(opponents):
-                if opp_name == _mirror_name:
-                    mirror_idx = oi
-                    break
-            if mirror_idx is None:
-                for oi, opp_name in enumerate(opponents):
-                    if opp_name.replace(' (Shadow)', '') == args.species:
-                        mirror_idx = oi
-                        break
             if mirror_idx is not None:
                 slayer_thresh, slayer_scored = discover_slayer_thresholds(
                     results, mirror_idx, len(shield_scenarios)
@@ -5066,98 +5163,8 @@ def main():
                                     f"but no clear stat floor distinguishes them")
 
         # Iterative slayer discovery (Nash-style) on the first moveset
-        slayer_iter_result = None
         if mi == 0 and args.mirror_slayer and mirror_idx is not None:
-            logger.info(f"  Mirror slayer iteration (metric={args.mirror_slayer_metric}, "
-                        f"max_rounds={args.mirror_slayer_rounds}):")
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-            from slayer_cache import SlayerCache, compute_cache_key
-            base = get_species(args.species)
-            base_stats_dict = {'atk': base['atk'], 'def': base['def'], 'hp': base['hp']}
-            fast_moves_db, charged_moves_db = get_moves()
-            # The slayer iteration builds its mirror cohort at the league's
-            # effective focal level cap (iterative_slayer_discovery passes
-            # focal_max_level=None, so build_focal_meta falls back to this
-            # global — which --max-level mutates at parse time). Key on it so
-            # two runs at different --max-level can't serve each other's stale
-            # scores (bug #4, 2026-06-27).
-            _slayer_focal_cap = LEAGUE_MAX_LEVEL.get(args.league, MAX_CPM_LEVEL)
-            cache_key = compute_cache_key(
-                args.species, args.league, args.shadow,
-                fast_moves_db.get(fast_id, {}),
-                [charged_moves_db.get(cid, {}) for cid in charged_ids],
-                base_stats_dict,
-                shield_scenarios=shield_scenarios,
-                iv_floor=args.iv_floor,
-                focal_max_level=_slayer_focal_cap,
-                mechanics=args.mechanics,
-            )
-            # The turn-mechanics model is part of cache_key as of 2026-09-02
-            # (compute_cache_key, keyed so 'legacy' contributes nothing and no
-            # existing file was invalidated), so a 'new'-mechanics run keys
-            # distinctly and can be cached like any other. This used to
-            # force-disable the disk cache under --mechanics new, which made
-            # every new-mechanics re-dive cold forever.
-            slayer_cache = SlayerCache(
-                cache_key=cache_key,
-                disk=not args.no_cache,
-                # Scenario fields for the v5 sidecar -> let migrate_cache apply
-                # a predicate (e.g. bandaid[910] self-debuff) without unpickling.
-                # Slayer is a MIRROR, so the focal moveset IS both sides.
-                scenario={'species': args.species, 'league': args.league,
-                          'shadow': bool(args.shadow), 'fast': fast_id,
-                          'charged': list(charged_ids)})
-
-            # Round 0 opponent: PvPoke default
-            try:
-                _lv, da, dd, ds = pvpoke_default_ivs(args.species, league=args.league)
-                initial_opp_iv = (da, dd, ds)
-            except (KeyError, ValueError):
-                initial_opp_iv = None
-
             if initial_opp_iv:
-                t_iter = time.time()
-                # The slayer reads none of the sweeps below (the remaining
-                # Phase 2 movesets and the page's re-sweeps), and they read
-                # nothing it produces, so they fill the pool beside its
-                # rounds instead of each running alone after it.
-                _bg_calls = [dict(
-                    species=args.species, fast_id=f2, charged_ids=c2,
-                    league=args.league, shadow=args.shadow,
-                    opponents=opponents, opp_movesets=opp_movesets_full,
-                    shield_scenarios=shield_scenarios,
-                    opp_iv_mode=opp_iv_mode,
-                    capture_energy=args.compare_energy,
-                    **sweep_kwargs,
-                ) for f2, c2 in surviving[1:]]
-                _bg_takes = [lambda r: r] * len(_bg_calls)
-                if args.html:
-                    _bg_re = _resweep_calls(
-                        args, surviving, opp_iv_mode,
-                        _composite_modes(args, opp_iv_mode)[0], opponents,
-                        opp_movesets_full, shield_scenarios, sweep_kwargs)
-                    _bg_calls += [kw for *_, kw in _bg_re]
-                    _bg_takes += ([lambda r: (r[1], r[2], r[4])]
-                                  * len(_bg_re))
-                slayer_iter_result, _bg_outs = sweep.background_sweeps(
-                    _bg_calls, _bg_takes,
-                    lambda: iterative_slayer_discovery(
-                        args.species, args.league, args.shadow,
-                        fast_id, charged_ids, shield_scenarios,
-                        initial_opp_iv,
-                        max_rounds=args.mirror_slayer_rounds,
-                        top_per_round=args.mirror_slayer_pool,
-                        cache=slayer_cache,
-                        metric=args.mirror_slayer_metric,
-                        iv_floor=args.iv_floor,
-                        log_path=log_path, verbose=args.verbose,
-                        reserve_cpus=args.reserve_cpus,
-                        mechanics=args.mechanics,
-                    ))
-                _n_p2 = len(surviving) - 1
-                _bg_phase2 = {m + 1: o for m, o in enumerate(_bg_outs[:_n_p2])}
-                if args.html:
-                    _bg_resweep_out = _bg_outs[_n_p2:]
                 # Early-exit shapes from iterative_slayer_discovery return
                 # a dict with only an 'error' key (e.g. when the initial
                 # opponent IV is pruned by --species-iv-floor). Convert

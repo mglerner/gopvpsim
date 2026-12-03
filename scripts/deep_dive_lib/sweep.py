@@ -708,7 +708,7 @@ def _sweep_chunk(pair_chunk, joint):
         sensitive = []
         for s_focal, s_opp in shield_scenarios:
             if joint:
-                probe = [bp0, not probe_on]
+                probe = [bp0, not probe_on, True]
                 _battle._BAIT_PROBE = probe if probe_on else None
                 try:
                     cells.append(sim_cell(bp0, bp1, s_focal, s_opp,

@@ -94,14 +94,52 @@ _shield_trace: bool = False
 _dp_trace: bool = False
 
 # Bait-sensitivity probe. None (the default) = off. A caller sets it to a
-# two-item list [bp, False] around a simulate() in which ``bp`` decides with
-# pvpoke_dp(bait_shields=True); pvpoke_dp then sets item 1 to True at every
-# decision of ``bp`` where bait_shields=False could act differently: a
-# different return value, or a would_shield() call (it writes the move's
-# ``_cached_damage`` memo) that the no-bait decision would not make. A
-# battle that ends with item 1 still False is therefore the battle
-# bait_shields=False would have fought, decision for decision.
+# three-item list [bp, False, refine] around a simulate() in which ``bp``
+# decides with pvpoke_dp(bait_shields=True); pvpoke_dp then sets item 1 to
+# True at every decision of ``bp`` where bait_shields=False could act
+# differently: a different return value, or a would_shield() call (it
+# writes the move's ``_cached_damage`` memo) that the no-bait decision
+# would not make. A battle that ends with item 1 still False is therefore
+# the battle bait_shields=False would have fought, decision for decision.
+#
+# Item 2 (refine): when True, a decision that would set the flag is
+# re-decided with bait_shields=False (_bait_probe_refined), and the flag
+# is set only when the two picks differ -- where that second call leaves
+# no state a later decision of either side reads (both init caches built
+# against each other with quiet_wait_ok: no form change, so no Cramorant,
+# and no self-debuffing move, whose bandaid[866] is the only reader of
+# the `_cached_damage` memo besides OMT right after its own write; no
+# debug/trace log). Otherwise the coarse flag stands.
 _BAIT_PROBE: "list | None" = None
+
+
+def _bait_probe_refined(attacker, defender, mechanics):
+    """pvpoke_dp(attacker, defender, bait_shields=True) under the refine
+    mode of _BAIT_PROBE (see there); returns the bait pick."""
+    global _BAIT_PROBE
+    probe = _BAIT_PROBE
+    inner = [attacker, False, False]
+    _BAIT_PROBE = inner
+    try:
+        pick = pvpoke_dp(attacker, defender, bait_shields=True,
+                         mechanics=mechanics)
+        if inner[1]:
+            a_init = attacker._dp_init_cache
+            d_init = defender._dp_init_cache
+            if (a_init is not None and a_init['opp'] is defender
+                    and a_init['quiet_wait_ok']
+                    and d_init is not None and d_init['opp'] is attacker
+                    and d_init['quiet_wait_ok']
+                    and not (_policy_debug or _dp_trace or _shield_trace)):
+                _BAIT_PROBE = None
+                if pvpoke_dp(attacker, defender, bait_shields=False,
+                             mechanics=mechanics) != pick:
+                    probe[1] = True
+            else:
+                probe[1] = True
+    finally:
+        _BAIT_PROBE = probe
+    return pick
 
 # ---------------------------------------------------------------------------
 # Optimal charge-move timing
@@ -1808,6 +1846,13 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         the max-damage move as the first throw. Useful for "can I win
         this without needing the bait to be called?" analysis.
     """
+    # Bait probe in refine mode (item 2 True, see _BAIT_PROBE): decide
+    # through _bait_probe_refined, which sets the flag only when the
+    # no-bait decision really differs.
+    if (_BAIT_PROBE is not None and _BAIT_PROBE[2] and bait_shields
+            and _BAIT_PROBE[0] is attacker and not _BAIT_PROBE[1]):
+        return _bait_probe_refined(attacker, defender, mechanics)
+
     # Energy-sorted, priority-shuffled move order plus the per-move scalar
     # arrays, per-atk-stage damage tables, and the key-stable selections
     # (bestChargedMove, farm-down threshold/swap), cached per (opponent,
