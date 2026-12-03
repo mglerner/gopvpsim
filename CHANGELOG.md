@@ -23,7 +23,12 @@ every-call differential, skipped-calls-are-no-ops, a positive control that
 the freshness check is load-bearing, and a reach test (0 armed waits on
 these pairs before). Also new: a dedup on == off test on the Cramorant
 pogodives sweep that the rejected A45 change broke (12 of 4096 cells), so
-that class fails in the fast tier instead of only in a full dive. Minior
+that class fails in the fast tier instead of only in a full dive. The same
+file then gained three tests for search-added shortcuts that had none: the
+every-call differential over all pair classes with a reused pair and shared
+opening (as a sweep worker runs it), Minior never taking the wait, and the
+bait probe's contract (an unflagged bait battle equals the no-bait battle;
+734 unflagged, 391 flagged, 184 of those really differ). Minior
 (hp / battle_start triggers) is still excluded from the wait. Engine hash
 moves again.
 

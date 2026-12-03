@@ -18,6 +18,16 @@ and no-bait.
 Until the 2026-12-03 widening, a form-changer pair with a self-debuffing
 move on either side never waited past the opening (0 memo-checked waits on
 form-changer pairs; see ``test_wait_reaches_self_debuff_pairs``).
+
+Also here, for the other shortcuts the 2026-12 auto-optimize search added
+to the battle loop and that had no direct test:
+
+- the same differential over every other pair class (plain, form changer
+  vs plain, Minior), with the fast side run the way a sweep worker runs it:
+  one pair reused across the 9 shield cells from a shared opening;
+- Minior (form changes on hp and at battle start) never takes the wait;
+- the bait probe's contract: a bait battle whose probe flag stays False is
+  the battle the no-bait policy fights.
 """
 import functools
 
@@ -71,6 +81,35 @@ def _outcome(r, p0, p1):
             p0._form_idx, p1._form_idx)
 
 
+# Every other pair class: plain, form changer vs plain (both seats), form
+# changer mirror-ish, and Minior, whose form changes need no charged move.
+MINIOR = 'Minior (Core)'
+BROAD_PAIRS = ([(f, p) for f in FORM_CHANGERS for p in PLAIN]
+               + [(p, f) for f in FORM_CHANGERS for p in PLAIN]
+               + [(a, b) for a in PLAIN for b in PLAIN]
+               + [('Aegislash (Shield)', 'Cramorant'), ('Mimikyu', 'Morpeko (Full Belly)')]
+               + [(MINIOR, o) for o in PLAIN + SELF_DEBUFFERS[:3]]
+               + [(o, MINIOR) for o in PLAIN + FORM_CHANGERS[:2]])
+
+
+def _fights_reused(pairs):
+    """The sweep worker's way: one pair per (matchup, IVs, policy), reset
+    between the 9 cells, all starting from one shared opening."""
+    out = {}
+    for f, o in pairs:
+        for ivs in IVS:
+            for pol in POLICIES:
+                p0, p1 = _build(f, ivs, 0), _build(o, ivs[::-1], 0)
+                opening = {}
+                for cell in SHIELD_CELLS:
+                    p0.reset_for_battle(cell[0], opponent=p1)
+                    p1.reset_for_battle(cell[1], opponent=p0)
+                    r = simulate(p0, p1, charged_policy_0=POLICIES[pol],
+                                 charged_policy_1=pvpoke_dp, opening=opening)
+                    out[(f, o, ivs, cell, pol)] = _outcome(r, p0, p1)
+    return out
+
+
 def _fight(focal, opp, ivs, cell, policy, every_call):
     p0 = _build(focal, ivs, cell[0])
     p1 = _build(opp, ivs[::-1], cell[1])
@@ -79,9 +118,9 @@ def _fight(focal, opp, ivs, cell, policy, every_call):
     return _outcome(r, p0, p1)
 
 
-def _all_fights(every_call):
+def _all_fights(every_call, pairs=PAIRS):
     return {(f, o, ivs, cell, pol): _fight(f, o, ivs, cell, pol, every_call)
-            for f, o in PAIRS for ivs in IVS for cell in SHIELD_CELLS
+            for f, o in pairs for ivs in IVS for cell in SHIELD_CELLS
             for pol in POLICIES}
 
 
@@ -208,3 +247,65 @@ def test_memo_freshness_check_is_load_bearing(monkeypatch):
     n = _shadow_counts(monkeypatch)
     assert n['returned_move'] == 0, n
     assert n['sd_memo_changed'] >= 1, n
+
+
+def test_reused_pair_with_shared_opening_matches_every_call(spies):
+    """Every pair class, fast side run as a sweep worker runs it."""
+    pairs = PAIRS + BROAD_PAIRS
+    fast = _fights_reused(pairs)
+    ttl_fast = spies['ttl']
+    spies['ttl'] = 0
+    slow = _all_fights(every_call=True, pairs=pairs)
+    assert spies['ttl'] > ttl_fast * 1.5, (ttl_fast, spies['ttl'])
+    bad = [(k, fast[k], slow[k]) for k in fast if fast[k] != slow[k]]
+    assert not bad, (
+        f"{len(bad)} of {len(fast)} battles differ between a reused pair "
+        f"with a shared opening and fresh every-call battles; first 3 as "
+        f"(key, reused, every-call):\n" + "\n".join(map(str, bad[:3])))
+
+
+def test_minior_never_takes_the_wait(spies):
+    """Minior's form changes on hp and at battle start, so fast damage can
+    change form mid-stretch: the wait must stay off (its exactness
+    argument assumes only a charged move changes form)."""
+    pairs = [p for p in BROAD_PAIRS if MINIOR in p]
+    assert len(pairs) >= 8
+    _fights_reused(pairs)
+    ttl_fast = spies['ttl']
+    spies['ttl'] = 0
+    _all_fights(every_call=True, pairs=pairs)
+    assert ttl_fast == spies['ttl'] > 1000, (ttl_fast, spies['ttl'])
+
+
+def test_bait_probe_false_means_no_bait_fights_the_same():
+    """The no-bait sweep copies its bait twin's cell when the bait probe's
+    flag stays False (deep_dive_lib.sweep._sweep_chunk). Contract: such a
+    battle equals a fresh no-bait battle; and the flag is neither always
+    set nor set only where nothing differs."""
+    kept = flagged = flagged_differs = 0
+    bad = []
+    for f, o in PAIRS + BROAD_PAIRS:
+        for cell in SHIELD_CELLS:
+            ivs = IVS[0]
+            p0, p1 = _build(f, ivs, cell[0]), _build(o, ivs[::-1], cell[1])
+            probe = [p0, False, True]
+            battle._BAIT_PROBE = probe
+            try:
+                r = simulate(p0, p1, charged_policy_0=pvpoke_dp,
+                             charged_policy_1=pvpoke_dp)
+            finally:
+                battle._BAIT_PROBE = None
+            bait = _outcome(r, p0, p1)
+            nobait = _fight(f, o, ivs, cell, 'nobait', every_call=True)
+            if probe[1]:
+                flagged += 1
+                flagged_differs += bait != nobait
+            else:
+                kept += 1
+                if bait != nobait:
+                    bad.append(((f, o, cell), bait, nobait))
+    assert not bad, (
+        f"{len(bad)} unflagged bait battles differ from no-bait; first 3 "
+        f"as (key, bait, no-bait):\n" + "\n".join(map(str, bad[:3])))
+    assert kept >= 100 and flagged >= 100, (kept, flagged)
+    assert flagged_differs >= 20, flagged_differs
