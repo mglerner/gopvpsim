@@ -4252,8 +4252,16 @@ def simulate(
             # step of PvPoke's useMove (Battle.js:1644), after buffs, the
             # attacker's post-attack change, and the missile insertion --
             # so an inserted missile is resolved against the new form.
-            if _apply_hp_form_trigger(defender, attacker) and log:
+            if _any_fc and _apply_hp_form_trigger(defender, attacker) and log:
                 log_event(f"{defender.species} changed form (hp)")
+
+    # Per-battle constants hoisted out of the turn loop. _form_change is
+    # attached at construction (formchange.attach_form_change) and never
+    # changes during a battle, so with no form change on either side every
+    # _apply_hp_form_trigger call is a no-op returning False.
+    _new = mechanics == 'new'
+    _any_fc = p0._form_change is not None or p1._form_change is not None
+    _charged_pols = (charged_policy_0, charged_policy_1)
 
     while turn < MAX_TURNS:
         if _rec is not None and (p0.energy >= _rec_m0
@@ -4303,7 +4311,7 @@ def simulate(
         _pending: list = []   # (i, 'charged'|'fast_1'|'fast_multi', data)
         for i, p in enumerate(pokemon):
             opponent = pokemon[1 - i]
-            charged_pol, _ = policies[i]
+            charged_pol = _charged_pols[i]
 
             if p.cooldown == 0:
                 move_idx = charged_pol(p, opponent, mechanics=mechanics)
@@ -4365,14 +4373,15 @@ def simulate(
         #     fast attack is computed, so a self-defense-debuffing move makes
         #     you take MORE from the fast landing the same turn. Under legacy
         #     the fast damage was computed first.
-        if mechanics == 'new':
-            _resolve_charged(charged_actions)
+        if _new:
+            if charged_actions:
+                _resolve_charged(charged_actions)
             if p0.hp <= 0 or p1.hp <= 0:
                 break
 
         # --- 3. Resolve fast move landings ---
         # legacy: fast BEFORE charged. new: charged already went, at 2.5.
-        if mechanics == 'new':
+        if _new:
             # Spec changes 1+2: damage+energy resolve at the END of the turn,
             # so simultaneously-landing one-turn fast moves TIE -- neither can
             # pre-empt (KO) the other. We snapshot each landing's damage and
@@ -4395,7 +4404,8 @@ def simulate(
             # azumarill_vs_minior 1v1/2v1/2v2 and minior_mirror 2v2 oracle
             # cells were 5-23 points off until this; the Minior-as-p1 cells
             # matched because its own landing was already applied.)
-            fast_landings.sort(key=lambda ia: (_fast_queued_turn[ia[0]], ia[0]))
+            if len(fast_landings) > 1:
+                fast_landings.sort(key=lambda ia: (_fast_queued_turn[ia[0]], ia[0]))
             _round_form_animation = False
             _fast_results = []   # (defender_idx, dmg, attacker_idx, energy)
             for actor_idx, move in fast_landings:
@@ -4429,7 +4439,7 @@ def simulate(
                     )
                 # Form change: hp threshold -- PvPoke's useMove runs it for
                 # fast damage too (Minior flips to Core off a fast hit).
-                if _apply_hp_form_trigger(defender, attacker):
+                if _any_fc and _apply_hp_form_trigger(defender, attacker):
                     _round_form_animation = True
                     if log:
                         log_event(f"{defender.species} changed form (hp)")
@@ -4467,14 +4477,14 @@ def simulate(
                         f"{attacker.species} fast → {dmg} dmg, "
                         f"energy {attacker.energy}"
                     )
-                if _apply_hp_form_trigger(defender, attacker) and log:
+                if _any_fc and _apply_hp_form_trigger(defender, attacker) and log:
                     log_event(f"{defender.species} changed form (hp)")
 
         # --- 4. Resolve charged moves (higher priority first) ---
         # Skip if defender was already killed by the fast move this turn.
         # 'new' mode already resolved them at step 2.5, before the fast
         # landings, per the live game's charged-over-fast priority.
-        if mechanics != 'new':
+        if not _new:
             _resolve_charged(charged_actions)
 
         # After any charged move this turn, fire "floating" fast moves then reset.
@@ -4514,13 +4524,13 @@ def simulate(
                                     f"{p.species} floating fast → {dmg} dmg, "
                                     f"energy {p.energy}"
                                 )
-                            if _apply_hp_form_trigger(defender, p) and log:
+                            if _any_fc and _apply_hp_form_trigger(defender, p) and log:
                                 log_event(f"{defender.species} changed form (hp)")
             for p in pokemon:
                 p.cooldown = 0
                 p._queued_fasts = []
                 p._fm_since_charge = 0
-        elif mechanics == 'new' and _round_form_animation:
+        elif _new and _round_form_animation:
             # Battle.js:548 `if(roundChargedMoveUsed || roundFormAnimation)
             # poke.cooldown = 500` -- the form-animation arm (new in pvpoke
             # 4d2908fac; `roundFormAnimation` is set only by the hp-trigger
