@@ -3557,6 +3557,12 @@ class BattlePokemon:
             'min_cm_energy':  min(cm_energy_l) if cms else 0,
             'quiet_wait_ok':  (self._form_change is None
                                and not any(cm_self_debuf)),
+            # simulate()'s shared opening (see _opening_shareable): no form
+            # change can fire before a charged move. Every trigger here
+            # needs one; 'hp' (fast damage) and 'battle_start' do not.
+            'opening_wait_ok': (self._form_change is None
+                                or all(fd.trigger in _OPENING_FC_TRIGGERS
+                                       for fd in self._form_change.forms)),
         }
         self._dp_init_cache = init
         # The TTL kernel's defender-side arrays are laid out in this frozen
@@ -3915,10 +3921,23 @@ def _is_plain_dp(policy) -> bool:
             and set(policy.keywords) <= {'bait_shields'})
 
 
-def _opening_shareable(p0, p1, policies, log, mechanics) -> bool:
+# Form-change triggers that only a charged move can fire (None: a terminal
+# form). A side whose every form has one of these keeps its form, stages and
+# init cache until the first charged move.
+_OPENING_FC_TRIGGERS = frozenset({None, 'activate_charged', 'activate_shield',
+                                  'charged_move', 'charged_move_damage'})
+
+
+def _opening_shareable(p0, p1, policies, log, mechanics,
+                       flag='opening_wait_ok') -> bool:
     """Whether simulate() may share the opening across shield scenarios:
     the opening is shield-independent exactly when every decision before a charged move is affordable is
-    pvpoke_dp's early wait (same conditions as there) and nothing logs."""
+    pvpoke_dp's early wait and nothing logs. Before a charged move no form
+    or stage changes, so pvpoke_dp returns None on every path and its only
+    lasting writes, the `_cached_damage` memos, equal the ones simulate()
+    stamps at battle start: the calls can be skipped. `flag` names the
+    init-cache condition; 'quiet_wait_ok' is the early wait's own condition
+    for skipping calls past the opening."""
     if log or mechanics != 'new':
         return False
     if not (_is_plain_dp(policies[0][0]) and _is_plain_dp(policies[1][0])):
@@ -3926,7 +3945,15 @@ def _opening_shareable(p0, p1, policies, log, mechanics) -> bool:
     i0, i1 = p0._dp_init_cache, p1._dp_init_cache
     return (i0 is not None and i1 is not None
             and i0['opp'] is p1 and i1['opp'] is p0
-            and i0['quiet_wait_ok'] and i1['quiet_wait_ok'])
+            and i0[flag] and i1[flag])
+
+
+def _opening_key(p0, p1) -> tuple:
+    """The battle-start state a recorded opening is valid for: hp, energy
+    and form state of both sides (no form change happens in an opening, so
+    the recorded end state keeps this form)."""
+    return (p0.hp, p0.energy, p0._form_idx, p0._form_disguise_active,
+            p1.hp, p1.energy, p1._form_idx, p1._form_disguise_active)
 
 
 def _record_opening(rec, p0, p1, start, turn, done) -> None:
@@ -4169,8 +4196,7 @@ def simulate(
                                                   mechanics):
         if opening:
             if (opening['pair'][0] is p0 and opening['pair'][1] is p1
-                    and opening['start'] == (p0.hp, p0.energy,
-                                             p1.hp, p1.energy)):
+                    and opening['start'] == _opening_key(p0, p1)):
                 turn = opening['turn']
                 for p, st in zip(pokemon, opening['state']):
                     (p.hp, p.energy, p.cooldown, _qf,
@@ -4180,7 +4206,7 @@ def simulate(
                     return _opening_result(p0, p1, turn)
         else:
             _rec = opening
-            _rec_start = (p0.hp, p0.energy, p1.hp, p1.energy)
+            _rec_start = _opening_key(p0, p1)
             _rec_m0 = p0._dp_init_cache['min_cm_energy']
             _rec_m1 = p1._dp_init_cache['min_cm_energy']
 
@@ -4401,10 +4427,17 @@ def simulate(
     # quiet_wait_ok, no log -- the early wait's own conditions) neither init
     # cache changes mid-battle (no form change), so a side below its cheapest
     # charged move's energy gets None without the call; -1 (never below)
-    # leaves every call in place.
-    if _opening_shareable(p0, p1, policies, log, mechanics):
+    # leaves every call in place. Otherwise, under the opening's condition
+    # (form changes no charged move fires, self-debuffing moves), it holds
+    # until either side first reaches its cheapest charged move.
+    _open_wait = False
+    if _opening_shareable(p0, p1, policies, log, mechanics, 'quiet_wait_ok'):
         _wait_below = (p0._dp_init_cache['min_cm_energy'],
                        p1._dp_init_cache['min_cm_energy'])
+    elif _opening_shareable(p0, p1, policies, log, mechanics):
+        _wait_below = (p0._dp_init_cache['min_cm_energy'],
+                       p1._dp_init_cache['min_cm_energy'])
+        _open_wait = True
     else:
         _wait_below = (-1, -1)
 
@@ -4413,6 +4446,10 @@ def simulate(
                                  or p1.energy >= _rec_m1):
             _record_opening(_rec, p0, p1, _rec_start, turn, False)
             _rec = None
+        if _open_wait and (p0.energy >= _wait_below[0]
+                           or p1.energy >= _wait_below[1]):
+            _wait_below = (-1, -1)
+            _open_wait = False
         if p0.energy < _wait_below[0] and p1.energy < _wait_below[1]:
             # Whole quiet stretch in one step: each side's landings are
             # periodic and their energy and damage constant, so jump to the
