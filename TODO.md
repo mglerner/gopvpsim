@@ -481,6 +481,23 @@ legality-filter eval, app-side cup toggles (needs a coordinated
 * **pvpoke.com/battle round-trip for the iv-tech no-bait oracles**
   (Tinkaton 0-1 vs Shadow Altaria, Spidops 1s vs Altaria): click through
   the key cells on the site when convenient (human step).
+* **BUG: "Which one to build?" is dropped on GL dives run with
+  `--opponents N`** (found 2026-12-03, verified on `9412ba4`). The pool
+  label `f"Top {N} from {args.league} rankings"` (`deep_dive.py`) reaches
+  the brief's G-words guard as `pool_label`; lowercase "great" is in
+  `BANNED_WORDS` (only "Great League" is exempt), so the guard raises and
+  the section is omitted for every moveset. Website dives use
+  `--opponents-file` and are unaffected, but the shared `small_dive_html`
+  fixture (Marill GL `--opponents 2`) hits it, so no fast-tier render test
+  sees that section from the fixture. Fix: label the pool with the pretty
+  league name, or exempt the label from the word gate; ship with a test
+  that the fixture renders the section.
+* **Test renders fetch sprites over the network** (found 2026-12-03;
+  observed as sandbox denials to img.pokemondb.net, not traced further).
+  Every in-process dive render in the suite tries to download the focal's
+  sprite; offline it serves the stale cached copy and the tests pass. Add
+  an offline pin for sprite fetching (like `GOPVPSIM_PIN_DATA_CACHE`) and
+  set it in the tests.
 
 ## Refactoring
 
