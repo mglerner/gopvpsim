@@ -2,6 +2,27 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-03 -- Cold dives about 4x faster, outputs bit-identical (auto-optimize search)
+
+An auto-optimize search (51 iterations, 2026-12-01 to 12-03) kept 15 changes
+to the dive hot path; merged as `cf93768` with 28 new hot-path tests
+(`c8c4b77`, `tests/test_hotpath_*.py`). Benchmark (reduced cold Tinkaton GL
+dive): median 160.4 s -> 27.14 s; paired against the old code -138 s, 9/9
+pairs. Full cold GL dives, one run each, old -> new: Malamar 991 -> 246 s,
+Annihilape 740 -> 164, Shadow Quagsire 842 -> 212, Feraligatr 438 -> 107,
+Mimikyu 731 -> 241, Morpeko 1188 -> 560, Cramorant 2306 -> 1296. Every sweep
+plane in the replay blob and every normalized page was byte-identical to the
+old code on those seven plus Tinkaton GL and Aegislash (Shield) GL. Largest
+gains: `pvpoke_dp` returns early when no charged move is affordable; damage
+and DP caches kept per stat-stage pair; one long-lived worker pool with
+batched sweeps; no-bait sweeps reuse their bait twin where no decision
+differs; quiet turns advanced in one step. Form-changers gain least (the
+early-return paths are gated off for them). Peak memory of the largest
+process rose about 7% on the benchmark. Rejected and not merged: a
+signature-dedup narrowing (search iteration A45) that changed 18 Cramorant
+planes. Engine files changed, so the engine hash moved and cached columns are
+stale. Record: `userdata/auto-optimize/2026-12-01-cold-dive/`.
+
 ## 2026-11-19 -- Blob-pinned which-build tests run on fixed PvPoke data
 
 20 `local_artifacts` tests (18 in `test_which_build_section.py`, 2 in

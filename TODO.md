@@ -27,7 +27,13 @@ detail lives in the sections below.
 - Publishing waits on Michael's go: Tinkaton GL + UL and the Minior pages
   are local only ("PvPoke sync 2026-11-17", "Minior -- open items"); a
   Cramorant UL re-dive is owed before any Cramorant publish.
-- The next bake is cold; mega rankings are already current.
+- Cold dives are about 4x faster since 2026-12-03 (auto-optimize merge
+  `cf93768`, CHANGELOG 2026-12-03), outputs byte-identical on nine GL
+  species. Timing claims in docs predate it. Candidate follow-up: a second
+  search with a looser page gate (sim planes identical, pages functionally
+  identical) aimed at blob storage, page payload and the analysis sections.
+- The next bake is cold (move update; the merge also moved the engine hash);
+  mega rankings are already current.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
