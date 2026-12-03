@@ -4371,6 +4371,56 @@ def simulate(
                                  or p1.energy >= _rec_m1):
             _record_opening(_rec, p0, p1, _rec_start, turn, False)
             _rec = None
+        if p0.energy < _wait_below[0] and p1.energy < _wait_below[1]:
+            # Quiet turn: both sides are below their cheapest charged move
+            # under the hoisted early wait, so every decision is a fast move
+            # and no charged move, form change or log line can happen. This
+            # is the full turn below with those parts left out, in the same
+            # order: decrement, landings of queued fasts, queue new fasts,
+            # then apply all landings against the start-of-step damage.
+            # Landings commute here (no form change, so nothing re-reads a
+            # damage), so per-seat order suffices.
+            turn += 1
+            n0 = n1 = 0
+            for i, p in enumerate(pokemon):
+                if p.cooldown > 0:
+                    p.cooldown -= 1
+                n = 0
+                qf = p._queued_fasts
+                if qf:
+                    keep = [e for e in qf if turn - e[0] < e[1]['_turns'] - 1]
+                    n = len(qf) - len(keep)
+                    if n:
+                        p._queued_fasts = keep
+                if p.cooldown == 0:
+                    fm = p.fast_move
+                    if fm['_turns'] == 1:
+                        n += 1
+                        p.cooldown = 1
+                    else:
+                        p._queued_fasts.append((turn, fm))
+                        p.cooldown = fm['_turns']
+                if i == 0:
+                    n0 = n
+                else:
+                    n1 = n
+            if p0.hp <= 0 or p1.hp <= 0:
+                break
+            if n0:
+                d0 = p0.fast_move_damage(p1)
+            if n1:
+                d1 = p1.fast_move_damage(p0)
+            for _ in range(n0):
+                p0.energy = min(ENERGY_CAP, p0.energy + p0.fast_move['energyGain'])
+                p1.hp = max(0, p1.hp - d0)
+                p0._fm_since_charge += 1
+            for _ in range(n1):
+                p1.energy = min(ENERGY_CAP, p1.energy + p1.fast_move['energyGain'])
+                p0.hp = max(0, p0.hp - d1)
+                p1._fm_since_charge += 1
+            if p0.hp <= 0 or p1.hp <= 0:
+                break
+            continue
         turn += 1
 
         # --- 1. Decrement cooldowns ---
