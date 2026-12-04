@@ -667,12 +667,12 @@ def _with_pre_20260923_cmp(side):
 
 def _old_and_new_groups(focal_side, opp_side):
     import deep_dive_signature as sig
-    new = sig.signature_groups(focal_side, opp_side)
+    new = sig._signature_groups(focal_side, opp_side, False)
     saved = sig.movable_axes
     sig.movable_axes = _movable_axes_pre_20260923
     try:
-        old = sig.signature_groups(_with_pre_20260923_cmp(focal_side),
-                                   _with_pre_20260923_cmp(opp_side))
+        old = sig._signature_groups(_with_pre_20260923_cmp(focal_side),
+                                    _with_pre_20260923_cmp(opp_side), False)
     finally:
         sig.movable_axes = saved
     return old, new
