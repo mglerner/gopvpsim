@@ -4691,57 +4691,228 @@ def section_html(all_facts, arm, moveset_idx=0, mode='pvpoke',
 # Compute + prepare
 # ---------------------------------------------------------------------------
 
+def _guard_warning(arm, n_arms, guard):
+    deep_dive_logging.get_logger().warning(
+        f"  Which one to build?: omitted for moveset {arm + 1} of "
+        f"{n_arms}, the other movesets keep theirs ({guard})")
+
+
+def _builds_warning(arm, err):
+    deep_dive_logging.get_logger().warning(
+        f"  Which one to build?: builds for moveset {arm} omitted ({err})")
+
+
+def _arm_rest(state, arm, blob_path, facts, mode, level, same):
+    """One arm after its brief: render_parts, the masks and the builds, in
+    the serial loop's order. Returns ``(facts, None, builds error)`` or
+    ``(None, (exception name, message), None)`` on a guard failure."""
+    try:
+        headline, strip, fields, evidence = brief.render_parts(
+            state, arm, blob_path, facts, mode, level, same_as=same)
+        facts['_masks'] = compute_masks(state, arm, facts, mode, level)
+    except brief.GuardError as exc:
+        return None, (type(exc).__name__, str(exc)), None
+    facts['_headline'] = headline
+    facts['_strip'] = strip
+    facts['_fields'] = fields
+    facts['_evidence'] = evidence
+    # v4: the builds. Computed per arm from the same blob the brief read
+    # (1-2 s on a 4096 x 9 x 76 grid), and NOT fatal on its own: a page
+    # whose builds fail to compute still ships the v3 section, with its
+    # line, its rungs and its trade, rather than losing the whole block.
+    err = None
+    try:
+        facts['_builds'] = builds.compute_builds(
+            state, arm, mode=mode, level=level, facts=facts)
+    except Exception as exc:                       # noqa: BLE001
+        facts['_builds'] = None
+        err = f"{type(exc).__name__}: {exc}"
+    return facts, None, err
+
+
+def _arm_brief(state, arm, blob_path, mode, level):
+    """``(facts, None)``, or ``(None, (exception name, message))`` when the
+    brief fails a guard. A brief the mirror-population selection already
+    computed for this state, mode and level is reused, not recomputed."""
+    from deep_dive_lib import mirror_population as mp
+    facts = mp.take_brief(state, arm, blob_path, mode, level)
+    if facts is not None:
+        return facts, None
+    try:
+        return brief.compute_brief(state, arm, blob_path, mode=mode,
+                                   level=level), None
+    except brief.GuardError as exc:
+        return None, (type(exc).__name__, str(exc))
+
+
+def _prepare_arm(state, arm, blob_path, mode, level, n_arms, earlier,
+                 facts=None):
+    """The serial loop's body for one arm: its fact dict, or its
+    ``failed_arm_facts`` placeholder after logging the guard failure.
+    ``facts``, when given, is the arm's already-computed brief."""
+    # PER ARM (2026-09-22). A guard failure is a statement about ONE
+    # arm's numbers, and letting it escape cost
+    # shadow-alolan-ninetales-ultra-league the section on all SEVEN of
+    # its files for one bad sentence on arm 6. The arm that failed loses
+    # its section and is named where the other arms' prose would
+    # otherwise have spoken for it; the rest keep theirs. Only GuardError
+    # degrades -- a code bug still stops the dive (see
+    # deep_dive._which_build_sections).
+    guard = None
+    if facts is None:
+        facts, guard = _arm_brief(state, arm, blob_path, mode, level)
+    if guard is None:
+        same = brief.shared_line_with(facts, earlier)
+        facts, guard, err = _arm_rest(state, arm, blob_path, facts, mode,
+                                      level, same)
+    if guard is not None:
+        _guard_warning(arm, n_arms, f"{guard[0]}: {guard[1]}")
+        return failed_arm_facts(state, arm, guard[1])
+    if err is not None:
+        _builds_warning(arm, err)
+    return facts
+
+
+def _pickled(fn, *args):
+    import pickle
+    return pickle.dumps(fn(*args), protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def _brief_job(shared, own, arm, blob_path, mode, level):
+    """Worker side of :func:`_prepare_parallel`, first half: one arm's
+    brief on the trimmed state, pickled; None when it read a trimmed key."""
+    from deep_dive_lib import mirror_population as mp
+    st, registry = mp.trimmed_state(shared, own, arm)
+    return mp.run_on_trimmed(registry, _pickled, _arm_brief, st, arm,
+                             blob_path, mode, level)
+
+
+def _rest_job(shared, own, arm, blob_path, mode, level, facts, same):
+    """Second half: :func:`_arm_rest` on the arm's pickled brief, with the
+    builds' context detached from the trimmed state (the parent puts its
+    own state back). None when the code read a trimmed key."""
+    import pickle
+    from deep_dive_lib import mirror_population as mp
+    st, registry = mp.trimmed_state(shared, own, arm)
+
+    def rest():
+        out = _arm_rest(st, arm, blob_path, pickle.loads(facts), mode,
+                        level, same)
+        ab = out[0] and out[0].get('_builds')
+        if ab:
+            ab['ctx']['state'] = None
+        return out
+    return mp.run_on_trimmed(registry, _pickled, rest)
+
+
+def _prepare_parallel(state, blob_path, mode, level, pool):
+    """``prepare``'s per-arm loop with arms 1.. on the worker pool, in two
+    halves: the briefs, then -- once the parent has each arm's
+    ``shared_line_with`` in arm order -- render_parts, masks and builds.
+    Same fact dicts and the same warnings in arm order as the serial loop:
+    an arm whose earlier arms ended differently than the briefs alone
+    predicted (a guard failure after the brief changes ``same_as``), or
+    whose task read a key the trimmed state left out, is redone in the
+    parent exactly as the serial loop would."""
+    import pickle
+    from deep_dive_lib import mirror_population as mp
+    n_arms = len(state['moveset_data'])
+    # The arm's own other-level scores and energy too: a brief with a
+    # floor prints the level-51 cut and the energy note beside it.
+    skey, other = (('scores', 'scores_l51') if level == 'l50'
+                   else ('scores_l51', 'scores'))
+    shared, own = mp.trim_state(state, mode, skey,
+                                ('label', 'meta', 'meta_l51'),
+                                (other, 'energy'))
+    # Briefs the mirror-population selection kept need no task.
+    kept = {arm: mp.take_brief(state, arm, blob_path, mode, level)
+            for arm in range(n_arms)}
+    jobs = {arm: pool.apply_async(_brief_job, (shared, own[arm], arm,
+                                               blob_path, mode, level))
+            for arm in range(1, n_arms) if kept[arm] is None}
+    briefs = []
+    for arm in range(n_arms):
+        if kept[arm] is not None:
+            briefs.append((kept[arm], None))
+            continue
+        got = jobs[arm].get() if arm in jobs else None
+        briefs.append(_arm_brief(state, arm, blob_path, mode, level)
+                      if got is None else pickle.loads(got))
+    # The same_as each arm would get if every brief that passed also
+    # passes the rest; checked below against what the arms really did.
+    spec, earlier = [], []
+    for facts, guard in briefs:
+        if guard is not None:
+            spec.append(None)
+            continue
+        spec.append(brief.shared_line_with(facts, earlier))
+        earlier.append(facts)
+    rest = {}
+    for arm in range(1, n_arms):
+        facts, guard = briefs[arm]
+        if guard is None:
+            rest[arm] = pool.apply_async(
+                _rest_job, (shared, own[arm], arm, blob_path, mode, level,
+                            pickle.dumps(facts,
+                                         protocol=pickle.HIGHEST_PROTOCOL),
+                            spec[arm]))
+    all_facts = []
+    for arm in range(n_arms):
+        done = [f for f in all_facts if not f.get('_failed')]
+        facts, guard = briefs[arm]
+        if guard is not None:
+            _guard_warning(arm, n_arms, f"{guard[0]}: {guard[1]}")
+            all_facts.append(failed_arm_facts(state, arm, guard[1]))
+            continue
+        if arm == 0:
+            all_facts.append(_prepare_arm(state, arm, blob_path, mode, level,
+                                          n_arms, done, facts=facts))
+            continue
+        got = rest[arm].get()
+        if (got is None
+                or brief.shared_line_with(facts, done) != spec[arm]):
+            all_facts.append(_prepare_arm(state, arm, blob_path, mode, level,
+                                          n_arms, done, facts=facts))
+            continue
+        out, guard, err = pickle.loads(got)
+        if guard is not None:
+            _guard_warning(arm, n_arms, f"{guard[0]}: {guard[1]}")
+            all_facts.append(failed_arm_facts(state, arm, guard[1]))
+            continue
+        if err is not None:
+            _builds_warning(arm, err)
+        if out.get('_builds'):
+            out['_builds']['ctx']['state'] = state
+        all_facts.append(out)
+    return all_facts
+
+
 def prepare(state, blob_path, mode='pvpoke', level='l50'):
     """Compute + gate every arm of a blob, ready for :func:`section_html`.
 
     Returns the list of fact dicts in blob order, each with its four rendered
     parts attached under ``_headline`` / ``_strip`` / ``_fields`` /
     ``_evidence``. The gates run here, once per arm, exactly as the
-    standalone brief runs them.
+    standalone brief runs them. Arms after the first run on the dive's
+    long-lived worker pool when one is alive and idle (spawn/forkserver
+    dives), with the same results.
     """
+    from deep_dive_lib import sweep
     n_arms = len(state['moveset_data'])
-    all_facts = []
-    for arm in range(n_arms):
-        # PER ARM (2026-09-22). A guard failure is a statement about ONE
-        # arm's numbers, and letting it escape cost
-        # shadow-alolan-ninetales-ultra-league the section on all SEVEN of
-        # its files for one bad sentence on arm 6. The arm that failed loses
-        # its section and is named where the other arms' prose would
-        # otherwise have spoken for it; the rest keep theirs. Only GuardError
-        # degrades -- a code bug still stops the dive (see
-        # deep_dive._which_build_sections).
-        try:
-            facts = brief.compute_brief(state, arm, blob_path, mode=mode,
-                                        level=level)
-            same = brief.shared_line_with(
-                facts, [f for f in all_facts if not f.get('_failed')])
-            headline, strip, fields, evidence = brief.render_parts(
-                state, arm, blob_path, facts, mode, level, same_as=same)
-            facts['_masks'] = compute_masks(state, arm, facts, mode, level)
-        except brief.GuardError as exc:
-            deep_dive_logging.get_logger().warning(
-                f"  Which one to build?: omitted for moveset {arm + 1} of "
-                f"{n_arms}, the other movesets keep theirs "
-                f"({type(exc).__name__}: {exc})")
-            all_facts.append(failed_arm_facts(state, arm, str(exc)))
-            continue
-        facts['_headline'] = headline
-        facts['_strip'] = strip
-        facts['_fields'] = fields
-        facts['_evidence'] = evidence
-        # v4: the builds. Computed per arm from the same blob the brief read
-        # (1-2 s on a 4096 x 9 x 76 grid), and NOT fatal on its own: a page
-        # whose builds fail to compute still ships the v3 section, with its
-        # line, its rungs and its trade, rather than losing the whole block.
-        try:
-            facts['_builds'] = builds.compute_builds(
-                state, arm, mode=mode, level=level, facts=facts)
-        except Exception as exc:                       # noqa: BLE001
-            facts['_builds'] = None
-            deep_dive_logging.get_logger().warning(
-                f"  Which one to build?: builds for moveset {arm} omitted "
-                f"({type(exc).__name__}: {exc})")
-        all_facts.append(facts)
+    pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
+    # The pool path ships each arm's score planes at this level and mode;
+    # a state without them (a stub) takes the serial loop.
+    skey = 'scores' if level == 'l50' else 'scores_l51'
+    planes = all(mode in (d.get(skey) or {}) for d in state['moveset_data'])
+    if (n_arms >= 2 and planes and pool is not None
+            and sweep._background is None):
+        all_facts = _prepare_parallel(state, blob_path, mode, level, pool)
+    else:
+        all_facts = []
+        for arm in range(n_arms):
+            all_facts.append(_prepare_arm(
+                state, arm, blob_path, mode, level, n_arms,
+                [f for f in all_facts if not f.get('_failed')]))
     # Every reader-facing string this module AUTHORS -- the lead, the note
     # under the panel, the clusters caption that stands in when the brief
     # has no corroboration sentence to quote, and the two no-line summaries

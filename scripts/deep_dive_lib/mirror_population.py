@@ -54,6 +54,8 @@ two different fights.
 Only the league cap ('l50') is swept. A best-buddy (L51) page keeps the
 cohort paragraph (see ``deep_dive_builds.population_facts``).
 """
+import copy
+import os
 import time
 
 import numpy as np
@@ -74,6 +76,39 @@ RENDER_MODE = 'pvpoke'
 # the blob does not exist yet when the population is chosen. Nothing the
 # builds read depends on it.
 PRE_RENDER_BLOB = 'pre-render-mirror-population'
+
+# The brief facts each arm's builds were computed from, kept for
+# deep_dive_which_build.prepare's pass at the same mode and level on the
+# same state, which would otherwise compute the same brief again: only
+# the two provenance fields quoting the blob differ (see take_brief).
+# ``facts`` maps an arm to an untouched copy of its compute_brief output.
+_BRIEFS = {'state': None, 'facts': {}}
+
+
+def _keep_brief(state, arm, facts):
+    if _BRIEFS['state'] is not state:
+        _BRIEFS['state'] = state
+        _BRIEFS['facts'] = {}
+    _BRIEFS['facts'][arm] = facts
+
+
+def take_brief(state, arm, blob_path, mode, level):
+    """``brief.compute_brief(state, arm, blob_path, mode=mode,
+    level=level)`` as the selection computed it for this state, with the
+    blob's name and date filled in; None when the selection kept none for
+    this arm, mode and level. Each kept brief is handed out once."""
+    import deep_dive_brief as brief
+    if (mode != RENDER_MODE or level != LEVEL
+            or _BRIEFS['state'] is not state):
+        return None
+    facts = _BRIEFS['facts'].pop(arm, None)
+    if facts is None:
+        return None
+    # compute_brief uses blob_path only for these two fields (and in guard
+    # messages, which a kept brief did not raise).
+    facts['header']['blob'] = os.path.basename(blob_path)
+    facts['header']['blob_date'] = brief._blob_date(blob_path)
+    return facts
 
 
 def form_name(species, shadow):
@@ -119,15 +154,18 @@ def arm_build_members(state, arm):
     either). Computed with the page's own call, ``compute_builds`` at the
     section's mode and the league cap.
     """
-    res, guard = _arm_builds(state, arm)
+    res, guard, facts = _arm_builds(state, arm)
     _log_guard(arm, guard)
+    if facts is not None:
+        _keep_brief(state, arm, facts)
     return res
 
 
 def _arm_builds(state, arm):
     """:func:`arm_build_members` without the log line: ``(result, guard
-    message or None)``, so a worker's guard failure is logged by the parent
-    in arm order."""
+    message or None, brief facts or None)``, so a worker's guard failure is
+    logged by the parent in arm order. The facts are a copy taken before
+    compute_builds sees them."""
     import deep_dive_brief as brief
     import deep_dive_builds as builds
     ctx = builds.build_ctx(state, arm, mode=RENDER_MODE, level=LEVEL)
@@ -135,15 +173,16 @@ def _arm_builds(state, arm):
     try:
         facts = brief.compute_brief(state, arm, PRE_RENDER_BLOB,
                                     mode=RENDER_MODE, level=LEVEL)
+        kept = copy.deepcopy(facts)
         res = builds.compute_builds(state, arm, mode=RENDER_MODE,
                                     level=LEVEL, facts=facts)
     except brief.GuardError as e:
-        return {'sp1': sp1, 'builds': {}}, f"{type(e).__name__}: {e}"
+        return {'sp1': sp1, 'builds': {}}, f"{type(e).__name__}: {e}", None
     out = {}
     for key, block in res['presets'].items():
         out[key] = {b['role']: int(b['most_winning_member']['idx'])
                     for b in block['builds']}
-    return {'sp1': sp1, 'builds': out}, None
+    return {'sp1': sp1, 'builds': out}, None, kept
 
 
 def _log_guard(arm, guard):
@@ -199,15 +238,13 @@ class _Trimmed(dict):
     pop = popitem = setdefault = update = __setitem__ = __delitem__ = _walk
 
 
-def _arm_job(shared, own, arm):
-    """Worker side of :func:`_all_arm_builds`: one arm's ``_arm_builds`` on
-    the trimmed state, run against the parent's opponent-variant registry.
-    Returns ``(result, guard)``, or None when the code read a trimmed key."""
+def trimmed_state(shared, own, arm):
+    """The worker-side state :func:`trim_state` describes, for ``arm``:
+    ``(state, registry)``. Every key the payload left out is present but
+    raises :class:`_Trimmed.Missing` when read."""
     import pickle
-    import deep_dive_brief as brief
-    from deep_dive_lib import opponents
-    top, entries, registry = pickle.loads(shared)
-    own_modes = pickle.loads(own)
+    top, entries, registry, skey = pickle.loads(shared)
+    own_modes, own_extra = pickle.loads(own)
     md = []
     for k, (kept, dropped, modes, dropped_modes) in enumerate(entries):
         modes = dict(modes)
@@ -215,17 +252,30 @@ def _arm_job(shared, own, arm):
             # The arm's own scores in their original mode order.
             modes = {m: (modes[m] if v is None else v) for m, v in own_modes}
         kept = dict(kept)
-        kept['scores'] = (modes if k == arm
-                          else _Trimmed(modes, dropped_modes))
+        kept[skey] = (modes if k == arm
+                      else _Trimmed(modes, dropped_modes))
+        if k == arm:
+            for key, (extra, extra_dropped) in own_extra.items():
+                kept[key] = _Trimmed(extra, extra_dropped)
+            dropped = [d for d in dropped if d not in own_extra]
         md.append(_Trimmed(kept, dropped))
     state = dict(top)
     state['moveset_data'] = md
+    return state, registry
+
+
+def run_on_trimmed(registry, fn, *args):
+    """``fn(*args)`` against the parent's opponent-variant registry, with
+    this process's list->array memo cleared afterwards. Returns None when
+    the code read a trimmed key."""
+    import deep_dive_brief as brief
+    from deep_dive_lib import opponents
     reg = opponents._OPPONENT_VARIANT_REGISTRY
     saved = dict(reg)
     reg.clear()
     reg.update(registry)
     try:
-        return _arm_builds(state, arm)
+        return fn(*args)
     except _Trimmed.Missing:
         return None
     finally:
@@ -235,35 +285,57 @@ def _arm_job(shared, own, arm):
         brief._LIST_ARRAY_CACHE.clear()
 
 
+def _arm_job(shared, own, arm):
+    """Worker side of :func:`_all_arm_builds`: one arm's ``_arm_builds`` on
+    the trimmed state, run against the parent's opponent-variant registry.
+    Returns ``(result, guard, facts)``, or None when the code read a
+    trimmed key."""
+    state, registry = trimmed_state(shared, own, arm)
+    return run_on_trimmed(registry, _arm_builds, state, arm)
+
+
+def trim_state(state, mode, skey='scores', keep=_ARM_KEYS, own_extra=()):
+    """``(shared, [own per arm])``, pickled: the whole state but
+    ``moveset_data``, plus each arm's ``keep`` keys (those it has) and
+    ``skey[mode]``, and, per arm, its other ``skey`` modes and the
+    ``[mode]`` entry of each ``own_extra`` key it has
+    (:func:`trimmed_state` puts them back for the arm a task computes)."""
+    import pickle
+    from deep_dive_lib import opponents
+    top = {k: v for k, v in state.items() if k != 'moveset_data'}
+    entries, own = [], []
+    for data in state['moveset_data']:
+        scores = data[skey]
+        kept = {k: data[k] for k in keep if k in data}
+        entries.append((kept,
+                        [k for k in data if k not in kept and k != skey],
+                        {mode: scores[mode]},
+                        [m for m in scores if m != mode]))
+        extra = {k: ({mode: data[k][mode]},
+                     [m for m in data[k] if m != mode])
+                 for k in own_extra if k in data and mode in data[k]}
+        own.append(([(m, None if m == mode else v)
+                     for m, v in scores.items()], extra))
+    hp = pickle.HIGHEST_PROTOCOL
+    shared = pickle.dumps(
+        (top, entries, dict(opponents._OPPONENT_VARIANT_REGISTRY), skey),
+        protocol=hp)
+    return shared, [pickle.dumps(o, protocol=hp) for o in own]
+
+
 def _all_arm_builds(state):
     """``[arm_build_members(state, arm) for arm in ...]``, the arms after
     the first on the dive's long-lived worker pool when one is alive and
     idle (spawn/forkserver dives); same results, same warnings in arm
     order as the serial loop."""
-    import pickle
-    from deep_dive_lib import opponents, sweep
+    from deep_dive_lib import sweep
     n = len(state['moveset_data'])
+    _BRIEFS['state'], _BRIEFS['facts'] = state, {}
     pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
     if n < 2 or pool is None or sweep._background is not None:
         return [arm_build_members(state, arm) for arm in range(n)]
-    top = {k: v for k, v in state.items() if k != 'moveset_data'}
-    entries, own = [], []
-    for data in state['moveset_data']:
-        scores = data['scores']
-        entries.append(({k: data[k] for k in _ARM_KEYS},
-                        [k for k in data
-                         if k not in _ARM_KEYS and k != 'scores'],
-                        {RENDER_MODE: scores[RENDER_MODE]},
-                        [m for m in scores if m != RENDER_MODE]))
-        own.append([(m, None if m == RENDER_MODE else v)
-                    for m, v in scores.items()])
-    hp = pickle.HIGHEST_PROTOCOL
-    shared = pickle.dumps(
-        (top, entries, dict(opponents._OPPONENT_VARIANT_REGISTRY)),
-        protocol=hp)
-    jobs = [pool.apply_async(_arm_job, (shared, pickle.dumps(own[arm],
-                                                             protocol=hp),
-                                        arm))
+    shared, own = trim_state(state, RENDER_MODE)
+    jobs = [pool.apply_async(_arm_job, (shared, own[arm], arm))
             for arm in range(1, n)]
     out = [arm_build_members(state, 0)]
     for arm in range(1, n):
@@ -272,6 +344,8 @@ def _all_arm_builds(state):
             out.append(arm_build_members(state, arm))
             continue
         _log_guard(arm, got[1])
+        if got[2] is not None:
+            _keep_brief(state, arm, got[2])
         out.append(got[0])
     return out
 
