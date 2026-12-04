@@ -4968,6 +4968,8 @@ def main():
     # Phase 2: Full IV sweep for each surviving moveset
     all_moveset_results = []
     main_slayer_iter_result = None  # populated by first moveset's --mirror-slayer pass
+    # (fast, charged, shields, cache data) of that pass: seeds the L51 pass.
+    _l50_slayer_seed = None
     # Sweeps run beside the slayer (filled in at the slayer call): Phase 2
     # results for movesets 2..N by moveset index, and the page's re-sweep
     # outputs in _resweep_calls order. Empty / None = run in place.
@@ -5085,6 +5087,9 @@ def main():
                             reserve_cpus=args.reserve_cpus,
                             mechanics=args.mechanics,
                         ))
+                    _l50_slayer_seed = (fast_id, list(charged_ids),
+                                        list(shield_scenarios),
+                                        slayer_cache.data)
                     _n_p2 = len(surviving)
                     _bg_phase2 = dict(enumerate(_bg_outs[:_n_p2]))
                     if args.html:
@@ -5679,6 +5684,10 @@ def main():
         # in-memory SlayerCache(disk=False), so this pass re-sims on every
         # bake. Since v4 a second SlayerCache keyed with
         # focal_max_level=_bb_alt_cap could persist it; not wired up.
+        # What it does reuse, as ``seed``: the L50 pass's entries for pairs
+        # whose two sides have the same IVs, stats and level at both caps
+        # (the same battle), when that pass ran this same moveset and
+        # shields; iterative_slayer_discovery checks the pairs.
         main_slayer_iter_result_l51 = None
         if _bb_noop and main_slayer_iter_result:
             # No-op: the mirror cohort is identical at L51, so alias it (no
@@ -5694,6 +5703,12 @@ def main():
                 _bb_init_opp = None
             if _bb_init_opp:
                 _bb_f0, _bb_c0 = all_moveset_results[0][0], all_moveset_results[0][1]
+                _bb_seed = None
+                if (_l50_slayer_seed is not None
+                        and _l50_slayer_seed[:3] == (_bb_f0, list(_bb_c0),
+                                                     list(shield_scenarios))):
+                    # The L50 call passed focal_max_level=None.
+                    _bb_seed = (_l50_slayer_seed[3], None)
                 logger.info(f"  Mirror slayer re-convergence at L{_bb_alt_cap:g} "
                             f"(best-buddy cohort for the compare-widget CMP pill)...")
                 _t_bb = time.time()
@@ -5709,6 +5724,7 @@ def main():
                     reserve_cpus=args.reserve_cpus,
                     focal_max_level=_bb_alt_cap,
                     mechanics=args.mechanics,
+                    seed=_bb_seed,
                 )
                 logger.info(f"    L{_bb_alt_cap:g} cohort in "
                             f"{time.time() - _t_bb:.1f}s")
