@@ -3374,14 +3374,38 @@ def _shell_quote(s: str) -> str:
 # scripts/replay_analysis.py (which loads the dump and re-renders after
 # renderer/analysis code changes, without re-simming).
 
-def dump_replay_state(state, path=None):
+def _write_replay_gz(fh, path, data):
+    """gzip ``data`` (pickled state bytes) into the open file ``fh``.
+
+    Same container as ``gzip.open(path, 'wb', compresslevel=4)`` + a
+    streamed ``pickle.dump``: the header names ``path`` and deflate's output
+    does not depend on how the input is split, so the file's bytes are the
+    same. Fed in slices so no second full-size copy is made.
+    """
+    import gzip
+    step = 8 << 20
+    view = memoryview(data)
+    with fh, gzip.GzipFile(filename=path, mode='wb', compresslevel=4,
+                           fileobj=fh) as f:
+        for i in range(0, len(view), step):
+            f.write(view[i:i + step])
+
+
+def dump_replay_state(state, path=None, background=False):
     """Pickle+gzip the render-input state; return the path (or None).
 
     Best-effort: a dump failure must never kill a completed dive, so
     errors degrade to a warning. Default path is under userdata/replay/
     (gitignored, never published by publish_website.sh).
+
+    With ``background=True`` the state is pickled to bytes here (so a
+    later mutation of it cannot reach the blob) and the file opened here,
+    but the gzip deflate and the write run on a helper thread; zlib drops
+    the GIL, so they overlap the render. Returns ``(path, wait)``: ``wait()``
+    joins the thread, logs the warning if the write failed, and must be
+    called before the dive reports Done. Nothing in the render reads the
+    blob's bytes (compute_brief uses only its file name).
     """
-    import gzip
     import pickle
     from datetime import datetime
     try:
@@ -3400,14 +3424,35 @@ def dump_replay_state(state, path=None):
             path = os.path.join(
                 'userdata', 'replay',
                 f"{ts}_{slug}_{state['league']}{shadow_tag}.replay.pkl.gz")
+        data = pickle.dumps(state, protocol=pickle.HIGHEST_PROTOCOL)
         os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-        with gzip.open(path, 'wb', compresslevel=4) as f:
-            pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
-        return path
+        fh = open(path, 'wb')
+        if not background:
+            _write_replay_gz(fh, path, data)
+            return path
     except Exception as e:
         logger.warning(f"replay state dump failed ({e}); dive output is "
                        f"unaffected, but this run can't be replayed")
-        return None
+        return (None, lambda: None) if background else None
+    import threading
+    err = []
+
+    def _run(blob):
+        try:
+            _write_replay_gz(fh, path, blob)
+        except Exception as e:  # reported by wait() in the main thread
+            err.append(e)
+
+    t = threading.Thread(target=_run, args=(data,), name='replay-dump')
+    t.start()
+
+    def wait():
+        t.join()
+        if err:
+            logger.warning(f"replay state dump failed ({err[0]}); dive "
+                           f"output is unaffected, but this run can't be "
+                           f"replayed")
+    return path, wait
 
 
 def load_replay_state(path):
@@ -5822,15 +5867,23 @@ def main():
                 [(e[0], e[1]) for e in all_moveset_results],
                 {bm: compose_mode('pvpoke', bm) for bm in _bait_modes},
                 sweep.iv_sweep_batch, sweep_kwargs)
+        _replay_wait = None
         if not args.no_replay_dump:
-            _replay_path = dump_replay_state(state)
+            _replay_path, _replay_wait = dump_replay_state(state,
+                                                           background=True)
             if _replay_path:
                 state['replay_blob_path'] = os.path.abspath(_replay_path)
                 logger.info(f"  Replay state: {_replay_path}")
                 logger.info(f"    (re-render without re-simming: "
                             f"python scripts/replay_analysis.py "
                             f"{_replay_path})")
-        render_dive_html(state)
+        try:
+            render_dive_html(state)
+        finally:
+            # The blob's gzip + write overlapped the render; it is on disk
+            # before the dive says Done.
+            if _replay_wait is not None:
+                _replay_wait()
 
     logger.info("Done.")
 
