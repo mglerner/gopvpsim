@@ -653,7 +653,9 @@ def _sweep_chunk(pair_chunk, joint):
     capture_metrics = ws.get('capture_metrics', False)
     if joint:
         import functools
-        nobait_policy = functools.partial(pvpoke_dp, bait_shields=False)
+        # The no-bait twin's own policy (_sweep_worker_init with
+        # focal_bait=False): pvpoke_dp or pogodives_dp, bait off.
+        nobait_policy = functools.partial(focal_policy, bait_shields=False)
         # With a debug/trace log on, re-sim every no-bait scenario.
         probe_on = not (_battle._policy_debug or _battle._dp_trace
                         or _battle._shield_trace)
@@ -738,11 +740,14 @@ def _sweep_chunk(pair_chunk, joint):
 def _twin_ok(pb, pn):
     """Whether prepared sweeps ``pb`` (bait) and ``pn`` (no-bait) may run as
     one ``_sweep_worker_joint`` task per chunk: the same chunks and the same
-    worker state but for ``focal_bait``, the plain pvpoke policy tier and
-    the new mechanics (the probe covers pvpoke_dp's bait reads only)."""
+    worker state but for ``focal_bait``, the pvpoke or pogodives policy
+    tier and the new mechanics (the probe covers pvpoke_dp's bait reads;
+    pogodives_dp delegates to pvpoke_dp with the same bait_shields, and
+    its Cramorant rules, read through the side's ``_pogodives`` flag, never
+    read bait_shields)."""
     a, b = pb.initargs, pn.initargs
     return (bool(pb.chunks) and a[6] is True and b[6] is False
-            and a[15] == 'pvpoke' and a[13] == 'new'
+            and a[15] in ('pvpoke', 'pogodives') and a[13] == 'new'
             and a[:6] == b[:6] and a[7:] == b[7:]
             and pb.chunks == pn.chunks)
 

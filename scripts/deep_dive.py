@@ -1098,6 +1098,24 @@ def log_run_start_fingerprint(league):
 _pack_u16 = score_pack.pack_u16
 
 
+def _pack_grids_async(*grid_dicts):
+    """Start ``_pack_u16`` of every distinct grid object in ``grid_dicts``
+    (a grid shared by two keys, such as an aliased @51 plane, is packed
+    once) on a few threads; returns {id(grid): Future}. The dicts must keep
+    their grids alive and unchanged until the results are read."""
+    from concurrent.futures import ThreadPoolExecutor
+    grids = {}
+    for d in grid_dicts:
+        for arr in d.values():
+            grids.setdefault(id(arr), arr)
+    if not grids:
+        return {}
+    ex = ThreadPoolExecutor(max_workers=min(8, len(grids)))
+    futures = {k: ex.submit(_pack_u16, arr) for k, arr in grids.items()}
+    ex.shutdown(wait=False)
+    return futures
+
+
 def build_collection_data(species, league, shadow, tier_info, best_buddy):
     """Build the ``DATA.collection`` support blob for the in-page IV scanner.
 
@@ -1639,6 +1657,9 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                 if (_bb_active and md.get('energy_l51')
                         and mode in md['energy_l51']):
                     energy_arrays[score_key(mi, mode, l51=True)] = md['energy_l51'][mode]
+    # Pack the grids for the embed below on threads while the page renders
+    # (zlib releases the GIL); nothing writes them in between.
+    _packed = _pack_grids_async(score_arrays, energy_arrays)
 
     # Item 5: base-form score arrays (only the movesets that carry a
     # 'scores_base' -- currently moveset 0 on shadow/Female-sex focals).
@@ -2961,11 +2982,13 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     # compressed, then base64-encoded for inline embedding. The JS
     # decoder inflates via DecompressionStream and reads the result
     # as a Uint16Array.
-    packed_scores = {key: _pack_u16(arr) for key, arr in score_arrays.items()}
+    packed_scores = {key: _packed[id(arr)].result()
+                     for key, arr in score_arrays.items()}
     # Energy grid: same uint16/gzip/base64 pipeline as scores, keyed identically
     # (incl. @51). Empty unless --compare-energy populated energy_arrays, in
     # which case ZERO new bytes are emitted below (byte-identical when off).
-    packed_energy = {key: _pack_u16(arr) for key, arr in energy_arrays.items()}
+    packed_energy = {key: _packed[id(arr)].result()
+                     for key, arr in energy_arrays.items()}
     # Dedup'd tooltip table: renderers register tooltip text as they
     # emit data-t="<sid>" attrs; we dump {sid: text} here and a
     # DOMContentLoaded pass (below) populates el.title from the
