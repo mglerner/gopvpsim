@@ -5614,21 +5614,64 @@ def main():
         if _bb_active:
             logger.info(f"  Best-buddy pass: focal at L{_bb_alt_cap:g} "
                         f"(everything-toggles; reuses opponent cache)")
+            # The L51 meta, in the canonical order every sweep returns.
+            _meta_alt = [(m['atk_iv'], m['def_iv'], m['sta_iv'], m['level'],
+                          m['cp'], m['atk'], m['def_'], m['hp'])
+                         for m in _md_alt]
+            _blk = len(shield_scenarios) * len(opponents)
             for mi, md in enumerate(moveset_data):
                 _bb_f, _bb_c = all_moveset_results[mi][0], all_moveset_results[mi][1]
                 _bb_scores = {}
                 _bb_energy = {} if args.compare_energy else None
                 _bb_meta = None
+                # An IV whose level is the same at both caps has the same
+                # stats, and opponents do not depend on the focal cap, so its
+                # L51 rows are its L50 rows: sweep only the IVs that move and
+                # take the rest from this moveset's L50 planes. Not with the
+                # disk sweep cache, whose columns hold the whole IV grid (a
+                # full sweep keeps reading and writing them).
+                _moved = None
+                if (not sweep_kwargs.get('use_sweep_cache')
+                        and len(md['meta']) == len(_meta_alt)
+                        and all(a[:3] == b[:3]
+                                for a, b in zip(md['meta'], _meta_alt))):
+                    _moved = [i for i, (a, b) in enumerate(zip(md['meta'],
+                                                                _meta_alt))
+                              if a[3] != b[3]] or None
                 for mode in opp_iv_modes_to_run:
                     t0 = time.time()
-                    _br, _bn51, _bcs51, _bcm51, _bce51 = iv_sweep(
-                        args.species, _bb_f, _bb_c, args.league, args.shadow,
-                        opponents, opp_movesets_full, shield_scenarios,
-                        opp_iv_mode=mode,
-                        focal_max_level=_bb_alt_cap,
-                        capture_energy=args.compare_energy,
-                        **sweep_kwargs,
-                    )
+                    if _moved is not None:
+                        _kw = dict(sweep_kwargs, column_memo=None)
+                        _br, _bn51, _sub_s, _sub_m, _sub_e = iv_sweep(
+                            args.species, _bb_f, _bb_c, args.league, args.shadow,
+                            opponents, opp_movesets_full, shield_scenarios,
+                            opp_iv_mode=mode,
+                            focal_max_level=_bb_alt_cap,
+                            capture_energy=args.compare_energy,
+                            iv_subset=_moved,
+                            **_kw,
+                        )
+                        assert _sub_m == [_meta_alt[i] for i in _moved]
+                        _bcs51 = list(md['scores'][mode])
+                        _bce51 = (list(md['energy'][mode])
+                                  if args.compare_energy else None)
+                        assert len(_bcs51) == len(_meta_alt) * _blk
+                        for j, i in enumerate(_moved):
+                            _bcs51[i * _blk:(i + 1) * _blk] = \
+                                _sub_s[j * _blk:(j + 1) * _blk]
+                            if _bce51 is not None:
+                                _bce51[i * _blk:(i + 1) * _blk] = \
+                                    _sub_e[j * _blk:(j + 1) * _blk]
+                        _bcm51 = _meta_alt
+                    else:
+                        _br, _bn51, _bcs51, _bcm51, _bce51 = iv_sweep(
+                            args.species, _bb_f, _bb_c, args.league, args.shadow,
+                            opponents, opp_movesets_full, shield_scenarios,
+                            opp_iv_mode=mode,
+                            focal_max_level=_bb_alt_cap,
+                            capture_energy=args.compare_energy,
+                            **sweep_kwargs,
+                        )
                     logger.info(f"    L{_bb_alt_cap:g} {_bn51:,} sims in "
                                 f"{time.time() - t0:.1f}s ({mode_pretty_label(mode)})")
                     _bb_scores[mode] = _bcs51

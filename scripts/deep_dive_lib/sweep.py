@@ -824,7 +824,8 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
              threshold_registry=None, reserve_cpus=0, signature_dedup=True,
              use_sweep_cache=False, mechanics='new',
              focal_max_level=None, opp_max_level=None, capture_energy=False,
-             capture_metrics=False, opp_ivs=None, column_memo=None):
+             capture_metrics=False, opp_ivs=None, column_memo=None,
+             iv_subset=None):
     """
     Sim all 4096 IV spreads for one moveset against all opponents.
     Parallelized across focal stat profiles (deduped by atk/def/hp) using
@@ -891,6 +892,13 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
     simmed under the same disk-cache key is served from it instead of
     simmed again (see ``_memo_key``). ``None`` = always sim.
 
+    ``iv_subset`` (opt-in, internal) is a sorted list of indices into the
+    canonical ``compute_iv_metadata`` list: only those IVs are swept, and
+    every return value covers just them, in canonical order (the best-buddy
+    pass sweeps at the alt cap only the IVs whose level moves). It needs
+    ``use_sweep_cache`` off and no ``column_memo``, whose columns are keyed
+    on the whole IV grid. ``None`` = every IV.
+
     Returns (results, n_sims, canonical_scores, canonical_meta, canonical_energy)
     where results is one dict per IV, sorted by avg_score desc, and
     canonical_energy is None unless ``capture_energy``.
@@ -904,7 +912,7 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
         mechanics=mechanics, focal_max_level=focal_max_level,
         opp_max_level=opp_max_level, capture_energy=capture_energy,
         capture_metrics=capture_metrics, opp_ivs=opp_ivs,
-        column_memo=column_memo)
+        column_memo=column_memo, iv_subset=iv_subset)
 
     import time as _time
     sim_start = _time.time()
@@ -1207,7 +1215,7 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
                    signature_dedup=True, use_sweep_cache=False,
                    mechanics='new', focal_max_level=None, opp_max_level=None,
                    capture_energy=False, capture_metrics=False, opp_ivs=None,
-                   column_memo=None):
+                   column_memo=None, iv_subset=None):
     """``iv_sweep``'s parent-side setup, up to the chunks for the pool."""
     # Split composite mode into opponent-IV, bait, and energy-lead axes.
     opp_iv_mode_simple, bait_mode = parse_mode(opp_iv_mode)
@@ -1278,6 +1286,13 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
     iv_meta = compute_iv_metadata(species, league, shadow=shadow,
                                   iv_floor=iv_floor,
                                   focal_max_level=focal_max_level)
+    if iv_subset is not None:
+        # Cache and memo columns hold the whole IV grid under a key that
+        # does not name the subset, so a subset sweep must use neither.
+        if use_sweep_cache or column_memo is not None:
+            raise ValueError("iv_subset needs use_sweep_cache=False and "
+                             "column_memo=None")
+        iv_meta = [iv_meta[i] for i in iv_subset]
     # Effective focal level cap for cache keying. ``focal_max_level`` covers the
     # best-buddy path; the legacy ``--max-level`` flag instead mutates the
     # global LEAGUE_MAX_LEVEL in place (and does NOT pass focal_max_level), so
