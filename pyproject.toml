@@ -32,11 +32,12 @@ perf = [
     "numba; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "numba<0.63; sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]
-# Rich, for scripts/bake_dashboard.py (the live bake dashboard) only. Nothing
+# Rich and Pillow, for scripts/bake_dashboard.py (the live bake dashboard) only. Nothing
 # in src/gopvpsim/ or the dive pipeline imports it; scripts/chain_status.py
 # is the dependency-free fallback. Install with `pip install -e .[dash]`.
 dash = [
     "rich>=13",
+    "pillow>=10",   # decodes the cached sprites for the dashboard's pixel art
 ]
 
 [tool.hatch.build.targets.wheel]
