@@ -132,7 +132,7 @@ Gained (24): rank 1 loses, 10/1/3 wins.
 | Toxapex             | 0v0     | 474    | 589    |
 | Toxapex             | 1v2     | 411    | 526    |
 
-Six of the 24 are Malamar mirrors (plain, Shadow, Mega). The higher
+Five of the 24 are Malamar mirrors (plain, Shadow, Mega). The higher
 Attack wins charge-move priority (CMP: when both sides throw a charged
 move on the same turn, the higher Attack stat goes first) there;
 unverified that CMP is the mechanism, but it is the obvious candidate.
