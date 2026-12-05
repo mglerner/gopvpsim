@@ -53,17 +53,48 @@ December. A per-dive ratio mixes all of these:
   species' fights (length, shield use) are not the same fights.
 - **Thresholds.** All threshold files are marked stale and not loaded
   now; some dives loaded them in September.
-- **Machine load during the 2026-12-05 bake.** Claude agent workflows
-  (building the dashboard) and a `--watch` dashboard ran on the same
-  machine from about 14:50 on; load average read about 22 on 18 cores
-  at 15:54. This bake's times are therefore pessimistic by an unknown
-  amount.
+- **Machine load during the 2026-12-05 bake.** Other work shared the
+  machine; see "Extra load during the 2026-12-05 bake" below. This
+  bake's times are pessimistic for the affected dives.
 - **Lid / sleep.** Not checked for the September runs here; see the
   sleep checks in `scripts/verify_overnight.py`.
 
 The clean measure of the optimizations is the paired, same-inputs
 timing recorded by the auto-optimize searches. The bake-to-bake
 comparison shows the end-to-end effect including the pool changes.
+
+## Extra load during the 2026-12-05 bake
+
+The bake runs 18 dive workers on 18 cores, so a load average near 18
+is the bake alone; the excess is other work. That other work was
+Claude agent workflows building `scripts/bake_dashboard.py` (up to 4
+agents at once, each running Python renders, greps over the chain log
+and, in the second workflow, unpickling replay blobs), plus a
+`--watch` dashboard in a terminal (re-reads the log every 5 s).
+
+| Window (local time) | What ran beside the bake                          | Dives affected (approx.) |
+| ------------------- | ------------------------------------------------- | ------------------------ |
+| 14:43 to 14:50      | nothing                                           | 1 to 3                   |
+| 14:50 to 15:32      | workflow 1: 2 scouts, 1 builder, 4 reviewers, fix | 3 to 15                  |
+| 15:33 to end (TBD)  | workflow 2: scouts, 2 builders, 4 reviewers, fix  | 15 on                    |
+| after workflow 2    | one more dashboard feature pass (TBD)             | TBD                      |
+
+Load-average readings (1 / 5 / 15 min):
+
+- 15:54: 21.6 / 22.4 / 22.6 (one builder agent; read off the dashboard)
+- 16:21: 26.4 / 25.2 / 22.8 (four reviewer agents)
+
+From 16:22 the load average and the count of finished dives are
+sampled once a minute into
+`userdata/logs/2026-12/loadavg_bake_20261205.log` until the chain
+ends. Before 16:22 only the two readings above exist.
+
+How much slower: not measured. Load 22 to 26 against 18 cores means 4
+to 8 runnable processes beyond the bake's own, so the dive workers
+were getting very roughly 70 to 80% of the machine in those windows.
+Treat that as an order-of-magnitude guide, not a correction factor:
+the agents' work is bursty and partly I/O. The first three dives
+(before 14:50) are the only ones with no extra load.
 
 ## Not preserved unless someone acts
 
