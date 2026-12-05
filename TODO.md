@@ -6,10 +6,6 @@ one condensed CHANGELOG.md entry + delete the bullet (gated, .hygiene.toml). -->
 Current state and next steps only. Replace in place, max 40 lines (gated);
 detail lives in the sections below.
 
-- First hygiene groom done (2bc45b4..close-out): TODO 89,491 -> ~30k chars,
-  cap now 45,000 (`.hygiene.toml`). Over the cap: close or park, don't raise.
-- Groom follow-ups done 2026-11-19: CLAUDE.md b-i and memory m2-m12
-  (CHANGELOG 2026-11-19).
 - History rewritten 2026-11-19 (gopvpsim, gobattlekit, claude-memory) to
   drop a contributor's handles; CHANGELOG 2026-11-19. Rollback mirrors
   deleted the same day. Salvaged unreachable objects:
@@ -34,12 +30,17 @@ detail lives in the sections below.
   update"). Fast tier STILL RED on 2, both expected: pool containment
   (pages predate the 11-17 pools; clears at the next bake) and
   test_ml_guide_progress (sandbox only, `ps` blocked; passes outside).
-- The next bake is cold (move update; engine now `88dc5358afe2` after the
-  Mimikyu-order and Minior-rounding riders), so no cache migration. Pools
-  regenerated (148 dives). `docs/predive_checklist.md` run 2026-12-05,
-  clean. LAUNCH FROM MICHAEL'S OWN TERMINAL: the sandbox blocks sprite
-  fetches (pages render a fallback block) and `ps`. After: compare against
-  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205`, then delete it.
+- COLD BAKE RUNNING since 2026-12-05 14:43 (engine `88dc5358afe2`, 148
+  dives + 65 ML guides; log `userdata/logs/2026-12/overnight_20261205_144334.log`,
+  launched outside the sandbox). After it: `verify_overnight.py`; compare
+  against `~/.cache/gopvpsim/sweep_pre_rebalance_20261205`, then delete it;
+  fill the TBDs in `docs/perf/2026-12-05_cold_bake_provenance.md`.
+- AFTER the bake (not during: dives read the pool at start): add plain
+  Wartortle to `CURATED_INCLUSIONS` (Michael: "kinda meta"), regenerate the
+  GL pool (69), time ONE warm re-dive, then re-run the GL dives + tail.
+- `scripts/bake_dashboard.py` (Rich, `--watch`) is new; queued: league
+  histograms, league colours, grid arrows, `o` opens page, SP-gap column,
+  `--browse`. ASK before its refactor. Reddit: `docs/reddit/post_b/notes.md`.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
