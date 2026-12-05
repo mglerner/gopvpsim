@@ -77,12 +77,14 @@ and, in the second workflow, unpickling replay blobs), plus a
 | 14:43 to 14:50      | nothing                                           | 1 to 3                   |
 | 14:50 to 15:32      | workflow 1: 2 scouts, 1 builder, 4 reviewers, fix | 3 to 15                  |
 | 15:33 to end (TBD)  | workflow 2: scouts, 2 builders, 4 reviewers, fix  | 15 on                    |
+| 16:53 on (end TBD)  | a second Claude session (Michael's other work)    | 48 on                    |
 | after workflow 2    | one more dashboard feature pass (TBD)             | TBD                      |
 
 Load-average readings (1 / 5 / 15 min):
 
 - 15:54: 21.6 / 22.4 / 22.6 (one builder agent; read off the dashboard)
 - 16:21: 26.4 / 25.2 / 22.8 (four reviewer agents)
+- 17:05: 26.3 / 27.6 / 24.7 (one fix agent, plus the second session)
 
 From 16:22 the load average and the count of finished dives are
 sampled once a minute into
