@@ -26,6 +26,7 @@ from deep_dive_logging import get_logger, worker_log_setup
 # The (focal, opponent) pair construction is shared with the sweep worker
 # (D10) -- see build_battle_pair. The two workers stay separate: they
 # iterate different grids.
+from gopvpsim.formchange import build_form_change_state
 from deep_dive_lib.sweep import (BattleSide, build_battle_pair,
                                  pool_imap_unordered)
 
@@ -268,7 +269,8 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
                                 metric='all', iv_floor=None,
                                 log_path=None, verbose=False,
                                 reserve_cpus=0, focal_max_level=None,
-                                mechanics=SLAYER_DEFAULT_MECHANICS):
+                                mechanics=SLAYER_DEFAULT_MECHANICS,
+                                seed=None):
     """
     Iterative slayer discovery: find IVs that beat the mirror match through
     Nash-style iteration.
@@ -293,6 +295,14 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
         'rounds_run': how many rounds executed
         'converged': bool
         'cache_stats': string from cache
+
+    ``seed`` is None or ``(seed_data, seed_focal_max_level)``: the ``data``
+    dict of a SlayerCache filled by an earlier call with the same species,
+    moveset, shields, floor and mechanics but another ``focal_max_level``
+    (the L50 pass, when this is the best-buddy L51 one). A (focal, opp) pair
+    is served from it only when both sides' battle inputs (IVs, stats and
+    level) are identical at the two caps, so it is the same deterministic
+    battle; every other pair is simmed.
     """
     import multiprocessing
     # slayer_cache is in the same scripts/ directory
@@ -334,15 +344,63 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
             pk += (a_, d_, s_, lv)
         return pk
 
+    # The sims, though, are keyed on the full form state: every input the
+    # worker's battle reads from the IVs and level (each form's atk, def
+    # and raw_atk, plus HP, which no form change recomputes). IVs sharing
+    # it fight identical battles on both sides of the mirror, so one sim
+    # serves them all. The per-IV _profile_key still names the next
+    # round's opponents, so every score is the same as with per-IV sims.
+    def _sim_key(meta):
+        a_, d_, s_, at, df, hp, lv = meta
+        raw = (focal_mon['baseStats']['atk'] + a_) * CPM[lv]
+        fc = build_form_change_state(focal_mon, a_, d_, s_, lv, max_cp,
+                                     shadow, fm_template, cms_template)
+        forms = (tuple((f.atk, f.def_, f.raw_atk) for f in fc.forms)
+                 if fc is not None else None)
+        return (at, df, int(hp), raw, forms)
+
+    if form_per_iv:
+        sim_keys = [_sim_key(m) for m in iv_meta]
+
     focal_profile_to_ivs = {}  # profile_key -> [focal_idx, ...]
     focal_profile_data = {}    # profile_key -> (atk, def, hp, a, d, s, lv)
     for focal_idx in range(n_focal):
         a_, d_, s_, at, df, hp, lv = iv_meta[focal_idx]
-        pk = _profile_key(focal_idx)
+        pk = sim_keys[focal_idx] if form_per_iv else _profile_key(focal_idx)
         focal_profile_to_ivs.setdefault(pk, []).append(focal_idx)
         if pk not in focal_profile_data:
             focal_profile_data[pk] = (at, df, hp, a_, d_, s_, lv)
     n_unique_profiles = len(focal_profile_data)
+
+    # Seed lookup (see ``seed`` above). seed_opp_ok[i]: IV i's meta is the
+    # same at both caps (an opponent's battle inputs ARE its meta).
+    # seed_profiles_ok: profiles whose representative's battle inputs equal
+    # those of the seed run's representative for that IV, i.e. the value
+    # the seed stored for (rep, opp) is this run's battle.
+    seed_data = None
+    if seed is not None:
+        seed_data, seed_cap = seed
+        _, seed_meta = build_focal_meta(species, league, shadow,
+                                        iv_floor=iv_floor,
+                                        focal_max_level=seed_cap)
+        assert ([m[:3] for m in seed_meta] == [m[:3] for m in iv_meta]), \
+            'seed and run enumerate different IV lists'
+        seed_opp_ok = [seed_meta[i] == iv_meta[i] for i in range(n_focal)]
+        if form_per_iv:
+            # The full form-state key is exact, so the seed's value for
+            # (rep, opp) is the battle of rep's form state at the seed cap.
+            seed_profiles_ok = {
+                pk for pk, ivs in focal_profile_to_ivs.items()
+                if _sim_key(seed_meta[ivs[0]]) == pk}
+        else:
+            seed_rep = {}  # seed-cap profile key -> its representative
+            seed_rep_of = []
+            for i, (a_, d_, s_, at, df, hp, lv) in enumerate(seed_meta):
+                k = (round(at, 4), round(df, 4), int(hp))
+                seed_rep_of.append(seed_rep.setdefault(k, i))
+            seed_profiles_ok = {
+                pk for pk, ivs in focal_profile_to_ivs.items()
+                if seed_meta[seed_rep_of[ivs[0]]] == iv_meta[ivs[0]]}
 
     # Round 0: initial opponent IV
     initial_iv = initial_opp_iv  # (a, d, s)
@@ -378,23 +436,55 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
         # - Focals are deduped via focal_profile_to_ivs (same stats = same battle)
         # - Opponents are already deduped because the caller does dedup before
         #   passing current_opponent_indices.
-        # For each opp, check if any of its focal-profile representatives are missing.
+        # For each (profile, opp) whose representative pair is missing, serve
+        # it from the seed when that is the same battle, else sim it.
+        # Form-change opponents: an opponent whose full form state matches an
+        # earlier one this round is simmed through that one (its alias), and
+        # the result is stored under both.
         opps_needing_sim = []
+        profile_needs = {}  # profile_key -> [(opp_idx, opp_data), ...]
+        also_put = {}  # (profile_key, simmed opp_idx) -> [aliased opp_idx]
+        alias_of = {}  # form-state key -> first opponent this round
+        n_seeded = 0
         for opp_idx, opp_data in opp_data_list:
-            # Check if any representative is missing for this opponent
             any_missing = False
+            opp_seedable = seed_data is not None and seed_opp_ok[opp_idx]
+            alias = (alias_of.setdefault(sim_keys[opp_idx], opp_idx)
+                     if form_per_iv else opp_idx)
             for pk, ivs in focal_profile_to_ivs.items():
                 rep = ivs[0]
-                if (rep, opp_idx) not in cache.data:
-                    any_missing = True
-                    break
+                if (rep, opp_idx) in cache.data:
+                    continue
+                if opp_seedable and pk in seed_profiles_ok:
+                    sv = seed_data.get((rep, opp_idx))
+                    if sv is not None:
+                        for focal_idx in ivs:
+                            cache.put(focal_idx, opp_idx, sv)
+                        n_seeded += 1
+                        continue
+                if alias != opp_idx:
+                    # The alias came first: it is cached by now, or its
+                    # sim for this profile is already queued.
+                    av = cache.data.get((rep, alias))
+                    if av is not None:
+                        for focal_idx in ivs:
+                            cache.put(focal_idx, opp_idx, av)
+                    else:
+                        also_put[(pk, alias)].append(opp_idx)
+                    continue
+                profile_needs.setdefault(pk, []).append((opp_idx, opp_data))
+                if form_per_iv:
+                    also_put[(pk, opp_idx)] = []
+                any_missing = True
             if any_missing:
                 opps_needing_sim.append((opp_idx, opp_data))
 
         n_profiles = len(focal_profile_data)
         n_scen = len(shield_scenarios)
-        # Estimate sim count: profiles * cache-missing opponents * scenarios
-        n_round_sims = n_profiles * len(opps_needing_sim) * n_scen
+        n_round_sims = sum(len(v) for v in profile_needs.values()) * n_scen
+        if n_seeded:
+            logger.info(f"    Round {round_idx}: {n_seeded:,} (profile, "
+                        f"opponent) pairs served from the seed cache")
 
         if opps_needing_sim:
             logger.info(f"    Round {round_idx}: {len(opp_data_list)} opponents "
@@ -405,22 +495,37 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
             # Build the focal profile chunks. We sim each unique (atk, def, hp)
             # exactly once per opponent. After workers return, we expand the
             # results to all focal IVs that share that profile.
-            profile_list = [(pk, *dat)
-                            for pk, dat in focal_profile_data.items()]
-            # Split into ~100 chunks (capped by len(profile_list)). With
-            # imap_unordered the pool grabs the next chunk as workers free
-            # up — finer granularity → more frequent progress reports and
-            # better load balancing on uneven workloads.
-            n_chunks_target = 100
-            chunk_size = max(1, (len(profile_list) + n_chunks_target - 1) // n_chunks_target)
-            chunks = [profile_list[i:i+chunk_size] for i in range(0, len(profile_list), chunk_size)]
+            # Profiles are grouped by the opponents they still need (one
+            # group, every profile x every opponent needing sim, unless a
+            # seed or a partial cache served some pairs).
+            groups = {}  # tuple of opp idx -> (profile rows, opp list)
+            for pk, dat in focal_profile_data.items():
+                needs = profile_needs.get(pk)
+                if needs:
+                    g = groups.setdefault(tuple(o for o, _ in needs),
+                                          ([], needs))
+                    g[0].append((pk, *dat))
+            # Split by sims, not profiles: about 8 chunks per worker over
+            # the round's (profile, opponent) pairs, each group cut by
+            # profiles so every chunk carries about the same number of
+            # pairs. Even chunks keep the round's last wave short (the
+            # round is a barrier); results are keyed by (profile, opponent)
+            # so the cut never changes them.
+            n_round_pairs = sum(len(pl) * len(go) for pl, go in groups.values())
+            n_chunks_target = 8 * n_workers
+            pairs_per_chunk = max(1, -(-n_round_pairs // n_chunks_target))
+            worker_args = []
+            for profile_list, g_opps in groups.values():
+                chunk_size = max(1, -(-pairs_per_chunk // len(g_opps)))
+                worker_args += [(profile_list[i:i+chunk_size], g_opps)
+                                for i in range(0, len(profile_list), chunk_size)]
+            chunks = worker_args
 
             init_args = (species, focal_types,
                          max_cp, shadow, fm_template, cms_template,
                          shield_scenarios, log_path, verbose, focal_mon,
                          mechanics)
             sim_start = _time.time()
-            worker_args = [(chunk, opps_needing_sim) for chunk in chunks]
             # Use imap_unordered so we can report progress as workers finish
             # (on the dive's long-lived pool: sweep.pool_imap_unordered).
             chunk_results = []
@@ -450,8 +555,9 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
             merge_start = _time.time()
             for chunk in chunk_results:
                 for (profile_key, opp_idx), scores in chunk.items():
-                    for focal_idx in focal_profile_to_ivs[profile_key]:
-                        cache.put(focal_idx, opp_idx, scores)
+                    for o in [opp_idx] + also_put.get((profile_key, opp_idx), []):
+                        for focal_idx in focal_profile_to_ivs[profile_key]:
+                            cache.put(focal_idx, o, scores)
             merge_elapsed = _time.time() - merge_start
             if merge_elapsed > 1.0:
                 logger.info(f"      cache merge: {merge_elapsed:.1f}s")

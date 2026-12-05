@@ -1097,6 +1097,29 @@ def log_run_start_fingerprint(league):
 # with the same function. Re-exported here for the existing importers.
 _pack_u16 = score_pack.pack_u16
 
+# Most pack threads a page render starts. A page rendered on a pool worker
+# (_speculative_page_job) sets this to 1: its cores are shared with the
+# sweep chunks running beside it.
+_PACK_THREADS = 8
+
+
+def _pack_grids_async(*grid_dicts):
+    """Start ``_pack_u16`` of every distinct grid object in ``grid_dicts``
+    (a grid shared by two keys, such as an aliased @51 plane, is packed
+    once) on a few threads; returns {id(grid): Future}. The dicts must keep
+    their grids alive and unchanged until the results are read."""
+    from concurrent.futures import ThreadPoolExecutor
+    grids = {}
+    for d in grid_dicts:
+        for arr in d.values():
+            grids.setdefault(id(arr), arr)
+    if not grids:
+        return {}
+    ex = ThreadPoolExecutor(max_workers=min(_PACK_THREADS, len(grids)))
+    futures = {k: ex.submit(_pack_u16, arr) for k, arr in grids.items()}
+    ex.shutdown(wait=False)
+    return futures
+
 
 def build_collection_data(species, league, shadow, tier_info, best_buddy):
     """Build the ``DATA.collection`` support blob for the in-page IV scanner.
@@ -1639,6 +1662,9 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                 if (_bb_active and md.get('energy_l51')
                         and mode in md['energy_l51']):
                     energy_arrays[score_key(mi, mode, l51=True)] = md['energy_l51'][mode]
+    # Pack the grids for the embed below on threads while the page renders
+    # (zlib releases the GIL); nothing writes them in between.
+    _packed = _pack_grids_async(score_arrays, energy_arrays)
 
     # Item 5: base-form score arrays (only the movesets that carry a
     # 'scores_base' -- currently moveset 0 on shadow/Female-sex focals).
@@ -2961,11 +2987,13 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     # compressed, then base64-encoded for inline embedding. The JS
     # decoder inflates via DecompressionStream and reads the result
     # as a Uint16Array.
-    packed_scores = {key: _pack_u16(arr) for key, arr in score_arrays.items()}
+    packed_scores = {key: _packed[id(arr)].result()
+                     for key, arr in score_arrays.items()}
     # Energy grid: same uint16/gzip/base64 pipeline as scores, keyed identically
     # (incl. @51). Empty unless --compare-energy populated energy_arrays, in
     # which case ZERO new bytes are emitted below (byte-identical when off).
-    packed_energy = {key: _pack_u16(arr) for key, arr in energy_arrays.items()}
+    packed_energy = {key: _packed[id(arr)].result()
+                     for key, arr in energy_arrays.items()}
     # Dedup'd tooltip table: renderers register tooltip text as they
     # emit data-t="<sid>" attrs; we dump {sid: text} here and a
     # DOMContentLoaded pass (below) populates el.title from the
@@ -3374,14 +3402,38 @@ def _shell_quote(s: str) -> str:
 # scripts/replay_analysis.py (which loads the dump and re-renders after
 # renderer/analysis code changes, without re-simming).
 
-def dump_replay_state(state, path=None):
+def _write_replay_gz(fh, path, data):
+    """gzip ``data`` (pickled state bytes) into the open file ``fh``.
+
+    Same container as ``gzip.open(path, 'wb', compresslevel=4)`` + a
+    streamed ``pickle.dump``: the header names ``path`` and deflate's output
+    does not depend on how the input is split, so the file's bytes are the
+    same. Fed in slices so no second full-size copy is made.
+    """
+    import gzip
+    step = 8 << 20
+    view = memoryview(data)
+    with fh, gzip.GzipFile(filename=path, mode='wb', compresslevel=4,
+                           fileobj=fh) as f:
+        for i in range(0, len(view), step):
+            f.write(view[i:i + step])
+
+
+def dump_replay_state(state, path=None, background=False):
     """Pickle+gzip the render-input state; return the path (or None).
 
     Best-effort: a dump failure must never kill a completed dive, so
     errors degrade to a warning. Default path is under userdata/replay/
     (gitignored, never published by publish_website.sh).
+
+    With ``background=True`` the state is pickled to bytes here (so a
+    later mutation of it cannot reach the blob) and the file opened here,
+    but the gzip deflate and the write run on a helper thread; zlib drops
+    the GIL, so they overlap the render. Returns ``(path, wait)``: ``wait()``
+    joins the thread, logs the warning if the write failed, and must be
+    called before the dive reports Done. Nothing in the render reads the
+    blob's bytes (compute_brief uses only its file name).
     """
-    import gzip
     import pickle
     from datetime import datetime
     try:
@@ -3400,14 +3452,35 @@ def dump_replay_state(state, path=None):
             path = os.path.join(
                 'userdata', 'replay',
                 f"{ts}_{slug}_{state['league']}{shadow_tag}.replay.pkl.gz")
+        data = pickle.dumps(state, protocol=pickle.HIGHEST_PROTOCOL)
         os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-        with gzip.open(path, 'wb', compresslevel=4) as f:
-            pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
-        return path
+        fh = open(path, 'wb')
+        if not background:
+            _write_replay_gz(fh, path, data)
+            return path
     except Exception as e:
         logger.warning(f"replay state dump failed ({e}); dive output is "
                        f"unaffected, but this run can't be replayed")
-        return None
+        return (None, lambda: None) if background else None
+    import threading
+    err = []
+
+    def _run(blob):
+        try:
+            _write_replay_gz(fh, path, blob)
+        except Exception as e:  # reported by wait() in the main thread
+            err.append(e)
+
+    t = threading.Thread(target=_run, args=(data,), name='replay-dump')
+    t.start()
+
+    def wait():
+        t.join()
+        if err:
+            logger.warning(f"replay state dump failed ({err[0]}); dive "
+                           f"output is unaffected, but this run can't be "
+                           f"replayed")
+    return path, wait
 
 
 def load_replay_state(path):
@@ -3806,6 +3879,220 @@ def _render_split_pages(pages):
         deep_dive_card._toggle_seq += n_card
 
 
+# Speculative split pages (``_speculate_pages``). The pages read nothing the
+# mirror population, the blob or the which-build pass makes except the five
+# which-build inputs, and of those only the section's HTML needs the
+# population. So once the population is chosen, every page is rendered on
+# the pool while its sweeps run, with the section's place held by a marker
+# pair around the clusters the page puts in it; the render then checks each
+# page's inputs against its own and writes only the pages whose inputs all
+# match, with the real section put in the marker's place.
+_SPEC_OPEN, _SPEC_CLOSE = '<!--dd-spec-wb-->', '<!--/dd-spec-wb-->'
+# Everything the page's assembly reads in its own text after the section is
+# in place: the slot and layout markers it replaces once, and the ids its
+# section nav looks for. A section carrying one of them is not swapped in.
+_SPEC_UNSAFE = ('<!-- WHICH_BUILD_SLOT -->', '<!-- MATCHUP_CLUSTERS_SLOT -->',
+                '<!-- DD_LAYOUT_OPEN -->', _SPEC_OPEN, _SPEC_CLOSE,
+                'id="dd-scatter"', 'id="dd-recommendations"',
+                'id="dd-opp-threats"', 'id="dd-notable-ivs"',
+                'id="dd-stat-thresholds"', 'id="dd-slayer-builds"')
+_SPEC = {'state': None}
+
+
+def _speculative_page_job(blob, wb):
+    """Worker side of ``_speculate_pages``: one page with its which-build
+    inputs ``wb`` (a marker section), ids numbered from ``_SPLIT_ID_BASE``.
+    Packs its grids on one thread: sweep chunks share this worker's cores."""
+    import pickle
+    import deep_dive_card
+    global _PACK_THREADS
+    _PACK_THREADS = 1
+    args, kwargs, registry = pickle.loads(blob)
+    kwargs.update(wb)
+    _OPPONENT_VARIANT_REGISTRY.clear()
+    _OPPONENT_VARIANT_REGISTRY.update(registry)
+    rendering._flip_toggle_seq, deep_dive_card._toggle_seq = _SPLIT_ID_BASE
+    html = generate_interactive_html(*args, write_file=False, **kwargs)
+    return (html, rendering._flip_toggle_seq - _SPLIT_ID_BASE[0],
+            deep_dive_card._toggle_seq - _SPLIT_ID_BASE[1])
+
+
+_WB_KEYS = ('which_build_html', 'which_build_presets', 'which_build_cards',
+            'which_build_html_l51', 'which_build_cards_l51')
+
+
+def _page_inputs(pages, registry):
+    """Per page: the pickled ``(args, kwargs, registry)`` with the five
+    which-build inputs set to None, and the pickled which-build inputs the
+    page reads (the two sections only by whether they exist)."""
+    import pickle
+    hp = pickle.HIGHEST_PROTOCOL
+    out = []
+    for args, kwargs in pages:
+        base = dict(kwargs)
+        for k in _WB_KEYS:
+            base[k] = None
+        wb = (bool(kwargs['which_build_html']),
+              kwargs['which_build_presets'], kwargs['which_build_cards'],
+              bool(kwargs['which_build_html_l51']),
+              kwargs['which_build_cards_l51'])
+        out.append((pickle.dumps((args, base, registry), protocol=hp),
+                    pickle.dumps(wb, protocol=hp)))
+    return out
+
+
+def _speculate_pages(state):
+    """Render a split dive's pages on the pool now, from the selection's
+    builds, for ``render_dive_html`` to check and use. Does nothing for a
+    dive the render would not split, one with a best-buddy section or a
+    dive card file, or without an idle spawn pool."""
+    import hashlib
+    _SPEC['state'] = None
+    md = state['moveset_data']
+    if not (state['split_movesets'] and len(md) > 1) or state.get('card_path'):
+        return
+    if _bb_section_active(state):
+        return
+    pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
+    if pool is None or getattr(
+            sys.modules.get(_speculative_page_job.__module__),
+            '_speculative_page_job', None) is not _speculative_page_job:
+        return
+    early = mirror_population.early_inputs(state)
+    if early is None:
+        return
+    slug = state.get('article_slug') or article_slug_from_thresholds(
+        state['species'], state.get('shadow', False))
+    split_files = _build_split_file_list(md, state['reference_idx'],
+                                         state['html_path'])
+    wb = ({}, {}, {}, {}, {})
+    for arm, (cards, presets) in early.items():
+        wb[0][arm] = _SPEC_OPEN + '<!-- MATCHUP_CLUSTERS_SLOT -->' + _SPEC_CLOSE
+        wb[1][arm] = presets
+        wb[2][arm] = cards
+    pages = _split_pages(dict(state, article_slug=slug), split_files, wb)
+    registry = dict(_OPPONENT_VARIANT_REGISTRY)
+    calls, keys = [], []
+    for (args, kwargs), (blob, wbp) in zip(pages,
+                                           _page_inputs(pages, registry)):
+        calls.append((blob, {k: kwargs[k] for k in _WB_KEYS}))
+        keys.append((hashlib.blake2b(blob).digest(), wbp))
+    # Sweeps still running on the pool's stream (the population's): the
+    # pages go on that stream ahead of their queued chunks; otherwise
+    # straight onto the pool, ahead of the sweeps to come.
+    jobs = sweep.submit_background(_speculative_page_job, calls)
+    if jobs is None:
+        jobs = [pool.apply_async(_speculative_page_job, c) for c in calls]
+    _SPEC.update(state=state, pool=pool, jobs=jobs, keys=keys)
+    logger.info(f"  Split pages: {len(jobs)} rendering on the pool beside "
+                f"the mirror population")
+
+
+def _finish_speculative_pages(state, pages):
+    """Write ``pages`` from the speculative renders where each page's inputs
+    match the ones it was rendered with, and render the others here, in page
+    order; False (nothing written) when there are no speculative renders
+    for this state."""
+    import hashlib
+    import deep_dive_card
+    if _SPEC.get('state') is not state:
+        return False
+    spec = dict(_SPEC)
+    _SPEC.clear()
+    _SPEC['state'] = None
+    if (sweep._shared_pool is None or sweep._shared_pool[1] is not spec['pool']
+            or len(spec['jobs']) != len(pages)):
+        return False
+    registry = dict(_OPPONENT_VARIANT_REGISTRY)
+    n_spec = 0
+    for i, ((args, kwargs), (blob, wbp)) in enumerate(
+            zip(pages, _page_inputs(pages, registry))):
+        html = None
+        if (hashlib.blake2b(blob).digest(), wbp) == spec['keys'][i]:
+            try:
+                got, n_flip, n_card = spec['jobs'][i].get()
+            except Exception:                            # noqa: BLE001
+                got = None      # rendered here instead, raising there too
+            if got is not None:
+                html = _renumber_split_page_ids(
+                    got, (n_flip, n_card),
+                    (rendering._flip_toggle_seq, deep_dive_card._toggle_seq))
+            del got
+        if html is not None and kwargs['which_build_html']:
+            wb50 = kwargs['which_build_html']
+            a = html.find(_SPEC_OPEN)
+            b = html.find(_SPEC_CLOSE)
+            if (a < 0 or b < a or html.count(_SPEC_OPEN) != 1
+                    or html.count(_SPEC_CLOSE) != 1):
+                html = None
+            else:
+                wb50 = wb50.replace('<!-- MATCHUP_CLUSTERS_SLOT -->',
+                                    html[a + len(_SPEC_OPEN):b], 1)
+                if any(t in wb50 for t in _SPEC_UNSAFE):
+                    html = None
+                else:
+                    html = html[:a] + wb50 + html[b + len(_SPEC_CLOSE):]
+        if html is None:
+            generate_interactive_html(*args, **kwargs)
+            continue
+        n_spec += 1
+        _write_dive_html(html, args[3])
+        rendering._flip_toggle_seq += n_flip
+        deep_dive_card._toggle_seq += n_card
+    logger.info(f"  Split pages: {n_spec} of {len(pages)} from the "
+                f"speculative render, {len(pages) - n_spec} re-rendered")
+    return True
+
+
+def _split_pages(state, split_files, wb):
+    """``[(args, kwargs)]`` of ``generate_interactive_html`` for each split
+    file, with ``wb`` the five maps ``_which_build_sections`` returns."""
+    (which_build, which_build_presets, which_build_cards, which_build_l51,
+     which_build_cards_l51) = wb
+    moveset_data = state['moveset_data']
+    reference_idx = state['reference_idx']
+    pages = []
+    for finfo in split_files:
+        mi = finfo['moveset_idx']
+        filtered_md, filtered_ref_idx = _filter_moveset_data_for_split(
+            moveset_data, mi, reference_idx,
+        )
+        split_info = {'files': split_files, 'current': mi}
+        pages.append(((state['species'], state['league'], filtered_md,
+                       finfo['path']), dict(
+            thresholds=state['thresholds'],
+            opponent_label=state['opponent_label'],
+            shield_scenarios=state['shield_scenarios'],
+            opponent_names=state['opponent_names'],
+            opp_iv_modes=state['opp_iv_modes'],
+            reference_idx=filtered_ref_idx,
+            standalone=state['standalone'],
+            slayer_iter_result=state['slayer_iter_result'],
+            cli_args_str=state['cli_args_str'],
+            has_toml_tiers=state['has_toml_tiers'],
+            shadow=state['shadow'],
+            split_info=split_info,
+            article_slug=state['article_slug'],
+            threshold_registry=state['threshold_registry'],
+            species_narrative=state['species_narrative'],
+            shared_plotly_dir=state['shared_plotly_dir'],
+            card_out_path=state.get('card_path'),
+            card_robust_k=state.get('card_robust_k', DEFAULT_CARD_ROBUST_K),
+            opp_movesets=state.get('opp_movesets'),
+            mechanics=state.get('mechanics', 'new'),
+            best_buddy=state.get('best_buddy'),
+            slayer_iter_result_l51=state.get('slayer_iter_result_l51'),
+            cup=state.get('cup'),
+            cup_label=state.get('cup_label'),
+            which_build_html=which_build.get(mi),
+            which_build_presets=which_build_presets.get(mi),
+            which_build_cards=which_build_cards.get(mi),
+            which_build_html_l51=which_build_l51.get(mi),
+            which_build_cards_l51=which_build_cards_l51.get(mi),
+        )))
+    return pages
+
+
 def render_dive_html(state):
     """Render the interactive HTML output (split or single) from a
     replayable state dict. Keys mirror generate_interactive_html's
@@ -3840,46 +4127,12 @@ def render_dive_html(state):
         # re-optimize INSIDE generate_analysis_sections with
         # moveset-keyed caching, never by sharing rendered HTML
         # across files.)
-        pages = []
-        for finfo in split_files:
-            mi = finfo['moveset_idx']
-            filtered_md, filtered_ref_idx = _filter_moveset_data_for_split(
-                moveset_data, mi, reference_idx,
-            )
-            split_info = {'files': split_files, 'current': mi}
-            pages.append(((state['species'], state['league'], filtered_md,
-                           finfo['path']), dict(
-                thresholds=state['thresholds'],
-                opponent_label=state['opponent_label'],
-                shield_scenarios=state['shield_scenarios'],
-                opponent_names=state['opponent_names'],
-                opp_iv_modes=state['opp_iv_modes'],
-                reference_idx=filtered_ref_idx,
-                standalone=state['standalone'],
-                slayer_iter_result=state['slayer_iter_result'],
-                cli_args_str=state['cli_args_str'],
-                has_toml_tiers=state['has_toml_tiers'],
-                shadow=state['shadow'],
-                split_info=split_info,
-                article_slug=state['article_slug'],
-                threshold_registry=state['threshold_registry'],
-                species_narrative=state['species_narrative'],
-                shared_plotly_dir=state['shared_plotly_dir'],
-                card_out_path=state.get('card_path'),
-                card_robust_k=state.get('card_robust_k', DEFAULT_CARD_ROBUST_K),
-                opp_movesets=state.get('opp_movesets'),
-                mechanics=state.get('mechanics', 'new'),
-                best_buddy=state.get('best_buddy'),
-                slayer_iter_result_l51=state.get('slayer_iter_result_l51'),
-                cup=state.get('cup'),
-                cup_label=state.get('cup_label'),
-                which_build_html=which_build.get(mi),
-                which_build_presets=which_build_presets.get(mi),
-                which_build_cards=which_build_cards.get(mi),
-                which_build_html_l51=which_build_l51.get(mi),
-                which_build_cards_l51=which_build_cards_l51.get(mi),
-            )))
-        _render_split_pages(pages)
+        pages = _split_pages(state, split_files,
+                             (which_build, which_build_presets,
+                              which_build_cards, which_build_l51,
+                              which_build_cards_l51))
+        if not _finish_speculative_pages(state, pages):
+            _render_split_pages(pages)
         _remove_stale_split_siblings(
             state['html_path'], [f['path'] for f in split_files])
         write_vintage_stamp(state['html_path'], state['league'],
@@ -4968,6 +5221,8 @@ def main():
     # Phase 2: Full IV sweep for each surviving moveset
     all_moveset_results = []
     main_slayer_iter_result = None  # populated by first moveset's --mirror-slayer pass
+    # (fast, charged, shields, cache data) of that pass: seeds the L51 pass.
+    _l50_slayer_seed = None
     # Sweeps run beside the slayer (filled in at the slayer call): Phase 2
     # results for movesets 2..N by moveset index, and the page's re-sweep
     # outputs in _resweep_calls order. Empty / None = run in place.
@@ -5085,6 +5340,9 @@ def main():
                             reserve_cpus=args.reserve_cpus,
                             mechanics=args.mechanics,
                         ))
+                    _l50_slayer_seed = (fast_id, list(charged_ids),
+                                        list(shield_scenarios),
+                                        slayer_cache.data)
                     _n_p2 = len(surviving)
                     _bg_phase2 = dict(enumerate(_bg_outs[:_n_p2]))
                     if args.html:
@@ -5609,21 +5867,64 @@ def main():
         if _bb_active:
             logger.info(f"  Best-buddy pass: focal at L{_bb_alt_cap:g} "
                         f"(everything-toggles; reuses opponent cache)")
+            # The L51 meta, in the canonical order every sweep returns.
+            _meta_alt = [(m['atk_iv'], m['def_iv'], m['sta_iv'], m['level'],
+                          m['cp'], m['atk'], m['def_'], m['hp'])
+                         for m in _md_alt]
+            _blk = len(shield_scenarios) * len(opponents)
             for mi, md in enumerate(moveset_data):
                 _bb_f, _bb_c = all_moveset_results[mi][0], all_moveset_results[mi][1]
                 _bb_scores = {}
                 _bb_energy = {} if args.compare_energy else None
                 _bb_meta = None
+                # An IV whose level is the same at both caps has the same
+                # stats, and opponents do not depend on the focal cap, so its
+                # L51 rows are its L50 rows: sweep only the IVs that move and
+                # take the rest from this moveset's L50 planes. Not with the
+                # disk sweep cache, whose columns hold the whole IV grid (a
+                # full sweep keeps reading and writing them).
+                _moved = None
+                if (not sweep_kwargs.get('use_sweep_cache')
+                        and len(md['meta']) == len(_meta_alt)
+                        and all(a[:3] == b[:3]
+                                for a, b in zip(md['meta'], _meta_alt))):
+                    _moved = [i for i, (a, b) in enumerate(zip(md['meta'],
+                                                                _meta_alt))
+                              if a[3] != b[3]] or None
                 for mode in opp_iv_modes_to_run:
                     t0 = time.time()
-                    _br, _bn51, _bcs51, _bcm51, _bce51 = iv_sweep(
-                        args.species, _bb_f, _bb_c, args.league, args.shadow,
-                        opponents, opp_movesets_full, shield_scenarios,
-                        opp_iv_mode=mode,
-                        focal_max_level=_bb_alt_cap,
-                        capture_energy=args.compare_energy,
-                        **sweep_kwargs,
-                    )
+                    if _moved is not None:
+                        _kw = dict(sweep_kwargs, column_memo=None)
+                        _br, _bn51, _sub_s, _sub_m, _sub_e = iv_sweep(
+                            args.species, _bb_f, _bb_c, args.league, args.shadow,
+                            opponents, opp_movesets_full, shield_scenarios,
+                            opp_iv_mode=mode,
+                            focal_max_level=_bb_alt_cap,
+                            capture_energy=args.compare_energy,
+                            iv_subset=_moved,
+                            **_kw,
+                        )
+                        assert _sub_m == [_meta_alt[i] for i in _moved]
+                        _bcs51 = list(md['scores'][mode])
+                        _bce51 = (list(md['energy'][mode])
+                                  if args.compare_energy else None)
+                        assert len(_bcs51) == len(_meta_alt) * _blk
+                        for j, i in enumerate(_moved):
+                            _bcs51[i * _blk:(i + 1) * _blk] = \
+                                _sub_s[j * _blk:(j + 1) * _blk]
+                            if _bce51 is not None:
+                                _bce51[i * _blk:(i + 1) * _blk] = \
+                                    _sub_e[j * _blk:(j + 1) * _blk]
+                        _bcm51 = _meta_alt
+                    else:
+                        _br, _bn51, _bcs51, _bcm51, _bce51 = iv_sweep(
+                            args.species, _bb_f, _bb_c, args.league, args.shadow,
+                            opponents, opp_movesets_full, shield_scenarios,
+                            opp_iv_mode=mode,
+                            focal_max_level=_bb_alt_cap,
+                            capture_energy=args.compare_energy,
+                            **sweep_kwargs,
+                        )
                     logger.info(f"    L{_bb_alt_cap:g} {_bn51:,} sims in "
                                 f"{time.time() - t0:.1f}s ({mode_pretty_label(mode)})")
                     _bb_scores[mode] = _bcs51
@@ -5679,6 +5980,10 @@ def main():
         # in-memory SlayerCache(disk=False), so this pass re-sims on every
         # bake. Since v4 a second SlayerCache keyed with
         # focal_max_level=_bb_alt_cap could persist it; not wired up.
+        # What it does reuse, as ``seed``: the L50 pass's entries for pairs
+        # whose two sides have the same IVs, stats and level at both caps
+        # (the same battle), when that pass ran this same moveset and
+        # shields; iterative_slayer_discovery checks the pairs.
         main_slayer_iter_result_l51 = None
         if _bb_noop and main_slayer_iter_result:
             # No-op: the mirror cohort is identical at L51, so alias it (no
@@ -5694,6 +5999,12 @@ def main():
                 _bb_init_opp = None
             if _bb_init_opp:
                 _bb_f0, _bb_c0 = all_moveset_results[0][0], all_moveset_results[0][1]
+                _bb_seed = None
+                if (_l50_slayer_seed is not None
+                        and _l50_slayer_seed[:3] == (_bb_f0, list(_bb_c0),
+                                                     list(shield_scenarios))):
+                    # The L50 call passed focal_max_level=None.
+                    _bb_seed = (_l50_slayer_seed[3], None)
                 logger.info(f"  Mirror slayer re-convergence at L{_bb_alt_cap:g} "
                             f"(best-buddy cohort for the compare-widget CMP pill)...")
                 _t_bb = time.time()
@@ -5709,6 +6020,7 @@ def main():
                     reserve_cpus=args.reserve_cpus,
                     focal_max_level=_bb_alt_cap,
                     mechanics=args.mechanics,
+                    seed=_bb_seed,
                 )
                 logger.info(f"    L{_bb_alt_cap:g} cohort in "
                             f"{time.time() - _t_bb:.1f}s")
@@ -5762,18 +6074,57 @@ def main():
                 state,
                 [(e[0], e[1]) for e in all_moveset_results],
                 {bm: compose_mode('pvpoke', bm) for bm in _bait_modes},
-                sweep.iv_sweep_batch, sweep_kwargs)
+                sweep.iv_sweep_batch, sweep_kwargs,
+                on_select=lambda: _speculate_pages(state))
+        _replay_wait = None
         if not args.no_replay_dump:
-            _replay_path = dump_replay_state(state)
+            _replay_path, _replay_wait = dump_replay_state(state,
+                                                           background=True)
             if _replay_path:
                 state['replay_blob_path'] = os.path.abspath(_replay_path)
                 logger.info(f"  Replay state: {_replay_path}")
                 logger.info(f"    (re-render without re-simming: "
                             f"python scripts/replay_analysis.py "
                             f"{_replay_path})")
-        render_dive_html(state)
+        try:
+            render_dive_html(state)
+        finally:
+            # The blob's gzip + write overlapped the render; it is on disk
+            # before the dive says Done.
+            if _replay_wait is not None:
+                _replay_wait()
 
     logger.info("Done.")
+    # Run as the script (not imported, not under a wrapper such as
+    # `python -m cProfile`, which writes its output after main returns).
+    if __name__ == '__main__' and getattr(
+            sys.modules.get('__main__'), 'main', None) is main:
+        _exit_now()
+
+
+def _exit_now():
+    """End the script as a normal exit does, but without the interpreter's
+    teardown: wait for the other non-daemon threads, run the exit hooks
+    (the worker pool's shutdown, logging's flush and close,
+    multiprocessing's finalizers), flush stdout and stderr, then
+    ``os._exit(0)``. Every file is written and closed before this; what
+    is skipped is freeing the run's multi-GB heap object by object, which
+    writes nothing. Returns (a normal exit follows) on an interpreter
+    without ``atexit._run_exitfuncs``."""
+    import atexit
+    import threading
+    run_hooks = getattr(atexit, '_run_exitfuncs', None)
+    if run_hooks is None:
+        return
+    me = threading.current_thread()
+    for t in threading.enumerate():
+        if t is not me and not t.daemon:
+            t.join()
+    sweep._discard_shared_pool()
+    run_hooks()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == '__main__':

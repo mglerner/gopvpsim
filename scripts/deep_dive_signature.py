@@ -48,9 +48,19 @@ Stat stages only move when something can move them. Mutation sites:
     ``atk*1.25/def`` vs ``atk/(def*0.8)`` floors differ at rare
     boundaries, so spreads that planned differently were merged.
 A stage axis that nothing can move stays at 0, and the signature
-only carries the stage-0 damage row; a movable axis carries the full
--4..+4 range (a reachable superset — over-inclusion can only reduce
-dedup, never correctness).
+only carries the stage-0 damage row. A movable axis carries the stages
+it can reach (stage_ranges): every mutation site adds a signed delta and
+clamps to [-4, +4], and the battle starts at the start form's
+nativeStatBuffs stage (else 0), so an axis whose sources only LOWER it
+never leaves [-4, start] and one whose sources only RAISE it never leaves
+[start, +4] (the engine's _ensure_dp_cache already skips the unreachable
+direction the same way). The projections (would_shield, the DP plan)
+start from the current stage and add their own signed delta, so they are
+covered by counting their delta's sign as a source. A reachable superset
+is enough: over-inclusion can only reduce dedup, never correctness.
+would_shield's decider-def projection reads only the attacker's fast-move
+damage, so charged moves carry the narrower defense rows of
+stage_ranges(charged=True).
 
 Floating-point exactness: damage_vec and moves.damage now share ONE
 spelling of the formula's constant half (``moves.damage_constant``,
@@ -141,6 +151,35 @@ def _native_movability(cfgs):
     return atk_mov, def_mov
 
 
+def _native_dirs(cfgs, start_buffs):
+    """(atk signs, def signs) of every nativeStatBuffs entry across form
+    configs, plus the battle-start stages (the start form's
+    nativeStatBuffs, clamped: formchange.build_form_change_state sets
+    them as initial_atk_stage / initial_def_stage even when the form has
+    no formChange config of its own, e.g. Mimikyu (Busted))."""
+    atk_dirs, def_dirs = set(), set()
+    for cfg in cfgs:
+        if cfg is None:
+            continue
+        for fd in cfg.forms:
+            if fd.native_stat_buffs is not None:
+                _add_sign(atk_dirs, fd.native_stat_buffs[0])
+                _add_sign(def_dirs, fd.native_stat_buffs[1])
+    init_atk = init_def = 0
+    if start_buffs and any(b != 0 for b in start_buffs):
+        init_atk = max(-4, min(4, start_buffs[0]))
+        init_def = max(-4, min(4, start_buffs[1]))
+    return {'native_atk_dirs': atk_dirs, 'native_def_dirs': def_dirs,
+            'init_atk': init_atk, 'init_def': init_def}
+
+
+def _add_sign(dirs, x):
+    if x > 0:
+        dirs.add(1)
+    elif x < 0:
+        dirs.add(-1)
+
+
 def build_focal_side(focal_mon, focal_types, fm_template, cms_template,
                      profile_list, league_cp, shadow):
     """Build the focal-side signature struct from sweep profile tuples.
@@ -207,7 +246,8 @@ def build_focal_side(focal_mon, focal_types, fm_template, cms_template,
     # never merge them, so it stays sound.)
     return {'forms': forms, 'hp': hp, 'shadow': bool(shadow),
             'mega_level': mega_level_from_tags(focal_mon.get('tags')),
-            'native_atk': native_atk, 'native_def': native_def}
+            'native_atk': native_atk, 'native_def': native_def,
+            **_native_dirs([cfg0], focal_mon.get('nativeStatBuffs'))}
 
 
 def build_opp_side(opp, league_cp):
@@ -239,7 +279,8 @@ def build_opp_side(opp, league_cp):
     native_atk, native_def = _native_movability([cfg])
     return {'forms': forms, 'shadow': bool(opp['shadow']),
             'mega_level': mega_level_from_tags(opp['mon'].get('tags')),
-            'native_atk': native_atk, 'native_def': native_def}
+            'native_atk': native_atk, 'native_def': native_def,
+            **_native_dirs([cfg], opp['mon'].get('nativeStatBuffs'))}
 
 
 def _side_moves(side):
@@ -304,6 +345,92 @@ def movable_axes(side, other):
     return atk_mov, def_mov
 
 
+def stage_ranges(side, other, charged=False):
+    """Return ((atk_lo, atk_hi), (def_lo, def_hi)): the stages `side`'s
+    axes can take, given both sides' movesets. The same mutation sites as
+    movable_axes, each counted with the SIGN of its delta:
+
+      - _apply_move_buffs: own self/both-target moves (buffsSelf for
+        'both') and the other side's opponent/both-target moves
+        (buffsOpponent for 'both'), chance > 0; for 'both' the generic
+        'buffs' signs are counted too (a superset);
+      - would_shield's projection, which reads the generic 'buffs' and
+        ignores buffTarget and chance: an own charged move with
+        buffs[0] > 0 raises our atk; an other-side charged move with
+        buffs[0] <= 0 moves our def by buffs[1];
+      - the DP plan projection (_cm_buff_delta): own chance-1 charged
+        moves, self-target buffs[0], opponent-target -buffs[1];
+      - nativeStatBuffs of every form, and the battle-start stage.
+
+    lo is -4 if any source is negative, hi is +4 if any is positive, and
+    the range always holds 0 and the start stage.
+
+    charged=True gives the def range at which the other side's CHARGED-move
+    damage is ever read: would_shield's projection reads only the
+    attacker's FAST damage at the projected stage (its charged-move threat
+    loop runs after the reset, and the damage of the move itself is taken
+    before the projection), so its decider-def clause is left out. Its
+    thrower-atk clause stays: every charged move with buffs[0] > 0 in
+    today's gamemaster is a chance > 0 self/both move, already a real
+    source, so leaving it out would split nothing.
+    """
+    own_all, own_charged = _side_moves(side)
+    oth_all, oth_charged = _side_moves(other)
+    # A side built without the signed native fields (by hand) falls back
+    # to its native_* flags, counted in both directions.
+    atk_dirs = set(side.get('native_atk_dirs',
+                            (-1, 1) if side['native_atk'] else ()))
+    def_dirs = set(side.get('native_def_dirs',
+                            (-1, 1) if side['native_def'] else ()))
+
+    for m in own_all:
+        buffs = m.get('buffs')
+        if not buffs or _chance(m) <= 0:
+            continue
+        t = m.get('buffTarget', 'opponent')
+        if t in ('self', 'both'):
+            arrs = [buffs] + ([m['buffsSelf']] if t == 'both'
+                              and m.get('buffsSelf') else [])
+            for sb in arrs:
+                _add_sign(atk_dirs, sb[0])
+                _add_sign(def_dirs, sb[1])
+    for m in oth_all:
+        buffs = m.get('buffs')
+        if not buffs or _chance(m) <= 0:
+            continue
+        t = m.get('buffTarget', 'opponent')
+        if t in ('opponent', 'both'):
+            arrs = [buffs] + ([m['buffsOpponent']] if t == 'both'
+                              and m.get('buffsOpponent') else [])
+            for ob in arrs:
+                _add_sign(atk_dirs, ob[0])
+                _add_sign(def_dirs, ob[1])
+    for m in own_charged:
+        buffs = m.get('buffs')
+        if not buffs:
+            continue
+        if buffs[0] > 0:                      # would_shield, thrower atk
+            atk_dirs.add(1)
+        if _chance(m) == 1:                   # _cm_buff_delta
+            t = m.get('buffTarget', '')
+            if t == 'self':
+                _add_sign(atk_dirs, buffs[0])
+            elif t == 'opponent':
+                _add_sign(atk_dirs, -buffs[1])
+    for m in oth_charged:
+        buffs = m.get('buffs')
+        if buffs and buffs[0] <= 0 and not charged:  # would_shield, decider def
+            _add_sign(def_dirs, buffs[1])
+
+    def span(dirs, init):
+        lo = -4 if -1 in dirs else 0
+        hi = 4 if 1 in dirs else 0
+        return min(lo, init), max(hi, init)
+
+    return (span(atk_dirs, side.get('init_atk', 0)),
+            span(def_dirs, side.get('init_def', 0)))
+
+
 def signature_groups(focal_side, opp_side):
     """Group focal profiles by battle signature vs one opponent.
 
@@ -312,13 +439,36 @@ def signature_groups(focal_side, opp_side):
     fight bit-identical battles vs this opponent in every shield
     scenario, so one representative sim covers the group.
     """
+    return _signature_groups(focal_side, opp_side, True)
+
+
+def _signature_groups(focal_side, opp_side, directional):
+    """signature_groups; directional=False is the older grouping (a
+    movable axis carries all of -4..+4, per movable_axes, and no
+    effective-attack column), which migrate_cache uses to rebuild
+    historical groupings."""
     n = len(focal_side['hp'])
-    f_atk_mov, f_def_mov = movable_axes(focal_side, opp_side)
-    o_atk_mov, o_def_mov = movable_axes(opp_side, focal_side)
-    a_f = FULL_STAGES if f_atk_mov else ZERO_STAGE
-    d_f = FULL_STAGES if f_def_mov else ZERO_STAGE
-    a_o = FULL_STAGES if o_atk_mov else ZERO_STAGE
-    d_o = FULL_STAGES if o_def_mov else ZERO_STAGE
+    if directional:
+        (fa, fd) = stage_ranges(focal_side, opp_side)
+        (oa, od) = stage_ranges(opp_side, focal_side)
+        a_f = tuple(range(fa[0], fa[1] + 1))
+        d_f = tuple(range(fd[0], fd[1] + 1))
+        a_o = tuple(range(oa[0], oa[1] + 1))
+        d_o = tuple(range(od[0], od[1] + 1))
+        # Charged moves are read only at the defense rows of
+        # stage_ranges(charged=True); fast moves keep the full ranges.
+        fdc = stage_ranges(focal_side, opp_side, charged=True)[1]
+        odc = stage_ranges(opp_side, focal_side, charged=True)[1]
+        d_fc = tuple(range(fdc[0], fdc[1] + 1))
+        d_oc = tuple(range(odc[0], odc[1] + 1))
+    else:
+        f_atk_mov, f_def_mov = movable_axes(focal_side, opp_side)
+        o_atk_mov, o_def_mov = movable_axes(opp_side, focal_side)
+        a_f = FULL_STAGES if f_atk_mov else ZERO_STAGE
+        d_f = FULL_STAGES if f_def_mov else ZERO_STAGE
+        a_o = FULL_STAGES if o_atk_mov else ZERO_STAGE
+        d_o = FULL_STAGES if o_def_mov else ZERO_STAGE
+        d_fc, d_oc = d_f, d_o
 
     cols = [focal_side['hp']]
     for ff in focal_side['forms']:
@@ -327,20 +477,30 @@ def signature_groups(focal_side, opp_side):
             # carried pre-shadow attack (never atk / 1.2 -- see docstring)
             cols.append(np.sign(
                 ff['cmp_atk'] - of['cmp_atk']).astype(np.int64))
-            for m in [ff['fast'], *ff['charged']]:
+            if directional:
+                # Cramorant's pogodives early-Dive rule compares EFFECTIVE
+                # attacks (battle._cram_dive_gate_dpe: attacker.atk vs
+                # defender.atk), which differs from the CMP sign when one
+                # side is shadow. The full-range stage rows happened to
+                # split such profiles; the narrower directional rows do
+                # not, so the sign is carried explicitly (it equals the
+                # CMP column, and splits nothing, when neither side is
+                # shadow).
+                cols.append(np.sign(ff['atk'] - of['atk']).astype(np.int64))
+            for k, m in enumerate([ff['fast'], *ff['charged']]):
                 f_mega = mega_multiplier(m, focal_side['mega_level'])
                 for a_s in a_f:
                     atk_eff = ff['atk'] * _stat_stage_mult(a_s)
-                    for d_s in d_o:
+                    for d_s in (d_oc if k else d_o):
                         def_eff = of['def_'] * _stat_stage_mult(d_s)
                         cols.append(damage_vec(
                             m['power'], atk_eff, def_eff, m['type'],
                             ff['types'], of['types'], f_mega))
-            for m in [of['fast'], *of['charged']]:
+            for k, m in enumerate([of['fast'], *of['charged']]):
                 o_mega = mega_multiplier(m, opp_side['mega_level'])
                 for a_s in a_o:
                     atk_eff = of['atk'] * _stat_stage_mult(a_s)
-                    for d_s in d_f:
+                    for d_s in (d_fc if k else d_f):
                         def_eff = ff['def_'] * _stat_stage_mult(d_s)
                         cols.append(damage_vec(
                             m['power'], atk_eff, def_eff, m['type'],

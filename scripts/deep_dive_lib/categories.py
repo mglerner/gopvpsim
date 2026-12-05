@@ -8,6 +8,8 @@ existing importers keep working unchanged.
 import os
 import sys
 
+import numpy as np
+
 from gopvpsim.battle import WIN_RATING
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -212,23 +214,41 @@ def build_iv_categories(data_obj, slayer_categories=None,
                         if parse_mode(opp_iv_mode)[0] == 'pvpoke' else 'rank 1')
         if (scores_flat and nS and nO
                 and len(scores_flat) >= n_ivs * nS * nO):
+            # Each cell's members from one vectorized comparison (500 = tie,
+            # not a win); the members' scores are read from scores_flat
+            # itself, so they keep their type. A grid numpy cannot hold as
+            # numbers takes the per-value loop.
+            grid = np.asarray(scores_flat[:n_ivs * nS * nO])
+            if grid.dtype.kind in 'biuf':
+                wins = (grid.reshape(n_ivs, nS * nO)
+                        > win_threshold).T.copy()
+                n_wins = wins.sum(axis=1).tolist()
+            else:
+                wins = None
             for oi, opp_name in enumerate(m_opponents):
                 if oi >= nO:
                     break
                 for si, scen in enumerate(m_scenarios):
                     if si >= nS:
                         break
+                    cell = si * nO + oi
+                    if wins is None:
+                        ivs = [iv for iv in range(n_ivs)
+                               if scores_flat[iv * nS * nO + cell]
+                               > win_threshold]
+                    elif n_wins[cell] in (0, n_ivs):
+                        continue  # degenerate partition - skip
+                    else:
+                        ivs = np.flatnonzero(wins[cell]).tolist()
                     members = []
                     member_meta: dict = {}
-                    for iv in range(n_ivs):
-                        score = scores_flat[iv * nS * nO + si * nO + oi]
-                        if score > win_threshold:  # 500 = tie, not a win
-                            members.append(iv)
-                            member_meta[iv] = {
-                                'iv': (iv_a[iv], iv_d[iv], iv_s[iv])
-                                if iv < len(iv_a) else None,
-                                'score': score,
-                            }
+                    for iv in ivs:
+                        members.append(iv)
+                        member_meta[iv] = {
+                            'iv': (iv_a[iv], iv_d[iv], iv_s[iv])
+                            if iv < len(iv_a) else None,
+                            'score': scores_flat[iv * nS * nO + cell],
+                        }
                     n_win = len(members)
                     if n_win == 0 or n_win == n_ivs:
                         continue  # degenerate partition - skip

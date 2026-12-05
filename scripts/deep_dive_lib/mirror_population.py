@@ -54,6 +54,8 @@ two different fights.
 Only the league cap ('l50') is swept. A best-buddy (L51) page keeps the
 cohort paragraph (see ``deep_dive_builds.population_facts``).
 """
+import copy
+import os
 import time
 
 import numpy as np
@@ -74,6 +76,63 @@ RENDER_MODE = 'pvpoke'
 # the blob does not exist yet when the population is chosen. Nothing the
 # builds read depends on it.
 PRE_RENDER_BLOB = 'pre-render-mirror-population'
+
+# The brief facts each arm's builds were computed from, kept for
+# deep_dive_which_build.prepare's pass at the same mode and level on the
+# same state, which would otherwise compute the same brief again: only
+# the two provenance fields quoting the blob differ (see take_brief).
+# ``facts`` maps an arm to an untouched copy of its compute_brief output.
+_BRIEFS = {'state': None, 'facts': {}}
+
+
+# Each arm's dive-card spreads and Build-criteria presets as the selection's
+# builds give them (deep_dive_which_build.card_specs and the preset keys),
+# for deep_dive's speculative split-page render, which checks them against
+# the render's own before it uses a page (see deep_dive._speculate_pages).
+_EARLY = {'state': None, 'inputs': {}}
+
+
+def early_inputs(state):
+    """``{arm: (card specs, preset keys)}`` from this state's selection, for
+    every arm whose builds computed; None when the selection did not run on
+    this state."""
+    if _EARLY['state'] is not state:
+        return None
+    return dict(_EARLY['inputs'])
+
+
+def _keep_early(state, arm, early):
+    if _EARLY['state'] is not state:
+        _EARLY['state'] = state
+        _EARLY['inputs'] = {}
+    if early is not None:
+        _EARLY['inputs'][arm] = early
+
+
+def _keep_brief(state, arm, facts):
+    if _BRIEFS['state'] is not state:
+        _BRIEFS['state'] = state
+        _BRIEFS['facts'] = {}
+    _BRIEFS['facts'][arm] = facts
+
+
+def take_brief(state, arm, blob_path, mode, level):
+    """``brief.compute_brief(state, arm, blob_path, mode=mode,
+    level=level)`` as the selection computed it for this state, with the
+    blob's name and date filled in; None when the selection kept none for
+    this arm, mode and level. Each kept brief is handed out once."""
+    import deep_dive_brief as brief
+    if (mode != RENDER_MODE or level != LEVEL
+            or _BRIEFS['state'] is not state):
+        return None
+    facts = _BRIEFS['facts'].pop(arm, None)
+    if facts is None:
+        return None
+    # compute_brief uses blob_path only for these two fields (and in guard
+    # messages, which a kept brief did not raise).
+    facts['header']['blob'] = os.path.basename(blob_path)
+    facts['header']['blob_date'] = brief._blob_date(blob_path)
+    return facts
 
 
 def form_name(species, shadow):
@@ -119,6 +178,19 @@ def arm_build_members(state, arm):
     either). Computed with the page's own call, ``compute_builds`` at the
     section's mode and the league cap.
     """
+    res, guard, facts, early = _arm_builds(state, arm)
+    _log_guard(arm, guard)
+    if facts is not None:
+        _keep_brief(state, arm, facts)
+    _keep_early(state, arm, early)
+    return res
+
+
+def _arm_builds(state, arm):
+    """:func:`arm_build_members` without the log line: ``(result, guard
+    message or None, brief facts or None, (card specs, preset keys) or
+    None)``, so a worker's guard failure is logged by the parent in arm
+    order. The facts are a copy taken before compute_builds sees them."""
     import deep_dive_brief as brief
     import deep_dive_builds as builds
     ctx = builds.build_ctx(state, arm, mode=RENDER_MODE, level=LEVEL)
@@ -126,18 +198,223 @@ def arm_build_members(state, arm):
     try:
         facts = brief.compute_brief(state, arm, PRE_RENDER_BLOB,
                                     mode=RENDER_MODE, level=LEVEL)
+        kept = copy.deepcopy(facts)
         res = builds.compute_builds(state, arm, mode=RENDER_MODE,
                                     level=LEVEL, facts=facts)
     except brief.GuardError as e:
-        logger.warning(f"  Mirror population: moveset {arm + 1} has no "
-                       f"builds ({type(e).__name__}: {e}); rank list and "
-                       f"SP1 only")
-        return {'sp1': sp1, 'builds': {}}
+        return ({'sp1': sp1, 'builds': {}}, f"{type(e).__name__}: {e}",
+                None, None)
     out = {}
     for key, block in res['presets'].items():
         out[key] = {b['role']: int(b['most_winning_member']['idx'])
                     for b in block['builds']}
-    return {'sp1': sp1, 'builds': out}
+    try:
+        import deep_dive_which_build as which_build
+        early = (which_build.card_specs(facts, res), list(res['presets']))
+    except Exception:                                    # noqa: BLE001
+        # Only a speculative render reads it, and none is made without it.
+        early = None
+    return {'sp1': sp1, 'builds': out}, None, kept, early
+
+
+def _log_guard(arm, guard):
+    if guard is not None:
+        logger.warning(f"  Mirror population: moveset {arm + 1} has no "
+                       f"builds ({guard}); rank list and SP1 only")
+
+
+# What one arm's builds read of ``moveset_data`` (level LEVEL, mode
+# RENDER_MODE): its own label, meta and every scores mode, and each other
+# arm's label, meta and scores[RENDER_MODE] (deep_dive_brief.compute_brief's
+# cross-arm holds). A worker gets only that; every other key is present
+# but raises _Trimmed.Missing when read, and the parent then computes that
+# arm itself, so a read this list misses costs time, never a value.
+_ARM_KEYS = ('label', 'meta')
+
+
+class _Trimmed(dict):
+    """A dict whose ``dropped`` keys exist but may not be read: any access
+    to one, or any walk over the whole dict, raises :class:`Missing`. It is
+    a BaseException, so neither an ``except KeyError`` default nor an
+    ``except Exception`` fallback (deep_dive_brief._l51_view) can stand in
+    for the value it hides."""
+
+    class Missing(BaseException):
+        pass
+
+    def __init__(self, kept, dropped):
+        dict.__init__(self, kept)
+        self.dropped = frozenset(dropped)
+
+    def _check(self, k):
+        if k in self.dropped:
+            raise _Trimmed.Missing(k)
+
+    def __getitem__(self, k):
+        self._check(k)
+        return dict.__getitem__(self, k)
+
+    def get(self, k, default=None):
+        self._check(k)
+        return dict.get(self, k, default)
+
+    def __contains__(self, k):
+        self._check(k)
+        return dict.__contains__(self, k)
+
+    def _walk(self, *a, **kw):
+        raise _Trimmed.Missing('<whole dict>')
+
+    __iter__ = __len__ = keys = values = items = copy = _walk
+    __eq__ = __ne__ = __reduce__ = __reduce_ex__ = _walk
+    pop = popitem = setdefault = update = __setitem__ = __delitem__ = _walk
+
+
+def trimmed_state(shared, own, arm):
+    """The worker-side state :func:`trim_state` describes, for ``arm``:
+    ``(state, registry)``. Every key the payload left out is present but
+    raises :class:`_Trimmed.Missing` when read."""
+    import pickle
+    top, entries, registry, skey = pickle.loads(shared)
+    own_modes, own_extra = pickle.loads(own)
+    md = []
+    for k, (kept, dropped, modes, dropped_modes) in enumerate(entries):
+        modes = dict(modes)
+        if k == arm:
+            # The arm's own scores in their original mode order.
+            modes = {m: (modes[m] if v is None else v) for m, v in own_modes}
+        kept = dict(kept)
+        kept[skey] = (modes if k == arm
+                      else _Trimmed(modes, dropped_modes))
+        if k == arm:
+            for key, (extra, extra_dropped) in own_extra.items():
+                kept[key] = _Trimmed(extra, extra_dropped)
+            dropped = [d for d in dropped if d not in own_extra]
+        md.append(_Trimmed(kept, dropped))
+    state = dict(top)
+    state['moveset_data'] = md
+    return state, registry
+
+
+def run_on_trimmed(registry, fn, *args):
+    """``fn(*args)`` against the parent's opponent-variant registry, with
+    this process's list->array memo cleared afterwards. Returns None when
+    the code read a trimmed key."""
+    import deep_dive_brief as brief
+    from deep_dive_lib import opponents
+    reg = opponents._OPPONENT_VARIANT_REGISTRY
+    saved = dict(reg)
+    reg.clear()
+    reg.update(registry)
+    try:
+        return fn(*args)
+    except _Trimmed.Missing:
+        return None
+    finally:
+        reg.clear()
+        reg.update(saved)
+        # The memo pins the lists it converted; these are this task's.
+        brief._LIST_ARRAY_CACHE.clear()
+
+
+def _arm_job(shared, own, arm):
+    """Worker side of :func:`_all_arm_builds`: one arm's ``_arm_builds`` on
+    the trimmed state, run against the parent's opponent-variant registry.
+    Returns ``(result, guard, facts)``, or None when the code read a
+    trimmed key."""
+    state, registry = trimmed_state(shared, own, arm)
+    return run_on_trimmed(registry, _arm_builds, state, arm)
+
+
+_ARM_SHARED = None      # worker side: the shared payload of _arm_init
+
+
+def _arm_init(shared):
+    global _ARM_SHARED
+    _ARM_SHARED = shared
+
+
+def _arm_task(item):
+    """Priority-task form of :func:`_arm_job`: ``(arm, its result)``."""
+    own, arm = item
+    return arm, _arm_job(_ARM_SHARED, own, arm)
+
+
+def trim_state(state, mode, skey='scores', keep=_ARM_KEYS, own_extra=()):
+    """``(shared, [own per arm])``, pickled: the whole state but
+    ``moveset_data``, plus each arm's ``keep`` keys (those it has) and
+    ``skey[mode]``, and, per arm, its other ``skey`` modes and the
+    ``[mode]`` entry of each ``own_extra`` key it has
+    (:func:`trimmed_state` puts them back for the arm a task computes)."""
+    import pickle
+    from deep_dive_lib import opponents
+    top = {k: v for k, v in state.items() if k != 'moveset_data'}
+    entries, own = [], []
+    for data in state['moveset_data']:
+        scores = data[skey]
+        kept = {k: data[k] for k in keep if k in data}
+        entries.append((kept,
+                        [k for k in data if k not in kept and k != skey],
+                        {mode: scores[mode]},
+                        [m for m in scores if m != mode]))
+        extra = {k: ({mode: data[k][mode]},
+                     [m for m in data[k] if m != mode])
+                 for k in own_extra if k in data and mode in data[k]}
+        own.append(([(m, None if m == mode else v)
+                     for m, v in scores.items()], extra))
+    hp = pickle.HIGHEST_PROTOCOL
+    shared = pickle.dumps(
+        (top, entries, dict(opponents._OPPONENT_VARIANT_REGISTRY), skey),
+        protocol=hp)
+    return shared, [pickle.dumps(o, protocol=hp) for o in own]
+
+
+def _all_arm_builds(state):
+    """``[arm_build_members(state, arm) for arm in ...]``, the arms after
+    the first on the dive's long-lived worker pool when one is alive and
+    idle (spawn/forkserver dives); same results, same warnings in arm
+    order as the serial loop."""
+    from deep_dive_lib import sweep
+    n = len(state['moveset_data'])
+    _BRIEFS['state'], _BRIEFS['facts'] = state, {}
+    _EARLY['state'], _EARLY['inputs'] = state, {}
+    if sweep._background is not None:
+        # Sweeps fill the pool (bake's rank columns): every arm runs as a
+        # priority task ahead of their chunks, while the parent feeds and
+        # merges them.
+        shared, own = trim_state(state, RENDER_MODE)
+        got = dict(sweep.pool_imap_unordered(
+            None, _arm_init, (shared,), _arm_task,
+            [(own[arm], arm) for arm in range(n)]))
+        out = []
+        for arm in range(n):
+            if got[arm] is None:
+                out.append(arm_build_members(state, arm))
+                continue
+            _log_guard(arm, got[arm][1])
+            if got[arm][2] is not None:
+                _keep_brief(state, arm, got[arm][2])
+            _keep_early(state, arm, got[arm][3])
+            out.append(got[arm][0])
+        return out
+    pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
+    if n < 2 or pool is None or sweep._background is not None:
+        return [arm_build_members(state, arm) for arm in range(n)]
+    shared, own = trim_state(state, RENDER_MODE)
+    jobs = [pool.apply_async(_arm_job, (shared, own[arm], arm))
+            for arm in range(1, n)]
+    out = [arm_build_members(state, 0)]
+    for arm in range(1, n):
+        got = jobs[arm - 1].get()
+        if got is None:
+            out.append(arm_build_members(state, arm))
+            continue
+        _log_guard(arm, got[1])
+        if got[2] is not None:
+            _keep_brief(state, arm, got[2])
+        _keep_early(state, arm, got[3])
+        out.append(got[0])
+    return out
 
 
 def _member(species, shadow, ivs, league, name, moveset, rank):
@@ -257,8 +534,23 @@ def check_guards(pop):
                         f"is not a column")
 
 
+def _rank_members(state, n_rank):
+    """The members :func:`select_population` adds first, in its order: the
+    top ``n_rank`` of PvPoke's rank list per pool form ([] without forms)."""
+    species, league = state['species'], state['league']
+    return [_member(species, sh, (e['atk_iv'], e['def_iv'], e['sta_iv']),
+                    league, nm, ms, e['rank'])
+            for sh, nm, ms in pool_forms(state)
+            for e in iv_rank(species, league=league, shadow=sh)[:n_rank]]
+
+
+def _col_key(m):
+    """What a member's column is swept with."""
+    return (m['name'], m['fast'], list(m['charged']), m['ivs'])
+
+
 def bake(state, movesets, bait_modes, sweep_batch_fn, sweep_kwargs,
-         n_rank=N_RANK):
+         n_rank=N_RANK, on_select=None):
     """Choose the population and sweep every arm against it.
 
     ``movesets`` is ``[(fast, charged)]`` parallel to ``moveset_data``;
@@ -266,47 +558,107 @@ def bake(state, movesets, bait_modes, sweep_batch_fn, sweep_kwargs,
     string each sweep is run with. ``sweep_batch_fn`` (``iv_sweep_batch``)
     takes a list of ``iv_sweep`` keyword dicts and a ``take`` function and
     returns ``take`` of each result in order; every (arm, bait) sweep goes
-    in one batch. Returns the schema
-    dict, or None when the focal form has no moveset to sim.
+    in one batch. ``on_select``, when given, is called with no argument
+    once the population is chosen, before the sweeps of the columns that
+    depend on it start (the rank columns may be running). Returns the
+    schema dict, or None when the focal form has no moveset to sim.
     """
     import sweep_cache
+    from deep_dive_lib import sweep
     t0 = time.time()
-    arm_builds = [arm_build_members(state, arm)
-                  for arm in range(len(state['moveset_data']))]
-    pop = select_population(state, arm_builds, n_rank=n_rank)
+    n_sc = len(state['shield_scenarios'])
+
+    def take(r):
+        return r[2]
+
+    def arm_calls(arm, cols):
+        fast, charged = movesets[arm]
+        return [dict(
+            species=state['species'], fast_id=fast, charged_ids=charged,
+            league=state['league'], shadow=state['shadow'],
+            opponents=[c['name'] for c in cols],
+            opp_movesets=[(c['fast'], c['charged']) for c in cols],
+            shield_scenarios=state['shield_scenarios'],
+            opp_iv_mode=mode,
+            opp_ivs=[c['ivs'] for c in cols],
+            **sweep_kwargs) for mode in bait_modes.values()]
+
+    # The rank-list columns (select_population's first members, the same
+    # for every arm) do not depend on the arms' builds: they are swept on
+    # the pool while the builds are computed, and each arm's other columns
+    # are queued behind them once the population is chosen. A sweep's
+    # columns are independent, so the two parts, concatenated in column
+    # order, are the columns one sweep over all of them gives.
+    rank = (_rank_members(state, n_rank)
+            if sweep_batch_fn is sweep.iv_sweep_batch else [])
+    n_r = len(rank)
+    rank_calls = [kw for arm in range(len(movesets))
+                  for kw in arm_calls(arm, rank)] if rank else []
+    queued = []                 # (arm, first extra call's index)
+
+    def choose():
+        arm_builds = _all_arm_builds(state)
+        pop = select_population(state, arm_builds, n_rank=n_rank)
+        t_sel = time.time() - t0
+        extra = None
+        if pop is not None and rank:
+            members = pop['members']
+            assert [_col_key(m) for m in members[:n_r]] == [
+                _col_key(m) for m in rank], 'rank columns are not the prefix'
+            extra, at = [], len(rank_calls)
+            for arm, a in enumerate(pop['arms']):
+                if a is None or len(a['members']) == n_r:
+                    continue
+                assert a['members'][:n_r] == list(range(n_r))
+                queued.append((arm, at + len(extra)))
+                extra += arm_calls(arm, [members[m]
+                                         for m in a['members'][n_r:]])
+            if sweep.extend_background(extra, [take] * len(extra)):
+                extra = None
+        # Once the population is chosen and before the sweeps that remain
+        # run: on the background stream (rank columns) its tasks go ahead
+        # of the queued chunks; otherwise ahead of the sweeps below.
+        if pop is not None and on_select is not None:
+            on_select()
+        return pop, t_sel, extra
+
+    if rank_calls:
+        (pop, t_sel, extra), outs = sweep.background_sweeps(
+            rank_calls, [take] * len(rank_calls), choose)
+        if extra:
+            # No background stream (fork start method): sweep them now.
+            outs = list(outs) + list(sweep_batch_fn(extra, take=take))
+    else:
+        pop, t_sel, _ = choose()
+        outs = []
     if pop is None:
         return None
-    t_sel = time.time() - t0
-    n_sc = len(state['shield_scenarios'])
     members = pop['members']
+    if not rank:
+        calls = [kw for arm, a in enumerate(pop['arms']) if a is not None
+                 for kw in arm_calls(arm, [members[m] for m in a['members']])]
+        outs = sweep_batch_fn(calls, take=take)
+    extra_at = dict(queued)
     n_cols = 0
-    calls = []
-    for arm, a in enumerate(pop['arms']):
-        if a is None:
-            continue
-        cols = [members[m] for m in a['members']]
-        fast, charged = movesets[arm]
-        for tag, mode in bait_modes.items():
-            calls.append(dict(
-                species=state['species'], fast_id=fast, charged_ids=charged,
-                league=state['league'], shadow=state['shadow'],
-                opponents=[c['name'] for c in cols],
-                opp_movesets=[(c['fast'], c['charged']) for c in cols],
-                shield_scenarios=state['shield_scenarios'],
-                opp_iv_mode=mode,
-                opp_ivs=[c['ivs'] for c in cols],
-                **sweep_kwargs))
-    swept = iter(sweep_batch_fn(calls, take=lambda r: r[2]))
+    k = 0
     for arm, a in enumerate(pop['arms']):
         if a is None:
             continue
         n_c = len(a['members'])
         n_iv = len(state['moveset_data'][arm]['meta'])
         a['scores'] = {}
-        for tag in bait_modes:
-            cs = next(swept)
-            a['scores'][tag] = np.asarray(cs, dtype=np.int16).reshape(
-                n_iv, n_sc, n_c)
+        for b, tag in enumerate(bait_modes):
+            if rank:
+                parts = [outs[arm * len(bait_modes) + b]]
+                if arm in extra_at:
+                    parts.append(outs[extra_at[arm] + b])
+            else:
+                parts = [outs[k]]
+                k += 1
+            a['scores'][tag] = np.concatenate(
+                [np.asarray(cs, dtype=np.int16).reshape(n_iv, n_sc, -1)
+                 for cs in parts], axis=2)
+            assert a['scores'][tag].shape[2] == n_c
             n_cols += n_c
     pop['bait_modes'] = dict(bait_modes)
     pop['engine_hash'] = sweep_cache.engine_hash()

@@ -600,6 +600,60 @@ def _cram_tank_mult(attacker, defender, damage, attacker_energy_after=None):
     return _CRAM_TANK_MULT
 
 
+# Tier-sensitivity probe. None (the default) = off. A caller sets it to a
+# two-item list [bp, False] around a simulate() in which ``bp`` plays the
+# pvpoke tier (its ``_pogodives`` flag False); every read of the pogodives
+# rules for ``bp`` -- the Dive rule when ``bp`` decides, the tank rule when
+# ``bp`` is the shielding defender, at the real shield decision and in
+# would_shield's model of it -- then also evaluates the rule as the
+# pogodives tier would (the flag True when ``bp``'s start row is not None)
+# and sets item 1 to True when the read's boolean outcome differs. Those
+# reads are the only places the two tiers part (pogodives_dp and
+# pogodives_shield only delegate), and the extra evaluation writes only the
+# damage caches, whose entries are functions of their keys. A battle that
+# ends with item 1 still False is therefore the battle the pogodives tier
+# fights, decision for decision.
+_TIER_PROBE: "list | None" = None
+
+
+def _tier_probe_on(bp) -> bool:
+    """Whether the tier probe watches ``bp`` now and has not fired yet."""
+    probe = _TIER_PROBE
+    return (probe is not None and probe[0] is bp and not probe[1]
+            and not bp._pogodives
+            and _POGODIVES_SHEET.get(bp._start_shields) is not None)
+
+
+def _cram_gate_below(ratio, attacker, defender, **kw) -> bool:
+    """``ratio < _cram_dive_gate_dpe(attacker, defender, **kw)``, under the
+    tier probe (see _TIER_PROBE)."""
+    below = ratio < _cram_dive_gate_dpe(attacker, defender, **kw)
+    if _TIER_PROBE is not None and _tier_probe_on(attacker):
+        attacker._pogodives = True
+        try:
+            if (ratio < _cram_dive_gate_dpe(attacker, defender, **kw)) != below:
+                _TIER_PROBE[1] = True
+        finally:
+            attacker._pogodives = False
+    return below
+
+
+def _tier_probe_tank(attacker, defender, damage, attacker_energy_after,
+                     below) -> None:
+    """Tier probe (see _TIER_PROBE) of a prey-holding defender's tank read
+    whose plain outcome ``damage * _cram_tank_mult(...) < defender.hp`` was
+    ``below``."""
+    if _tier_probe_on(defender):
+        defender._pogodives = True
+        try:
+            if (damage * _cram_tank_mult(attacker, defender, damage,
+                                         attacker_energy_after)
+                    < defender.hp) != below:
+                _TIER_PROBE[1] = True
+        finally:
+            defender._pogodives = False
+
+
 def _has_pogodives_marker(policy):
     """True when a policy callable (or a functools.partial over one)
     carries the pogodives marker."""
@@ -806,10 +860,14 @@ def pvpoke_simulate_shield(attacker: "BattlePokemon", defender: "BattlePokemon",
     # Missile fires earlier.
     _prey_dmg = (attacker.charged_move_damage(move, defender)
                  if _holding_prey(defender) else None)
-    if (_prey_dmg is not None
-            and _prey_dmg * _cram_tank_mult(attacker, defender, _prey_dmg,
-                                            attacker.energy)
-                < defender.hp):
+    _prey_below = (_prey_dmg is not None
+                   and _prey_dmg * _cram_tank_mult(attacker, defender,
+                                                   _prey_dmg, attacker.energy)
+                       < defender.hp)
+    if _prey_dmg is not None and _TIER_PROBE is not None:
+        _tier_probe_tank(attacker, defender, _prey_dmg, attacker.energy,
+                         _prey_below)
+    if _prey_below:
         if _shield_trace:
             _policy_log.append(
                 f"  shield({defender.species} sh={defender.shields} vs"
@@ -1224,6 +1282,11 @@ def would_shield(attacker: "BattlePokemon", defender: "BattlePokemon", move: dic
     # Save shields in a prey-holding Cramorant so Gulp Missile fires earlier
     _tank_mult = _cram_tank_mult(attacker, defender, damage,
                                  attacker.energy - move.get('energy', 0))
+    if (_TIER_PROBE is not None
+            and _d_form_sid in ('cramorant_gulping', 'cramorant_gorging')):
+        _tier_probe_tank(attacker, defender, damage,
+                         attacker.energy - move.get('energy', 0),
+                         damage * _tank_mult < defender.hp)
     if (_d_form_sid in ('cramorant_gulping', 'cramorant_gorging')
             and damage * _tank_mult < defender.hp):
         use_shield = False
@@ -1548,6 +1611,43 @@ def _restore_shuffle_stamp(cm: dict) -> None:
         cm[k] = v
 
 
+def _stamp_aegislash_shield(cms: list) -> None:
+    """Priority-shuffle clause 4's in-place stamp (see _priority_shuffle).
+    Also replayed by _ensure_dp_init_cache when it serves a stored init
+    cache, so the move dicts end in the state a fresh build leaves."""
+    for _m in cms:
+        # Snapshot the pristine values ONCE, before the first stamp,
+        # so reset_for_battle can undo it (_restore_shuffle_stamp).
+        # Blade shares these dict objects with Shield, and without
+        # the undo every later battle on a reused pair started Blade
+        # with self-debuffing Shadow Ball / Gyro Ball -- 24% of the
+        # cells of a baked Cramorant-vs-Blade column were wrong
+        # (2026-09-12; tests/test_battle.py aegislash-blade-azumarill).
+        if _SHUFFLE_STAMP_SNAPSHOT not in _m:
+            _m[_SHUFFLE_STAMP_SNAPSHOT] = tuple(
+                (k, _m[k]) for k in _SHUFFLE_STAMP_KEYS if k in _m)
+        _m['buffs'] = [0, 0]
+        _m['buffTarget'] = AEGISLASH_SHIELD_BUFF_TARGET
+        _m['selfDebuffing'] = True
+
+
+_STAMP_ABSENT = object()
+
+
+def _shuffle_stamp_state(cms: list) -> tuple:
+    """The priority shuffle's inputs that it can itself stamp in place
+    (clause 4), per move dict, as a hashable key: an init cache built
+    from stamped dicts differs from one built from pristine ones."""
+    out = []
+    for cm in cms:
+        b = cm.get('buffs', _STAMP_ABSENT)
+        if type(b) is list:
+            b = tuple(b)
+        out.append((b, cm.get('buffTarget', _STAMP_ABSENT),
+                    cm.get('selfDebuffing', _STAMP_ABSENT)))
+    return tuple(out)
+
+
 def _priority_shuffle(cms: list, cm_dmgs: list, idx_map: dict,
                       active_form_sid: "str | None" = None) -> None:
     """PvPoke's activeChargedMoves priority-shuffle (Pokemon.js:752-833).
@@ -1661,20 +1761,7 @@ def _priority_shuffle(cms: list, cm_dmgs: list, idx_map: dict,
         # buffTarget to 'opponent' (battle.py:3106) and would debuff the
         # DEFENDER. Hence a sentinel that is none of the three.
         if active_form_sid == 'aegislash_shield':
-            for _m in cms:
-                # Snapshot the pristine values ONCE, before the first stamp,
-                # so reset_for_battle can undo it (_restore_shuffle_stamp).
-                # Blade shares these dict objects with Shield, and without
-                # the undo every later battle on a reused pair started Blade
-                # with self-debuffing Shadow Ball / Gyro Ball -- 24% of the
-                # cells of a baked Cramorant-vs-Blade column were wrong
-                # (2026-09-12; tests/test_battle.py aegislash-blade-azumarill).
-                if _SHUFFLE_STAMP_SNAPSHOT not in _m:
-                    _m[_SHUFFLE_STAMP_SNAPSHOT] = tuple(
-                        (k, _m[k]) for k in _SHUFFLE_STAMP_KEYS if k in _m)
-                _m['buffs'] = [0, 0]
-                _m['buffTarget'] = AEGISLASH_SHIELD_BUFF_TARGET
-                _m['selfDebuffing'] = True
+            _stamp_aegislash_shield(cms)
 
         # Clause 5 (Pokemon.js:800): similar energy -- promote selfBuffing move
         if (cms[i]['energy'] - cms[0]['energy'] <= 10
@@ -1883,18 +1970,24 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     # Early wait: every return path below yields None when no charged move
     # is affordable, so skip straight to it -- but only where the skipped
     # calls (turnsToLive, OMT, would_shield, the near-KO DP) leave no state
-    # a later decision reads: neither side has a form change or a
-    # self-debuffing move (both init caches say so), and no debug/trace log
-    # is being collected.
+    # a later decision reads: both init caches are built against each other
+    # (so no lazy build, frozen at this moment's stages, is deferred; a form
+    # change resets the changer's), no side changes form on anything but a
+    # charged move (Minior keeps every call), no debug/trace log is being
+    # collected, and either neither current form has a self-debuffing move
+    # or every such move's memo already holds its current damage, so the
+    # skipped memo writes (the only lasting ones; bandaid[866] reads only a
+    # self-debuffing move's) are no-ops. The same rule as simulate()'s
+    # _form_wait_below, for one side at a time.
     _a_init = attacker._dp_init_cache
     _d_init = defender._dp_init_cache
     if (_a_init is not None and _a_init['opp'] is defender
             and attacker.energy < _a_init['min_cm_energy']
             and _d_init is not None and _d_init['opp'] is attacker
             and not (_policy_debug or _dp_trace or _shield_trace)
-            and ((_a_init['quiet_wait_ok'] and _d_init['quiet_wait_ok'])
-                 or (_a_init['memo_wait_ok'] and _d_init['memo_wait_ok']
-                     and _sd_memos_fresh(attacker, defender)))):
+            and _a_init['opening_wait_ok'] and _d_init['opening_wait_ok']
+            and ((_a_init['form_wait_ok'] and _d_init['form_wait_ok'])
+                 or _sd_memos_fresh_dp(attacker, defender))):
         return None
 
     fast_turns       = dp_cache['fast_turns']
@@ -2116,12 +2209,12 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         if (_gulp_slot is not None and _nongulp_slot is not None
                 and attacker.energy >= cm_energy[_gulp_slot]
                 and defender.hp > cm_dmgs[_nongulp_slot] * _CRAM_DIVE_GATE_HP
-                and (cm_dpe[_nongulp_slot] / cm_dpe[_gulp_slot]
-                     < _cram_dive_gate_dpe(attacker, defender,
-                                           gulp_dmg=cm_dmgs[_gulp_slot],
-                                           nongulp_dmg=cm_dmgs[_nongulp_slot],
-                                           gulp_move_id=cms[_gulp_slot]
-                                           .get('moveId')))
+                and _cram_gate_below(
+                    cm_dpe[_nongulp_slot] / cm_dpe[_gulp_slot],
+                    attacker, defender,
+                    gulp_dmg=cm_dmgs[_gulp_slot],
+                    nongulp_dmg=cm_dmgs[_nongulp_slot],
+                    gulp_move_id=cms[_gulp_slot].get('moveId'))
                 and not (_CRAM_DELAY_GORGING
                          and attacker.hp / attacker.max_hp > 0.5)):
             if _policy_debug:
@@ -2277,19 +2370,32 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         # as the cm_dmgs argument (root-stage ordering tiebreak).
         # The kernel takes that row itself, and the five per-move arrays
         # arrive packed in one (5, n_cms) int64 array.
+        # The kernel is a pure function of this dp-cache entry's arrays and
+        # scalars (n_cms, fast_energy and fast_turns are the entry's own)
+        # plus the root atk stage, energy, HP and shields, so its result is
+        # kept per entry under those four; the memo is dropped whenever the
+        # kernel object differs (tests swap in shims).
+        _nko = dp_cache.get('nko_memo')
+        if _nko is None or _nko[0] is not _NEAR_KO_DP_JIT:
+            _nko = dp_cache['nko_memo'] = (_NEAR_KO_DP_JIT, {})
+        _nko_key = (int(attacker.energy), float(defender.hp),
+                    int(defender.shields), int(root_atk_stage))
+        _nko_res = _nko[1].get(_nko_key)
+        if _nko_res is None:
+            _nko_res = _nko[1][_nko_key] = _NEAR_KO_DP_JIT(
+                dp_cache['cm_meta_np'],
+                dp_cache['cm_dmgs_stage_np'],
+                dp_cache['fast_dmg_stage_np'],
+                _nko_key[3],
+                n_cms,
+                _nko_key[0],
+                _nko_key[1],
+                _nko_key[2],
+                int(fast_energy),
+                int(fast_turns),
+            )
         (found, _first, _max_idx, _has_deb, _deb_cnt,
-         _f_turn, _f_hp, _f_sh, iters) = _NEAR_KO_DP_JIT(
-            dp_cache['cm_meta_np'],
-            dp_cache['cm_dmgs_stage_np'],
-            dp_cache['fast_dmg_stage_np'],
-            int(root_atk_stage),
-            n_cms,
-            int(attacker.energy),
-            float(defender.hp),
-            int(defender.shields),
-            int(fast_energy),
-            int(fast_turns),
-        )
+         _f_turn, _f_hp, _f_sh, iters) = _nko_res
         if iters < 0:
             # Queue overflow inside the kernel (iters = -1 sentinel):
             # non-dominated states were DROPPED, so the JIT result can't
@@ -3042,6 +3148,14 @@ class BattlePokemon:
     # single-entry caches are.
     _dmg_stage_store: dict = field(init=False, repr=False)
     _dp_stage_store:  dict = field(init=False, repr=False)
+    # Stored init caches (form changers only), keyed like the stores
+    # above plus the shuffle-stamp state of the move dicts. All three
+    # stores belong to _store_opp and are dropped when the held opponent
+    # changes; their keys carry both sides' form index and stats, so a
+    # form change or scenario reset (which only set the live caches to
+    # None) swaps a stored entry back in instead of rebuilding it.
+    _init_store:      dict = field(init=False, repr=False)
+    _store_opp: "BattlePokemon | None" = field(init=False, repr=False)
 
     # turnsToLive memo for the damage-cache entry currently held: when this
     # mon is the DEFENDER of _calc_turns_to_live, every kernel input other
@@ -3122,6 +3236,8 @@ class BattlePokemon:
         self._dp_init_cache = None
         self._dmg_stage_store = {}
         self._dp_stage_store = {}
+        self._init_store = {}
+        self._store_opp = None
         self._ttl_memo = None
         # Form change state
         self._form_change = None
@@ -3336,24 +3452,39 @@ class BattlePokemon:
                 return fc.forms[fd.target_idx].atk
         return self.atk
 
+    def _reset_stores(self, defender: "BattlePokemon") -> None:
+        """Drop the stored damage / DP / init caches and hold them for
+        `defender` from now on."""
+        self._dmg_stage_store = {}
+        self._dp_stage_store = {}
+        self._init_store = {}
+        self._store_opp = defender
+
     def _ensure_dmg_cache(self, defender: "BattlePokemon") -> None:
         """Populate _cached_fast_dmg and _cached_charged_dmgs vs `defender`
         at the current stat stages, if not already valid."""
-        if self._dmg_cache_opp is defender:
-            if (self._dmg_cache_atk_stage == self.atk_stage
-                    and self._dmg_cache_def_stage == defender.def_stage):
-                return
-            ent = self._dmg_stage_store.get((self.atk_stage,
-                                             defender.def_stage))
+        if (self._dmg_cache_opp is defender
+                and self._dmg_cache_atk_stage == self.atk_stage
+                and self._dmg_cache_def_stage == defender.def_stage):
+            return
+        # Everything the entry depends on: both stat stages, both sides'
+        # form (the form index fixes moves/types/charged-atk base; atk and
+        # def_ are keyed by value too) and, via ent[0], the init cache
+        # whose frozen order the TTL arrays use.
+        key = (self.atk_stage, defender.def_stage, self._form_idx,
+               defender._form_idx, self.atk, defender.def_)
+        if self._store_opp is defender:
+            ent = self._dmg_stage_store.get(key)
             if ent is not None and ent[0] is self._dp_init_cache:
                 (_, self._cached_fast_dmg, self._cached_charged_dmgs,
                  self._cached_charged_dmgs_np, self._cm_energy_np,
                  self._ttl_memo) = ent
+                self._dmg_cache_opp = defender
                 self._dmg_cache_atk_stage = self.atk_stage
                 self._dmg_cache_def_stage = defender.def_stage
                 return
         else:
-            self._dmg_stage_store = {}
+            self._reset_stores(defender)
         _stage_mult = _stat_stage_mult(self.atk_stage)
         atk_eff = self.atk * _stage_mult
         cm_atk_eff = self._charged_atk_base() * _stage_mult
@@ -3408,7 +3539,7 @@ class BattlePokemon:
         self._dmg_cache_def_stage = defender.def_stage
         self._ttl_memo = ({} if self._form_change is None
                           and defender._form_change is None else None)
-        self._dmg_stage_store[(self.atk_stage, defender.def_stage)] = (
+        self._dmg_stage_store[key] = (
             self._dp_init_cache, self._cached_fast_dmg,
             self._cached_charged_dmgs, self._cached_charged_dmgs_np,
             self._cm_energy_np, self._ttl_memo)
@@ -3453,6 +3584,29 @@ class BattlePokemon:
         init = self._dp_init_cache
         if init is not None and init['opp'] is defender:
             return init
+        # Form changers rebuild this at every form change and scenario
+        # reset; serve a stored build when every input matches. The key is
+        # the build-time stat stages, both sides' form (index + stats) and
+        # the move dicts' shuffle-stamp state (clause 4 stamps them, and
+        # an init built from stamped dicts differs). Only a form changer's
+        # init is ever rebuilt against the same opponent.
+        key = None
+        if self._form_change is not None:
+            if self._store_opp is not defender:
+                self._reset_stores(defender)
+            key = (self.atk_stage, defender.def_stage, self._form_idx,
+                   defender._form_idx, self.atk, defender.def_,
+                   _shuffle_stamp_state(self.charged_moves))
+            init = self._init_store.get(key)
+            if init is not None:
+                # Replay the build's one side effect on the move dicts
+                # (clause 4's stamp); builds with clause 3's are not stored.
+                if (len(init['cms']) > 1
+                        and self.active_form_sid == 'aegislash_shield'):
+                    _stamp_aegislash_shield(init['cms'])
+                self._dp_init_cache = init
+                self._dmg_cache_opp = None
+                return init
         idx_map = self._cm_id_to_idx
 
         # Damages at the CURRENT stat stages -- matching PvPoke's resetMoves,
@@ -3592,11 +3746,6 @@ class BattlePokemon:
             'opening_wait_ok': (self._form_change is None
                                 or all(fd.trigger in _OPENING_FC_TRIGGERS
                                        for fd in self._form_change.forms)),
-            # The early wait past the opening for a side with no form change
-            # but a self-debuffing move: allowed at a decision where every
-            # such move's memo already holds its current damage
-            # (_sd_memos_fresh), so the skipped calls' writes are no-ops.
-            'memo_wait_ok':   self._form_change is None,
             # The early wait past the opening for a side whose form changes
             # only on a charged move: no self-debuffing move in this form
             # (so no skipped memo write is ever read), and the wait holds
@@ -3606,6 +3755,13 @@ class BattlePokemon:
                                     if sd),
         }
         self._dp_init_cache = init
+        # Clause 3 (FOCUS_BLAST + ZAP_CANNON) rewrites a move dict from the
+        # damages; that side effect is not replayed, so such builds are not
+        # stored.
+        if key is not None and not (
+                any(m.get('moveId') == 'FOCUS_BLAST' for m in cms)
+                and any(m.get('moveId') == 'ZAP_CANNON' for m in cms)):
+            self._init_store[key] = init
         # The TTL kernel's defender-side arrays are laid out in this frozen
         # order (_ensure_dmg_cache); force their rebuild now that it exists.
         self._dmg_cache_opp = None
@@ -3640,18 +3796,22 @@ class BattlePokemon:
         on form change.
         """
         dp = self._dp_cache
-        if dp is not None and dp['opp'] is defender:
-            if (dp['atk_stage'] == self.atk_stage
-                    and dp['def_stage'] == defender.def_stage):
-                return dp
-            ent = self._dp_stage_store.get((self.atk_stage,
-                                            defender.def_stage))
-            if ent is not None and ent[0] is self._dp_init_cache:
-                self._dp_cache = ent[1]
-                return ent[1]
-        else:
-            self._dp_stage_store = {}
+        if (dp is not None and dp['opp'] is defender
+                and dp['atk_stage'] == self.atk_stage
+                and dp['def_stage'] == defender.def_stage):
+            return dp
+        if self._store_opp is not defender:
+            self._reset_stores(defender)
+        # Keyed like the damage store; ent[0] pins the init cache the entry
+        # copied its frozen fields from (built first, since a form change
+        # or reset leaves it None and it may be served from _init_store).
         init = self._ensure_dp_init_cache(defender)
+        key = (self.atk_stage, defender.def_stage, self._form_idx,
+               defender._form_idx, self.atk, defender.def_)
+        ent = self._dp_stage_store.get(key)
+        if ent is not None and ent[0] is init:
+            self._dp_cache = ent[1]
+            return ent[1]
         self._ensure_dmg_cache(defender)
         cm_dmgs_root = self._cached_charged_dmgs
 
@@ -3776,8 +3936,7 @@ class BattlePokemon:
             dp['cm_dmgs_stage_np']  = _np.asarray(cm_dmgs_by_stage, dtype=_np.float64)
             dp['fast_dmg_stage_np'] = _np.asarray(fast_dmg_by_stage, dtype=_np.int64)
         self._dp_cache = dp
-        self._dp_stage_store[(self.atk_stage, defender.def_stage)] = (
-            init, dp)
+        self._dp_stage_store[key] = (init, dp)
         return dp
 
     def fast_move_damage(self, defender: "BattlePokemon") -> int:
@@ -3954,10 +4113,18 @@ def _legacy_mechanics_allowed() -> bool:
 
 
 def _is_plain_dp(policy) -> bool:
-    """pvpoke_dp itself, or a functools.partial of it fixing bait_shields."""
-    if policy is pvpoke_dp:
+    """pvpoke_dp or pogodives_dp itself, or a functools.partial of either
+    fixing bait_shields.
+
+    pogodives_dp only delegates to pvpoke_dp; its rules ride the side's
+    `_pogodives` flag, read only by _cram_dive_gate_dpe (behind an
+    affordable gulp move) and _cram_tank_mult (a shield decision, or
+    would_shield's pure return value). So a decision with no affordable
+    charged move returns None, with the same memo writes, under either
+    policy, and the opening, the early wait and quiet stretches hold."""
+    if policy is pvpoke_dp or policy is pogodives_dp:
         return True
-    return (getattr(policy, 'func', None) is pvpoke_dp
+    return (getattr(policy, 'func', None) in (pvpoke_dp, pogodives_dp)
             and not policy.args
             and set(policy.keywords) <= {'bait_shields'})
 
@@ -4002,6 +4169,12 @@ def _sd_memos_fresh(p0, p1) -> bool:
             if cm.get('_cached_damage') != me.charged_move_damage(cm, opp):
                 return False
     return True
+
+
+# pvpoke_dp's own early wait reads the check through this second name, so
+# a test that swaps out _sd_memos_fresh (simulate()'s wait) can still make
+# a real pvpoke_dp call to see what a skipped call would have written.
+_sd_memos_fresh_dp = _sd_memos_fresh
 
 
 def _form_wait_below(p0, p1) -> tuple:
