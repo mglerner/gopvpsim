@@ -133,18 +133,6 @@ def _cs_names():
 
 CURATED_INCLUSIONS = {
     'gl_top50_plus_cs': {
-        # BOTH Thievul movesets (Michael, 2026-09-10): "it's legit with both".
-        # PvPoke's default is ICY_WIND; we rank PLAY_ROUGH higher, and the two
-        # play differently enough that a dive should face each. Written out
-        # explicitly -- letting the bare `Thievul` line mean "whatever PvPoke
-        # defaults to today" would silently swap which variant is in the pool
-        # the next time the rankings move. The bare entry is excluded below.
-        'Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,ICY_WIND':
-            "PvPoke's current GL default moveset for Thievul.",
-        'Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,PLAY_ROUGH':
-            'The PLAY_ROUGH variant, which we rank above Icy Wind. A separate '
-            'opponent rather than a replacement: a focal that beats one may '
-            'lose to the other.',
         'Sableye (Mega)': (
             'Michael, 2026-09-10. MEGAS CANNOT REACH ANY RANK CUT: PvPoke '
             'ranks them in their own cup, so a mega is absent from the open '
@@ -158,17 +146,6 @@ CURATED_INCLUSIONS = {
             'A supermega, so it fields THREE charged moves. Sableye and '
             'Malamar are the only two worth carrying -- the next mega is '
             'Mawile at #181, so the tier drops off a cliff after these two.'),
-        'Oinkologne (Female)': (
-            'Michael, 2026-09-17: "kind of surprisingly, female Oinkologne is '
-            'actually good" despite GL #113, so it needs this entry to clear '
-            'the cut. Two fast moves matter (MUD_SLAP and TAKE_DOWN), both with '
-            'BODY_SLAM / TRAILBLAZE; the dive override pins the charged pair. '
-            'The dive already existed last season (thresholds/oinkologne_female.toml) '
-            'and fell out when the pool was regenerated from the rank cut.'),
-        'Rillaboom': (
-            'Michael, 2026-09-09, asked for explicitly. NOT an ItsAxn pick -- '
-            'he puts it in STRONG SPICE, not meta-or-better. GL #70, so it '
-            'misses the top-50 cut and needs this entry.'),
         'Aegislash (Shield)': (
             'Michael, 2026-09-09. NB ItsAxn rates it LOW ("we have Aegislash '
             'down pretty low", 29:12) -- this entry is Michael\'s call, not his. '
@@ -184,59 +161,28 @@ CURATED_INCLUSIONS = {
             'distinct opponents and each form-changes into the other mid-'
             'fight; Blade resolves through _DEFAULT_MOVESET_FALLBACK in '
             'data.py, which pins PSYCHO_CUT / SHADOW_BALL, GYRO_BALL.'),
-        'Deoxys (Defense)': (
-            'Michael, 2026-09-06. Post-rebalance it switches its fast move to '
-            'LOW_KICK and jumps GL #540 -> #60 (measured on '
-            'origin/twilight-trails vs origin/master). Still outside the '
-            'top-50 cut, hence the hand-extension. Kit becomes '
-            'LOW_KICK / PSYCHO_BOOST, THUNDERBOLT.\n'
-            '\n'
-            'CAVEAT, and it cuts against us: it fires Psycho Boost (35 '
-            'energy, guaranteed self -2 attack) and then SWAPS OUT to shed '
-            'the debuff. Our core never switches (simulate() takes exactly '
-            'two BattlePokemon, no incoming-Pokemon path), so we sim it '
-            'eating the -2 for the rest of the fight. Our numbers UNDERSTATE '
-            'it as an opponent -- read a Deoxys (Defense) matchup score as a '
-            'floor, not an estimate. Same limitation as the swap rules in '
-            'docs/validations/2026-09-03_new_turn_system_ground_truth.md.'),
-        'Melmetal': (
-            'Michael, 2026-09-06. The Twilight Trails rebalance takes '
-            'DOUBLE_IRON_BASH from 55 to 70 power; its moveset is otherwise '
-            'UNCHANGED, so the buff is the whole story. Jumps GL #79 -> #7 '
-            '(measured on origin/twilight-trails vs origin/master), so it '
-            'will clear the top-50 cut on merit post-rebalance and this entry '
-            'becomes belt-and-braces rather than load-bearing. Kept anyway: '
-            'Meltan is farmable without limit via the Mystery Box, so it is '
-            'the one species an opponent can scout for a SPECIFIC IV spread '
-            'rather than taking what they catch -- worth guaranteeing in the '
-            'pool independent of where any given ranking pass puts it.'),
     },
     'gl_top30_plus_cs_top100': {
-        'Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,ICY_WIND':
-            'same as gl_top50_plus_cs -- the fast-dive GL pool',
-        'Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,PLAY_ROUGH':
-            'same as gl_top50_plus_cs -- the fast-dive GL pool',
         'Sableye (Mega)': 'same as gl_top50_plus_cs -- the fast-dive GL pool',
         'Malamar (Mega)': 'same as gl_top50_plus_cs -- the fast-dive GL pool',
         'Aegislash (Shield)': 'same as gl_top50_plus_cs -- the fast-dive GL pool',
         'Aegislash (Blade)': 'same as gl_top50_plus_cs -- the fast-dive GL pool',
-        'Melmetal': 'same as gl_top50_plus_cs -- this is the fast-dive GL pool',
-        'Deoxys (Defense)': ('same as gl_top50_plus_cs, including the '
-                             'no-swap caveat -- this is the fast-dive GL pool'),
-    },
-    # Hand-built files with no recipe: verify enforces, a human adds on rebuild.
-    'ul_top60.txt': {
-        'Melmetal': ('as GL. UL #72 -> #6 post-rebalance, so likewise clears '
-                     'on merit; kept for the same scoutability reason.'),
-        'Deoxys (Defense)': ('as GL, including the no-swap caveat. UL #345 -> '
-                             '#84 post-rebalance -- still outside the top-60 '
-                             'cut, so this one stays load-bearing.'),
-    },
-    'master_top60.txt': {
-        'Melmetal': ('as GL. Already clears the ML cut at #38 -- pinned so a '
-                     'regeneration cannot silently drop it.'),
     },
 }
+
+# TRIMMED 2026-12-05 (Michael) to Aegislash and the two megas, after the
+# December move update: `verify_opponent_pools.py --curated-audit` showed
+# Melmetal, Rillaboom and Deoxys (Defense) clearing every cut on rank, so
+# their pins were spent. Dropped with them, knowingly: Oinkologne (Female)
+# (GL #115) and the two explicit Thievul movesets -- the pool now carries the
+# bare `Thievul` at PvPoke's default (Night Slash + Icy Wind), not the Play
+# Rough variant. The megas also arrive through the mega-cup union in the GL
+# recipe; they stay pinned here for the day they leave its top 60.
+#
+# Still true of Deoxys (Defense) as an opponent, pin or no pin: it fires
+# Psycho Boost (self -2 attack) and then SWAPS OUT to shed the debuff. Our
+# core never switches, so we sim it eating the -2 for the rest of the fight
+# and UNDERSTATE it -- read a Deoxys (Defense) matchup score as a floor.
 
 # NB the ranks above are the reason these entries are NOT self-maintaining.
 # Every rank cited is from PRE-rebalance master unless marked post-; the
@@ -260,13 +206,8 @@ CURATED_INCLUSIONS = {
 # drift, not an exclusion.
 
 CURATED_EXCLUSIONS = {
-    'gl_top50_plus_cs': {
-        'Thievul': ('Not a removal -- REPLACED by the two explicit '
-                    'moveset variants in CURATED_INCLUSIONS. The bare '
-                    'line would resolve to whatever PvPoke defaults to, '
-                    'duplicating one of them.')},
-    'gl_top30_plus_cs_top100': {
-        'Thievul': 'same as gl_top50_plus_cs -- replaced by the variants'},
+    # Empty since 2026-12-05: the bare-Thievul exclusion went with the two
+    # Thievul moveset variants it made room for (see CURATED_INCLUSIONS).
     # AEGISLASH WAS EXCLUDED HERE ON 2026-09-09 AND THE EXCLUSION WAS
     # WITHDRAWN THE SAME DAY. Recorded because the reasoning is the point:
     #
@@ -431,6 +372,25 @@ def resolvable_name(row):
     return name or row['speciesName']
 
 
+def top_open_plus_mega(league, n):
+    """Top ``n`` of the open rankings, then the top ``n`` of the mega cup's.
+
+    Michael, 2026-12-05: this season's GBL rotation has no open Great League,
+    only its mega edition, and mega pools are everywhere. The mega cup ranks
+    the ordinary meta PLUS megas, so its top n is mostly the open top n: at
+    n=60 the union adds 6 names in GL (two megas) and 4 in UL (one). Default
+    movesets agree between the two rankings for every shared species
+    (checked at pvpoke 25cfce538). Open order first, mega-only names after.
+    """
+    names = [resolvable_name(r) for r in load_rankings(league)[:n]]
+    have = set(names)
+    for r in load_cup_rankings('mega', LEAGUE_CAPS[league])[:n]:
+        name = resolvable_name(r)
+        if name not in have:
+            names.append(name); have.add(name)
+    return names
+
+
 def apply_inclusions(pool_key, names):
     """Append any curated inclusions missing from ``names`` (order preserved)."""
     out = list(names)
@@ -457,7 +417,7 @@ def recipe_gl_top50_plus_cs():
     Spice rows are read; Medicham is the one to watch, being a dive focal
     with its own threshold file.
     """
-    top50 = [resolvable_name(r) for r in load_rankings('great')[:GL_CUT]]
+    top50 = top_open_plus_mega('great', GL_CUT)
     seen, union = set(), []
     for n in top50:
         if n not in seen:
@@ -466,8 +426,8 @@ def recipe_gl_top50_plus_cs():
     union = apply_exclusions('gl_top50_plus_cs',
                              apply_itsaxn(
                                  apply_inclusions('gl_top50_plus_cs', union)))
-    return union, (f'Top {GL_CUT} GL overall rankings (PvPoke) plus ItsAxn '
-                   f'tier-list picks. {len(union)} unique species.')
+    return union, (f'Top {GL_CUT} GL overall rankings (PvPoke) unioned with the '
+                   f'top {GL_CUT} of the mega cup, plus ItsAxn tier-list picks. {len(union)} unique species.')
 
 
 def recipe_gl_top30_plus_cs_top100():

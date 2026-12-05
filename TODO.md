@@ -36,7 +36,7 @@ detail lives in the sections below.
   test_ml_guide_progress (sandbox only, `ps` blocked; passes outside).
 - The next bake is cold (move update; engine now `88dc5358afe2` after the
   Mimikyu-order and Minior-rounding riders), so no cache migration. Pools
-  regenerated (154 dives). Before it: the rest of
+  regenerated (160 dives). Before it: the rest of
   `docs/predive_checklist.md` (blast radius, 2-job dry run, affordances)
   and the 2 CONTRADICTED Cramorant rows of `verify_opponent_pools.py
   --curated-audit`. After: compare against

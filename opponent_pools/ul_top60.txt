@@ -8,6 +8,8 @@
 # (verify_opponent_pools MISSING list).
 # Unioned with the current PvPoke top-60 2026-12-05 (pvpoke 25cfce538, December move update): Greninja, Greninja (Shadow), Hydreigon (Shadow), Muk (Alolan) (Shadow), Oranguru, Typhlosion, Typhlosion (Shadow), Weezing (Galarian)
 # added (verify_opponent_pools MISSING list).
+# Unioned with the mega cup's UL top-60 2026-12-05 (pvpoke 25cfce538; Michael: this season's rotation is mega
+# editions): Greninja (Mega), Aromatisse, Weezing (Galarian) (Shadow) added.
 #
 # Regenerated 2026-09-09 against post-rebalance rankings (+12 / -20). Two
 # entries that carried HAND-TUNED moveset overrides fell out because the
@@ -100,3 +102,6 @@ Oranguru
 Typhlosion
 Typhlosion (Shadow)
 Weezing (Galarian)
+Greninja (Mega)
+Aromatisse
+Weezing (Galarian) (Shadow)

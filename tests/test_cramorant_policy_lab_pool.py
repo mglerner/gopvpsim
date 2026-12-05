@@ -29,10 +29,20 @@ def test_load_pool_loads_both_leagues(league, floor):
                                                  for c in charged)
 
 
-def test_great_pool_keeps_the_moveset_override_rows():
-    from cramorant_policy_lab import load_pool
-    pool, _ = load_pool('great')
+def test_pool_keeps_moveset_override_rows(tmp_path, monkeypatch):
+    """Two same-species rows with `charged=` overrides load as two distinct
+    rows. Synthetic pool file: the committed GL pool carried two such Thievul
+    rows from 21775e8 until the inclusion table was trimmed, so the real file
+    no longer exercises the override path."""
+    import cramorant_policy_lab as lab
+    f = tmp_path / 'pool.txt'
+    f.write_text('Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,ICY_WIND\n'
+                 'Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,PLAY_ROUGH\n'
+                 'Azumarill\n')
+    monkeypatch.setitem(lab.POOLS, 'great', f)
+    pool, skipped = lab.load_pool('great')
+    assert not skipped and len(pool) == 3
     thievul = [row for row in pool if row[1] == 'Thievul']
-    # Two Thievul rows since 21775e8, distinguished by their charged sets.
-    assert len(thievul) >= 2
-    assert len({tuple(row[4]) for row in thievul}) == len(thievul)
+    assert len(thievul) == 2
+    assert {tuple(row[4]) for row in thievul} == {
+        ('NIGHT_SLASH', 'ICY_WIND'), ('NIGHT_SLASH', 'PLAY_ROUGH')}

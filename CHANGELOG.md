@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- Pools: mega-cup union in GL and UL; curated inclusions trimmed
+
+**What.** Michael's two calls. (1) The main GL recipe and the hand-built
+UL pool are now union(open top 60, mega-cup top 60), because this
+season's rotation runs mega editions and no open Great League. GL gains
+Gligar, Mandibuzz, Aromatisse; UL gains Greninja (Mega), Aromatisse,
+Weezing (Galarian) (Shadow). Master is unchanged (no Master dives; its
+mega top 60 is 26 megas). (2) `CURATED_INCLUSIONS` is cut to the two
+Aegislash forms and the two GL megas; the Thievul exclusion goes with
+the two Thievul moveset lines. The GL pool loses Oinkologne (Female) and
+the Play Rough Thievul (bare Thievul, Night Slash + Icy Wind, returns).
+
+**Side effects.** Every pool species gets a page, so the registry goes
+154 -> 160 dives: six new pages (Aromatisse GL and UL, Gligar GL,
+Mandibuzz GL, Greninja (Mega) UL, Shadow Galarian Weezing UL).
+Oinkologne (Female)'s own page is kept as an `EXTRA_DIVES` entry with
+the same pins and thresholds (extras can now carry `thresholds=True`),
+and it leaves `verify_overnight.DEFAULT_MARKERS`.
+
 ## 2026-12-05 -- Early self-buff throw: follow PvPoke at zero shields (decision)
 
 **What.** Michael's call after an A/B of the ported `a8d512b52` rule with

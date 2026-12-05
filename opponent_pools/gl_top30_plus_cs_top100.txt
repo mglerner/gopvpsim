@@ -1,4 +1,4 @@
-# Top 30 GL overall rankings (PvPoke) plus ItsAxn tier-list picks. 53 unique species.
+# Top 30 GL overall rankings (PvPoke) plus ItsAxn tier-list picks. 50 unique species.
 # Generated 2026-12-05 by scripts/build_opponent_pool.py
 # Format: one PvPoke speciesName per line; blank lines and # comments ignored.
 
@@ -32,13 +32,10 @@ Toxapex
 Lopunny
 Guzzlord
 Umbreon
-Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,ICY_WIND
-Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,PLAY_ROUGH
 Sableye (Mega)
 Malamar (Mega)
 Aegislash (Shield)
 Aegislash (Blade)
-Deoxys (Defense)
 Ninetales (Alolan)
 Hippowdon (Shadow)
 Forretress

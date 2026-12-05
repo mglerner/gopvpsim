@@ -349,21 +349,23 @@ def test_curated_audit_classifies_every_entry(monkeypatch):
     """
     import build_opponent_pool as bop
     rows = vp.curated_audit()
-    assert len(rows) >= 30
+    assert len(rows) >= 20
     assert {r['status'] for r in rows} <= {'WORKING', 'REDUNDANT', 'CONTRADICTED'}
     n_tables = (sum(len(t) for t in bop.CURATED_INCLUSIONS.values())
                 + len(bop.ITSAXN_META_PLUS) + len(bop.ITSAXN_STRONG_SPICE)
                 + sum(len(t) for t in vp.CURATED_EXCLUSIONS.values()))
     assert len(rows) == n_tables          # derived from the same tables
     by = {(r['table'], r['pool'], r['entry']): r['status'] for r in rows}
-    # A mega cannot reach a rank cut, so its inclusion always does work.
-    assert by[('inclusion', 'gl_top50_plus_cs', 'Sableye (Mega)')] == 'WORKING'
-    # The bare-Thievul exclusion is honoured by the pool (only moveset
-    # variants are listed), so it must not read as contradicted.
-    assert by[('exclusion', 'gl_top50_plus_cs', 'Thievul')] != 'CONTRADICTED'
+    # Aegislash (Blade) is ranked under no id, so its inclusion does work;
+    # Sableye (Mega) arrives through the mega-cup union, so its pin does not.
+    assert by[('inclusion', 'gl_top50_plus_cs', 'Aegislash (Blade)')] == 'WORKING'
+    assert by[('inclusion', 'gl_top50_plus_cs', 'Sableye (Mega)')] == 'REDUNDANT'
 
     monkeypatch.setitem(vp.CURATED_EXCLUSIONS, 'gl_top50_plus_cs',
-                        {'Azumarill': 'synthetic: listed in the pool file'})
+                        {'Azumarill': 'synthetic: listed in the pool file',
+                         'Pikachu': 'synthetic: nowhere near the pool'})
     by2 = {(r['table'], r['entry']): r['status'] for r in vp.curated_audit()
            if r['pool'] == 'gl_top50_plus_cs'}
     assert by2[('exclusion', 'Azumarill')] == 'CONTRADICTED'
+    # An exclusion the pool honours is not contradicted.
+    assert by2[('exclusion', 'Pikachu')] == 'REDUNDANT'

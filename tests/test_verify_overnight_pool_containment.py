@@ -174,8 +174,7 @@ def test_a_marker_with_a_form_qualifier_is_matched_in_a_rendered_dive():
     prefix_only = [m for m in vo.DEFAULT_MARKERS
                    if not any(o.split(' (')[0] == m for o in rendered)]
     assert prefix_only == ['Charjabug (Shadow)', 'Kingdra (Shadow)',
-                           'Machamp (Shadow)', 'Marowak (Shadow)',
-                           'Oinkologne (Female)']
+                           'Machamp (Shadow)', 'Marowak (Shadow)']
 
 
 @pytest.mark.local_artifacts

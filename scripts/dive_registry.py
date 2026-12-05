@@ -90,6 +90,13 @@ SLUG_EXCEPTIONS = {
 # left the GL cut and Michael dropped both of its pages rather than curate it
 # back in.
 EXTRA_DIVES = [
+    # Oinkologne (Female): left the GL pool 2026-12-05 when the curated
+    # inclusions were trimmed (GL #115), so it is no longer an OPPONENT on
+    # other pages. Its own page stays, unchanged (same pins, thresholds on).
+    dict(species='Oinkologne (Female)', league='great', shadow=False,
+         slug='oinkologne-female-great-league',
+         extra_args=['--charged', 'BODY_SLAM,TRAILBLAZE'],
+         reference='MUD_SLAP,BODY_SLAM,TRAILBLAZE', thresholds=True),
     dict(species='Forretress', league='great', shadow=False,
          slug='forretress-bug-bite-great-league',
          extra_args=['--fast', 'BUG_BITE', '--charged', 'SAND_TOMB,ROCK_TOMB'],
@@ -160,9 +167,6 @@ DIVE_OVERRIDES = {'aegislash-blade-great-league': {'extra_args': ['--fast',
                                                         '--charged',
                                                         'SAND_TOMB,ROCK_TOMB'],
                                          'reference': 'VOLT_SWITCH,SAND_TOMB,ROCK_TOMB'},
- 'oinkologne-female-great-league': {'extra_args': ['--charged', 'BODY_SLAM,TRAILBLAZE'],
-                                    'reference': 'MUD_SLAP,BODY_SLAM,TRAILBLAZE',
-                                    'thresholds': True},
  'shadow-sableye-great-league': {'reference': 'SHADOW_CLAW,DRAIN_PUNCH,FOUL_PLAY'},
  'stunfisk-great-league': {'thresholds': True},
  'thievul-great-league': {'reference': 'SUCKER_PUNCH,NIGHT_SLASH,PLAY_ROUGH',
@@ -287,7 +291,7 @@ def derive_dives(league):
                  html_base=HTML_BASE, opponents_file=_pool_path(league))
         if extra.get('shadow'):
             d['shadow'] = True
-        d['no_thresholds'] = True
+        d['no_thresholds'] = not extra.get('thresholds', False)
         for f in ('extra_args', 'reference', 'policy'):
             if extra.get(f) is not None:
                 d[f] = extra[f]

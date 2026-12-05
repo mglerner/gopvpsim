@@ -1,4 +1,4 @@
-# Top 60 GL overall rankings (PvPoke) plus ItsAxn tier-list picks. 77 unique species.
+# Top 60 GL overall rankings (PvPoke) unioned with the top 60 of the mega cup, plus ItsAxn tier-list picks. 78 unique species.
 # Generated 2026-12-05 by scripts/build_opponent_pool.py
 # Format: one PvPoke speciesName per line; blank lines and # comments ignored.
 
@@ -50,6 +50,7 @@ Cradily
 Feraligatr
 Furret
 Malamar
+Thievul
 Annihilape
 Araquanid (Shadow)
 Dondozo
@@ -61,11 +62,12 @@ Medicham
 Cradily (Shadow)
 Kingdra
 Kingdra (Shadow)
-Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,ICY_WIND
-Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,PLAY_ROUGH
 Sableye (Mega)
 Malamar (Mega)
-Oinkologne (Female)
+Gligar
+Jumpluff
+Mandibuzz
+Aromatisse
 Aegislash (Shield)
 Aegislash (Blade)
 Ninetales (Alolan)
@@ -73,7 +75,6 @@ Hippowdon (Shadow)
 Forretress
 Spidops
 Morpeko (Full Belly)
-Jumpluff
 Blastoise
 Carbink
 Turtonator

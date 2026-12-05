@@ -63,6 +63,11 @@ RANKINGS_DERIVED = {
     'master_top60.txt': ('master', 60),
 }
 
+# Hand-built pools checked against union(open top N, mega-cup top N), like
+# the GL recipe (Michael, 2026-12-05). Master is NOT here: no Master dives
+# exist, and its mega top 60 is 26 megas -- a separate decision.
+MEGA_UNION_LEAGUES = {'ultra'}
+
 # Species deliberately kept OUT of a pool, with the reason. Without this the
 # guard reports an open curation decision as rot, and a guard that cries wolf
 # is a guard nobody reads. An entry here is reported (so the decision stays
@@ -147,6 +152,8 @@ def _live_top_n(league, n):
     # species under a name that maps to an UNRANKED gamemaster id, and a
     # pool written with the display name is silently undivable. Must match
     # what the recipes emit or every rebuild reads as drift.
+    if league in MEGA_UNION_LEAGUES:
+        return _bop.top_open_plus_mega(league, n)
     return [_bop.resolvable_name(r) for r in load_rankings(league)[:n]]
 
 

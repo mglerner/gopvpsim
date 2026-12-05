@@ -88,7 +88,7 @@ CUP_DIR_GLOB = f'*-{cup_slug_suffix("*")}'
 # 09-17 survivors (+ Umbreon, in the pool throughout):
 DEFAULT_MARKERS = ['Charjabug (Shadow)', 'Kingdra (Shadow)',
                    'Machamp (Shadow)', 'Marowak (Shadow)',
-                   'Oinkologne (Female)', 'Umbreon']
+                   'Umbreon']
 
 
 def newest_chain_log() -> Path | None:
