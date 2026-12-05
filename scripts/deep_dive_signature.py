@@ -58,6 +58,9 @@ direction the same way). The projections (would_shield, the DP plan)
 start from the current stage and add their own signed delta, so they are
 covered by counting their delta's sign as a source. A reachable superset
 is enough: over-inclusion can only reduce dedup, never correctness.
+would_shield's decider-def projection reads only the attacker's fast-move
+damage, so charged moves carry the narrower defense rows of
+stage_ranges(charged=True).
 
 Floating-point exactness: damage_vec and moves.damage now share ONE
 spelling of the formula's constant half (``moves.damage_constant``,
@@ -342,7 +345,7 @@ def movable_axes(side, other):
     return atk_mov, def_mov
 
 
-def stage_ranges(side, other):
+def stage_ranges(side, other, charged=False):
     """Return ((atk_lo, atk_hi), (def_lo, def_hi)): the stages `side`'s
     axes can take, given both sides' movesets. The same mutation sites as
     movable_axes, each counted with the SIGN of its delta:
@@ -361,6 +364,15 @@ def stage_ranges(side, other):
 
     lo is -4 if any source is negative, hi is +4 if any is positive, and
     the range always holds 0 and the start stage.
+
+    charged=True gives the def range at which the other side's CHARGED-move
+    damage is ever read: would_shield's projection reads only the
+    attacker's FAST damage at the projected stage (its charged-move threat
+    loop runs after the reset, and the damage of the move itself is taken
+    before the projection), so its decider-def clause is left out. Its
+    thrower-atk clause stays: every charged move with buffs[0] > 0 in
+    today's gamemaster is a chance > 0 self/both move, already a real
+    source, so leaving it out would split nothing.
     """
     own_all, own_charged = _side_moves(side)
     oth_all, oth_charged = _side_moves(other)
@@ -407,7 +419,7 @@ def stage_ranges(side, other):
                 _add_sign(atk_dirs, -buffs[1])
     for m in oth_charged:
         buffs = m.get('buffs')
-        if buffs and buffs[0] <= 0:           # would_shield, decider def
+        if buffs and buffs[0] <= 0 and not charged:  # would_shield, decider def
             _add_sign(def_dirs, buffs[1])
 
     def span(dirs, init):
@@ -443,6 +455,12 @@ def _signature_groups(focal_side, opp_side, directional):
         d_f = tuple(range(fd[0], fd[1] + 1))
         a_o = tuple(range(oa[0], oa[1] + 1))
         d_o = tuple(range(od[0], od[1] + 1))
+        # Charged moves are read only at the defense rows of
+        # stage_ranges(charged=True); fast moves keep the full ranges.
+        fdc = stage_ranges(focal_side, opp_side, charged=True)[1]
+        odc = stage_ranges(opp_side, focal_side, charged=True)[1]
+        d_fc = tuple(range(fdc[0], fdc[1] + 1))
+        d_oc = tuple(range(odc[0], odc[1] + 1))
     else:
         f_atk_mov, f_def_mov = movable_axes(focal_side, opp_side)
         o_atk_mov, o_def_mov = movable_axes(opp_side, focal_side)
@@ -450,6 +468,7 @@ def _signature_groups(focal_side, opp_side, directional):
         d_f = FULL_STAGES if f_def_mov else ZERO_STAGE
         a_o = FULL_STAGES if o_atk_mov else ZERO_STAGE
         d_o = FULL_STAGES if o_def_mov else ZERO_STAGE
+        d_fc, d_oc = d_f, d_o
 
     cols = [focal_side['hp']]
     for ff in focal_side['forms']:
@@ -468,20 +487,20 @@ def _signature_groups(focal_side, opp_side, directional):
                 # CMP column, and splits nothing, when neither side is
                 # shadow).
                 cols.append(np.sign(ff['atk'] - of['atk']).astype(np.int64))
-            for m in [ff['fast'], *ff['charged']]:
+            for k, m in enumerate([ff['fast'], *ff['charged']]):
                 f_mega = mega_multiplier(m, focal_side['mega_level'])
                 for a_s in a_f:
                     atk_eff = ff['atk'] * _stat_stage_mult(a_s)
-                    for d_s in d_o:
+                    for d_s in (d_oc if k else d_o):
                         def_eff = of['def_'] * _stat_stage_mult(d_s)
                         cols.append(damage_vec(
                             m['power'], atk_eff, def_eff, m['type'],
                             ff['types'], of['types'], f_mega))
-            for m in [of['fast'], *of['charged']]:
+            for k, m in enumerate([of['fast'], *of['charged']]):
                 o_mega = mega_multiplier(m, opp_side['mega_level'])
                 for a_s in a_o:
                     atk_eff = of['atk'] * _stat_stage_mult(a_s)
-                    for d_s in d_f:
+                    for d_s in (d_fc if k else d_f):
                         def_eff = ff['def_'] * _stat_stage_mult(d_s)
                         cols.append(damage_vec(
                             m['power'], atk_eff, def_eff, m['type'],
