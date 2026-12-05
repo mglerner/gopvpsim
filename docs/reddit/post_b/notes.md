@@ -27,13 +27,16 @@ Columns: "avg" is the mean battle score over 68 opponents x 9 shield
 scenarios (PvPoke-default opponent IVs, baiting on, level cap 50);
 "won" is matchups won out of 612 (68 x 9).
 
-| Dive                 | Moveset                             | Spread         | IVs      | SP rank | avg   | won |
-| -------------------- | ----------------------------------- | -------------- | -------- | ------- | ----- | --- |
-| Shadow Vigoroth (GL) | Scratch / Brick Break, Rock Slide   | SP rank 1      | 1/15/15  | 1       | 506.3 | 284 |
-| Shadow Vigoroth (GL) | Scratch / Brick Break, Rock Slide   | best, most won | 14/13/15 | 1243    | 509.1 | 299 |
-| Stunfisk (GL)        | Thunder Shock / Discharge, Mud Bomb | SP rank 1      | 0/12/15  | 1       | 491.2 | 293 |
-| Stunfisk (GL)        | Thunder Shock / Discharge, Mud Bomb | best avg       | 3/5/15   | 116     | 492.2 | 299 |
-| Stunfisk (GL)        | Thunder Shock / Discharge, Mud Bomb | most won       | 1/3/15   | 127     | 490.9 | 299 |
+| Dive                   | Moveset                             | Spread         | IVs      | SP rank | avg   | won |
+| ---------------------- | ----------------------------------- | -------------- | -------- | ------- | ----- | --- |
+| Shadow Vigoroth (GL)   | Scratch / Brick Break, Rock Slide   | SP rank 1      | 1/15/15  | 1       | 506.3 | 284 |
+| Shadow Vigoroth (GL)   | Scratch / Brick Break, Rock Slide   | best, most won | 14/13/15 | 1243    | 509.1 | 299 |
+| Stunfisk (GL)          | Thunder Shock / Discharge, Mud Bomb | SP rank 1      | 0/12/15  | 1       | 491.2 | 293 |
+| Stunfisk (GL)          | Thunder Shock / Discharge, Mud Bomb | best avg       | 3/5/15   | 116     | 492.2 | 299 |
+| Stunfisk (GL)          | Thunder Shock / Discharge, Mud Bomb | most won       | 1/3/15   | 127     | 490.9 | 299 |
+| Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | SP rank 1      | 2/15/15  | 1       | 516.6 | 310 |
+| Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | best avg       | 1/6/14   | 33      | 520.9 | 319 |
+| Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | most won       | 1/14/4   | 34      | 520.8 | 323 |
 
 ### Shadow Vigoroth (GL): the strong one
 
@@ -49,6 +52,21 @@ scenarios (PvPoke-default opponent IVs, baiting on, level cap 50);
   builds against Araquanid and Empoleon, and tags the rank-1 end
   "Empoleon (Shadow) Bulk". Still owed: which opponent and move cause
   the split, and whether it holds with rank-1 opponent IVs.
+
+### Shadow Annihilape (GL): definitely in (Michael, 2026-12-05)
+
+- Two bands again, about 4 to 5 points apart, but here they converge
+  toward SP rank 1, and rank 1 itself (2/15/15) sits in the LOWER band.
+- The best spreads are only ranks 33 and 34, so this is not "ignore
+  stat product": it is "the very top of the list is on the wrong side
+  of a threshold". 13 more matchups won than rank 1 (323 vs 310), 4.3
+  avg.
+- The two winners trade Defense and HP in opposite directions (1/6/14
+  and 1/14/4), each tied with one other spread. Both have Attack IV 1
+  where rank 1 has 2... so whatever separates the bands is NOT simply
+  "more Attack". Unverified; work out what it is (a bulkpoint? a level
+  difference: both are level 17.5 vs rank 1's 17?) before writing it up.
+- Moveset shown is 1 of 6 for this dive.
 
 ### Stunfisk (GL): the subtle one
 
