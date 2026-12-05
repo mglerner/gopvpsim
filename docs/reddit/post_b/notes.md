@@ -86,6 +86,87 @@ scenarios (PvPoke-default opponent IVs, baiting on, level cap 50);
   decide whether one post can carry both.
 - Moveset shown is 1 of 5 for this dive.
 
+#### Malamar: what 10/1/3 gains and loses against SP rank 1 (0/15/9)
+
+Computed 2026-12-05 from the dive's replay file
+(`userdata/replay/20261205_165834_Malamar_great.replay.pkl.gz`,
+moveset Psywave / Foul Play, Superpower, PvPoke-default opponent IVs,
+baiting on). A win is a score above 500. The totals reproduce the
+dashboard (293 and 300 wins, 480.9 and 476.1 avg). "Shields" is the
+page's scenario label; which side is written first was NOT checked
+here, so confirm it on the page before quoting a scenario.
+
+Stats at level 24.5: 0/15/9 is 117.04 Atk / 119.02 Def / 138 HP;
+10/1/3 is 123.65 Atk / 109.76 Def / 134 HP.
+
+Net +7: it gains 24 matchups and loses 17. Where both spreads win,
+10/1/3 scores 6.1 lower on average; where both lose, 9.0 lower. That
+is why it wins more and still averages less.
+
+Gained (24): rank 1 loses, 10/1/3 wins.
+
+| Opponent            | Shields | 0/15/9 | 10/1/3 |
+| ------------------- | ------- | ------ | ------ |
+| Annihilape          | 0v1     | 360    | 574    |
+| Annihilape (Shadow) | 0v1     | 360    | 503    |
+| Cradily             | 2v1     | 447    | 578    |
+| Electrode (Hisuian) | 0v0     | 482    | 522    |
+| Electrode (Hisuian) | 0v1     | 265    | 522    |
+| Electrode (Hisuian) | 2v2     | 400    | 768    |
+| Fearow              | 0v0     | 491    | 552    |
+| Florges             | 2v1     | 459    | 656    |
+| Lopunny             | 0v1     | 491    | 682    |
+| Malamar             | 2v2     | 352    | 623    |
+| Malamar (Mega)      | 2v2     | 379    | 619    |
+| Malamar (Shadow)    | 0v0     | 312    | 660    |
+| Malamar (Shadow)    | 1v1     | 352    | 619    |
+| Malamar (Shadow)    | 2v2     | 392    | 578    |
+| Mandibuzz           | 2v0     | 385    | 582    |
+| Mantine             | 0v0     | 487    | 597    |
+| Medicham            | 0v0     | 446    | 705    |
+| Mimikyu             | 2v2     | 378    | 589    |
+| Quagsire (Shadow)   | 1v1     | 459    | 686    |
+| Sableye (Mega)      | 2v1     | 495    | 712    |
+| Thievul             | 0v0     | 413    | 578    |
+| Thievul             | 2v1     | 456    | 600    |
+| Toxapex             | 0v0     | 474    | 589    |
+| Toxapex             | 1v2     | 411    | 526    |
+
+Six of the 24 are Malamar mirrors (plain, Shadow, Mega). The higher
+Attack wins charge-move priority (CMP: when both sides throw a charged
+move on the same turn, the higher Attack stat goes first) there;
+unverified that CMP is the mechanism, but it is the obvious candidate.
+
+Lost (17): rank 1 wins, 10/1/3 loses.
+
+| Opponent             | Shields | 0/15/9 | 10/1/3 |
+| -------------------- | ------- | ------ | ------ |
+| Aegislash (Shield)   | 1v2     | 550    | 348    |
+| Annihilape           | 1v2     | 528    | 467    |
+| Corsola (Galarian)   | 1v1     | 539    | 435    |
+| Corviknight (Shadow) | 1v1     | 594    | 400    |
+| Cramorant            | 0v0     | 525    | 500    |
+| Dunsparce            | 0v2     | 521    | 250    |
+| Empoleon (Shadow)    | 1v1     | 528    | 168    |
+| Furret               | 1v2     | 510    | 268    |
+| Hippowdon            | 1v1     | 543    | 478    |
+| Hippowdon            | 1v2     | 528    | 292    |
+| Jumpluff             | 1v0     | 594    | 457    |
+| Marowak              | 1v1     | 554    | 420    |
+| Ninetales            | 0v0     | 561    | 226    |
+| Ninetales            | 1v1     | 510    | 476    |
+| Stunfisk (Galarian)  | 2v2     | 561    | 203    |
+| Umbreon              | 0v0     | 539    | 346    |
+| Vigoroth             | 1v2     | 554    | 286    |
+
+The losses are bulk: several collapse (Empoleon (Shadow) 528 -> 168,
+Stunfisk (Galarian) 561 -> 203, Ninetales 561 -> 226), i.e. matchups
+rank 1 was winning narrowly on Defense. Cramorant 0v0 is an exact 500
+(a tie, counted as not a win).
+
+Two other spreads tie at 300 wins: 12/1/7 and 14/3/9 (their gained and
+lost lists were not computed).
+
 ### Stunfisk (GL): the subtle one
 
 - No band split; the gap is small (1.0 avg, 6 matchups), but the top
