@@ -16,6 +16,8 @@
 #   from gopvpsim.data import load_rankings
 #   [e['speciesName'] for e in load_rankings('master')[:60]]
 #
+# Unioned with the current PvPoke top-60 2026-12-05 (pvpoke 25cfce538, December move update): Conkeldurr (Shadow), Kingambit, Tyranitar (Shadow)
+# added (verify_opponent_pools MISSING list).
 
 Palkia (Origin)
 Zacian (Crowned Sword)
@@ -79,3 +81,6 @@ Tapu Lele
 Enamorus (Therian)
 Rhyperior
 Zekrom (Shadow)
+Conkeldurr (Shadow)
+Kingambit
+Tyranitar (Shadow)
