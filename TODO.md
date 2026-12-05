@@ -27,14 +27,15 @@ detail lives in the sections below.
 - Publishing waits on Michael's go: Tinkaton GL + UL and the Minior pages
   are local only ("PvPoke sync 2026-11-17", "Minior -- open items"); a
   Cramorant UL re-dive is owed before any Cramorant publish.
-- Cold dives are 1.6x (form-changers) to 5x faster since 2026-12-03
-  (auto-optimize merge `cf93768`, plus the early-wait follow-up `88d81c4`;
-  CHANGELOG 2026-12-03, two entries). Timing claims in docs predate it.
-  The follow-up was verified by unit tests, not a full dive
-  (`tests/test_early_wait_equivalence.py`). Candidate follow-up: a second
-  search with a looser page gate (sim planes identical, pages functionally
-  identical) aimed at blob storage, page payload and the analysis sections;
-  why form-changers gain least is not profiled.
+- Cold dives: second auto-optimize search done 2026-12-05 (CHANGELOG
+  2026-12-05 "second auto-optimize search"): benchmark 239.0 -> 168.7 s on
+  top of 12-03; Cramorant GL 1288 -> 337 s caches off, but 570 s (one run)
+  with the sweep cache on, as bakes run (tier probe is cache-off only;
+  Michael: leave it). Doc timing claims predate both searches. Owed on the
+  merged result: full suite, pre-commit hook (branch commits had no working
+  tree), `scripts/verify_dev_counts.py --update`.
+- Red on main before this, unlisted above: `test_deep_dive_builds` tie n
+  7 vs 9 and Melmetal UL fork 213 vs 113.
 - PvPoke `a8d512b52` (early self-buff throw) ported, tripwire re-pinned
   (CHANGELOG 2026-12-05; TODO "PvPoke a8d512b52 port"). The data cache is
   still at `d02018eb6`: refresh it (checklist section C) before the bake.

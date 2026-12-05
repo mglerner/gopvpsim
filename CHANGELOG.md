@@ -2,6 +2,54 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- Cold dives faster again: serial tail, form-changers, Cramorant (second auto-optimize search)
+
+**What.** Second auto-optimize search, `userdata/auto-optimize/
+2026-12-03-cold-dive-tail/`, on top of the 2026-12-03 merge. Gate: decoded
+replay sim planes identical; each page's parsed embedded data and visible
+text equal (looser than bit-identical files: pages differ by 36 bytes of
+non-visible markup, the blob by 152 bytes with identical decoded values;
+the blob container is unchanged). Benchmark (cold full Tinkaton GL plus
+reduced Cramorant GL and Aegislash (Shield) GL, caches off): median 239.0
+-> 168.7 s; paired timing of winner vs baseline 9 of 9 pairs, median
+-73.6 s. Serial tail 23.8 -> 5.3 s. Full cold validation dives, 0
+mismatches every round: Cramorant GL 1288 -> 337 s, Aegislash (Shield) GL
+411 -> 189 s. Twelve kept changes, one commit each (branch
+`auto-optimize/optimized-2026-12-05`): L51 slayer cache seeded from L50;
+best-buddy pass sweeps only level-moving IVs; form-change mirror pairs
+simmed once per form state; mirror-population arms on the pool; replay
+blob written on a helper thread; page grids packed on threads and
+`build_iv_categories` vectorized; direction-aware and per-move signature
+dedup; PoGoDives no-op scenario sharing, no-bait twin and tier probe;
+early wait for form-change pairs; split pages rendered on the pool;
+near-KO DP kernel memo.
+
+**Why form-changers gained least before.** Their stat profiles are per IV
+(no profile dedup), the L51 pass re-simmed everything, and mirror pairs
+were simmed per seat; the first five items above address those.
+
+**Follow-ups on `auto-optimize/a2-cache-on-2026-12-05`.** (1) The
+best-buddy saving with the sweep cache on: a missing L51 column sims only
+groups holding a level-moving IV, fills the rest from the cached L50
+column and writes the whole column (`iv_sweep` `base_max_level`;
+`tests/test_best_buddy_cache_subset.py`). (2) Guard tests for the dedup
+signature (`tests/test_signature_projected_stage_reads.py`,
+`tests/test_signature_dedup_direction_aware.py`). (3) The
+`_sd_memos_fresh_dp` alias removed; its test now faults the freshness
+check per call site. The 50 step-1 contract tests are on
+`auto-optimize/2026-12-03-unit-tests`.
+
+**Known limits.** The PoGoDives tier probe and scenario sharing run only
+with the sweep cache off: one cold Cramorant GL dive with it on took 570 s
+(single run, busy machine) against 337 s off; making them cache-compatible
+was judged not worth the fragility. Medians are good to about 5 s
+(machine drift; controls recorded). The per-move signature narrowing rests
+on a read-site argument, audited and now gated by a test, not proven. The
+speculative page render and pool-side selection fall back to the serial
+path under the fork start method. Full detail, per-commit evidence and
+caveats: `~/coding/reports/gopvpsim-cold-dive-tail-speedup-2026-12-05.html`
+and `finish/final-report.md` in the search directory.
+
 ## 2026-12-05 -- PvPoke a8d512b52 ported: early self-buff throw; tripwire re-pinned
 
 **What.** PvPoke `a8d512b52` ("Updated Clefable moveset, improved buff move
