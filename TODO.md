@@ -37,9 +37,8 @@ detail lives in the sections below.
 - The next bake is cold (move update; engine now `88dc5358afe2` after the
   Mimikyu-order and Minior-rounding riders), so no cache migration. Pools
   regenerated (160 dives). Before it: the rest of
-  `docs/predive_checklist.md` (blast radius, 2-job dry run, affordances)
-  and the 2 CONTRADICTED Cramorant rows of `verify_opponent_pools.py
-  --curated-audit`. After: compare against
+  `docs/predive_checklist.md` (blast radius, 2-job dry run, affordances).
+  After: compare against
   `~/.cache/gopvpsim/sweep_pre_rebalance_20261205`, then delete it.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
@@ -261,11 +260,6 @@ raise `--selftest` N.
   d02018eb6 (2026-11-17); the :1271 one makes defenders never shield a
   lethal Cramorant Dive. Check the tracker for duplicates first. (Report 9
   was fixed upstream in e87448291, 2026-09-27: do not file.)
-- **Opponent-pool curation (Cramorant accepted test debt (b)):** Cramorant
-  IS in `gl_top50_plus_cs.txt` (since c0968bc) and `ul_top60.txt` and is an
-  opponent in every bake; `verify_opponent_pools.py` labels it "curated out"
-  only because `curated_out = excluded & live` (:181, :208). Decide keep
-  (today's reality) or exclude in the recipe; fix the label either way.
 
 **Lens-grid item, OPEN: the data-cache TTL keeper.** A launch-time
 preflight should refuse a bare `run_website_dives.py` run without the TTL

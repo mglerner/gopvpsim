@@ -75,17 +75,9 @@ MEGA_UNION_LEAGUES = {'ultra'}
 #
 # Add one ONLY for a decision someone actually made. "We have not looked at it
 # yet" is drift, not an exclusion.
-CURATED_EXCLUSIONS = {
-    'gl_top50_plus_cs': {
-        'Cramorant': ('open curation call (TODO.md, Cramorant accepted test '
-                      'debt (b)): whether Cramorant enters the pool as an '
-                      'OPPONENT for other species dives is Michael\'s to '
-                      'decide; until then no shipped dive sims against it'),
-    },
-    'ul_top60.txt': {
-        'Cramorant': ('same open curation call as the GL pool'),
-    },
-}
+# Empty since 2026-12-05: the two Cramorant rows ("open curation call") were
+# stale -- Cramorant is in both pools -- and `--curated-audit` flagged them.
+CURATED_EXCLUSIONS = {}
 
 # Aegislash is excluded by the GENERATOR (build_opponent_pool.CURATED_EXCLUSIONS)
 # so that a regeneration keeps it out. Fold those entries in here too, from the

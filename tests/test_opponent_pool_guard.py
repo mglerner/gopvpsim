@@ -81,7 +81,8 @@ def test_curated_exclusions_carry_a_reason_and_do_not_fail():
     rot, gets ignored, and stops working. Every entry needs a real reason
     string -- "we have not looked at it" is drift, not an exclusion.
     """
-    assert vp.CURATED_EXCLUSIONS, 'no exclusions recorded'
+    # The table may be empty (it has been since 2026-12-05); the reason rule
+    # below applies to whatever is in it.
     for pool, entries in vp.CURATED_EXCLUSIONS.items():
         for species, reason in entries.items():
             assert isinstance(reason, str) and len(reason) > 30, (

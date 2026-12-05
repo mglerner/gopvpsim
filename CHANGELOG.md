@@ -21,6 +21,11 @@ Oinkologne (Female)'s own page is kept as an `EXTRA_DIVES` entry with
 the same pins and thresholds (extras can now carry `thresholds=True`),
 and it leaves `verify_overnight.DEFAULT_MARKERS`.
 
+**Cramorant "curated out" label.** The checker's two Cramorant exclusion
+rows (GL, UL) are deleted: Cramorant has been in both pools since
+`c0968bc`, so they only mislabelled it. Michael's call: keep it in the
+pools. Curated audit: 27 entries, 0 contradicted.
+
 ## 2026-12-05 -- Early self-buff throw: follow PvPoke at zero shields (decision)
 
 **What.** Michael's call after an A/B of the ported `a8d512b52` rule with
