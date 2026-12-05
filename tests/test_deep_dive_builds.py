@@ -51,7 +51,13 @@ AZUMARILL = '20260912_224739_Azumarill_great'
 # The blob whose cohort quantiles ARE the grid's top attack.
 MIMIKYU_ULTRA = '20260911_153453_Mimikyu_ultra'
 
-from tests.conftest import require_blob  # noqa: E402
+from tests.conftest import pin_data_vintage, require_blob  # noqa: E402
+
+# The blobs and the reference JSONs are September 2026 analysis; the builds
+# computation reads rankings and the gamemaster live, so on a later data
+# vintage these pins drift (6 red on the 2026-11-17 data, 9 after the
+# December 2026 move update, all 33 green on this one).
+_data_vintage = pin_data_vintage('e87448291')
 
 
 def _load(name):

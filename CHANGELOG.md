@@ -44,6 +44,14 @@ open in TODO "Cramorant -- open items". No round-6 rules are shipped.
 Move tripwire re-pinned (`tests/fixtures/strat_vintage_moves.json`). Raw:
 `userdata/cramorant_lab/reverify_2026-12-05_*.json`.
 
+**Slow tier.** `tests/test_deep_dive_builds.py` pins September blobs and
+reference JSONs but read rankings and the gamemaster live: 6 of its 33
+tests were red on the 11-17 data and 9 after the move update. It now runs
+on `pin_data_vintage('e87448291')` like its sibling which-build modules
+(33 passed, 0 skipped). Left red, in both tiers: the two pool-containment
+tests, which compare the 11-17 pools with locally rendered pages from
+the 09-28 bake and clear at the next bake.
+
 ## 2026-12-05 -- Cold dives faster again: serial tail, form-changers, Cramorant (second auto-optimize search)
 
 **What.** Second auto-optimize search, `userdata/auto-optimize/

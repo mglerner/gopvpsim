@@ -27,8 +27,8 @@ detail lives in the sections below.
   CHANGELOG 2026-12-05, two entries): benchmark 239.0 -> 168.7 s on top of
   12-03; Cramorant GL 1288 -> 337 s caches off, 570 s (one run) with the
   sweep cache on, as bakes run (tier probe is cache-off only; Michael:
-  leave it). Slow tier not run on the merge; `test_deep_dive_builds` (tie
-  n 7 vs 9, Melmetal UL fork 213 vs 113) was red before it.
+  leave it). Slow tier run 2026-12-05 after the merge: red only on the
+  second pool-containment test (same stale pages).
 - PvPoke `a8d512b52` (early self-buff throw) ported. Data cache refreshed
   to pvpoke `25cfce538` (December move update, 13 moves) and the 29 red
   tests re-pinned from PvPoke (CHANGELOG 2026-12-05 "December move
