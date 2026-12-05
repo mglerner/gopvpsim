@@ -34,6 +34,8 @@
 # per-form precedent as altaria.toml / altaria_shadow.toml). The shadow
 # cannot be purified, so the Return-centric analysis does not transfer.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Sableye]
 sources = "RyanSwag's Sableye PvP IV Deep Dive (GamePress series #33, last updated 2021-11-26, via Wayback snapshot 2025-12-12, fetched 2026-06-12); opponent pool gl_top50_plus_cs.txt (2026-06-10)"
 

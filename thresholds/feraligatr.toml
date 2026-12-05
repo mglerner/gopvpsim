@@ -41,6 +41,8 @@
 # breakpoint/bulkpoint per opponent and promote the ones the deep-dive
 # distribution shows actually matter.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Feraligatr]
 sources = "Simulator-derived: PvPoke GL rankings (overall rank 15, post-June-2026 rebalance, 2026-06-10 pull); opponent pool opponent_pools/gl_top50_plus_cs.txt; no expert writeup exists for this species. Shadow focal covered via deep_dive.py --shadow against this same table."
 

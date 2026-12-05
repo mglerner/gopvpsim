@@ -20,6 +20,8 @@
 # (2026-06-10, post-June-2026 rebalance); Altaria (Shadow) is in that
 # pool alongside base Altaria (GL meta rank 2).
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 ["Altaria (Shadow)"]
 sources = "Discovery-only: opponent pool gl_top50_plus_cs.txt (2026-06-10). RyanSwag's GamePress Altaria deep dive (2022-10-27, Wayback 2023-03-21) has no shadow-specific numbers — base-form expert encoding lives in thresholds/altaria.toml."
 

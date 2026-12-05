@@ -33,6 +33,8 @@
 # opponents; deferred until CMP anchors support single-opponent
 # shorthand. The atk-side BP anchors below carry the numbers.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Quagsire]
 sources = "RyanSwag Quagsire PvP IV Deep-Dive (GamePress, 2023-11-04; Wayback 20231104183954) + GL meta pool gl_top50_plus_cs.txt (2026-06-10)"
 

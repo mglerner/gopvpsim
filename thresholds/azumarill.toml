@@ -24,6 +24,8 @@
 # opponent spread); whether each matchup still matters is what the
 # Level-3 discovery anchors against the current pool re-establish.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Azumarill]
 sources = "RyanSwag GamePress 'Azumarill PvP IV Deep-Dive' (2022-05-13; Wayback 20220514104954) + SwagTips-era SENTIMENTAL_DEFAULT_THRESHOLDS (gobattlekit) + gl_top50_plus_cs opponent pool (2026-06-10)"
 

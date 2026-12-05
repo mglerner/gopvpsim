@@ -27,6 +27,8 @@
 # bulkpoint in the survivor range and let the deep-dive distribution show
 # which ones actually flip matchups.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Jellicent]
 sources = "Simulator-derived (no known expert writeup). Current-meta matchup logic vs opponent_pools/gl_top50_plus_cs.txt (2026-06-10); GL overall rank 5, PvPoke post-June-2026 rebalance rankings."
 

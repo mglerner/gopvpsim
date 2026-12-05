@@ -2,6 +2,26 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- All threshold files marked stale; dives no longer load them
+
+**What.** Michael: after this year's move updates every hand-authored
+threshold is presumed out of date; keep the files, stop building on
+them. Each of the 52 files under `thresholds/` now starts with a
+top-level `stale = "..."` line. `deep_dive.py` auto-discovery treats a
+stale file as `--no-thresholds` (article link and narrative still read;
+`_shared.toml` and its atk-weighted opponent variants are skipped too),
+and an explicit `--thresholds PATH` still loads with a warning.
+`gopvpsim.thresholds.stale_reason` is the helper; `load_toml` ignores the
+key. The last two `thresholds: True` flags (Tinkaton GL, Thievul GL) are
+gone, so those pages lose their expert tiers and the extra
+"Medicham (atk-weighted)" column at the next bake. Resurrection recipe:
+`docs/threshold_schema.md` "Stale files". Verified on a 2-opponent
+Tinkaton dive: stale file skipped; marker removed, "Auto-loaded
+thresholds: tinkaton.toml". `tests/test_stale_thresholds.py`.
+
+Not touched: gobattlekit's bundled `default_thresholds.toml`, which
+still ships tiers exported from these files.
+
 ## 2026-12-05 -- Hand-kept pool and page tables cleared to PvPoke defaults
 
 **What.** Michael's calls after the curated audit, all before the cold

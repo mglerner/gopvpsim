@@ -79,6 +79,7 @@ from gopvpsim.moves import parse_types
 from gopvpsim.battle import WIN_RATING
 from gopvpsim.thresholds import (
     load_file as load_threshold_file, as_legacy_dict,
+    stale_reason as stale_threshold_reason,
 )
 from gopvpsim.anchors import resolve_anchors, build_auto_anchors
 from gopvpsim.display import apply_dive_title_override, pretty_species
@@ -4723,6 +4724,23 @@ def main():
     # tables are keyed "<Species> (Shadow)", so it never matches (and never
     # inherits) the non-shadow base species' tiers, narrative, or anchors.
     _thr_species = args.species + (' (Shadow)' if args.shadow else '')
+    # A threshold file marked `stale = "..."` is reference material, not
+    # input: auto-discovery treats it as --no-thresholds (the narrative and
+    # article-link blocks are still read on that path). An explicit
+    # --thresholds PATH is a deliberate override and still loads.
+    _thr_dir = Path(__file__).resolve().parent.parent / 'thresholds'
+    if args.thresholds:
+        _why = stale_threshold_reason(args.thresholds)
+        if _why:
+            logger.warning(f"--thresholds {args.thresholds} is marked stale "
+                           f"({_why}); loading it anyway (explicit path)")
+    elif not args.no_thresholds:
+        _why = stale_threshold_reason(
+            _thr_dir / (_thr_species.lower().replace(' ', '_')
+                        .replace('(', '').replace(')', '') + '.toml'))
+        if _why:
+            logger.info(f"  thresholds file is marked stale; not loading it ({_why})")
+            args.no_thresholds = True
     if args.thresholds:
         try:
             threshold_registry = load_threshold_file(
@@ -4846,7 +4864,7 @@ def main():
     # reference shared entries. Skipped when --no-thresholds opts out explicitly.
     if not args.no_thresholds:
         _shared_toml = Path(__file__).resolve().parent.parent / 'thresholds' / '_shared.toml'
-        if _shared_toml.exists():
+        if _shared_toml.exists() and not stale_threshold_reason(_shared_toml):
             try:
                 from gopvpsim.thresholds import load_toml as _load_shared
                 _shared_reg = _load_shared(str(_shared_toml))

@@ -22,6 +22,8 @@
 #     Toxapex 112.54 atk, "S-ASlash" 124 atk) are noted here for the
 #     record but not encoded as anchors.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Corviknight]
 sources = "HomeSliceHenry's Discord #iv-tech (via GoBattleKit DEFAULT_THRESHOLDS); SwagTips-era checks (via GoBattleKit SENTIMENTAL_DEFAULT_THRESHOLDS)"
 

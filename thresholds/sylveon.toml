@@ -18,6 +18,8 @@
 # framing) is intentionally left for Michael to author — it must not be
 # Claude-drafted. This file carries only the mechanical anchor data.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Sylveon]
 sources = """
 Lundberger / Dragapult Simulator NAIC Great League Sylveon IV card

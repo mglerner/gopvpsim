@@ -27,6 +27,8 @@
 #   * Future coverage: Brick Break (Fighting) is the move to hope for
 #     (~+25 GL/UL wins); Earthquake (Ground) is flat-to-negative.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Baxcalibur]
 sources = "DragapultSim (@DragapultSim) GL breakpoint-guarantee spreads, June 2026 Frigibax CD; gopvpsim deep dives 2026-06-20."
 

@@ -25,6 +25,8 @@
 # in that pool alongside base Sableye (GL meta rank 29). All opponent
 # names below use that file's exact PvPoke speciesName spellings.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 ["Sableye (Shadow)"]
 sources = "Discovery-only: opponent pool gl_top50_plus_cs.txt (2026-06-10). RyanSwag's GamePress Sableye deep dive (2021-11-26, Wayback 2025-12-12) covers only Purified/base Sableye — no shadow-specific numbers exist; base-form expert encoding lives in thresholds/sableye.toml."
 

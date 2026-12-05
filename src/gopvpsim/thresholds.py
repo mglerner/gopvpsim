@@ -720,6 +720,23 @@ def _parse_species_table(name: str, raw: dict, *, path: str) -> SpeciesThreshold
 # Public loaders
 # ---------------------------------------------------------------------------
 
+def stale_reason(path: str | Path) -> str:
+    """The file's top-level ``stale = "..."`` marker, or '' when it has none.
+
+    A stale file is kept for reference but is not loaded by dives (see
+    docs/threshold_schema.md "Stale files"). The marker is a top-level
+    scalar, which ``load_toml`` ignores, so a stale file still parses for
+    anyone who loads it on purpose. A missing or unreadable file is not
+    stale.
+    """
+    try:
+        with open(path, "rb") as f:
+            marker = tomllib.load(f).get("stale", "")
+    except (OSError, tomllib.TOMLDecodeError):
+        return ""
+    return marker if isinstance(marker, str) else ""
+
+
 def load_toml(path: str | Path) -> ThresholdRegistry:
     """Load a TOML threshold file and return a ThresholdRegistry."""
     path = Path(path)

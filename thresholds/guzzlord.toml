@@ -23,6 +23,8 @@
 # the article's Ultra League tiers (84/85.45 def, 144.36 atk, 339 hp)
 # are deliberately not encoded here.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Guzzlord]
 sources = "RyanSwag Guzzlord PvP IV Deep-Dive (GamePress, 2022-11-14; Wayback 20221115114954 of gamepress.gg/pokemongo/guzzlord-pvp-iv-deep-dive) + current GL top-50-plus-CS pool (2026-06-10), where Guzzlord sits at meta rank 16"
 

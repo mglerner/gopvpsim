@@ -14,6 +14,8 @@
 # Grass Knot). The HSH writeup's numbers reference Shadow Claw, Lunge,
 # and Rock Tomb damage tiers.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Spidops]
 sources = "HomeSliceHenry Discord deep dive (local copy: docs/spidops_deep_dive_reference.md); GoBattleKit DEFAULT_THRESHOLDS (Atk / Bulk / Bulk+ tiers shipped in-app)"
 

@@ -15,6 +15,8 @@
 # flips a 1-shield or 0-shield line. Moveset assumed: Wing Attack +
 # Bubble Beam / Ice Beam (PvPoke default).
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Mantine]
 sources = "Simulator-derived (no expert writeup): anchors designed from current-meta matchup logic vs the 2026-06-10 GL top-50 + championshipseries opponent pool"
 

@@ -22,6 +22,8 @@
 # the current gamemaster should be re-evaluated periodically. See
 # TODO.md "RyanSwag atk-weighted spreads may be outdated".
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [shared]
 sources = "RyanSwag 'How to do your own PVP IV analysis' methodology video (video-confirmed 2026-04-16 — see docs/ryanswag_methodology_gap_analysis.md §2 Canonical consolidated list)"
 

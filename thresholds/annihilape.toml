@@ -9,6 +9,8 @@
 #     Kick buff, and that current expert advice is to go higher attack than
 #     the Lurgan baseline for CMP wins and BP security.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Annihilape]
 sources = "Mirror slayer iteration (2026-04-07) + community Lurgan Ape + Discord expert testimony (2026-04-08)"
 

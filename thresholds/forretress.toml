@@ -58,6 +58,8 @@
 # named tiers should come out of the dive results (promote the winning
 # Level-3 sub-anchors to spreads/Level-1 anchors once measured).
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Forretress]
 sources = """
 Simulator-derived. 1-1 shield sim sweep (sim_score/pvpoke_dp, rank-1

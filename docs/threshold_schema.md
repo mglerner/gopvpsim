@@ -65,6 +65,30 @@ Per-species files can reference shared entries by their fully-qualified name (e.
 
 ---
 
+## Stale files
+
+A file whose first non-comment line is a top-level
+
+```toml
+stale = "<date>: <why>"
+```
+
+is kept for reference and is **not loaded by dives**: `deep_dive.py`'s
+auto-discovery treats it like `--no-thresholds`, so its spreads and
+anchors do not reach the page, the replay blob, or the opponent list
+(`_shared.toml`'s atk-weighted opponent variants included). The
+`[Species.article]` link and the narrative blocks are still read, as on
+any `--no-thresholds` dive; a `[Species.cd_prep]` injection is not.
+`load_toml` ignores the key, so a stale file still parses for tools that
+open it on purpose, and an explicit `--thresholds PATH` still loads it
+(with a warning).
+
+Every file was marked stale in December 2026 (Michael: after that year's
+move updates, all hand-authored thresholds are presumed out of date). To
+resurrect one: re-check its numbers against the current gamemaster,
+delete the `stale` line, and set `'thresholds': True` for the page in
+`scripts/dive_registry.py` `DIVE_OVERRIDES`.
+
 ## Species narrative (Shape 2, 2026-04-19)
 
 Species-level editorial prose that renders at the top of the interactive

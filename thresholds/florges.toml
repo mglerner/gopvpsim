@@ -18,6 +18,8 @@
 # the neutral Water/Normal/Ghost middle of the meta — hence the def-side
 # Level-3 anchors below.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Florges]
 sources = "Inadequance 'A Deep Dive into Chilling Water Florges!' YouTube video (KXLWLcOw3G4), numbers as shipped in GoBattleKit DEFAULT_THRESHOLDS; opponent selection from opponent_pools/gl_top50_plus_cs.txt (2026-06-10)"
 

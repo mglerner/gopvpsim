@@ -24,6 +24,8 @@
 # independent confirmation that the Tinkaton matchup swings on stat
 # tiers from both sides.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 ["Corsola (Galarian)"]
 sources = """
 Simulator-derived (no known expert IV writeup). Matchup selection from

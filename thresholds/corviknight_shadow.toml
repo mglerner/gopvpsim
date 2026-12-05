@@ -5,6 +5,8 @@
 # (non-shadow) and thresholds/forretress_shadow.toml. Data only -- no
 # narrative blocks (see ship-mode policy in CLAUDE.md).
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 ["Corviknight (Shadow)"]
 sources = """
 Pre-release speculative dive. Shadow Corviknight releases 2026-06-25 and is

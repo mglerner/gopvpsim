@@ -27,6 +27,8 @@
 # Overheat keeps the highest ceiling. No `moves` filters are used on the
 # Level-3 anchors below so every carried move's tiers get discovered.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Ninetales]
 sources = "JRE47 CD Ninetales + Alolan Ninetales article (pokemongohub.net, 2026-02-01, fetched 2026-06-12); opponent pool gl_top50_plus_cs.txt (2026-06-10)"
 

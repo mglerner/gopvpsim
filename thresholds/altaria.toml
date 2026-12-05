@@ -26,6 +26,8 @@
 # "Altaria (Shadow)" -> altaria_shadow.toml, same per-form precedent as
 # aegislash_blade.toml / aegislash_shield.toml).
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Altaria]
 sources = "RyanSwag's Altaria PvP IV Deep-Dive (GamePress 2022-10-27, via Wayback snapshot 2023-03-21, fetched 2026-06-12); SwagTips-era SENTIMENTAL_DEFAULT_THRESHOLDS (gobattlekit); opponent pool gl_top50_plus_cs.txt (2026-06-10)"
 

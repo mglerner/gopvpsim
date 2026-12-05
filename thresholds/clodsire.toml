@@ -16,6 +16,8 @@
 # matchup relevance should be re-checked against current rankings.
 # Clodsire is GL meta rank 37 as of 2026-06.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Clodsire]
 sources = """
 RyanSwag Clodsire PvP IV Deep-Dive (GamePress, series #2, last updated

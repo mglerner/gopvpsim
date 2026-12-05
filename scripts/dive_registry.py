@@ -144,9 +144,10 @@ DIVE_OVERRIDES = {
  'aegislash-shield-great-league': {'extra_args': ['--fast', 'AEGISLASH_CHARGE_PSYCHO_CUT',
                                                   '--charged', 'SHADOW_BALL,GYRO_BALL']},
  'cramorant-great-league': {'policy': 'both'},
- 'cramorant-ultra-league': {'policy': 'both'},
- 'thievul-great-league': {'thresholds': True},
- 'tinkaton-great-league': {'thresholds': True}}
+ 'cramorant-ultra-league': {'policy': 'both'}}
+# No page sets 'thresholds': True since 2026-12-05: every file under
+# thresholds/ is marked stale (docs/threshold_schema.md "Stale files"), and
+# tests/test_stale_thresholds.py fails a flag that points at a stale file.
 
 
 # Rule 1: one moveset count for every dive (deep_dive.py's own default is 5;

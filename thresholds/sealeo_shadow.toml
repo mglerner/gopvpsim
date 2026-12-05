@@ -17,6 +17,8 @@
 # (2026-06-10, post-June-2026 rebalance); Sealeo (Shadow) is in that
 # pool alongside base Sealeo (GL meta rank 40).
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 ["Sealeo (Shadow)"]
 sources = "Simulator-derived (no expert writeup, either form). Anchor set designed 2026-06-12 from current-meta type-matchup logic against opponent_pools/gl_top50_plus_cs.txt (2026-06-10 pool, post-June-2026 rebalance). Base-form anchors live in thresholds/sealeo.toml."
 

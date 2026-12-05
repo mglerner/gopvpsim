@@ -22,6 +22,8 @@
 # No shadow Lapras and no alternate form exist, so one file.
 # Great League only.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Lapras]
 sources = "Simulator-derived (no expert writeup): Level-3 discovery anchors designed 2026-06-12 from current-meta matchup logic against the GL top-50-plus-CS pool (opponent_pools/gl_top50_plus_cs.txt, 2026-06-10), where Lapras sits at meta rank 39"
 

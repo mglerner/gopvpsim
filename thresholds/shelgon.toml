@@ -28,6 +28,8 @@
 # thresholds/shelgon_shadow.toml per the aegislash_blade /
 # aegislash_shield and altaria / altaria_shadow per-form precedent.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Shelgon]
 sources = "Simulator-derived (no expert writeup on record): opponent pool gl_top50_plus_cs.txt (2026-06-10, post-June-2026 rebalance) + PvPoke GL rankings (Shelgon meta rank 30, moveset DRAGON_BREATH/TWISTER/FLAMETHROWER) + type-matchup logic."
 

@@ -24,6 +24,8 @@
 #     Talonflame, Pelipper) are deliberately omitted: those matchups
 #     are decided by typing, not by a one-tier stat check.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Seismitoad]
 sources = "Simulator-derived (no known expert writeup); opponents from GL meta pool gl_top50_plus_cs.txt (2026-06-10); GL meta rank 35"
 

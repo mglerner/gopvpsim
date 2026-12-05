@@ -9,6 +9,8 @@
 # removed 2026-12-05: the gamemaster lists Icy Wind as a legal Thievul
 # move, so the injection was a no-op.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Thievul]
 sources = "gopvpsim deep dive (2026-08-15); pre-CD Icy Wind analysis"
 

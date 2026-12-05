@@ -42,6 +42,8 @@
 # would live in thresholds/jumpluff_shadow.toml. This file covers the
 # base form only; Jumpluff (Shadow) appears below as an opponent.
 
+stale = "2026-12-05: hand-authored before the 2026 move updates; dives do not load it. To resurrect: re-check the numbers, delete this line, and set thresholds=True for the page (docs/threshold_schema.md, Stale files)."
+
 [Jumpluff]
 sources = "Simulator-derived (no expert IV writeup known as of 2026-06-12). Opponent pool gl_top50_plus_cs.txt (2026-06-10, post-June-2026 rebalance); PvPoke GL rankings via cached gamemaster (rank 32; Fairy Wind / Energy Ball / Acrobatics); reciprocal matchup context from RyanSwag's Altaria deep dive (thresholds/altaria.toml)"
 
