@@ -1,0 +1,59 @@
+{
+ "species": "Tinkaton",
+ "keys": [
+  "article_slug",
+  "best_buddy",
+  "card_path",
+  "card_robust_k",
+  "cli_args_str",
+  "cup",
+  "cup_label",
+  "has_toml_tiers",
+  "html_path",
+  "league",
+  "mechanics",
+  "mirror_population",
+  "moveset_data",
+  "opp_iv_modes",
+  "opp_movesets",
+  "opponent_label",
+  "opponent_names",
+  "reference_idx",
+  "shadow",
+  "shared_plotly_dir",
+  "shield_scenarios",
+  "slayer_iter_result",
+  "slayer_iter_result_l51",
+  "species",
+  "species_narrative",
+  "split_movesets",
+  "standalone",
+  "threshold_registry",
+  "thresholds"
+ ],
+ "labels": [
+  "FAIRY_WIND / BULLDOZE, GIGATON_HAMMER",
+  "FAIRY_WIND / BULLDOZE, PLAY_ROUGH"
+ ],
+ "scores0_pvpoke_head": [
+  531,
+  751,
+  365,
+  500,
+  627,
+  755,
+  663,
+  253,
+  815,
+  272,
+  420,
+  475
+ ],
+ "registry": {
+  "Annihilape (Close Combat+Rage Fist)": [
+   "Annihilape",
+   false
+  ]
+ },
+ "plain_sha256": "ddcab10add35883d415d2d7dc05d727548ba7ee3e42a8cc3de47d21343af2c44"
+}
