@@ -72,25 +72,6 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
   decide the model. Until
   then the UL Core page keeps its caveat callout and stays unpublished; the
   Core-only page is unaffected.
-- **Engine fix riding the next bump: Mimikyu break-disguise runs BEFORE
-  turnsToLive** (found 2026-10-24 by the pre-dive L1 sweep, 2,106 Minior
-  cells vs PvPoke 38f70320d, 31 mismatches, 30 catalogued, this the one
-  new). PvPoke's order is turnsToLive (ActionLogic.js:38-207), the lethal
-  throw (:210), THEN "opponent is Mimikyu, throw fastest charged ASAP"
-  (:236-251); `pvpoke_dp` (battle.py ~1834-1858) checks the disguise first,
-  so at low HP vs an intact disguise we throw the cheapest move where PvPoke
-  throws the TTL max-damage move. Both break the disguise for 1; only
-  leftover energy / debuff side effects differ. Pool scan (78 opponents x 9
-  vs Mimikyu, 693 cells): 10 cells fit the pattern (Araquanid x3, Charjabug
-  x2, Forretress (Shadow) x2, Oinkologne x2, Spidops), 2 change score
-  (Forretress (Shadow) 1-1 289 -> PvPoke 411, Rock Tomb debuff lands;
-  Oinkologne 1-2 439 -> 453), 0 winner flips; 8 of the 10 pattern-matched
-  only. Fix = move the block after the lethal throw; migration predicate
-  "Mimikyu on either side"; its own engine bump (one localized fix per bump).
-  Raw: scratch agent_L1/results_mimikyu_scan.json (session-local).
-- **`_minior_core_level` rounds with Python `round`** (banker's) where
-  Pokemon.js uses `Math.round` (half-up) -- dead code for our dives, which
-  always store Core; fix with a future engine bump.
 - **Level rule:** `MINIOR_HALF_LEVEL_STEP` (False = PvPoke's simulator path).
   Re-check go-iv PR #48 and pvpoke master for a settled rule before a bake.
 - **Report 11** (`docs/pvpoke_bug_reports.md`) stays a draft: Michael
@@ -109,15 +90,10 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
   Florges, Ninetales (Alolan), Seismitoad, Enamorus (Therian), Sylveon and
   Yveltal sit at ratios 0.60-0.63. Decide whether pages flag rule-driven
   "breakpoints".
-- **Stale PvPoke line refs in `battle.py` comments** (from the B.5 pass,
-  CHANGELOG 2026-12-05): `:2276` "ActionLogic.js:1014-1022" is now
-  `:1043-1051`; `:2998` / `:3008` "947" / "947-952" (bandaid[929]) is
-  `:1016`; `:191`, `:193`, `:2286` "Pokemon.js:790-822" / ":799" is
-  `:841-872` / `:849`. Comment-only, but `battle.py` is an engine-hash
-  file: fix with the next engine edit, never on its own. Same pass: our
-  Aegislash farm gate reads the max AFFORDABLE move's damage where
-  PvPoke reads `bestChargedMove.damage`, and sits before the DP (PvPoke:
-  after); audit is green on it, one look owed.
+- **Aegislash farm gate, one look owed** (from the B.5 pass, CHANGELOG
+  2026-12-05): ours reads the max AFFORDABLE move's damage where PvPoke
+  reads `bestChargedMove.damage`, and sits before the DP (PvPoke: after,
+  `ActionLogic.js:1043`). The oracle audit is green on it.
 
 ## PvPoke sync 2026-11-17 -- open items (record: CHANGELOG 2026-11-05, 2026-11-17)
 

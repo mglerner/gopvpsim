@@ -188,9 +188,9 @@ def _estimate_best_cm(owner: "BattlePokemon", opponent: "BattlePokemon") -> "tup
 
     Returns (idx, move) where idx indexes owner.charged_moves. Delegates
     to the pvpoke_dp setup cache, whose ``best_idx`` runs PvPoke's
-    selectBestChargedMove (Pokemon.js:790-822) on the energy-sorted,
+    selectBestChargedMove (Pokemon.js:841-872) on the energy-sorted,
     priority-shuffled move list -- including the literal SUPER_POWER
-    carve-out (Pokemon.js:799): Superpower only displaces the incumbent
+    carve-out (Pokemon.js:849): Superpower only displaces the incumbent
     when its DPE edge exceeds .3, where any other move needs just .03.
 
     The previous max-actual-DPE approximation here returned SUPER_POWER
@@ -2013,32 +2013,6 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     cm_stack_ok    = dp_cache['cm_stack_ok']
 
     # ------------------------------------------------------------------ #
-    # Break Mimikyu disguise ASAP (ActionLogic.js lines 236-251)
-    # When facing a Pokemon with a protect effect and active disguise,
-    # PvPoke throws ONLY poke.fastestChargedMove -- the pre-shuffle
-    # cheapest-by-energy move (Pokemon.js:709: captured right after the
-    # energy sort, BEFORE the priority shuffle; ties keep user order) --
-    # and only when it is affordable and not selfDebuffing. When that
-    # one move doesn't qualify there is NO early throw at all: fall
-    # through to TTL / OMT / the DP. (We previously scanned every
-    # shuffled slot for the first qualifying move -- review finding E6.)
-    # ------------------------------------------------------------------ #
-    if (defender._form_change is not None
-            and defender._form_change.effect == 'protect'
-            and defender._form_disguise_active
-            and defender.shields == 0):
-        _fastest_idx = min(range(len(attacker.charged_moves)),
-                           key=lambda i: attacker.charged_moves[i]['energy'])
-        _fastest_cm = attacker.charged_moves[_fastest_idx]
-        if (attacker.energy >= _fastest_cm['energy']
-                and not _fastest_cm.get('selfDebuffing', False)):
-            if _policy_debug:
-                _policy_log.append(
-                    f"  DP[break_disguise]: {attacker.species} fires "
-                    f"{_fastest_cm.get('moveId')} to break disguise")
-            return _fastest_idx
-
-    # ------------------------------------------------------------------ #
     # turnsToLive: fire highest-damage move now if about to be KO'd
     # Port of ActionLogic.js lines 38-207
     # ------------------------------------------------------------------ #
@@ -2141,6 +2115,36 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                 and cm_dmgs[1] >= d_hp and not cm_self_debuf[1]
                 and d_hp > _fast_dmg):
             _BAIT_PROBE[1] = True
+
+    # ------------------------------------------------------------------ #
+    # Break Mimikyu disguise ASAP (ActionLogic.js:237-251)
+    # Placed where PvPoke has it: AFTER turnsToLive's fire_now and the
+    # lethal throw, so a Pokemon about to faint throws its max-damage
+    # move, not its cheapest (until the December 2026 engine bump this
+    # block ran first; tests/test_mimikyu_disguise_order.py).
+    # When facing a Pokemon with a protect effect and active disguise,
+    # PvPoke throws ONLY poke.fastestChargedMove -- the pre-shuffle
+    # cheapest-by-energy move (Pokemon.js:709: captured right after the
+    # energy sort, BEFORE the priority shuffle; ties keep user order) --
+    # and only when it is affordable and not selfDebuffing. When that
+    # one move doesn't qualify there is NO early throw at all: fall
+    # through to TTL / OMT / the DP. (We previously scanned every
+    # shuffled slot for the first qualifying move -- review finding E6.)
+    # ------------------------------------------------------------------ #
+    if (defender._form_change is not None
+            and defender._form_change.effect == 'protect'
+            and defender._form_disguise_active
+            and defender.shields == 0):
+        _fastest_idx = min(range(len(attacker.charged_moves)),
+                           key=lambda i: attacker.charged_moves[i]['energy'])
+        _fastest_cm = attacker.charged_moves[_fastest_idx]
+        if (attacker.energy >= _fastest_cm['energy']
+                and not _fastest_cm.get('selfDebuffing', False)):
+            if _policy_debug:
+                _policy_log.append(
+                    f"  DP[break_disguise]: {attacker.species} fires "
+                    f"{_fastest_cm.get('moveId')} to break disguise")
+            return _fastest_idx
 
     # ------------------------------------------------------------------ #
     # Minior (pvpoke 4d2908fac, ActionLogic.js:254-263): while a Meteor
@@ -2265,7 +2269,7 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                 return cm_orig_idx[_sb]
 
     # Aegislash Shield form: farm energy before throwing charged moves.
-    # PvPoke ActionLogic.js:1014-1022: delay unless the move would KO.
+    # PvPoke ActionLogic.js:1043-1051: delay unless the move would KO.
     # cm_dmgs is priced at the Blade atk (BattlePokemon._charged_atk_base).
     if (attacker._form_change is not None
             and attacker._form_change.forms[attacker._form_idx].species_id == 'aegislash_shield'
@@ -2278,7 +2282,7 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                     f"(energy={attacker.energy}, threshold={100 - fast_energy // 2})")
             return None
 
-    # PvPoke's bestChargedMove selection (Pokemon.js lines 790-822), the
+    # PvPoke's bestChargedMove selection (Pokemon.js lines 841-872), the
     # activeChargedMoves ordering, the per-move raw dpe, and the farm-down
     # constants (cycle threshold, debuf swap) are FROZEN at stage (0,0) in
     # _ensure_dp_init_cache -- mirroring PvPoke's resetMoves(), which runs
@@ -2997,7 +3001,7 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                         f" energy={attacker.energy}/{target_energy}, waiting")
                 return None
         # INTENTIONAL DIVERGENCE (engine bug-hunt #5, 2026-06-27): PvPoke gates this
-        # swap on baitShields (ActionLogic.js:947); we do NOT. When would_shield is
+        # swap on baitShields (ActionLogic.js:1016); we do NOT. When would_shield is
         # True the move is shielded either way (1 dmg), so swapping to the cheaper
         # non-debuff move is avoid-waste -- skip the self-debuff on a throw that is
         # shielded regardless -- NOT bait tempo, and consistent with the ungated
@@ -3008,7 +3012,7 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         # and tests/test_bandaid929_nobait_divergence.py.
         elif defender.shields > 0 and n_cms > 1:
             # At target energy and shields up: use cheaper non-debuff if self-buffing
-            # or if opponent would shield (ActionLogic.js:947-952).
+            # or if opponent would shield (ActionLogic.js:1016-1021).
             if (cm_energy[0] - cm_energy[first_idx] <= 10
                     and not cm_self_debuf[0]):
                 if (cm_self_buff[0]
@@ -3601,7 +3605,7 @@ class BattlePokemon:
           * each active move's raw ``move.dpe = move.damage / move.energy``
             (Pokemon.js:792/796 -- overwrites initializeMove's buff-adjusted
             dpe with the RAW value, never recomputed until the next resetMoves);
-          * bestChargedMove (selectBestChargedMove, Pokemon.js:790-822);
+          * bestChargedMove (selectBestChargedMove, Pokemon.js:841-872);
           * the farm-down constants derived from those (minimumCycleThreshold,
             the self-debuff farm swap; ActionLogic.js:370-393).
         Only ``move.damage`` is refreshed per use in between -- ordering and
@@ -3706,7 +3710,7 @@ class BattlePokemon:
         cm_dpe = [root_init[i] / cm_energy_l[i] for i in range(n)]
 
         if cms:
-            # PvPoke's bestChargedMove selection (Pokemon.js lines 790-822)
+            # PvPoke's bestChargedMove selection (Pokemon.js lines 841-872)
             # on the init-frozen dpe.
             best_idx = 0
             for _i in range(n):

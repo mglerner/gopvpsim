@@ -37,15 +37,14 @@ byte-identical. Full audit (that JS, unchanged through `25cfce538`, on the
 14,310 pool cells: 14,157 exact on score + chargedLog; the rest are the
 don't-bait carve-out (divergence #3, 122 cells) and 31 cells that missed
 before the port too. B.5 full pass run at this pin: 13 findings, all stale line refs or wording
-(CHANGELOG), none behavioral; `battle.py` comment refs wait for an engine
-bump. Digests: `tests/fixtures/pvpoke_engine_digests.json`.
+(CHANGELOG), none behavioral. Digests: `tests/fixtures/pvpoke_engine_digests.json`.
 
 Earlier vettings are archived in CHANGELOG. Record a new entry here only for
 the CURRENT pin; move the previous one to CHANGELOG when you do.
 
 ## Current status
 
-<!-- sync:test_count -->3447<!-- /sync --> tests collected (canonical bump: `scripts/verify_dev_counts.py
+<!-- sync:test_count -->3453<!-- /sync --> tests collected (canonical bump: `scripts/verify_dev_counts.py
 --update` rewrites the derivable sentinels in place -- do not hand-edit
 this number). The oracle audit (`scripts/audit_oracle_harness.py`, GL + UL)
 verifies the simulator against PvPoke's live engine for
@@ -138,8 +137,8 @@ Canonical benchmark (single-process, ~10s, Annihilape mirror):
 python scripts/profile_slayer.py --n-focal 60 --n-opp 20
 ```
 
-**Current baseline: 9,700 sims/s** (two runs: 9,900 and 9,600) at `5120930`
-(engine `6da40f3b25b0`), new turn system, the December-move-update
+**Current baseline: 10,200 sims/s** (two runs: 10,230 and 10,144; 9,700 one
+commit earlier) at engine `88dc5358afe2`, new turn system, the December-move-update
 gamemaster (pvpoke `25cfce538`), warm JIT cache (the first run after an
 engine edit pays ~1-2 s compile). It follows the Minior / class A, Mega
 Level 4 and `a8d512b52` engine edits and both auto-optimize merges. The

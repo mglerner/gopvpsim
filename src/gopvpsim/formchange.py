@@ -297,13 +297,14 @@ def _minior_meteor_level(core_level, league_cp, meteor_base,
 def _minior_core_level(meteor_level, league_cp, core_base,
                        atk_iv, def_iv, sta_iv):
     """Core's level from a UI-selected Meteor's level (Pokemon.js:2574):
-    the inverse formulas, rounded to a half level, then the half-level walk.
+    the inverse formulas, rounded to a half level with JS Math.round (half
+    UP, not Python's banker's round), then the half-level walk.
     Only reached when the STORED species is minior_meteor, which our dives
     never do (a Meteor spread must come from a legal Core); kept for parity."""
     if league_cp == 1500:
-        start = round((meteor_level - 1) * 25 / 47 * 2) / 2
+        start = math.floor((meteor_level - 1) * 25 / 47 * 2 + 0.5) / 2
     elif league_cp == 2500:
-        start = round((meteor_level - 26 / 25) * 50 / 73 * 2) / 2
+        start = math.floor((meteor_level - 26 / 25) * 50 / 73 * 2 + 0.5) / 2
     else:
         start = meteor_level
     return _minior_walk_down(start, _minior_step(forward=False), core_base,

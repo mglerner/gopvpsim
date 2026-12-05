@@ -2,6 +2,33 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- Engine riders for the cold bake: Mimikyu disguise-break order, Minior rounding
+
+**What.** Two parked fixes, taken now because the bake is cold anyway
+(Michael's go). Engine `6da40f3b25b0` -> `88dc5358afe2` (slayer
+`f4543b067a5f`).
+
+1. `pvpoke_dp`'s "break Mimikyu's disguise ASAP" block moved from the top
+   of the decision to PvPoke's position, after turnsToLive's fire_now and
+   the lethal throw (`ActionLogic.js:237-251`). Root cause: the port
+   placed it first, so a Pokemon about to faint in front of an intact
+   disguise threw its cheapest move where PvPoke throws the max-damage
+   one. Found 2026-10-24 by the pre-dive sweep. Scan on today's data (9
+   focal species x 9 cells vs Mimikyu, `pvpoke_trace.js` at `25cfce538`):
+   10 cells differed before (2 on score: Forretress (Shadow) 1-1 289 ->
+   411, Oinkologne (Female) 1-2 439 -> 453; 0 winner flips), 0 after.
+   `tests/test_mimikyu_disguise_order.py` (5 of its 6 tests fail on the
+   old engine).
+2. `formchange._minior_core_level` rounds half UP like JS `Math.round`
+   instead of Python's banker's `round`. No reachable input lands on a
+   tie (the half-level grid cannot produce one in either league's
+   formula), and our dives never store Meteor, so this is parity only and
+   has no test of its own.
+
+Also the six stale PvPoke line refs in `battle.py` comments from the B.5
+pass. Oracle audit after: 387 cells, 375 exact, 12 documented. Benchmark:
+10,200 sims/s (9,700 before; within run noise of unchanged).
+
 ## 2026-12-05 -- DEVELOPER_NOTES wrong-claims pass at pvpoke a8d512b52 (checklist B.5)
 
 **What.** The full adversarial pass the `a8d512b52` re-vet owed: an Opus
