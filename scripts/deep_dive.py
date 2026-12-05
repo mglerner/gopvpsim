@@ -5881,8 +5881,9 @@ def main():
                 # stats, and opponents do not depend on the focal cap, so its
                 # L51 rows are its L50 rows: sweep only the IVs that move and
                 # take the rest from this moveset's L50 planes. Not with the
-                # disk sweep cache, whose columns hold the whole IV grid (a
-                # full sweep keeps reading and writing them).
+                # disk sweep cache, whose columns hold the whole IV grid:
+                # there the full sweep below gets base_max_level and builds
+                # each missing L51 column from the cached L50 one instead.
                 _moved = None
                 if (not sweep_kwargs.get('use_sweep_cache')
                         and len(md['meta']) == len(_meta_alt)
@@ -5923,6 +5924,7 @@ def main():
                             opp_iv_mode=mode,
                             focal_max_level=_bb_alt_cap,
                             capture_energy=args.compare_energy,
+                            base_max_level=_bb_default_cap,
                             **sweep_kwargs,
                         )
                     logger.info(f"    L{_bb_alt_cap:g} {_bn51:,} sims in "
