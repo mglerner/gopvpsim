@@ -26,6 +26,7 @@ Usage:
 import argparse
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -90,6 +91,36 @@ def read_pool(path):
 def _last_err(proc):
     err = (proc.stderr or '').strip()
     return err.splitlines()[-1] if err else f'exit {proc.returncode}'
+
+
+_CACHE_HIT_RE = re.compile(r'sweep cache: (\d+)/(\d+) opponent columns hit')
+
+
+def guide_cache_hits(species, logs_dir=None):
+    """(hit, total) sweep-cache columns summed over one guide's log; (0, 0)
+    when the log is missing or has no such line.
+
+    For the timing lines below ONLY, so it must never fail a guide: any
+    error reads as (0, 0). A guide's seconds mean little without this: the
+    same 60 guides took 3.4 min with 47/60 columns cached per sweep, and the
+    per-guide logs that say so are deleted at the start of the next run.
+    """
+    try:
+        root = pathlib.Path(logs_dir) if logs_dir else pathlib.Path(
+            ROOT, 'userdata', 'logs', 'iv_guides')
+        text = (root / f'{json_slug(species)}.log').read_text(errors='replace')
+        pairs = [(int(a), int(b)) for a, b in _CACHE_HIT_RE.findall(text)]
+        return sum(a for a, _ in pairs), sum(b for _, b in pairs)
+    except Exception:
+        return 0, 0
+
+
+def timing_line(species, seconds, hit, total):
+    """The per-guide timing line. Additive: the '[n/N] OK ...' line above it
+    is parsed by chain_status / iv_guides_status / bake_dashboard and keeps
+    its format (whose 0.1-min resolution reads a 3 s guide as 0.0)."""
+    cache = f'{hit}/{total} columns hit' if total else 'no cache lines'
+    return f'    timing: {species} {seconds:.1f}s, sweep cache {cache}'
 
 
 def run_one(species, iv_floor=DEFAULT_IV_FLOOR):
@@ -205,6 +236,7 @@ def main():
         return
 
     results, t0 = [], time.time()
+    cache_hit = cache_total = 0
     with ThreadPoolExecutor(max_workers=jobs) as ex:
         futs = {ex.submit(run_one, s, floor_for(s)): s for s in species}
         for n, fut in enumerate(as_completed(futs), 1):
@@ -213,6 +245,13 @@ def main():
             print(f'[{n}/{len(species)}] {"OK  " if ok else "FAIL"} '
                   f'{sp}{floor_tag} ({dt / 60:.1f} min) {info}', flush=True)
             results.append((sp, ok, info))
+            try:
+                hit, total = guide_cache_hits(sp)
+                cache_hit += hit
+                cache_total += total
+                print(timing_line(sp, dt, hit, total), flush=True)
+            except Exception:
+                pass  # timing is a courtesy; never cost a guide over it
             # Refresh the website index as each new guide lands. This loop runs
             # in the main thread, so the rebuilds are serialized (no race on
             # index.html) even though the dives ran concurrently.
@@ -222,6 +261,10 @@ def main():
     bad = [r for r in results if not r[1]]
     print(f'\nDone in {(time.time() - t0) / 60:.1f} min: '
           f'{len(results) - len(bad)} ok, {len(bad)} failed.')
+    # Self-describing total, so a later ETA can tell a warm run from a cold one.
+    pct = f' ({100 * cache_hit / cache_total:.0f}%)' if cache_total else ''
+    print(f'ML timing: {time.time() - t0:.1f}s for {len(results)} guides, '
+          f'sweep cache {cache_hit}/{cache_total} columns hit{pct}', flush=True)
     for sp, _, info in bad:
         print(f'  FAILED {sp}: {info}')
     sys.exit(1 if bad else 0)
