@@ -35,12 +35,11 @@ detail lives in the sections below.
   search with a looser page gate (sim planes identical, pages functionally
   identical) aimed at blob storage, page payload and the analysis sections;
   why form-changers gain least is not profiled.
-- RED since `../pvpoke` was pulled 2026-12-03: `test_rebalance_tripwire`
-  (PvPoke `actions/ActionLogic.js` changed since vetted `d02018eb6`). Do
-  `docs/rebalance_checklist.md` section B and refresh the data cache from
-  the new checkout before the next bake.
+- PvPoke `a8d512b52` (early self-buff throw) ported, tripwire re-pinned
+  (CHANGELOG 2026-12-05; TODO "PvPoke a8d512b52 port"). The data cache is
+  still at `d02018eb6`: refresh it (checklist section C) before the bake.
 - The next bake is cold (move update; engine hash moved twice on
-  2026-12-03); mega rankings are already current.
+  2026-12-03 and again with the port); mega rankings are already current.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
@@ -98,6 +97,25 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
 - **Report 11** (`docs/pvpoke_bug_reports.md`) stays a draft: Michael
   2026-10-24, not filing anything upstream while PvPoke has not responded to
   the 2026-07-16 batch.
+
+## PvPoke a8d512b52 port -- open items (record: CHANGELOG 2026-12-05)
+
+- **Two decisions on the ported rule** (our sim now matches PvPoke on it):
+  (i) no-shields harm: of the 42 winner flips that go against the side
+  throwing the early buff move, 25 come with the opponent at 0 shields
+  (Enamorus (Therian) vs Necrozma (Dawn Wings) ML 1-0, Sylveon vs Tinkaton
+  UL 2-0). Decide between a measured divergence, a friendly note to
+  PvPoke's author, or neither. (ii) the 0.6 knife edge: Kyurem vs Dondozo
+  UL 1-1 fires at 100 of 4,096 Kyurem spreads, non-monotone in attack IV;
+  Florges, Ninetales (Alolan), Seismitoad, Enamorus (Therian), Sylveon and
+  Yveltal sit at ratios 0.60-0.63. Decide whether pages flag rule-driven
+  "breakpoints".
+- **Data refresh owed** (checklist section C, from `../pvpoke` at or after
+  `a8d512b52`): brings Clefable's new GL default (Mystical Fire + Moonblast)
+  and moves six Morpeko / Stunfisk (Galarian) cells (Rock Slide 75/45 ->
+  70/40); re-run the oracle audit after it.
+- **Full DEVELOPER_NOTES wrong-claims pass owed** (checklist B.5): the
+  `a8d512b52` re-vet checked only the claims the port touches.
 
 ## PvPoke sync 2026-11-17 -- open items (record: CHANGELOG 2026-11-05, 2026-11-17)
 

@@ -28,6 +28,11 @@ to the battle loop and that had no direct test:
 - Minior (form changes on hp and at battle start) never takes the wait;
 - the bait probe's contract: a bait battle whose probe flag stays False is
   the battle the no-bait policy fights.
+
+BROAD_PAIRS also carries pairs where pvpoke_dp's early self-buff throw
+(pvpoke a8d512b52) fires, so every differential here covers that branch
+(test_broad_pairs_reach_the_early_self_buff_throw); before they were
+added, none of the 4,500 battles above fired it.
 """
 import functools
 import sys
@@ -83,14 +88,21 @@ def _outcome(r, p0, p1):
 
 
 # Every other pair class: plain, form changer vs plain (both seats), form
-# changer mirror-ish, and Minior, whose form changes need no charged move.
+# changer mirror-ish, Minior, whose form changes need no charged move, and
+# pairs where the early self-buff throw fires (Chilling Water, Icy Wind and
+# Trailblaze users; Mimikyu in both seats for the form-change wait).
 MINIOR = 'Minior (Core)'
+EARLY_BUFF_PAIRS = [('Florges', 'Dunsparce'), ('Seismitoad', 'Umbreon'),
+                    ('Seismitoad', 'Mimikyu'), ('Mimikyu', 'Seismitoad'),
+                    ('Ninetales (Alolan)', 'Dunsparce'),
+                    ('Furret', 'Vigoroth')]
 BROAD_PAIRS = ([(f, p) for f in FORM_CHANGERS for p in PLAIN]
                + [(p, f) for f in FORM_CHANGERS for p in PLAIN]
                + [(a, b) for a in PLAIN for b in PLAIN]
                + [('Aegislash (Shield)', 'Cramorant'), ('Mimikyu', 'Morpeko (Full Belly)')]
                + [(MINIOR, o) for o in PLAIN + SELF_DEBUFFERS[:3]]
-               + [(o, MINIOR) for o in PLAIN + FORM_CHANGERS[:2]])
+               + [(o, MINIOR) for o in PLAIN + FORM_CHANGERS[:2]]
+               + EARLY_BUFF_PAIRS)
 
 
 def _fights_reused(pairs):
@@ -289,6 +301,26 @@ def test_reused_pair_with_shared_opening_matches_every_call(spies):
         f"{len(bad)} of {len(fast)} battles differ between a reused pair "
         f"with a shared opening and fresh every-call battles; first 3 as "
         f"(key, reused, every-call):\n" + "\n".join(map(str, bad[:3])))
+
+
+def test_broad_pairs_reach_the_early_self_buff_throw():
+    """Non-triviality for the differentials above: the early self-buff
+    throw really fires in their population, on both seats' policies and
+    on a form-changer pair."""
+    fired = {}
+    for f, o in EARLY_BUFF_PAIRS:
+        for ivs in IVS:
+            for cell in SHIELD_CELLS:
+                for pol in POLICIES:
+                    p0, p1 = _build(f, ivs, cell[0]), _build(o, ivs[::-1], cell[1])
+                    r = simulate(p0, p1, charged_policy_0=POLICIES[pol],
+                                 charged_policy_1=pvpoke_dp, debug=True)
+                    n = sum('DP[self_buff_early]' in x for x in r.timeline)
+                    fired[(f, o, pol)] = fired.get((f, o, pol), 0) + (n > 0)
+    total = sum(fired.values())
+    assert total >= 100, fired   # 171 of 216 battles on 2026-12-05
+    assert fired[('Seismitoad', 'Mimikyu', 'nobait')] >= 1, fired
+    assert fired[('Mimikyu', 'Seismitoad', 'bait')] >= 1, fired
 
 
 def test_minior_never_takes_the_wait(spies):

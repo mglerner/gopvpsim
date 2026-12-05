@@ -37,7 +37,6 @@ from gopvpsim.moves import get_moves, parse_types  # noqa: E402
 from gopvpsim.pokemon import LEAGUE_CAPS, Pokemon, get_pokemon_entry  # noqa: E402
 
 LEAGUE = 'great'
-CP = LEAGUE_CAPS[LEAGUE]
 ALL_NINE = [(a, b) for a in range(3) for b in range(3)]
 
 # (focal, focal shadow, focal moveset or None for PvPoke's default,
@@ -64,6 +63,12 @@ UNITS = {
     'cramorant-sh_altaria-nobait_pogodives': ('Cramorant', False, CRAM,
                                               'Altaria (Shadow)', None,
                                               'pvpoke:nobait:pogodives'),
+    # The early self-buff throw (pvpoke a8d512b52) at its 0.6 dpe gate:
+    # Kyurem's Glaciate fires against Dondozo at only some IVs (100 of
+    # 4096 spreads at 1-1), so profiles on either side of the gate must
+    # not share a group. A seventh field names a non-Great league.
+    'kyurem-dondozo-ultra': ('Kyurem', False, None, 'Dondozo', None,
+                             'pvpoke', 'ultra'),
 }
 # Which units fail under each planted fault (verified by hand on the tree
 # this test was written against). Every fault but noeffatk is caught by at
@@ -91,11 +96,11 @@ CATCHES = {
 MIN_MERGED_GROUPS = 200
 
 
-def _opp_entry(spec, moveset, iv_mode):
+def _opp_entry(spec, moveset, iv_mode, league=LEAGUE):
     fast, charged = get_moves()
     clean, _variant, shadow = parse_opponent_spec(spec)
-    a, d, s = resolve_opp_ivs(clean, LEAGUE, shadow, iv_mode)
-    p = Pokemon.at_best_level(clean, a, d, s, league=LEAGUE, shadow=shadow)
+    a, d, s = resolve_opp_ivs(clean, league, shadow, iv_mode)
+    p = Pokemon.at_best_level(clean, a, d, s, league=league, shadow=shadow)
     mon = get_pokemon_entry(clean)
     fm, cms = moveset
     return {'species': clean, 'types': parse_types(mon), 'atk': p.atk,
@@ -105,17 +110,19 @@ def _opp_entry(spec, moveset, iv_mode):
             'fast_id': fm, 'charged_ids': list(cms)}
 
 
-def brute_force_unit(focal, shadow, moveset, opp_spec, opp_moveset, mode):
+def brute_force_unit(focal, shadow, moveset, opp_spec, opp_moveset, mode,
+                     league=LEAGUE):
     """Group every focal profile vs one opponent, sim every profile, and
     return (n_profiles, groups, mismatches) where mismatches lists
     (rep profile key, member profile key) pairs whose battles differ."""
-    init_logger('sig-dedup-direction', LEAGUE, log_file=os.devnull)
+    cp = LEAGUE_CAPS[league]
+    init_logger('sig-dedup-direction', league, log_file=os.devnull)
     fast, charged = get_moves()
     if moveset is None:
         moveset = get_default_moveset(
-            focal + (' (Shadow)' if shadow else ''), league=LEAGUE)
+            focal + (' (Shadow)' if shadow else ''), league=league)
     if opp_moveset is None:
-        opp_moveset = get_default_moveset(opp_spec, league=LEAGUE)
+        opp_moveset = get_default_moveset(opp_spec, league=league)
     iv_mode, bait_mode = parse_mode(mode)
     tier = parse_policy(mode)
     fm, cms = moveset
@@ -123,17 +130,17 @@ def brute_force_unit(focal, shadow, moveset, opp_spec, opp_moveset, mode):
     ftypes = parse_types(fmon)
     fm_t = dict(fast[fm])
     cms_t = [dict(charged[c]) for c in cms]
-    opp = _opp_entry(opp_spec, opp_moveset, iv_mode)
-    meta = sweep.compute_iv_metadata(focal, LEAGUE, shadow=shadow)
+    opp = _opp_entry(opp_spec, opp_moveset, iv_mode, league)
+    meta = sweep.compute_iv_metadata(focal, league, shadow=shadow)
     _p2i, pdata = sweep.group_ivs_by_stat_profile(
         meta, per_iv=fmon.get('formChange') is not None)
     plist = [(pk, *d) for pk, d in pdata.items()]
     groups = sig.signature_groups(
-        sig.build_focal_side(fmon, ftypes, fm_t, cms_t, plist, CP, shadow),
-        sig.build_opp_side(opp, CP))
+        sig.build_focal_side(fmon, ftypes, fm_t, cms_t, plist, cp, shadow),
+        sig.build_opp_side(opp, cp))
     sweep._sweep_worker_init(
         focal, ftypes, fm_t, cms_t, [opp], ALL_NINE,
-        focal_bait=bait_mode != 'nobait', focal_mon=fmon, league_cp=CP,
+        focal_bait=bait_mode != 'nobait', focal_mon=fmon, league_cp=cp,
         focal_shadow=shadow, policy_tier=tier)
     res, energy, _m, _n = sweep._sweep_worker([(p, 0) for p in plist])
     out = [(res[(p[0], 0)], energy[(p[0], 0)]) for p in plist]
