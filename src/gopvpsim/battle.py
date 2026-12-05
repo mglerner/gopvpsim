@@ -1987,7 +1987,7 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
             and not (_policy_debug or _dp_trace or _shield_trace)
             and _a_init['opening_wait_ok'] and _d_init['opening_wait_ok']
             and ((_a_init['form_wait_ok'] and _d_init['form_wait_ok'])
-                 or _sd_memos_fresh_dp(attacker, defender))):
+                 or _sd_memos_fresh(attacker, defender))):
         return None
 
     fast_turns       = dp_cache['fast_turns']
@@ -2223,6 +2223,46 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
                     f"{cms[_gulp_slot].get('moveId')} to trigger form change "
                     f"as soon as possible")
             return cm_orig_idx[_gulp_slot]
+
+    # ------------------------------------------------------------------ #
+    # Early self-buff throw (pvpoke a8d512b52, ActionLogic.js:404-422):
+    # when it will take more than one bestChargedMove to KO
+    # (opp.hp / bestChargedDamage > 1 and opp.hp / bestCycleDamage > 0.8)
+    # and bestChargedMove is not selfBuffing, throw the FIRST other
+    # activeChargedMove (PvPoke's `find` order = our frozen shuffled order)
+    # that is selfBuffing and affordable, provided its dpe is > 0.6x the
+    # best move's and it costs at most 10 more energy. "selfBuffing" is
+    # GameMaster.js's flag (moves.get_moves): guaranteed self atk/def up,
+    # ANY guaranteed opponent debuff, or a 'both' move with a positive
+    # self part. Reads exactly what PvPoke reads: FRESH bestChargedDamage
+    # and bestCycleDamage at the current stages (cm_dmgs[best],
+    # best_cycle_dmg), the FROZEN resetMoves dpe (cm_dpe). Not gated on
+    # shields, bait or turnsToLive. Placed where PvPoke has it: after the
+    # Cramorant block, before the debuff threshold / farm-down / near-KO
+    # DP and before the Aegislash shield-form farm (ActionLogic.js:1044).
+    # Every short-circuit that predicts a None from this function (early
+    # wait, opening reuse, _form_wait_below) keys on energy below the
+    # cheapest move, where this rule cannot fire (it needs an affordable
+    # move); the near-KO memo sits after it and is not fed by it.
+    # ------------------------------------------------------------------ #
+    if n_cms > 1:
+        _sb_best = dp_cache['best_idx']
+        _sb_best_dmg = cm_dmgs[_sb_best]
+        _sb_cycle = dp_cache['best_cycle_dmg']
+        if (not cm_self_buff[_sb_best]
+                and defender.hp / _sb_best_dmg > 1
+                and defender.hp / _sb_cycle > 0.8):
+            _sb = next((j for j in range(n_cms)
+                        if j != _sb_best and cm_self_buff[j]
+                        and cm_energy[j] <= attacker.energy), None)
+            if (_sb is not None
+                    and cm_dpe[_sb] / cm_dpe[_sb_best] > 0.6
+                    and cm_energy[_sb] - cm_energy[_sb_best] <= 10):
+                if _policy_debug:
+                    _policy_log.append(
+                        f"  DP[self_buff_early]: {attacker.species} fires "
+                        f"{cms[_sb].get('moveId')} (energy={attacker.energy})")
+                return cm_orig_idx[_sb]
 
     # Aegislash Shield form: farm energy before throwing charged moves.
     # PvPoke ActionLogic.js:1014-1022: delay unless the move would KO.
@@ -2718,7 +2758,10 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     # 1.5943 fires it too), while PvPoke skips its second override only
     # because its cache mixes a fresh EP.damage (refreshed on use at T12,
     # 50) with a still-init-stale IW.damage (35), yielding 1.2857 < 1.5.
-    # Pinned as tests/test_nb1_selection_freeze.py Group C test_group_c10.
+    # (That trace is at pvpoke d02018eb6. Since a8d512b52's early self-buff
+    # throw both sims read 575 on that cell and it no longer reaches this
+    # site.) Pinned as tests/test_nb1_selection_freeze.py Group C
+    # test_group_c11 (Florges vs Corviknight GL 2-0: ours 713, PvPoke 572).
     # ActionLogic.js:880 loops i in 1..n-1 with NO break, so the LAST
     # qualifying i wins -- and the ratio's denominator is the RUNNING
     # finalState.moves[0] (line 881), which moves after each assignment.
@@ -4169,12 +4212,6 @@ def _sd_memos_fresh(p0, p1) -> bool:
             if cm.get('_cached_damage') != me.charged_move_damage(cm, opp):
                 return False
     return True
-
-
-# pvpoke_dp's own early wait reads the check through this second name, so
-# a test that swaps out _sd_memos_fresh (simulate()'s wait) can still make
-# a real pvpoke_dp call to see what a skipped call would have written.
-_sd_memos_fresh_dp = _sd_memos_fresh
 
 
 def _form_wait_below(p0, p1) -> tuple:

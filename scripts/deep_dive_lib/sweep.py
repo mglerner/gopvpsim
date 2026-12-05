@@ -964,7 +964,7 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
              use_sweep_cache=False, mechanics='new',
              focal_max_level=None, opp_max_level=None, capture_energy=False,
              capture_metrics=False, opp_ivs=None, column_memo=None,
-             iv_subset=None):
+             iv_subset=None, base_max_level=None):
     """
     Sim all 4096 IV spreads for one moveset against all opponents.
     Parallelized across focal stat profiles (deduped by atk/def/hp) using
@@ -1038,6 +1038,18 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
     ``use_sweep_cache`` off and no ``column_memo``, whose columns are keyed
     on the whole IV grid. ``None`` = every IV.
 
+    ``base_max_level`` (opt-in, internal; only with ``use_sweep_cache``) is
+    the focal cap of an earlier sweep of the same moveset and mode whose
+    columns are cached (the best-buddy pass: the L50 cap, for its L51
+    sweep). An IV whose level and stats are the same at both caps fights the
+    same battles, so a column that misses here sims only the stat profiles
+    holding an IV that moves and takes every other cell from the base cap's
+    column for the same opponent (``_seed_from_base``); the column written
+    is still the whole IV grid. Hit columns are served as always. When a
+    precondition fails (IV grids differ, nothing moves, a base column is not
+    cached, a profile's representative differs) the sweep sims everything.
+    Only ``n_sims`` differs from a full sweep (it counts the sims run).
+
     Returns (results, n_sims, canonical_scores, canonical_meta, canonical_energy)
     where results is one dict per IV, sorted by avg_score desc, and
     canonical_energy is None unless ``capture_energy``.
@@ -1051,7 +1063,8 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
         mechanics=mechanics, focal_max_level=focal_max_level,
         opp_max_level=opp_max_level, capture_energy=capture_energy,
         capture_metrics=capture_metrics, opp_ivs=opp_ivs,
-        column_memo=column_memo, iv_subset=iv_subset)
+        column_memo=column_memo, iv_subset=iv_subset,
+        base_max_level=base_max_level)
 
     import time as _time
     sim_start = _time.time()
@@ -1506,6 +1519,60 @@ class _SweepPrep:
         self.__dict__.update(kw)
 
 
+def _seed_from_base(species, league, shadow, fast_id, charged_ids, iv_floor,
+                    shield_scenarios, bait_mode, focal_energy, mechanics,
+                    base_max_level, iv_meta, focal_per_iv,
+                    profile_to_indices, profile_data, missing_keys):
+    """For ``iv_sweep``'s ``base_max_level``: ``(moved_pks, base_planes)``,
+    the profile keys holding an IV whose level or stats differ at the base
+    cap and, per missing column key, that column cached at the base cap;
+    or None when the missing columns cannot be built from them.
+
+    A cell copied from the base column at a profile's first IV is the
+    battle the base sweep simmed for that IV's base-cap profile, so every
+    profile without a moving IV must have the same representative battle
+    inputs at both caps: effective stats, plus the attack IV and level the
+    worker derives the CMP attack from (and, for a form-change focal, whose
+    profiles are per IV, the IVs and level too)."""
+    import sweep_cache as swc
+    base_meta = compute_iv_metadata(species, league, shadow=shadow,
+                                    iv_floor=iv_floor,
+                                    focal_max_level=base_max_level)
+    fields = ('atk_iv', 'def_iv', 'sta_iv', 'level', 'atk', 'def_', 'hp')
+    if (len(base_meta) != len(iv_meta)
+            or any(a[f] != b[f] for a, b in zip(base_meta, iv_meta)
+                   for f in fields[:3])):
+        return None
+    moved = {i for i, (a, b) in enumerate(zip(base_meta, iv_meta))
+             if any(a[f] != b[f] for f in fields[3:])}
+    if not moved:
+        return None
+    moved_pks = {pk for pk, idxs in profile_to_indices.items()
+                 if not moved.isdisjoint(idxs)}
+    _, base_data = group_ivs_by_stat_profile(base_meta, per_iv=focal_per_iv)
+    view = ((lambda d: d) if focal_per_iv
+            else (lambda d: (d[0], d[1], d[2], d[3], d[6])))
+    for pk, dat in profile_data.items():
+        if pk not in moved_pks and (pk not in base_data
+                                    or view(base_data[pk]) != view(dat)):
+            return None
+    base_cache = swc.SweepCache(swc.focal_key_fields(
+        species, league, shadow, fast_id, charged_ids,
+        iv_floor, shield_scenarios, bait_mode,
+        energy_lead=focal_energy, focal_max_level=base_max_level,
+        mechanics=mechanics))
+    cols = []
+    for key in missing_keys:
+        col = base_cache.get_column(key, len(iv_meta), len(shield_scenarios))
+        if col is None:
+            return None
+        cols.append(col)
+    logger.info(f"      best-buddy: {len(moved)}/{len(iv_meta)} IVs move; "
+                f"{len(cols)} missing columns built from the "
+                f"L{base_max_level:g} columns")
+    return moved_pks, cols
+
+
 def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
                    opponents, opp_movesets, shield_scenarios,
                    opp_iv_mode='pvpoke', iv_floor=None, log_path=None,
@@ -1513,7 +1580,7 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
                    signature_dedup=True, use_sweep_cache=False,
                    mechanics='new', focal_max_level=None, opp_max_level=None,
                    capture_energy=False, capture_metrics=False, opp_ivs=None,
-                   column_memo=None, iv_subset=None):
+                   column_memo=None, iv_subset=None, base_max_level=None):
     """``iv_sweep``'s parent-side setup, up to the chunks for the pool."""
     # Split composite mode into opponent-IV, bait, and energy-lead axes.
     opp_iv_mode_simple, bait_mode = parse_mode(opp_iv_mode)
@@ -1628,6 +1695,7 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
     # planes (_METRIC_NAMES) so its warm re-bake re-sims nothing.
     req_planes = (('score', 'energy') + _METRIC_NAMES if capture_metrics
                   else ('score', 'energy'))
+    col_keys = {}
     if use_sweep_cache:
         import sweep_cache as swc
         sweep_cache = swc.SweepCache(swc.focal_key_fields(
@@ -1636,13 +1704,14 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
             energy_lead=focal_energy, focal_max_level=_eff_focal_cap,
             mechanics=mechanics))
         for oi, opp in enumerate(opp_cache):
+            col_keys[oi] = swc.column_key_fields(
+                opp['species'], opp['shadow'],
+                opp['ivs'], opp['level'],
+                opp['fast_id'], opp['charged_ids'],
+                policy=swc.normalize_policy_for_pair(
+                    policy_tier, species, opp['species']))
             col = sweep_cache.get_column(
-                swc.column_key_fields(
-                    opp['species'], opp['shadow'],
-                    opp['ivs'], opp['level'],
-                    opp['fast_id'], opp['charged_ids'],
-                    policy=swc.normalize_policy_for_pair(
-                        policy_tier, species, opp['species'])),
+                col_keys[oi],
                 n_ivs_total, len(shield_scenarios),
                 required_planes=req_planes)
             if col is not None:
@@ -1656,6 +1725,17 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
                     f"{len(opp_cache)} opponent columns hit")
     missing_ois = [oi for oi in range(len(opp_cache))
                    if oi not in cached_cols]
+    base_cols = moved_pks = None
+    if (base_max_level is not None and sweep_cache is not None
+            and missing_ois and not capture_metrics):
+        seed = _seed_from_base(
+            species, league, shadow, fast_id, charged_ids, iv_floor,
+            shield_scenarios, bait_mode, focal_energy, mechanics,
+            base_max_level, iv_meta, focal_per_iv, profile_to_indices,
+            profile_data, [col_keys[oi] for oi in missing_ois])
+        if seed is not None:
+            moved_pks, cols = seed
+            base_cols = dict(zip(missing_ois, cols))
 
     # Opponent-side dedup: two missing columns whose opponents are built
     # from identical ingredients fight identical battles against every
@@ -1705,6 +1785,13 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
     else:
         trivial = [(pos, [pos]) for pos in range(n_profiles)]
         groups_by_opp = {oi: trivial for oi in sim_ois}
+    if base_cols is not None:
+        # Base-seeded columns: sim only the groups holding a profile whose
+        # IVs move; _sweep_finish takes every other cell from base_cols.
+        groups_by_opp = {
+            oi: [g for g in groups
+                 if any(profile_list[pos][0] in moved_pks for pos in g[1])]
+            for oi, groups in groups_by_opp.items()}
 
     return _sweep_prepare_tail(dict(
         species=species, fast_id=fast_id, charged_ids=charged_ids,
@@ -1722,7 +1809,7 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
         log_path=log_path, verbose=verbose, focal_mon=focal_mon,
         iv_meta=iv_meta, focal_per_iv=focal_per_iv,
         profile_to_indices=profile_to_indices, n_ivs_total=n_ivs_total,
-        cached_cols=cached_cols))
+        cached_cols=cached_cols, base_cols=base_cols, moved_pks=moved_pks))
 
 
 def _sweep_prepare_twin(p, kw):
@@ -1863,7 +1950,8 @@ def _sweep_prepare_tail(head):
         profile_per_opp={}, profile_energy_per_opp={},
         profile_metrics_per_opp={}, n_sims=0, rep_members=None,
         column_memo=column_memo, memo_keys=memo_keys, memo_rows=memo_rows,
-        rep_scores={}, rep_energy={}, head=head)
+        rep_scores={}, rep_energy={}, head=head,
+        base_cols=head['base_cols'], moved_pks=head['moved_pks'])
     if memo_rows:
         # The stored rows as a chunk of the pool's results would return them
         # (Python ints, one row per representative), merged the same way.
@@ -2105,6 +2193,31 @@ def _sweep_finish(p):
         _tier_fill(p, fill)
     if getattr(p, 'tier_export_si', None):
         p.tier_export = _tier_export(p)
+
+    # Base-seeded columns (iv_sweep's base_max_level): every cell of a
+    # missing column that no simmed group covered belongs to a profile whose
+    # IVs do not move, and is read from the base cap's column at the
+    # profile's first IV (_seed_from_base checked it fights the same
+    # battle). Keys go in the order _sweep_merge's skeleton uses, so the
+    # column written below is the whole IV grid, as a full sweep's.
+    if p.base_cols is not None:
+        n_sc = len(shield_scenarios)
+        skel_keys = [(si, oi) for oi in missing_ois for si in range(n_sc)]
+        for pk, idxs in profile_to_indices.items():
+            per_opp = profile_per_opp.get(pk)
+            if per_opp is None:
+                per_opp = profile_per_opp[pk] = dict.fromkeys(skel_keys)
+                profile_energy_per_opp[pk] = dict.fromkeys(skel_keys)
+            e_per_opp = profile_energy_per_opp[pk]
+            for si, oi in skel_keys:
+                if per_opp[(si, oi)] is None:
+                    if pk in p.moved_pks:
+                        raise RuntimeError(
+                            f"base-seeded sweep: profile {pk} moves but its "
+                            f"cell ({si}, {oi}) was not simmed")
+                    planes = p.base_cols[oi]
+                    per_opp[(si, oi)] = float(planes['score'][idxs[0], si])
+                    e_per_opp[(si, oi)] = int(planes['energy'][idxs[0], si])
 
     # Fill cache-hit columns: all IVs in a profile share effective
     # stats, hence identical battles, so the profile's first IV index

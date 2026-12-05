@@ -40,7 +40,9 @@ the REVERT-FAILS cell recorded inline, model: test_port_fidelity_68ad233):
      the seat's move selection is frozen against the opponent AS IT STANDS,
      then that seat's battle_start change fires. So seat 0 freezes against
      CORE when Minior sits in seat 1, and against METEOR when Minior leads.
-       Ariados vs Minior 2-1: fixed 625/375, pre-fix 265/734 (winner flip).
+       Ariados vs Minior 2-1: fixed 625/375, pre-fix 265/734 (winner flip);
+       since pvpoke a8d512b52 265/734 either way, so the discriminator is
+       Mankey vs Minior 1-1: fixed 342/657, pre-fix 578/421 (winner flip).
   5. (class A, ported later on 2026-10-24) The form-animation cooldown
      reset, Battle.js:548 `if(roundChargedMoveUsed || roundFormAnimation)
      poke.cooldown = 500`. The charged-move arm is old and already matched;
@@ -113,6 +115,8 @@ DRAPION = ('Drapion', 'POISON_STING', ['CRUNCH', 'AQUA_TAIL'], 'great', 6, 14, 1
 MALAMAR = ('Malamar', 'PSYWAVE', ['SUPER_POWER', 'FOUL_PLAY'], 'great', 4, 15, 15)
 DUNSPARCE = ('Dunsparce', 'BITE', ['DRILL_RUN', 'ROCK_SLIDE'], 'great', 4, 15, 13)
 ARIADOS = ('Ariados', 'POISON_STING', ['LUNGE', 'FOUL_PLAY'], 'great', 4, 14, 14)
+MANKEY = ('Mankey', 'KARATE_CHOP', ['CROSS_CHOP', 'BRICK_BREAK'], 'great',
+          15, 15, 15)
 CARBINK = ('Carbink', 'ROCK_THROW', ['ROCK_SLIDE', 'MOONBLAST'], 'great',
            5, 15, 13)
 
@@ -331,7 +335,21 @@ def test_fix4_freeze_order_ariados_vs_minior_2v1():
     # pre-fix 265/734 w1: Ariados froze [Lunge, Foul Play] against METEOR
     # (dpe 0.58/0.80, rotated); PvPoke freezes seat 0 before Minior's
     # battle_start change, against CORE (1.0/1.4, [Foul Play, Lunge]).
-    assert _score(ARIADOS, MINIOR, 2, 1) == (625, 375, 0)
+    # Since pvpoke a8d512b52 (early self-buff throw) Ariados throws Lunge
+    # first under either freeze, so this cell is 265/734 w1 both ways
+    # (PvPoke a8d512b52: 265/734, same chargedLog; d02018eb6: 625/375 w0).
+    # The fix-4 discriminator is now the Mankey cell below.
+    assert _score(ARIADOS, MINIOR, 2, 1) == (265, 734, 1)
+
+
+def test_fix4_freeze_order_mankey_vs_minior_1v1():
+    # Freezing against CORE, Brick Break's dpe clears the early self-buff
+    # throw's 0.6 gate and Mankey opens with it: 342/657 w1, PvPoke
+    # a8d512b52 exact (score and chargedLog). With fix 4 reverted (frozen
+    # against METEOR) the gate fails: 578/421 w0, a winner flip.
+    assert _run(MANKEY, MINIOR, 1, 1) == (342, 657, 1, [
+        'Minior (Meteor): Power Gem (shielded)', 'Mankey: Brick Break',
+        'Minior (Core): Power Gem'])
 
 
 def test_fix4_freeze_order_is_seat_dependent():

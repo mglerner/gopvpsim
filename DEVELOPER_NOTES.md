@@ -18,23 +18,32 @@ trimmed to its read-whole cap". -->
 
 ## PvPoke re-vetting log
 
-**2026-11-17 -- re-vetted against pvpoke `d02018eb6`** (range
-`38f70320d..d02018eb6`). `2ad2682e6` `Battle.js:422` re-prioritizes SWITCH
-actions (we model no swaps); `426e5e9f3` gates the Mega Level 4 cap of 52 on
-`targetCP < 10000` (`Pokemon.js:294`), ported as the ML no-boost rule (bug
-#12 for the leak). `ActionLogic.js` and `DamageCalculator.js` byte-identical,
-so `pvpoke_dp` and the PoGoDives baseline are unchanged (no strat re-check
-owed). Gamemaster `2ad2682e6` fixed bug #8. Full audit: 387 cells, 375 exact,
-12 documented (all Aegislash); `userdata/logs/oracle_audit_full_2026-11-17.log`.
-B.5 Opus pass: 9 claims fixed, two `Pokemon.js` refs re-anchored. Digests:
-`tests/fixtures/pvpoke_engine_digests.json`.
+**Current pin: pvpoke `a8d512b52`** (range `d02018eb6..a8d512b52`, one
+engine commit). `ActionLogic.js:404-422` adds an early throw of a selfBuffing
+charged move (guaranteed self Attack/Defense boost, or ANY guaranteed
+opponent debuff): if the best move is not selfBuffing and it takes more than
+one best move to KO, throw the first other affordable selfBuffing move whose
+frozen dpe is > 0.6x the best's and that costs at most 10 more energy.
+**Ported as-is** into `pvpoke_dp` at PvPoke's position (after the Cramorant
+block, before the Aegislash shield farm and the DP), reading fresh
+`cm_dmgs[best]` / `best_cycle_dmg` and frozen `cm_dpe`; not gated on shields
+or bait, so the PoGoDives tier inherits it (no Cramorant move is
+selfBuffing). Pinned: `tests/test_selfbuff_early_throw_a8d512b.py` (incl.
+the 0.6 edge). `Pokemon.js`, `Battle.js`, `DamageCalculator.js`
+byte-identical. Full audit (new JS, the cached pre-`a8d512b52` gamemaster):
+387 cells, 375 exact, 12 documented (all Aegislash); mega fixture 90/90.
+14,310 pool cells: 14,157 exact on score + chargedLog; the rest are the
+don't-bait carve-out (divergence #3, 122 cells) and 31 cells that missed
+before the port too. B.5 covered only the claims this change touches (one
+example re-pinned, two line refs re-anchored); a full pass is still owed
+(TODO). Digests: `tests/fixtures/pvpoke_engine_digests.json`.
 
 Earlier vettings are archived in CHANGELOG. Record a new entry here only for
 the CURRENT pin; move the previous one to CHANGELOG when you do.
 
 ## Current status
 
-<!-- sync:test_count -->3351<!-- /sync --> tests collected (canonical bump: `scripts/verify_dev_counts.py
+<!-- sync:test_count -->3392<!-- /sync --> tests collected (canonical bump: `scripts/verify_dev_counts.py
 --update` rewrites the derivable sentinels in place -- do not hand-edit
 this number). The oracle audit (`scripts/audit_oracle_harness.py`, GL + UL)
 verifies the simulator against PvPoke's live engine for
@@ -569,10 +578,10 @@ state pops first, as in PvPoke (`tests/test_farmdown_order_port.py`).
 
 PvPoke's DP has TWO blocks that expand a state by stacking two copies of a
 self-debuffing charged move (selfDebuffing, `buffs[0] < 0`, `2 * energy <=
-100`) and throwing both: a READY twin (`ActionLogic.js:668-717`, inserted
+100`) and throwing both: a READY twin (`ActionLogic.js:688-737`, inserted
 AFTER same-turn states with `<=`, skipped when `fm_stack == 0`, and it can
 produce negative turn counts when energy > 2E -- kept verbatim) and a
-NOT-READY twin (`:764-808`, inserted BEFORE same-turn states with `<`).
+NOT-READY twin (`:784-828`, inserted BEFORE same-turn states with `<`).
 Eligibility reads `buffs` directly, so the Aegislash `[0,0]` selfDebuffing
 stamp (bug #10) does not qualify. Both twins are required (one alone
 regressed 36 cells; evidence: CHANGELOG "DP stack-two twins"). GL default movesets that
@@ -650,7 +659,9 @@ PvPoke gates these flags on `buffApplyChance`: `selfBuffing` = chance == 1
 only (guaranteed buffs); `selfDebuffing` = chance >= 0.5 (excludes low-chance
 like HJK at 10%); `DRAGON_ASCENT` is explicitly excluded from selfDebuffing.
 They drive the shield policy: guaranteed self-buff moves use the
-`wouldShield` heuristic, chance-buff moves are always shielded.
+`wouldShield` heuristic, chance-buff moves are always shielded. `selfBuffing`
+is also true for any guaranteed OPPONENT debuff (Icy Wind, Chilling Water,
+Lunge), and it gates the early self-buff throw (re-vetting log above).
 
 ### Form change gotchas
 
@@ -742,7 +753,7 @@ landings resolve in queue order (queued turn, then seat); (b) PvPoke's
 `Battle.start` runs each seat's `resetMoves()` (the freeze, divergence #3) and
 THEN that seat's battle_start change, so with Minior in seat 1 the opponent
 freezes against CORE and in seat 0 against METEOR; `simulate()` reproduces
-that per seat (Ariados vs Minior 2-1: 625/375 PvPoke-exact, vs 265/734
+that per seat (Mankey vs Minior 1-1: 342/657 PvPoke-exact, vs 578/421
 freezing after both changes). Unknown gamemaster triggers now raise
 (`formchange._check_trigger`) instead of silently simming the stored form.
 'Minior (Core only)' (`data.SPECIES_VARIANTS`) is the same Core spread with

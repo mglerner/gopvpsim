@@ -2,6 +2,151 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- Cold dives faster again: serial tail, form-changers, Cramorant (second auto-optimize search)
+
+**What.** Second auto-optimize search, `userdata/auto-optimize/
+2026-12-03-cold-dive-tail/`, on top of the 2026-12-03 merge. Gate: decoded
+replay sim planes identical; each page's parsed embedded data and visible
+text equal (looser than bit-identical files: pages differ by 36 bytes of
+non-visible markup, the blob by 152 bytes with identical decoded values;
+the blob container is unchanged). Benchmark (cold full Tinkaton GL plus
+reduced Cramorant GL and Aegislash (Shield) GL, caches off): median 239.0
+-> 168.7 s; paired timing of winner vs baseline 9 of 9 pairs, median
+-73.6 s. Serial tail 23.8 -> 5.3 s. Full cold validation dives, 0
+mismatches every round: Cramorant GL 1288 -> 337 s, Aegislash (Shield) GL
+411 -> 189 s. Twelve kept changes, one commit each (branch
+`auto-optimize/optimized-2026-12-05`): L51 slayer cache seeded from L50;
+best-buddy pass sweeps only level-moving IVs; form-change mirror pairs
+simmed once per form state; mirror-population arms on the pool; replay
+blob written on a helper thread; page grids packed on threads and
+`build_iv_categories` vectorized; direction-aware and per-move signature
+dedup; PoGoDives no-op scenario sharing, no-bait twin and tier probe;
+early wait for form-change pairs; split pages rendered on the pool;
+near-KO DP kernel memo.
+
+**Why form-changers gained least before.** Their stat profiles are per IV
+(no profile dedup), the L51 pass re-simmed everything, and mirror pairs
+were simmed per seat; the first five items above address those.
+
+**Follow-ups on `auto-optimize/a2-cache-on-2026-12-05`.** (1) The
+best-buddy saving with the sweep cache on: a missing L51 column sims only
+groups holding a level-moving IV, fills the rest from the cached L50
+column and writes the whole column (`iv_sweep` `base_max_level`;
+`tests/test_best_buddy_cache_subset.py`). (2) Guard tests for the dedup
+signature (`tests/test_signature_projected_stage_reads.py`,
+`tests/test_signature_dedup_direction_aware.py`). (3) The
+`_sd_memos_fresh_dp` alias removed; its test now faults the freshness
+check per call site. The 50 step-1 contract tests are on
+`auto-optimize/2026-12-03-unit-tests`.
+
+**Known limits.** The PoGoDives tier probe and scenario sharing run only
+with the sweep cache off: one cold Cramorant GL dive with it on took 570 s
+(single run, busy machine) against 337 s off; making them cache-compatible
+was judged not worth the fragility. Medians are good to about 5 s
+(machine drift; controls recorded). The per-move signature narrowing rests
+on a read-site argument, audited and now gated by a test, not proven. The
+speculative page render and pool-side selection fall back to the serial
+path under the fork start method. Full detail, per-commit evidence and
+caveats: `~/coding/reports/gopvpsim-cold-dive-tail-speedup-2026-12-05.html`
+and `finish/final-report.md` in the search directory.
+
+## 2026-12-05 -- PvPoke a8d512b52 ported: early self-buff throw; tripwire re-pinned
+
+**What.** PvPoke `a8d512b52` ("Updated Clefable moveset, improved buff move
+usage", 2026-12-01) added one rule to `ActionLogic.js` (lines 404-422). When
+the best charged move is not selfBuffing and it takes more than one best move
+to KO (opp.hp / bestChargedDamage > 1 and opp.hp / bestCycleDamage > 0.8),
+a Pokemon throws the first other affordable selfBuffing move, provided its
+frozen dpe is > 0.6x the best move's and it costs at most 10 more energy.
+"selfBuffing" is GameMaster.js's flag: a guaranteed self Attack/Defense boost
+or ANY guaranteed opponent debuff (Icy Wind, Chilling Water, Lunge...). It is
+not gated on shields or bait. Ported exactly, at the same position in
+`pvpoke_dp` (after the Cramorant block, before the Aegislash shield farm and
+the DP), reading what PvPoke reads (fresh best-move and best-cycle damage,
+frozen dpe). Root cause of the red tripwire: an upstream AI change, not a
+bug on either side. The other engine files are byte-identical; digests
+re-pinned at `a8d512b52`. Engine hash moves (battle.py); the next bake is
+cold anyway. No migration predicate written: one would be tractable (a
+column is untouched unless a side carries a selfBuffing charged move next
+to a non-selfBuffing one, readable from the stored movesets), but the
+co-batched data refresh changes the gamemaster too.
+
+**Reach** (PvPoke old vs new JS, same gamemaster). Sample of 14,310 pool
+cells (GL/UL/ML): the rule fires in 11.8%, moves the score in 8.0% and the
+winner in 1.3%; the firing side gains 23 points on average and winner flips
+go its way 142 to 42. Of those 42 lost wins, 25 come with the opponent at 0
+shields (examples: Enamorus (Therian) vs Necrozma (Dawn Wings) ML 1-0,
+Sylveon vs Tinkaton UL 2-0). Opponent-debuff moves account for most of the
+gain (1,020 focal-fired cells, mean +30.5); true self-buffs are near neutral
+(355 cells, +3.8). Pool x pool at default IVs: GL 1.5% of cells move, 0.2%
+change winner; UL 3.7% / 0.6%.
+
+**Pages most affected** (share of the focal's pool cells whose score
+moves). GL: Florges 23%, Ninetales (Alolan) 10%, Oinkologne (Female) 7%,
+Rillaboom 6%, Furret 5%, Dunsparce 5%, Vigoroth (Shadow) 4%. UL: Seismitoad
+27%, Florges 24%, Runerigus 22%, Rillaboom 13%, Ninetales (Alolan) and its
+Shadow 11%, Bellibolt 10%, Cradily (Shadow) 8%, Clefable 7%, Miltank 7%,
+Steelix (Shadow) 6%. The rule sits on a knife edge at 0.6: Kyurem vs Dondozo
+UL 1-1 fires at 100 of 4,096 Kyurem spreads, non-monotone in attack IV (7%
+of the atk-10 row, 32% of atk-15), and all 100 turn into wins; Florges,
+Ninetales (Alolan), Seismitoad, Enamorus (Therian), Sylveon and Yveltal sit
+at ratios 0.60-0.63.
+
+**Data note.** The same commit changes Clefable's GL default moveset
+(Mystical Fire + Moonblast) and the rankings. That arrives with the next
+data-cache refresh, not here. Six Morpeko / Stunfisk (Galarian) cells that
+differ under the new gamemaster are data too (Rock Slide 75/45 -> 70/40) and
+also wait for the refresh.
+
+**Acceptance** (our sim vs PvPoke `a8d512b52` JS on the cached
+pre-`a8d512b52` gamemaster):
+- 14,310 pool cells: 14,157 exact on score and chargedLog (before the port,
+  against the old JS: 14,182). With PvPoke patched at its one don't-bait
+  dpeRatio line to use fresh damage (our documented carve-out, divergence
+  #3 / `docs/pvpoke_divergences.md` item 1), 14,279 are exact. The 31 left
+  are the same 31 cells as before the port against the equally patched old
+  JS, so the port adds no residual. The carve-out now reaches 28 more cells
+  (the non-firing side choosing which move goes into a shield after being
+  debuffed).
+- The 1,290 cells the rule changes and 300 controls: 1,248 / 296 exact as
+  is, 1,290 / 300 against the patched JS.
+- Seven 4,096-spread IV grids: score, chargedLog and fire pattern exact on
+  all 28,672, including Kyurem vs Dondozo's 100 firing spreads.
+- Oracle audit: 387 cells, 375 exact, 12 documented (all Aegislash), 0 new.
+  Mega fixture 90/90 (PvPoke values unchanged).
+
+**Tests.** New `tests/test_selfbuff_early_throw_a8d512b.py` (23 tests):
+Florges vs Dunsparce GL, all 9 cells move (3 winner flips); the 0.6 edge on
+Kyurem vs Dondozo UL 1-1 (fires at 10/0/0 and 10/0/6, not at 9/0/0 or
+10/0/7); Seismitoad's Icy Wind (opponent debuff) and Oinkologne (Female)'s
+Trailblaze (self buff); no-fire controls on the dpe gate and on the energy
+gate (Vigoroth's Bulldoze vs Azumarill; removing that clause moves the cell
+in both sims, 339 -> 342). 18 fail on the pre-port engine, which reproduces
+the recorded pre-port values. Re-pinned to PvPoke `a8d512b52` (old -> new,
+score and chargedLog checked): `test_minior.py` Ariados vs Minior 2-1
+625/375 -> 265/734 (plus a new fix-4 discriminator, Mankey vs Minior 1-1,
+342/657; 578/421 with fix 4 reverted); `test_nb1_selection_freeze.py` Group A
+Wigglytuff vs Florges 1-1 476 -> 495, C9 Oinkologne (Female) vs Florges 2-2
+567 -> 490, C10 Florges vs Seismitoad UL 2-1 866 -> 575 (C9 and C10 no
+longer reach the carve-out, so new C11 Florges vs Corviknight GL 2-0 pins it:
+ours 713, PvPoke 572, 572 with the stale ratio emulated). The early-wait
+differentials gain six pairs where the rule fires (none of their 4,500
+battles fired it before) and a reach test; the signature dedup brute force
+gains Kyurem vs Dondozo UL.
+
+**Verified:** the acceptance numbers above; new tests fail on the pre-port
+engine; the energy-gate positive control in both sims; the early-wait,
+reused-pair and bait-probe differentials on firing pairs; the signature
+dedup on a pair that fires at only some IVs (3,012 profiles, 0 mismatches).
+**Argued, not measured:** the early wait, `_form_wait_below` and opening
+reuse all key on energy below the cheapest charged move, where the rule
+cannot fire; `_dp_jit.py` needs no change (the rule runs before the
+kernel); `deep_dive_signature.py` needs no new column (the rule reads only
+damage values, HP and energy the signature already carries); the PoGoDives
+tier inherits the rule with no interaction (no Cramorant move is
+selfBuffing). No dive was run; page reach above is PvPoke's, not measured on
+our pages.
+
 ## 2026-12-03 -- Early wait covers form-changer pairs with a self-debuffing move; one wait path fewer
 
 Follow-up to the entry below. `simulate()` skips a side's `pvpoke_dp` call
@@ -363,6 +508,22 @@ re-derived; the 2026-10-24 fact-check found three of the inherited claims
 (the spec-5 next-turn charged model, the `intended_pruning` flag, the JS
 `little` row) already contradicted by the code, so read the archive as
 history, not as a second source of truth.
+
+### Archived: PvPoke re-vetting log: the 2026-11-17 entry (pin `d02018eb6`)
+
+Superseded 2026-12-05 by the `a8d512b52` re-vet. Its bare PvPoke line refs
+are as of `d02018eb6`.
+
+**2026-11-17 -- re-vetted against pvpoke `d02018eb6`** (range
+`38f70320d..d02018eb6`). `2ad2682e6` `Battle.js:422` re-prioritizes SWITCH
+actions (we model no swaps); `426e5e9f3` gates the Mega Level 4 cap of 52 on
+`targetCP < 10000` (`Pokemon.js:294`), ported as the ML no-boost rule (bug
+#12 for the leak). `ActionLogic.js` and `DamageCalculator.js` byte-identical,
+so `pvpoke_dp` and the PoGoDives baseline are unchanged (no strat re-check
+owed). Gamemaster `2ad2682e6` fixed bug #8. Full audit: 387 cells, 375 exact,
+12 documented (all Aegislash); `userdata/logs/oracle_audit_full_2026-11-17.log`.
+B.5 Opus pass: 9 claims fixed, two `Pokemon.js` refs re-anchored. Digests:
+`tests/fixtures/pvpoke_engine_digests.json`.
 
 ### Archived: PvPoke re-vetting log: the 2026-10-24 entry (pin `38f70320d`)
 

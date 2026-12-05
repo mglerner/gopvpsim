@@ -84,8 +84,10 @@ FLORGES_GL = ('Florges', 'FAIRY_WIND', ['CHILLING_WATER', 'DISARMING_VOICE'], 'g
     (ORANGURU, ORTHWORM, 2, 0, 441),
     # 6: Wigglytuff L27 vs Florges L16, 1-1 (was ours-better +56 under
     #    legacy, where the freeze matched oracle 576). Re-derived 2026-09-09:
-    #    476, trace-verified against PvPoke master in 964691a.
-    (WIGGLY, FLORGES_GL, 1, 1, 476),
+    #    476, trace-verified against PvPoke master in 964691a. PvPoke
+    #    a8d512b52 (early self-buff throw: Wigglytuff opens with Icy Wind)
+    #    reads 495; d02018eb6 read 476.
+    (WIGGLY, FLORGES_GL, 1, 1, 495),
 ])
 def test_group_a_zeroguard_matches_oracle(focal, opp, sf, so, oracle):
     assert _score0(focal, opp, sf, so) == oracle
@@ -139,7 +141,10 @@ def test_group_c9_dontbait_staleness_oinkologne_florges():
     # favor: oracle's override is fed by BodySlam.damage=35 (stale) vs
     # Trailblaze.damage=28 (fresh), ratio 1.607; our consistent ratio 1.286
     # doesn't cross 1.5. Ours 567 (oracle 471 -- PvPoke's stale-cache bug).
-    assert _score0(OINK_F, FLORGES_GL, 2, 2) == 567
+    # PvPoke a8d512b52's early self-buff throw (Florges's Chilling Water)
+    # changes the fight: ours 490 = PvPoke a8d512b52 490, score and
+    # chargedLog (the d02018eb6 harness read 567 = ours then).
+    assert _score0(OINK_F, FLORGES_GL, 2, 2) == 490
 
 
 def test_group_c10_dontbait_staleness_florges_seismitoad():
@@ -154,7 +159,37 @@ def test_group_c10_dontbait_staleness_florges_seismitoad():
     # Consulting the active policy instead
     # worsens total oracle error 201 -> 730. This cell pins current behavior;
     # do not change it without that doc's gates.
-    assert _score0(FLORGES_UL, SEISMITOAD, 2, 1) == 866
+    # Since PvPoke a8d512b52 both sides throw their early self-buff move
+    # (Icy Wind, Chilling Water) and the fight no longer reaches the
+    # override: ours 575 = PvPoke a8d512b52 575, score and chargedLog, and
+    # our engine with the stale ratio emulated reads 575 too. The carve-out
+    # discriminator is now test_group_c11.
+    assert _score0(FLORGES_UL, SEISMITOAD, 2, 1) == 575
+
+
+FLORGES_GL_6_13_14 = ('Florges', 'FAIRY_WIND', ['CHILLING_WATER', 'MOONBLAST'],
+                      'great', 6, 13, 14, 17)
+CORVIKNIGHT_GL_4_12_14 = ('Corviknight', 'SAND_ATTACK',
+                          ['AIR_CUTTER', 'IRON_HEAD'], 'great', 4, 12, 14, 23)
+
+
+def test_group_c11_dontbait_staleness_florges_corviknight():
+    # Florges L17 vs Corviknight L23 GL, 2-0 (PvPoke's default IVs). Ours
+    # 713/286; PvPoke 572/427 at both d02018eb6 and a8d512b52. The fights
+    # agree until Corviknight's second throw: our fresh ratio sends Iron
+    # Head into the shield, PvPoke's mixed-stale move.damage sends Air
+    # Cutter. Our engine with PvPoke's stale ratio emulated at this site
+    # reads 572, and PvPoke with our fresh ratio reads 713, so the carve-out
+    # is the whole difference. Pins OUR (fresh) score.
+    def mk(sp, f, c, lg, a, d, s, lvl, shields):
+        return _make_battle_pokemon(sp, f, c, lg, shields, a, d, s,
+                                    max_level=lvl)
+    a = mk(*FLORGES_GL_6_13_14, 2)
+    b = mk(*CORVIKNIGHT_GL_4_12_14, 0)
+    a.reset_for_battle(2, opponent=b)
+    b.reset_for_battle(0, opponent=a)
+    r = simulate(a, b, charged_policy_0=pvpoke_dp, charged_policy_1=pvpoke_dp)
+    assert (round(r.pvpoke_score(0)), round(r.pvpoke_score(1))) == (713, 286)
 
 
 # --------------------------------------------------------------------------- #

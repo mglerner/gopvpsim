@@ -28,8 +28,14 @@ to the battle loop and that had no direct test:
 - Minior (form changes on hp and at battle start) never takes the wait;
 - the bait probe's contract: a bait battle whose probe flag stays False is
   the battle the no-bait policy fights.
+
+BROAD_PAIRS also carries pairs where pvpoke_dp's early self-buff throw
+(pvpoke a8d512b52) fires, so every differential here covers that branch
+(test_broad_pairs_reach_the_early_self_buff_throw); before they were
+added, none of the 4,500 battles above fired it.
 """
 import functools
+import sys
 
 import pytest
 
@@ -82,14 +88,21 @@ def _outcome(r, p0, p1):
 
 
 # Every other pair class: plain, form changer vs plain (both seats), form
-# changer mirror-ish, and Minior, whose form changes need no charged move.
+# changer mirror-ish, Minior, whose form changes need no charged move, and
+# pairs where the early self-buff throw fires (Chilling Water, Icy Wind and
+# Trailblaze users; Mimikyu in both seats for the form-change wait).
 MINIOR = 'Minior (Core)'
+EARLY_BUFF_PAIRS = [('Florges', 'Dunsparce'), ('Seismitoad', 'Umbreon'),
+                    ('Seismitoad', 'Mimikyu'), ('Mimikyu', 'Seismitoad'),
+                    ('Ninetales (Alolan)', 'Dunsparce'),
+                    ('Furret', 'Vigoroth')]
 BROAD_PAIRS = ([(f, p) for f in FORM_CHANGERS for p in PLAIN]
                + [(p, f) for f in FORM_CHANGERS for p in PLAIN]
                + [(a, b) for a in PLAIN for b in PLAIN]
                + [('Aegislash (Shield)', 'Cramorant'), ('Mimikyu', 'Morpeko (Full Belly)')]
                + [(MINIOR, o) for o in PLAIN + SELF_DEBUFFERS[:3]]
-               + [(o, MINIOR) for o in PLAIN + FORM_CHANGERS[:2]])
+               + [(o, MINIOR) for o in PLAIN + FORM_CHANGERS[:2]]
+               + EARLY_BUFF_PAIRS)
 
 
 def _fights_reused(pairs):
@@ -191,24 +204,27 @@ def test_wait_reaches_self_debuff_pairs(spies):
     assert spies['armed_sd_plain'] >= 500, spies
 
 
-def _shadow_counts(monkeypatch):
+def _shadow_counts(monkeypatch, fault_site=None):
     """Run every fight with the wait on; at each turn the wait arms, make
     each skipped pvpoke_dp call for real (bait and no-bait) and count the
     ones that return a move or change a self-debuffing move's memo. Memos
-    are restored after each call, so the battles themselves are unchanged."""
-    n = {'calls': 0, 'returned_move': 0, 'sd_memo_changed': 0}
+    are restored after each call, so the battles themselves are unchanged.
+
+    With ``fault_site`` set to '_form_wait_below' (simulate()'s wait) or
+    'pvpoke_dp' (its own early return), _sd_memos_fresh answers True when
+    called from that function only: the freshness clause removed at that
+    one site. The shadow calls always see the real check, so the reference
+    they give is not touched by the fault; at the pvpoke_dp site they are
+    made for the call the fault is about to cut short."""
+    n = {'calls': 0, 'returned_move': 0, 'sd_memo_changed': 0, 'faulted': 0}
     real_below = battle._form_wait_below
+    real_fresh = battle._sd_memos_fresh
     busy = [False]
 
-    def below(p0, p1):
-        r = real_below(p0, p1)
-        if busy[0] or r[0] < 0:
-            return r
+    def shadow(p0, p1, sides):
         busy[0] = True
         try:
-            for me, opp, thr in ((p0, p1, r[0]), (p1, p0, r[1])):
-                if me.energy >= thr:
-                    continue
+            for me, opp in sides:
                 for bait in (True, False):
                     cms = [cm for p in (p0, p1) for cm in p.charged_moves]
                     before = [cm.get('_cached_damage') for cm in cms]
@@ -223,9 +239,28 @@ def _shadow_counts(monkeypatch):
                         cm['_cached_damage'] = v
         finally:
             busy[0] = False
+
+    def below(p0, p1):
+        r = real_below(p0, p1)
+        if busy[0] or r[0] < 0:
+            return r
+        shadow(p0, p1, [(me, opp) for me, opp, thr
+                        in ((p0, p1, r[0]), (p1, p0, r[1]))
+                        if me.energy < thr])
         return r
 
+    def fresh(p0, p1):
+        ok = real_fresh(p0, p1)
+        if (ok or busy[0]
+                or sys._getframe(1).f_code.co_name != fault_site):
+            return ok
+        n['faulted'] += 1
+        if fault_site == 'pvpoke_dp':
+            shadow(p0, p1, [(p0, p1)])   # (attacker, defender)
+        return True
+
     monkeypatch.setattr(battle, '_form_wait_below', below)
+    monkeypatch.setattr(battle, '_sd_memos_fresh', fresh)
     _all_fights(every_call=False)
     return n
 
@@ -240,12 +275,16 @@ def test_skipped_calls_are_no_ops(monkeypatch):
     assert n['sd_memo_changed'] == 0, n
 
 
-def test_memo_freshness_check_is_load_bearing(monkeypatch):
-    """Positive control for the test above: without _sd_memos_fresh the
-    wait skips calls that would have rewritten a stale memo."""
-    monkeypatch.setattr(battle, '_sd_memos_fresh', lambda p0, p1: True)
-    n = _shadow_counts(monkeypatch)
+@pytest.mark.parametrize('site', ['_form_wait_below', 'pvpoke_dp'])
+def test_memo_freshness_check_is_load_bearing(monkeypatch, site):
+    """Positive control for the test above: without _sd_memos_fresh at
+    either site the wait skips calls that would have rewritten a stale
+    memo. 'faulted' >= 1 also pins that the site still reads the check
+    (a clause dropped from the source leaves nothing to fault)."""
+    n = _shadow_counts(monkeypatch, fault_site=site)
+    assert n['faulted'] >= 1, n
     assert n['returned_move'] == 0, n
+    # 139 of 1235 faulted waits / 741 of 2185 faulted returns on 2026-12-05
     assert n['sd_memo_changed'] >= 1, n
 
 
@@ -262,6 +301,26 @@ def test_reused_pair_with_shared_opening_matches_every_call(spies):
         f"{len(bad)} of {len(fast)} battles differ between a reused pair "
         f"with a shared opening and fresh every-call battles; first 3 as "
         f"(key, reused, every-call):\n" + "\n".join(map(str, bad[:3])))
+
+
+def test_broad_pairs_reach_the_early_self_buff_throw():
+    """Non-triviality for the differentials above: the early self-buff
+    throw really fires in their population, on both seats' policies and
+    on a form-changer pair."""
+    fired = {}
+    for f, o in EARLY_BUFF_PAIRS:
+        for ivs in IVS:
+            for cell in SHIELD_CELLS:
+                for pol in POLICIES:
+                    p0, p1 = _build(f, ivs, cell[0]), _build(o, ivs[::-1], cell[1])
+                    r = simulate(p0, p1, charged_policy_0=POLICIES[pol],
+                                 charged_policy_1=pvpoke_dp, debug=True)
+                    n = sum('DP[self_buff_early]' in x for x in r.timeline)
+                    fired[(f, o, pol)] = fired.get((f, o, pol), 0) + (n > 0)
+    total = sum(fired.values())
+    assert total >= 100, fired   # 171 of 216 battles on 2026-12-05
+    assert fired[('Seismitoad', 'Mimikyu', 'nobait')] >= 1, fired
+    assert fired[('Mimikyu', 'Seismitoad', 'bait')] >= 1, fired
 
 
 def test_minior_never_takes_the_wait(spies):

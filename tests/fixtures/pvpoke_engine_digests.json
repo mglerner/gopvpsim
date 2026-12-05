@@ -3,11 +3,11 @@
   "../pokemon/Pokemon.js": "a3646035edfe30e8136e8121ed3981aec2bcf094dca582354234b79eca34321e",
   "Battle.js": "93d7315b6f85294db87f23f6486ff14e1e65a39f3cd11f3875075b4c29db9a89",
   "DamageCalculator.js": "557b9345367a272e7822b47d346b67ae05d4124050e9d3876fb2446246915f31",
-  "actions/ActionLogic.js": "9a5a7bb28a01c115e18e5b904646f5fb18bf1b17c2bf8757d2d90144ef7d0e30"
+  "actions/ActionLogic.js": "da33522694637be1fb9c72eb27aac938d7c616d307a8c3017759a27c1844e0f1"
  },
- "note": "sha256 of the battle-engine JS at the last vetted commit; see tests/test_rebalance_tripwire.py. Re-vet record for this pin: DEVELOPER_NOTES.md 'PvPoke re-vetting log' 2026-11-17.",
- "pinned_at": "2026-11-17",
- "pvpoke_commit": "d02018eb6",
- "vetted": "2026-11-17",
- "vetted_note": "Re-vetted per docs/rebalance_checklist.md section B. Upstream engine delta 38f70320d..d02018eb6 is two commits: 2ad2682e6 (Battle.js:422 action.priority -> action.settings.priority for SWITCH actions after a charged move; we do not model swaps, no effect) and 426e5e9f3 (Pokemon.js:294 Mega Level 4 cap of 52 gated on targetCP < 10000, setMegaLevel no longer re-levels; ported as the ML no-boost rule in cc80efb; the guard leaks through initialize(false), DEVELOPER_NOTES bug #12). ActionLogic.js and DamageCalculator.js byte-identical, so pvpoke_dp and the PoGoDives baseline are unchanged. Gamemaster 2ad2682e6 fixed Morpeko bug #8 upstream. Oracle audit at re-pin: 387 cells, 375 exact, 12 documented divergences (all Aegislash); the 8 Morpeko cells un-xfailed in dbb9a35 (userdata/logs/oracle_audit_full_2026-11-17.log)."
+ "note": "sha256 of the battle-engine JS at the last vetted commit; see tests/test_rebalance_tripwire.py. Re-vet record for this pin: DEVELOPER_NOTES.md 'PvPoke re-vetting log' a8d512b52 entry.",
+ "pinned_at": "2026-12-05",
+ "pvpoke_commit": "a8d512b52",
+ "vetted": "2026-12-05",
+ "vetted_note": "Re-vetted per docs/rebalance_checklist.md section B. Upstream engine delta d02018eb6..a8d512b52 is one commit, a8d512b52: ActionLogic.js:404-422 adds an early throw of a guaranteed self-buffing (or opponent-debuffing) charged move when the best move is not one and more than one best move is needed to KO (dpe > 0.6x best, at most 10 more energy); ported into pvpoke_dp at the same position (tests/test_selfbuff_early_throw_a8d512b.py). Pokemon.js, Battle.js and DamageCalculator.js byte-identical. The same commit's data changes (Clefable default moveset, rankings) arrive with the next data-cache refresh, not here. Oracle audit at re-pin, new JS on the cached (pre-a8d512b52) gamemaster: 387 cells, 375 exact, 12 documented divergences (all Aegislash), 0 new. Mega fixture 90/90 unchanged."
 }

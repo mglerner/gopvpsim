@@ -27,20 +27,20 @@ detail lives in the sections below.
 - Publishing waits on Michael's go: Tinkaton GL + UL and the Minior pages
   are local only ("PvPoke sync 2026-11-17", "Minior -- open items"); a
   Cramorant UL re-dive is owed before any Cramorant publish.
-- Cold dives are 1.6x (form-changers) to 5x faster since 2026-12-03
-  (auto-optimize merge `cf93768`, plus the early-wait follow-up `88d81c4`;
-  CHANGELOG 2026-12-03, two entries). Timing claims in docs predate it.
-  The follow-up was verified by unit tests, not a full dive
-  (`tests/test_early_wait_equivalence.py`). Candidate follow-up: a second
-  search with a looser page gate (sim planes identical, pages functionally
-  identical) aimed at blob storage, page payload and the analysis sections;
-  why form-changers gain least is not profiled.
-- RED since `../pvpoke` was pulled 2026-12-03: `test_rebalance_tripwire`
-  (PvPoke `actions/ActionLogic.js` changed since vetted `d02018eb6`). Do
-  `docs/rebalance_checklist.md` section B and refresh the data cache from
-  the new checkout before the next bake.
+- Cold dives: second auto-optimize search done 2026-12-05 (CHANGELOG
+  2026-12-05 "second auto-optimize search"): benchmark 239.0 -> 168.7 s on
+  top of 12-03; Cramorant GL 1288 -> 337 s caches off, but 570 s (one run)
+  with the sweep cache on, as bakes run (tier probe is cache-off only;
+  Michael: leave it). Doc timing claims predate both searches. Owed on the
+  merged result: full suite, pre-commit hook (branch commits had no working
+  tree), `scripts/verify_dev_counts.py --update`.
+- Red on main before this, unlisted above: `test_deep_dive_builds` tie n
+  7 vs 9 and Melmetal UL fork 213 vs 113.
+- PvPoke `a8d512b52` (early self-buff throw) ported, tripwire re-pinned
+  (CHANGELOG 2026-12-05; TODO "PvPoke a8d512b52 port"). The data cache is
+  still at `d02018eb6`: refresh it (checklist section C) before the bake.
 - The next bake is cold (move update; engine hash moved twice on
-  2026-12-03); mega rankings are already current.
+  2026-12-03 and again with the port); mega rankings are already current.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
@@ -98,6 +98,25 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
 - **Report 11** (`docs/pvpoke_bug_reports.md`) stays a draft: Michael
   2026-10-24, not filing anything upstream while PvPoke has not responded to
   the 2026-07-16 batch.
+
+## PvPoke a8d512b52 port -- open items (record: CHANGELOG 2026-12-05)
+
+- **Two decisions on the ported rule** (our sim now matches PvPoke on it):
+  (i) no-shields harm: of the 42 winner flips that go against the side
+  throwing the early buff move, 25 come with the opponent at 0 shields
+  (Enamorus (Therian) vs Necrozma (Dawn Wings) ML 1-0, Sylveon vs Tinkaton
+  UL 2-0). Decide between a measured divergence, a friendly note to
+  PvPoke's author, or neither. (ii) the 0.6 knife edge: Kyurem vs Dondozo
+  UL 1-1 fires at 100 of 4,096 Kyurem spreads, non-monotone in attack IV;
+  Florges, Ninetales (Alolan), Seismitoad, Enamorus (Therian), Sylveon and
+  Yveltal sit at ratios 0.60-0.63. Decide whether pages flag rule-driven
+  "breakpoints".
+- **Data refresh owed** (checklist section C, from `../pvpoke` at or after
+  `a8d512b52`): brings Clefable's new GL default (Mystical Fire + Moonblast)
+  and moves six Morpeko / Stunfisk (Galarian) cells (Rock Slide 75/45 ->
+  70/40); re-run the oracle audit after it.
+- **Full DEVELOPER_NOTES wrong-claims pass owed** (checklist B.5): the
+  `a8d512b52` re-vet checked only the claims the port touches.
 
 ## PvPoke sync 2026-11-17 -- open items (record: CHANGELOG 2026-11-05, 2026-11-17)
 
