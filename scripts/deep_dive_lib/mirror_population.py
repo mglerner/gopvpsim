@@ -85,6 +85,30 @@ PRE_RENDER_BLOB = 'pre-render-mirror-population'
 _BRIEFS = {'state': None, 'facts': {}}
 
 
+# Each arm's dive-card spreads and Build-criteria presets as the selection's
+# builds give them (deep_dive_which_build.card_specs and the preset keys),
+# for deep_dive's speculative split-page render, which checks them against
+# the render's own before it uses a page (see deep_dive._speculate_pages).
+_EARLY = {'state': None, 'inputs': {}}
+
+
+def early_inputs(state):
+    """``{arm: (card specs, preset keys)}`` from this state's selection, for
+    every arm whose builds computed; None when the selection did not run on
+    this state."""
+    if _EARLY['state'] is not state:
+        return None
+    return dict(_EARLY['inputs'])
+
+
+def _keep_early(state, arm, early):
+    if _EARLY['state'] is not state:
+        _EARLY['state'] = state
+        _EARLY['inputs'] = {}
+    if early is not None:
+        _EARLY['inputs'][arm] = early
+
+
 def _keep_brief(state, arm, facts):
     if _BRIEFS['state'] is not state:
         _BRIEFS['state'] = state
@@ -154,18 +178,19 @@ def arm_build_members(state, arm):
     either). Computed with the page's own call, ``compute_builds`` at the
     section's mode and the league cap.
     """
-    res, guard, facts = _arm_builds(state, arm)
+    res, guard, facts, early = _arm_builds(state, arm)
     _log_guard(arm, guard)
     if facts is not None:
         _keep_brief(state, arm, facts)
+    _keep_early(state, arm, early)
     return res
 
 
 def _arm_builds(state, arm):
     """:func:`arm_build_members` without the log line: ``(result, guard
-    message or None, brief facts or None)``, so a worker's guard failure is
-    logged by the parent in arm order. The facts are a copy taken before
-    compute_builds sees them."""
+    message or None, brief facts or None, (card specs, preset keys) or
+    None)``, so a worker's guard failure is logged by the parent in arm
+    order. The facts are a copy taken before compute_builds sees them."""
     import deep_dive_brief as brief
     import deep_dive_builds as builds
     ctx = builds.build_ctx(state, arm, mode=RENDER_MODE, level=LEVEL)
@@ -177,12 +202,19 @@ def _arm_builds(state, arm):
         res = builds.compute_builds(state, arm, mode=RENDER_MODE,
                                     level=LEVEL, facts=facts)
     except brief.GuardError as e:
-        return {'sp1': sp1, 'builds': {}}, f"{type(e).__name__}: {e}", None
+        return ({'sp1': sp1, 'builds': {}}, f"{type(e).__name__}: {e}",
+                None, None)
     out = {}
     for key, block in res['presets'].items():
         out[key] = {b['role']: int(b['most_winning_member']['idx'])
                     for b in block['builds']}
-    return {'sp1': sp1, 'builds': out}, None, kept
+    try:
+        import deep_dive_which_build as which_build
+        early = (which_build.card_specs(facts, res), list(res['presets']))
+    except Exception:                                    # noqa: BLE001
+        # Only a speculative render reads it, and none is made without it.
+        early = None
+    return {'sp1': sp1, 'builds': out}, None, kept, early
 
 
 def _log_guard(arm, guard):
@@ -331,6 +363,7 @@ def _all_arm_builds(state):
     from deep_dive_lib import sweep
     n = len(state['moveset_data'])
     _BRIEFS['state'], _BRIEFS['facts'] = state, {}
+    _EARLY['state'], _EARLY['inputs'] = state, {}
     pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
     if n < 2 or pool is None or sweep._background is not None:
         return [arm_build_members(state, arm) for arm in range(n)]
@@ -346,6 +379,7 @@ def _all_arm_builds(state):
         _log_guard(arm, got[1])
         if got[2] is not None:
             _keep_brief(state, arm, got[2])
+        _keep_early(state, arm, got[3])
         out.append(got[0])
     return out
 
@@ -468,7 +502,7 @@ def check_guards(pop):
 
 
 def bake(state, movesets, bait_modes, sweep_batch_fn, sweep_kwargs,
-         n_rank=N_RANK):
+         n_rank=N_RANK, on_select=None):
     """Choose the population and sweep every arm against it.
 
     ``movesets`` is ``[(fast, charged)]`` parallel to ``moveset_data``;
@@ -476,8 +510,9 @@ def bake(state, movesets, bait_modes, sweep_batch_fn, sweep_kwargs,
     string each sweep is run with. ``sweep_batch_fn`` (``iv_sweep_batch``)
     takes a list of ``iv_sweep`` keyword dicts and a ``take`` function and
     returns ``take`` of each result in order; every (arm, bait) sweep goes
-    in one batch. Returns the schema
-    dict, or None when the focal form has no moveset to sim.
+    in one batch. ``on_select``, when given, is called with no argument
+    once the population is chosen and before its sweeps start. Returns the
+    schema dict, or None when the focal form has no moveset to sim.
     """
     import sweep_cache
     t0 = time.time()
@@ -486,6 +521,8 @@ def bake(state, movesets, bait_modes, sweep_batch_fn, sweep_kwargs,
     if pop is None:
         return None
     t_sel = time.time() - t0
+    if on_select is not None:
+        on_select()
     n_sc = len(state['shield_scenarios'])
     members = pop['members']
     n_cols = 0
