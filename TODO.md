@@ -18,12 +18,8 @@ detail lives in the sections below.
   docs/TODO_backlog.md; pool file is data, left alone). The CPM 52.5-55
   experiment from the removed agent worktree is saved as
   `userdata/hygiene/agent-worktree-cpm-52.5-55.patch` (TODO "Minior").
-- Tests (2026-11-19, CHANGELOG): blob-pinned which-build tests now run on
-  pvpoke `e87448291` data. Cramorant's PvPoke GL default is now Peck / Surf +
-  Fly (UL unchanged); Michael accepted it as the GL page default at the next
-  bake. Still red, expected: pool containment (pages predate the 11-17
-  pools; clears at the next bake); test_ml_guide_progress fails only in
-  the sandbox (`ps` blocked).
+- Cramorant's PvPoke GL default is now Peck / Surf + Fly (UL unchanged);
+  Michael accepted it as the GL page default at the next bake.
 - Publishing waits on Michael's go: Tinkaton GL + UL and the Minior pages
   are local only ("PvPoke sync 2026-11-17", "Minior -- open items"); a
   Cramorant UL re-dive is owed before any Cramorant publish.
@@ -33,13 +29,16 @@ detail lives in the sections below.
   sweep cache on, as bakes run (tier probe is cache-off only; Michael:
   leave it). Slow tier not run on the merge; `test_deep_dive_builds` (tie
   n 7 vs 9, Melmetal UL fork 213 vs 113) was red before it.
-- PvPoke `a8d512b52` (early self-buff throw) ported, engine tripwire
-  re-pinned. MAIN IS RED, fast tier 30 failed: an unpinned pytest run
-  refetched `gamemaster.json` and `great.json` on 2026-12-05 (13 moves
-  rebalanced), so 29 tests pin old-move ground truth (TODO "PvPoke
-  a8d512b52 port"). First job: rebalance checklist A, then C by `cp`
-  (ultra, master, mega and group files are still 11-17), re-pin from
-  PvPoke. The next bake is cold (move update; engine hash moved).
+- PvPoke `a8d512b52` (early self-buff throw) ported. Data cache refreshed
+  to pvpoke `25cfce538` (December move update, 13 moves) and the 29 red
+  tests re-pinned from PvPoke (CHANGELOG 2026-12-05 "December move
+  update"). Fast tier STILL RED on 2, both expected: pool containment
+  (pages predate the 11-17 pools; clears at the next bake) and
+  test_ml_guide_progress (sandbox only, `ps` blocked; passes outside).
+- The next bake is cold (move update; engine hash moved), so no cache
+  migration was run. Pre-update score planes are hardlinked at
+  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205`: compare, then delete
+  (checklist A.1). Run `docs/predive_checklist.md` first.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
@@ -110,16 +109,6 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
   Florges, Ninetales (Alolan), Seismitoad, Enamorus (Therian), Sylveon and
   Yveltal sit at ratios 0.60-0.63. Decide whether pages flag rule-driven
   "breakpoints".
-- **Data refresh half done, re-pins owed:** an unpinned pytest run on
-  2026-12-05 refetched `gamemaster.json` and `great.json`; the other cache
-  files are still 11-17 (finish checklist section C by `cp` from
-  `../pvpoke`). Then section A and re-pin the 29 red tests from new PvPoke:
-  Quagsire (Shadow) vs Feraligatr (9) and vs Gastrodon (2), Morpeko vs
-  Stunfisk (Galarian) (6), Florges vs Dunsparce (7), Mewtwo (Mega X) vs
-  Metagross, Carbink vs Malamar, Oranguru vs Orthworm (2), the move-data
-  tripwire. Attribution is by moveset (each has a rebalanced move), not
-  yet by re-running on the old gamemaster. Clefable's GL default also
-  changes (Mystical Fire + Moonblast). Re-run the oracle audit after.
 - **Full DEVELOPER_NOTES wrong-claims pass owed** (checklist B.5): the
   `a8d512b52` re-vet checked only the claims the port touches.
 
@@ -236,6 +225,12 @@ raise `--selftest` N.
 - After any bake touching Cramorant: run docs/cramorant_policy_plan.md
   "Post-bake certification runbook" (certify -> rehearse -> render ->
   `--check-record`; `publish_website.sh` enforces the last step).
+- **Surf + Fly GL 1v1 after the December move update:** the lab
+  (`--pogodives-verify --focal-moveset PECK:SURF,FLY`, default IVs) reads
+  mean -0.080 vs plain (+4.347 on the pre-update data; win cells still
+  +6), all of it Marowak (869 -> 611, still a win). Surf + Fly becomes
+  the GL page default at the next bake: check that slice in the tensor
+  certification, and decide exempt / re-tune if it fails there.
 
 **Michael's open decisions** (leave as-is until answered):
 

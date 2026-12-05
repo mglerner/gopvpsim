@@ -30,8 +30,9 @@ block, before the Aegislash shield farm and the DP), reading fresh
 or bait, so the PoGoDives tier inherits it (no Cramorant move is
 selfBuffing). Pinned: `tests/test_selfbuff_early_throw_a8d512b.py` (incl.
 the 0.6 edge). `Pokemon.js`, `Battle.js`, `DamageCalculator.js`
-byte-identical. Full audit (new JS, the cached pre-`a8d512b52` gamemaster):
-387 cells, 375 exact, 12 documented (all Aegislash); mega fixture 90/90.
+byte-identical. Full audit (that JS, unchanged through `25cfce538`, on the
+`25cfce538` gamemaster, i.e. after the December move update): 387 cells,
+375 exact, 12 documented (all Aegislash); mega fixture 90/90, re-traced.
 14,310 pool cells: 14,157 exact on score + chargedLog; the rest are the
 don't-bait carve-out (divergence #3, 122 cells) and 31 cells that missed
 before the port too. B.5 covered only the claims this change touches (one
@@ -208,7 +209,8 @@ Record the baseline here BEFORE a gamemaster move (`docs/rebalance_checklist.md`
 section A) as pvpoke commit + `gamemaster_hash()` stamp; move it to
 CHANGELOG once its migration is applied. **Pending (2026-11-17):** every cached column is at
 `6d6e9a7bc32d` (the 09-28 bake; no blob pinned yet) and the data cache is now
-`10d0d903c162` (pvpoke `d02018eb6`). The older `9856aa366b5d` /
+`592d73fed264` (pvpoke `25cfce538`, the December move update; `10d0d903c162`
+= `d02018eb6` came between and has no columns). The older `9856aa366b5d` /
 `03e7b77024e9` pins match no column; see TODO "PvPoke sync 2026-11-17". Earlier pins:
 CHANGELOG.
 

@@ -1,5 +1,5 @@
 {
- "gamemaster_narrowed_hash": "66b3cba2840d",
+ "gamemaster_narrowed_hash": "592d73fed264",
  "moves": {
   "ACID": {
    "power": 6,
@@ -248,7 +248,7 @@
    "type": "fire"
   },
   "BLEAKWIND_STORM": {
-   "power": 60,
+   "power": 70,
    "energy": 45,
    "energyGain": 0,
    "cooldown": 500,
@@ -296,6 +296,20 @@
   "BRAVE_BIRD": {
    "power": 130,
    "energy": 55,
+   "energyGain": 0,
+   "cooldown": 500,
+   "turns": 1,
+   "type": "flying",
+   "buffs": [
+    0,
+    -3
+   ],
+   "buffTarget": "self",
+   "buffApplyChance": "1"
+  },
+  "BRAVE_BIRD_PLUS": {
+   "power": 70,
+   "energy": 40,
    "energyGain": 0,
    "cooldown": 500,
    "turns": 1,
@@ -358,7 +372,7 @@
    "type": "water"
   },
   "BRUTAL_SWING": {
-   "power": 55,
+   "power": 60,
    "energy": 35,
    "energyGain": 0,
    "cooldown": 500,
@@ -469,6 +483,20 @@
    "buffTarget": "opponent",
    "buffApplyChance": "1"
   },
+  "CHILLING_WATER_PLUS": {
+   "power": 45,
+   "energy": 40,
+   "energyGain": 0,
+   "cooldown": 500,
+   "turns": 1,
+   "type": "water",
+   "buffs": [
+    -1,
+    0
+   ],
+   "buffTarget": "opponent",
+   "buffApplyChance": "1"
+  },
   "CLANGING_SCALES": {
    "power": 120,
    "energy": 45,
@@ -528,7 +556,7 @@
    "buffApplyChance": ".125"
   },
   "CROSS_CHOP": {
-   "power": 55,
+   "power": 60,
    "energy": 35,
    "energyGain": 0,
    "cooldown": 500,
@@ -595,6 +623,14 @@
    "turns": 1,
    "type": "dark"
   },
+  "DARK_PULSE_PLUS": {
+   "power": 60,
+   "energy": 40,
+   "energyGain": 0,
+   "cooldown": 500,
+   "turns": 1,
+   "type": "dark"
+  },
   "DAZZLING_GLEAM": {
    "power": 90,
    "energy": 55,
@@ -605,7 +641,7 @@
   },
   "DIG": {
    "power": 70,
-   "energy": 50,
+   "energy": 45,
    "energyGain": 0,
    "cooldown": 500,
    "turns": 1,
@@ -1281,7 +1317,7 @@
    "type": "psychic"
   },
   "HEAT_WAVE": {
-   "power": 75,
+   "power": 85,
    "energy": 45,
    "energyGain": 0,
    "cooldown": 500,
@@ -1626,6 +1662,14 @@
    "turns": 2,
    "type": "fighting"
   },
+  "KOWTOW_CLEAVE": {
+   "power": 75,
+   "energy": 40,
+   "energyGain": 0,
+   "cooldown": 500,
+   "turns": 1,
+   "type": "dark"
+  },
   "LAST_RESORT": {
    "power": 90,
    "energy": 55,
@@ -1908,6 +1952,20 @@
    "buffTarget": "opponent",
    "buffApplyChance": ".1"
   },
+  "MOONBLAST_PLUS": {
+   "power": 80,
+   "energy": 50,
+   "energyGain": 0,
+   "cooldown": 500,
+   "turns": 1,
+   "type": "fairy",
+   "buffs": [
+    -1,
+    0
+   ],
+   "buffTarget": "opponent",
+   "buffApplyChance": ".1"
+  },
   "MOONGEIST_BEAM": {
    "power": 135,
    "energy": 65,
@@ -1931,8 +1989,8 @@
    "buffApplyChance": ".3"
   },
   "MUD_BOMB": {
-   "power": 65,
-   "energy": 45,
+   "power": 75,
+   "energy": 50,
    "energyGain": 0,
    "cooldown": 500,
    "turns": 1,
@@ -1998,6 +2056,14 @@
   },
   "NIGHT_SHADE": {
    "power": 70,
+   "energy": 45,
+   "energyGain": 0,
+   "cooldown": 500,
+   "turns": 1,
+   "type": "ghost"
+  },
+  "NIGHT_SHADE_PLUS": {
+   "power": 55,
    "energy": 45,
    "energyGain": 0,
    "cooldown": 500,
@@ -2071,6 +2137,20 @@
   "OMINOUS_WIND": {
    "power": 45,
    "energy": 45,
+   "energyGain": 0,
+   "cooldown": 500,
+   "turns": 1,
+   "type": "ghost",
+   "buffs": [
+    1,
+    1
+   ],
+   "buffTarget": "self",
+   "buffApplyChance": ".1"
+  },
+  "OMINOUS_WIND_PLUS": {
+   "power": 50,
+   "energy": 40,
    "energyGain": 0,
    "cooldown": 500,
    "turns": 1,
@@ -2350,7 +2430,7 @@
   },
   "PSYSTRIKE": {
    "power": 90,
-   "energy": 45,
+   "energy": 50,
    "energyGain": 0,
    "cooldown": 500,
    "turns": 1,
@@ -2449,8 +2529,8 @@
    "type": "rock"
   },
   "ROCK_SLIDE": {
-   "power": 75,
-   "energy": 45,
+   "power": 70,
+   "energy": 40,
    "energyGain": 0,
    "cooldown": 500,
    "turns": 1,
@@ -2467,7 +2547,7 @@
   "ROCK_THROW": {
    "power": 8,
    "energy": 0,
-   "energyGain": 5,
+   "energyGain": 4,
    "cooldown": 1000,
    "turns": 2,
    "type": "rock"
@@ -2525,7 +2605,7 @@
    "type": "fighting"
   },
   "SANDSEAR_STORM": {
-   "power": 60,
+   "power": 70,
    "energy": 45,
    "energyGain": 0,
    "cooldown": 500,
@@ -2792,6 +2872,14 @@
    "buffTarget": "self",
    "buffApplyChance": ".125"
   },
+  "SOAK": {
+   "power": 6,
+   "energy": 0,
+   "energyGain": 8,
+   "cooldown": 1000,
+   "turns": 2,
+   "type": "water"
+  },
   "SOLAR_BEAM": {
    "power": 150,
    "energy": 80,
@@ -2963,8 +3051,8 @@
    "type": "normal"
   },
   "SYNCHRONOISE": {
-   "power": 80,
-   "energy": 50,
+   "power": 65,
+   "energy": 35,
    "energyGain": 0,
    "cooldown": 500,
    "turns": 1,
@@ -3118,7 +3206,7 @@
   },
   "TRIPLE_AXEL": {
    "power": 60,
-   "energy": 45,
+   "energy": 40,
    "energyGain": 0,
    "cooldown": 500,
    "turns": 1,
@@ -3313,7 +3401,7 @@
    "type": "water"
   },
   "WILDBOLT_STORM": {
-   "power": 60,
+   "power": 70,
    "energy": 45,
    "energyGain": 0,
    "cooldown": 500,
@@ -3431,7 +3519,7 @@
    "type": "psychic"
   }
  },
- "note": "Re-pinned 2026-09-10 after the Cramorant strat was re-verified against THIS move data. The rebalance changed 29 moves; the strat failed its bar on UL 2v1 (Jellicent, SHADOW_BALL 100 -> 90), the (2,1) rule was retired to a full exemption, and the sheet now clears with one documented pre-existing exception (UL 0v1 / Dondozo). See docs/validations/2026-09-10_cramorant_strat_reverify.md.",
- "pinned_at": "2026-09-10",
- "pvpoke_commit": "a93147bf1"
+ "note": "Re-pinned 2026-12-05 after the December 2026 move update (13 moves changed: BLEAKWIND_STORM, BRUTAL_SWING, CROSS_CHOP, DIG, HEAT_WAVE, MUD_BOMB, PSYSTRIKE, ROCK_SLIDE, ROCK_THROW, SANDSEAR_STORM, SYNCHRONOISE, TRIPLE_AXEL, WILDBOLT_STORM; no Cramorant move among them). The Cramorant strat was re-run against THIS move data with cramorant_policy_lab.py --pogodives-verify (GL 75 + UL 65 opponents x 9 x 2 bait) and, as a control, against the pvpoke d02018eb6 data on the same engine. Shipped default Peck / Dive + Fly: net vs plain +75 (pre-update data +74), every slice's mean delta positive, UL 0v1 still -2 win cells (the documented Dondozo cost). Dive + Surf, the withhold counter and focal IVs 0/15/14 and 15/15/15: no negative slice. NOT clean: Peck / Surf + Fly (PvPoke's GL default since 2026-11) reads GL 1v1 mean -0.080 (+4.347 on the pre-update data), driven by Marowak (869 -> 611 under the strat, still a win); open in TODO 'Cramorant -- open items'. Lab is default-IV, one spread per opponent; the tensor certification after the next bake is the real bar. Raw: userdata/cramorant_lab/reverify_2026-12-05_*.json; record: CHANGELOG 2026-12-05.",
+ "pinned_at": "2026-12-05",
+ "pvpoke_commit": "25cfce538"
 }

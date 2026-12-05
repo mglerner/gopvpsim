@@ -2,6 +2,48 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- December move update: data cache to pvpoke 25cfce538, 29 tests re-pinned from PvPoke
+
+**What.** PvPoke's December 2026 update changed 13 existing moves
+(Bleakwind / Sandsear / Wildbolt Storm 60 -> 70 power; Brutal Swing 55 ->
+60; Cross Chop 55 -> 60; Dig 50 -> 45 energy; Heat Wave 75 -> 85; Mud Bomb
+45e/65 -> 50e/75; Psystrike 45 -> 50 energy; Rock Slide 45e/75 -> 40e/70;
+Rock Throw energy gain 5 -> 4; Synchronoise 50e/80 -> 35e/65; Triple Axel
+45 -> 40 energy) and added 8. An unpinned pytest run had refetched
+`gamemaster.json` and `great.json` only; the other six cache files were
+copied from the checkout (checklist C), so the whole data cache is pvpoke
+`25cfce538` (gamemaster stamp `592d73fed264`). Clefable's GL default is
+now Mystical Fire + Moonblast.
+
+**Root cause of the red main.** 29 fast-tier tests pinned PvPoke ground
+truth for matchups that use a rebalanced move. No engine change: the
+oracle audit on the new data is 387 cells, 375 exact, the same 12
+documented Aegislash cells. Re-pinned from `scripts/pvpoke_trace.js` at
+`25cfce538`, every cell exact on score, winner and chargedLog against our
+engine: Quagsire (Shadow) vs Feraligatr (9 cells) and vs Gastrodon (2-1,
+2-2; first PvPoke trace of that matchup under the new turn system),
+Morpeko vs Stunfisk (Galarian) (6), Mewtwo (Mega X) vs Metagross (3 cells
+moved, 1-1 flips; all 90 mega fixture cells re-traced, 87 unchanged),
+Carbink vs Malamar 2-2, Oranguru vs Orthworm UL 1-1 and 2-0, Florges vs
+Dunsparce (9, with pre-port values re-traced on PvPoke's `a8d512b52^`
+JS; still 9 of 9 moved by the early-buff rule, winner flips now 0-1, 1-2,
+2-2). Not re-measured: whether the Carbink and Oranguru cells still
+discriminate their original fixes (comments say so; the Drapion cell
+still pins the TTL-order fix).
+
+**Checklist A.** Sweep cache hardlink-snapshotted to
+`~/.cache/gopvpsim/sweep_pre_rebalance_20261205`. No migration: the engine
+hash moved with the `a8d512b52` port, so the next bake is cold anyway.
+Cramorant strat re-verified (`cramorant_policy_lab.py --pogodives-verify`,
+GL 75 + UL 65 opponents, against the new data and the `d02018eb6` data on
+the same engine): Peck / Dive + Fly net vs plain +75 (old data +74), every
+slice mean positive, UL 0v1 still -2 win cells (Dondozo); Dive + Surf,
+the withhold counter and IVs 0/15/14, 15/15/15 have no negative slice.
+Peck / Surf + Fly GL 1v1 reads mean -0.080 (was +4.347), Marowak only:
+open in TODO "Cramorant -- open items". No round-6 rules are shipped.
+Move tripwire re-pinned (`tests/fixtures/strat_vintage_moves.json`). Raw:
+`userdata/cramorant_lab/reverify_2026-12-05_*.json`.
+
 ## 2026-12-05 -- Cold dives faster again: serial tail, form-changers, Cramorant (second auto-optimize search)
 
 **What.** Second auto-optimize search, `userdata/auto-optimize/

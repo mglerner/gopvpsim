@@ -959,15 +959,15 @@ def test_shadow_swampert_vs_registeel(shields_swam, shields_regi, expected_winne
     # priority race its boosted .atk would imply. Pre-fix (boosted CMP) the
     # [0,0] cell wrongly had Quagsire win 555/444; PvPoke (and now we) give
     # it to Feraligatr 464/536. PvPoke-verified via pvpoke_trace.js.
-    (0, 0, 1, 464, ['Feraligatr: Hydro Cannon', 'Quagsire: Mud Bomb', 'Quagsire: Aqua Tail', 'Feraligatr: Hydro Cannon']),
-    (0, 1, 1, 344, ['Feraligatr: Hydro Cannon', 'Quagsire: Aqua Tail (shielded)', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon']),
-    (0, 2, 1, 116, ['Feraligatr: Hydro Cannon', 'Quagsire: Aqua Tail (shielded)', 'Quagsire: Mud Bomb (shielded)', 'Feraligatr: Hydro Cannon']),
-    (1, 0, 0, 552, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon', 'Quagsire: Mud Bomb']),
-    (1, 1, 1, 392, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Aqua Tail (shielded)', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon']),
-    (1, 2, 1, 276, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Aqua Tail (shielded)', 'Quagsire: Aqua Tail (shielded)', 'Feraligatr: Hydro Cannon', 'Quagsire: Aqua Tail']),
-    (2, 0, 0, 807, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb']),
-    (2, 1, 0, 751, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Aqua Tail (shielded)', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Aqua Tail']),
-    (2, 2, 1, 408, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Aqua Tail (shielded)', 'Quagsire: Aqua Tail (shielded)', 'Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon']),
+    (0, 0, 1, 388, ['Feraligatr: Hydro Cannon', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon']),
+    (0, 1, 1, 124, ['Feraligatr: Hydro Cannon', 'Quagsire: Mud Bomb (shielded)', 'Feraligatr: Hydro Cannon']),
+    (0, 2, 1, 116, ['Feraligatr: Hydro Cannon', 'Quagsire: Aqua Tail (shielded)', 'Quagsire: Aqua Tail (shielded)', 'Feraligatr: Hydro Cannon']),
+    (1, 0, 0, 552, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon', 'Quagsire: Aqua Tail']),
+    (1, 1, 1, 428, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb (shielded)', 'Feraligatr: Hydro Cannon', 'Quagsire: Mud Bomb']),
+    (1, 2, 1, 164, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Aqua Tail (shielded)', 'Feraligatr: Hydro Cannon', 'Quagsire: Mud Bomb (shielded)']),
+    (2, 0, 0, 807, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Aqua Tail']),
+    (2, 1, 1, 452, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb (shielded)', 'Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb', 'Feraligatr: Hydro Cannon']),
+    (2, 2, 1, 300, ['Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Aqua Tail (shielded)', 'Feraligatr: Hydro Cannon (shielded)', 'Quagsire: Mud Bomb (shielded)', 'Quagsire: Aqua Tail', 'Feraligatr: Hydro Cannon']),
 ])
 def test_shadow_quagsire_vs_feraligatr_cmp(shields_quag, shields_fera,
                                            expected_winner, expected_quag_score,

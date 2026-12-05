@@ -78,10 +78,14 @@ FLORGES_GL = ('Florges', 'FAIRY_WIND', ['CHILLING_WATER', 'DISARMING_VOICE'], 'g
     #    still a WIN.
     (FORRE_S, CRADILY, 1, 0, 508),
     # 4: Oranguru L41.5 vs Orthworm L46.5 UL, 1-1 (oracle-better direction).
-    (ORANGURU, ORTHWORM, 1, 1, 359),
+    #    359 before the December 2026 move update (BRUTAL_SWING 55 -> 60);
+    #    4 and 5 re-traced at pvpoke 25cfce538, exact on score + chargedLog.
+    #    Whether they still discriminate the freeze was not re-measured.
+    (ORANGURU, ORTHWORM, 1, 1, 372),
     # 5: same, 2-0 (was ours-better direction -- freeze gives up the
-    #    accidental win to match the reference).
-    (ORANGURU, ORTHWORM, 2, 0, 441),
+    #    accidental win to match the reference). 441 before the update; the
+    #    cell is now a loss either way.
+    (ORANGURU, ORTHWORM, 2, 0, 460),
     # 6: Wigglytuff L27 vs Florges L16, 1-1 (was ours-better +56 under
     #    legacy, where the freeze matched oracle 576). Re-derived 2026-09-09:
     #    476, trace-verified against PvPoke master in 964691a. PvPoke

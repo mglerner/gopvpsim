@@ -11,14 +11,17 @@ boost, ANY guaranteed opponent debuff (Icy Wind, Chilling Water...), or a
 
 Every expected value below is PvPoke ground truth: scripts/pvpoke_trace.js
 on PvPoke's JS at a8d512b52 with the gamemaster this checkout's data cache
-holds (the pre-a8d512b52 gamemaster; the port is a logic change only). Each
+held at the port (the pre-a8d512b52 gamemaster; the port is a logic change
+only). (a) alone was re-traced at pvpoke 25cfce538 after the December 2026
+move update changed Dunsparce's Rock Slide (45e/75 -> 40e/70), new values
+and pre-port values both; (b)-(d) hold unchanged on the new data. Each
 row also records the PRE-PORT value: the same harness on PvPoke's JS at
 a8d512b52^, which is what this checkout produced before the port (the
 cells move from the pre-port value to the new one, so (a)-(c) fail on the
 pre-port engine).
 
   (a) Florges (Chilling Water + Moonblast) vs Dunsparce GL: the rule moves
-      all 9 shield cells (3 winner flips: 1-1, 1-2, 2-2).
+      all 9 shield cells (3 winner flips: 0-1, 1-2, 2-2).
   (b) Kyurem (Glaciate + Dragon Claw) vs Dondozo UL 1-1: the 0.6 dpe gate's
       edge. Glaciate's frozen dpe is 37/40 = 0.925 at 10/0/0 and 10/0/6
       (L26.5): 0.925/1.54 = 0.601 > 0.6, fires. At 9/0/0 (L26.5) and 10/0/7
@@ -77,47 +80,47 @@ DUNSPARCE = ('Dunsparce', 'ROLLOUT', ['DRILL_RUN', 'ROCK_SLIDE'], 'great')
 
 # (cell, new score, new winner, pre-port score, new chargedLog)
 FLORGES_DUNSPARCE = [
-    ((0, 0), (609, 390), 0, (536, 463),
+    ((0, 0), (618, 381), 0, (563, 436),
      ['Florges: Chilling Water',
       'Dunsparce: Drill Run',
       'Florges: Chilling Water',
-      'Dunsparce: Rock Slide',
+      'Dunsparce: Drill Run',
       'Florges: Chilling Water']),
-    ((0, 1), (432, 567), 1, (350, 649),
+    ((0, 1), (513, 486), 0, (372, 627),
      ['Florges: Chilling Water (shielded)',
       'Dunsparce: Drill Run',
       'Florges: Chilling Water',
+      'Dunsparce: Drill Run',
       'Dunsparce: Rock Slide',
-      'Florges: Chilling Water',
-      'Dunsparce: Rock Slide']),
-    ((0, 2), (317, 682), 1, (146, 853),
+      'Florges: Moonblast']),
+    ((0, 2), (385, 614), 1, (168, 831),
      ['Florges: Chilling Water (shielded)',
       'Dunsparce: Drill Run',
       'Florges: Chilling Water (shielded)',
-      'Dunsparce: Rock Slide',
-      'Florges: Chilling Water',
-      'Dunsparce: Rock Slide']),
-    ((1, 0), (736, 263), 0, (700, 300),
+      'Dunsparce: Drill Run',
+      'Florges: Moonblast',
+      'Dunsparce: Drill Run']),
+    ((1, 0), (736, 263), 0, (713, 286),
      ['Florges: Chilling Water',
       'Dunsparce: Drill Run (shielded)',
       'Florges: Chilling Water',
       'Dunsparce: Drill Run',
       'Florges: Chilling Water']),
-    ((1, 1), (622, 377), 0, (372, 627),
+    ((1, 1), (631, 368), 0, (504, 495),
      ['Florges: Chilling Water (shielded)',
       'Dunsparce: Drill Run (shielded)',
       'Florges: Chilling Water',
       'Dunsparce: Drill Run',
       'Dunsparce: Rock Slide',
       'Florges: Moonblast']),
-    ((1, 2), (522, 477), 0, (168, 831),
+    ((1, 2), (527, 472), 0, (179, 820),
      ['Florges: Chilling Water (shielded)',
       'Dunsparce: Drill Run (shielded)',
       'Florges: Chilling Water (shielded)',
       'Dunsparce: Drill Run',
       'Florges: Chilling Water',
-      'Dunsparce: Rock Slide',
       'Dunsparce: Drill Run',
+      'Dunsparce: Rock Slide',
       'Florges: Moonblast']),
     ((2, 0), (836, 163), 0, (863, 136),
      ['Florges: Chilling Water',
@@ -125,14 +128,14 @@ FLORGES_DUNSPARCE = [
       'Florges: Chilling Water',
       'Dunsparce: Drill Run (shielded)',
       'Florges: Chilling Water']),
-    ((2, 1), (722, 277), 0, (640, 359),
+    ((2, 1), (731, 268), 0, (654, 345),
      ['Florges: Chilling Water (shielded)',
       'Dunsparce: Drill Run (shielded)',
       'Florges: Chilling Water',
       'Dunsparce: Drill Run (shielded)',
       'Dunsparce: Rock Slide',
       'Florges: Moonblast']),
-    ((2, 2), (622, 377), 0, (418, 581),
+    ((2, 2), (627, 372), 0, (418, 581),
      ['Florges: Chilling Water (shielded)',
       'Dunsparce: Drill Run (shielded)',
       'Florges: Chilling Water (shielded)',

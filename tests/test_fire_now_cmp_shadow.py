@@ -21,8 +21,10 @@ they were validated against PvPoke's live engine via scripts/pvpoke_trace.js
 signature: pre-fix our sim said Quagsire won 625/375, PvPoke (and the fix)
 said Gastrodon won 459/540. They were RE-DERIVED 2026-09-09 under the new
 turn system from our engine (4143783; this matchup is not an oracle-harness
-matchup and was not re-traced), and the fight changed: 2v1 is now 625/375
-for Quagsire WITH the fix. Measured 2026-09-25: reverting both `cmp_atk`
+matchup and was not re-traced), and the fight changed: 2v1 was then 625/375
+for Quagsire WITH the fix (658/341 since the December 2026 move update,
+when all nine cells were traced through pvpoke_trace.js at pvpoke
+25cfce538). Measured 2026-09-25: reverting both `cmp_atk`
 lines changes 0 of the 9 cells (the fire_now branch is reached, but never
 with energy for two of a charged move), and the whole fast tier stays green
 against that mutant (2774 passed with the probes below deselected). So
@@ -46,6 +48,9 @@ GA = ('Gastrodon', 'MUD_SLAP', ['BODY_SLAM', 'EARTH_POWER'], 'great')
     # the warrant that the oracle harness matches PvPoke master on 229/243
     # cells (this matchup is not one of them). See 4143783. Not a
     # discriminator for the fire_now fix -- see the module docstring.
+    # December 2026 move update (MUD_BOMB 45e/65 -> 50e/75): 2-1 and 2-2
+    # moved (were 625/375 w0 both); all nine cells traced through
+    # pvpoke_trace.js at pvpoke 25cfce538, score and chargedLog exact.
     (0, 0, 412, 587, 1),
     (0, 1, 257, 742, 1),
     (0, 2, 102, 897, 1),
@@ -53,8 +58,8 @@ GA = ('Gastrodon', 'MUD_SLAP', ['BODY_SLAM', 'EARTH_POWER'], 'great')
     (1, 1, 423, 576, 1),
     (1, 2, 269, 730, 1),
     (2, 0, 725, 274, 0),
-    (2, 1, 625, 375, 0),
-    (2, 2, 625, 375, 0),
+    (2, 1, 658, 341, 0),
+    (2, 2, 368, 631, 1),
 ])
 def test_shadow_quagsire_vs_gastrodon_fire_now_cmp(s1, s2, score0, score1, winner):
     a = _make_battle_pokemon(*SQ[:4], s1, 0, 15, 15, shadow=True)

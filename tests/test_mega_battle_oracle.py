@@ -5,7 +5,8 @@ primitive, the bandaid loop generalizations, and the Mega Bonus multiplier all
 have to be right simultaneously for a cell to match.
 
 Fixture is 10 matchups x 9 shield cells captured from a RUNNING PvPoke
-(`scripts/pvpoke_trace.js` at pvpoke 56bc6a8b1), including:
+(`scripts/pvpoke_trace.js`; all 90 cells re-traced at pvpoke 25cfce538
+after the December 2026 move update, see the fixture's `_meta`), including:
 
 * two ROTATE DISCRIMINATORS -- `raichu_mega_y_vs_medicham` and
   `victreebel_mega_vs_medicham`. A swap-primitive port scores 662 instead of

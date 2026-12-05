@@ -4,7 +4,8 @@
   "harness": "scripts/pvpoke_trace.js",
   "levels_pinned_because": "PvPoke mega GL/UL defaults sit far below the level cap (Mega Skarmory GL is level 14.5), so an unpinned level compares different Pokemon.",
   "purpose": "Full 9-shield-cell PvPoke ground truth for three-charged-move mega battles. Two ROTATE DISCRIMINATORS fail loudly if the activeChargedMoves shuffle regresses to a swap primitive (raichu_mega_y 2-2: 205 real vs 662 swap; victreebel_mega 1-1: 163 real vs 361 swap). Two 2-MOVE CONTROLS are byte-identical builds minus the *_PLUS move and must be asserted as a PAIR with their 3-move twin -- if the pair converges, slot 2 is being dropped somewhere.",
-  "pvpoke_head": "56bc6a8b1",
+  "pvpoke_head": "25cfce538",
+  "recaptured_2026-12-05": "All 90 cells re-traced at pvpoke 25cfce538 after the December 2026 move update (13 moves changed). Three cells moved, all mewtwo_mega_x_vs_metagross (PSYSTRIKE energy 45 -> 50): 1-1 514/485 -> 125/875 (winner flips), 1-2 127/872 -> 125/875, 2-1 740/259 -> 720/279. The other 87 cells, including both rotate discriminators and both 2-move control pairs, are unchanged.",
   "recaptured_because": "PvPoke merged the new turn system to master and shipped the Twilight Trails move rebalance; the 2026-09-02 capture is pre-both."
  },
  "matchups": {
@@ -192,25 +193,23 @@
      "chargedLog": [
       "Metagross: Meteor Mash (shielded)",
       "Mewtwo (Mega X): Psystrike (shielded)",
-      "Metagross: Meteor Mash",
-      "Mewtwo (Mega X): Dynamic Punch+"
+      "Metagross: Earthquake"
      ],
      "score": [
-      514,
-      485
+      125,
+      875
      ],
-     "winner": 0
+     "winner": 1
     },
     "1-2": {
      "chargedLog": [
       "Metagross: Meteor Mash (shielded)",
       "Mewtwo (Mega X): Psystrike (shielded)",
-      "Mewtwo (Mega X): Psystrike (shielded)",
       "Metagross: Meteor Mash"
      ],
      "score": [
-      127,
-      872
+      125,
+      875
      ],
      "winner": 1
     },
@@ -233,8 +232,8 @@
       "Mewtwo (Mega X): Dynamic Punch+"
      ],
      "score": [
-      740,
-      259
+      720,
+      279
      ],
      "winner": 0
     },

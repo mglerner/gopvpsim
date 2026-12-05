@@ -316,8 +316,12 @@ def test_fix2_ttl_frozen_order_minior_vs_drapion_1v1():
 def test_fix2_ttl_frozen_order_carbink_vs_malamar_2v2_no_minior():
     # The same fix moves a cell with no Minior on the field (the only
     # non-Minior movers in a 13,338-cell GL scan were this cell's two
-    # seats): pre-fix 399/600.
-    assert _score(CARBINK, MALAMAR, 2, 2) == (406, 593, 1)
+    # seats): pre-fix 399/600 against 406/593, both on the pre-December-2026
+    # move data. ROCK_SLIDE and ROCK_THROW were rebalanced since; the value
+    # below is PvPoke 25cfce538 (pvpoke_trace.js, score + chargedLog exact),
+    # and the pre-fix number was NOT re-measured on the new data, so the
+    # Drapion cell above is the standing fix-2 discriminator.
+    assert _score(CARBINK, MALAMAR, 2, 2) == (402, 597, 1)
 
 
 def test_fix3_stack_two_ready_twin_minior_vs_malamar_0v0():
