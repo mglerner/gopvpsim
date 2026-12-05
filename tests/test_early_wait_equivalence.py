@@ -30,6 +30,7 @@ to the battle loop and that had no direct test:
   the battle the no-bait policy fights.
 """
 import functools
+import sys
 
 import pytest
 
@@ -191,24 +192,27 @@ def test_wait_reaches_self_debuff_pairs(spies):
     assert spies['armed_sd_plain'] >= 500, spies
 
 
-def _shadow_counts(monkeypatch):
+def _shadow_counts(monkeypatch, fault_site=None):
     """Run every fight with the wait on; at each turn the wait arms, make
     each skipped pvpoke_dp call for real (bait and no-bait) and count the
     ones that return a move or change a self-debuffing move's memo. Memos
-    are restored after each call, so the battles themselves are unchanged."""
-    n = {'calls': 0, 'returned_move': 0, 'sd_memo_changed': 0}
+    are restored after each call, so the battles themselves are unchanged.
+
+    With ``fault_site`` set to '_form_wait_below' (simulate()'s wait) or
+    'pvpoke_dp' (its own early return), _sd_memos_fresh answers True when
+    called from that function only: the freshness clause removed at that
+    one site. The shadow calls always see the real check, so the reference
+    they give is not touched by the fault; at the pvpoke_dp site they are
+    made for the call the fault is about to cut short."""
+    n = {'calls': 0, 'returned_move': 0, 'sd_memo_changed': 0, 'faulted': 0}
     real_below = battle._form_wait_below
+    real_fresh = battle._sd_memos_fresh
     busy = [False]
 
-    def below(p0, p1):
-        r = real_below(p0, p1)
-        if busy[0] or r[0] < 0:
-            return r
+    def shadow(p0, p1, sides):
         busy[0] = True
         try:
-            for me, opp, thr in ((p0, p1, r[0]), (p1, p0, r[1])):
-                if me.energy >= thr:
-                    continue
+            for me, opp in sides:
                 for bait in (True, False):
                     cms = [cm for p in (p0, p1) for cm in p.charged_moves]
                     before = [cm.get('_cached_damage') for cm in cms]
@@ -223,9 +227,28 @@ def _shadow_counts(monkeypatch):
                         cm['_cached_damage'] = v
         finally:
             busy[0] = False
+
+    def below(p0, p1):
+        r = real_below(p0, p1)
+        if busy[0] or r[0] < 0:
+            return r
+        shadow(p0, p1, [(me, opp) for me, opp, thr
+                        in ((p0, p1, r[0]), (p1, p0, r[1]))
+                        if me.energy < thr])
         return r
 
+    def fresh(p0, p1):
+        ok = real_fresh(p0, p1)
+        if (ok or busy[0]
+                or sys._getframe(1).f_code.co_name != fault_site):
+            return ok
+        n['faulted'] += 1
+        if fault_site == 'pvpoke_dp':
+            shadow(p0, p1, [(p0, p1)])   # (attacker, defender)
+        return True
+
     monkeypatch.setattr(battle, '_form_wait_below', below)
+    monkeypatch.setattr(battle, '_sd_memos_fresh', fresh)
     _all_fights(every_call=False)
     return n
 
@@ -240,12 +263,16 @@ def test_skipped_calls_are_no_ops(monkeypatch):
     assert n['sd_memo_changed'] == 0, n
 
 
-def test_memo_freshness_check_is_load_bearing(monkeypatch):
-    """Positive control for the test above: without _sd_memos_fresh the
-    wait skips calls that would have rewritten a stale memo."""
-    monkeypatch.setattr(battle, '_sd_memos_fresh', lambda p0, p1: True)
-    n = _shadow_counts(monkeypatch)
+@pytest.mark.parametrize('site', ['_form_wait_below', 'pvpoke_dp'])
+def test_memo_freshness_check_is_load_bearing(monkeypatch, site):
+    """Positive control for the test above: without _sd_memos_fresh at
+    either site the wait skips calls that would have rewritten a stale
+    memo. 'faulted' >= 1 also pins that the site still reads the check
+    (a clause dropped from the source leaves nothing to fault)."""
+    n = _shadow_counts(monkeypatch, fault_site=site)
+    assert n['faulted'] >= 1, n
     assert n['returned_move'] == 0, n
+    # 139 of 1235 faulted waits / 741 of 2185 faulted returns on 2026-12-05
     assert n['sd_memo_changed'] >= 1, n
 
 

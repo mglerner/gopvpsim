@@ -1987,7 +1987,7 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
             and not (_policy_debug or _dp_trace or _shield_trace)
             and _a_init['opening_wait_ok'] and _d_init['opening_wait_ok']
             and ((_a_init['form_wait_ok'] and _d_init['form_wait_ok'])
-                 or _sd_memos_fresh_dp(attacker, defender))):
+                 or _sd_memos_fresh(attacker, defender))):
         return None
 
     fast_turns       = dp_cache['fast_turns']
@@ -4169,12 +4169,6 @@ def _sd_memos_fresh(p0, p1) -> bool:
             if cm.get('_cached_damage') != me.charged_move_damage(cm, opp):
                 return False
     return True
-
-
-# pvpoke_dp's own early wait reads the check through this second name, so
-# a test that swaps out _sd_memos_fresh (simulate()'s wait) can still make
-# a real pvpoke_dp call to see what a skipped call would have written.
-_sd_memos_fresh_dp = _sd_memos_fresh
 
 
 def _form_wait_below(p0, p1) -> tuple:
