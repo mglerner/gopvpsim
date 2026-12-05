@@ -75,32 +75,21 @@ def dive_slug(species, league, shadow=False):
 
 # Slugs the rule cannot produce. Kept because the URLs are already published.
 SLUG_EXCEPTIONS = {
-    # Forretress ships one page per FAST MOVE; the primary keeps the fast move
-    # in its slug, and the sibling lives in EXTRA_DIVES below.
+    # Forretress shipped one page per FAST MOVE until 2026-12-05; the one
+    # remaining page keeps the fast move in its slug (published URL), though
+    # it is now an ordinary PvPoke-default dive with no move pin.
     ('Forretress', 'great', False): 'forretress-volt-switch-great-league',
     ('Forretress', 'great', True): 'forretress-shadow-volt-switch-great-league',
     # "Complete Forme" is shortened to "complete" in the published URL.
     ('Zygarde (Complete Forme)', 'ultra', False): 'zygarde-complete-ultra-league',
 }
 
-# Additional pages for a species that already has one. Forretress is the ONLY
-# case in the current list -- it is dived at both fast moves because the choice
-# genuinely changes the matchup spread, which no rankings default can express.
-# Plain only since the December 2026 pool regeneration: Forretress (Shadow)
-# left the GL cut and Michael dropped both of its pages rather than curate it
-# back in.
+# Pages for species outside the pools. Minior only since 2026-12-05 (Michael):
+# a species out of the normal union gets no page and no pinned moves, so the
+# Bug Bite Forretress page and the Oinkologne (Female) page are gone, and the
+# plain Forretress page dives at PvPoke's default. (Forretress (Shadow) left
+# with the December 2026 pool regeneration.)
 EXTRA_DIVES = [
-    # Oinkologne (Female): left the GL pool 2026-12-05 when the curated
-    # inclusions were trimmed (GL #115), so it is no longer an OPPONENT on
-    # other pages. Its own page stays, unchanged (same pins, thresholds on).
-    dict(species='Oinkologne (Female)', league='great', shadow=False,
-         slug='oinkologne-female-great-league',
-         extra_args=['--charged', 'BODY_SLAM,TRAILBLAZE'],
-         reference='MUD_SLAP,BODY_SLAM,TRAILBLAZE', thresholds=True),
-    dict(species='Forretress', league='great', shadow=False,
-         slug='forretress-bug-bite-great-league',
-         extra_args=['--fast', 'BUG_BITE', '--charged', 'SAND_TOMB,ROCK_TOMB'],
-         reference='BUG_BITE,SAND_TOMB,ROCK_TOMB'),
     # Minior (2026-10-24): outside the GL pool (PvPoke rank ~130), dived on
     # request in both battle forms. Rollout pinned (the Take Down line is
     # off-meta) so the three charged pairs -- Acrobatics+Power Gem (PvPoke's
@@ -162,11 +151,6 @@ DIVE_OVERRIDES = {'aegislash-blade-great-league': {'extra_args': ['--fast',
  'cramorant-great-league': {'policy': 'both'},
  'cramorant-ultra-league': {'policy': 'both'},
  'fearow-great-league': {'reference': 'PECK,DRILL_PECK,DRILL_RUN'},
- 'forretress-volt-switch-great-league': {'extra_args': ['--fast',
-                                                        'VOLT_SWITCH',
-                                                        '--charged',
-                                                        'SAND_TOMB,ROCK_TOMB'],
-                                         'reference': 'VOLT_SWITCH,SAND_TOMB,ROCK_TOMB'},
  'shadow-sableye-great-league': {'reference': 'SHADOW_CLAW,DRAIN_PUNCH,FOUL_PLAY'},
  'stunfisk-great-league': {'thresholds': True},
  'thievul-great-league': {'reference': 'SUCKER_PUNCH,NIGHT_SLASH,PLAY_ROUGH',
@@ -291,7 +275,7 @@ def derive_dives(league):
                  html_base=HTML_BASE, opponents_file=_pool_path(league))
         if extra.get('shadow'):
             d['shadow'] = True
-        d['no_thresholds'] = not extra.get('thresholds', False)
+        d['no_thresholds'] = True
         for f in ('extra_args', 'reference', 'policy'):
             if extra.get(f) is not None:
                 d[f] = extra[f]

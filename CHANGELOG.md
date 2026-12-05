@@ -17,9 +17,16 @@ the Play Rough Thievul (bare Thievul, Night Slash + Icy Wind, returns).
 **Side effects.** Every pool species gets a page, so the registry goes
 154 -> 160 dives: six new pages (Aromatisse GL and UL, Gligar GL,
 Mandibuzz GL, Greninja (Mega) UL, Shadow Galarian Weezing UL).
-Oinkologne (Female)'s own page is kept as an `EXTRA_DIVES` entry with
-the same pins and thresholds (extras can now carry `thresholds=True`),
-and it leaves `verify_overnight.DEFAULT_MARKERS`.
+Oinkologne (Female) leaves `verify_overnight.DEFAULT_MARKERS`.
+
+**Extras clean-up, same day (Michael: a species outside the normal union
+gets no page and no pinned moves).** The Oinkologne (Female) page and the
+Bug Bite Forretress page are dropped from the registry, and the plain
+Forretress GL page loses its Volt Switch pin (PvPoke's default is the
+same moveset; the slug keeps its published URL). `EXTRA_DIVES` is Minior
+only. Registry: 158 dives. The local page folders for dropped dives stay
+on disk until a publish; `publish_website.sh` refuses to publish while
+they exist.
 
 **Cramorant "curated out" label.** The checker's two Cramorant exclusion
 rows (GL, UL) are deleted: Cramorant has been in both pools since

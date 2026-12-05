@@ -84,28 +84,28 @@ def test_cradily_pairs_despite_the_plain_side_fast_pin(dives):
         assert dr.pair_partner(shadow, registry) is plain
 
 
-def test_forretress_fast_move_pages_pair_only_like_with_like(dives):
-    # Two Forretress GL pages per form, split by --fast pin. Each must pair
-    # with the OTHER form's page carrying the same pin and never across
-    # pins. With both shadow pages registered (2026-09-17 to 2026-12-05):
-    # bug-bite pairs bug-bite, volt-switch pairs volt-switch. Forretress
-    # (Shadow) left the GL cut in the December 2026 regeneration and both
-    # shadow pages were dropped, so the live registry has neither; the
-    # like-with-like rule is checked on a registry with them put back.
-    vs = _by_slug(dives, 'forretress-volt-switch-great-league')
-    bb = _by_slug(dives, 'forretress-bug-bite-great-league')
-    slugs = {d['slug'] for d in dives}
-    assert 'forretress-shadow-volt-switch-great-league' not in slugs
-    assert 'forretress-shadow-bug-bite-great-league' not in slugs
-    assert dr.pair_partner(vs, dives) is None
-    assert dr.pair_partner(bb, dives) is None
+def test_fast_move_pages_pair_only_like_with_like(dives):
+    # A species dived at two fast moves has two pages per form, split by
+    # --fast pin; each must pair with the OTHER form's page carrying the
+    # same pin and never across pins. Forretress GL shipped that way from
+    # 2026-09-17 to 2026-12-05 (shadow pages left with the pool
+    # regeneration, the Bug Bite page with the extras clean-up), so the
+    # live registry has one unpinned Forretress page and the rule is
+    # checked on a registry with all four pages put back.
+    live = _by_slug(dives, 'forretress-volt-switch-great-league')
+    assert 'extra_args' not in live           # PvPoke default, no pin
+    assert not [d for d in dives if 'bug-bite' in d['slug']]
+    assert dr.pair_partner(live, dives) is None
 
-    both = list(dives)
+    rest = [d for d in dives if d is not live]
+    vs = dict(live, extra_args=['--fast', 'VOLT_SWITCH'])
+    bb = dict(live, slug='forretress-bug-bite-great-league',
+              extra_args=['--fast', 'BUG_BITE'])
     vs_sh = dict(vs, shadow=True,
                  slug='forretress-shadow-volt-switch-great-league')
     bb_sh = dict(bb, shadow=True,
                  slug='forretress-shadow-bug-bite-great-league')
-    both += [vs_sh, bb_sh]
+    both = rest + [vs, bb, vs_sh, bb_sh]
     assert dr.pair_partner(bb, both) is bb_sh
     assert dr.pair_partner(bb_sh, both) is bb
     assert dr.pair_partner(vs, both) is vs_sh
