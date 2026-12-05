@@ -27,20 +27,19 @@ detail lives in the sections below.
 - Publishing waits on Michael's go: Tinkaton GL + UL and the Minior pages
   are local only ("PvPoke sync 2026-11-17", "Minior -- open items"); a
   Cramorant UL re-dive is owed before any Cramorant publish.
-- Cold dives: second auto-optimize search done 2026-12-05 (CHANGELOG
-  2026-12-05 "second auto-optimize search"): benchmark 239.0 -> 168.7 s on
-  top of 12-03; Cramorant GL 1288 -> 337 s caches off, but 570 s (one run)
-  with the sweep cache on, as bakes run (tier probe is cache-off only;
-  Michael: leave it). Doc timing claims predate both searches. Owed on the
-  merged result: full suite, pre-commit hook (branch commits had no working
-  tree), `scripts/verify_dev_counts.py --update`.
-- Red on main before this, unlisted above: `test_deep_dive_builds` tie n
-  7 vs 9 and Melmetal UL fork 213 vs 113.
-- PvPoke `a8d512b52` (early self-buff throw) ported, tripwire re-pinned
-  (CHANGELOG 2026-12-05; TODO "PvPoke a8d512b52 port"). The data cache is
-  still at `d02018eb6`: refresh it (checklist section C) before the bake.
-- The next bake is cold (move update; engine hash moved twice on
-  2026-12-03 and again with the port); mega rankings are already current.
+- Cold dives: second auto-optimize search merged 2026-12-05 (`060285a`;
+  CHANGELOG 2026-12-05, two entries): benchmark 239.0 -> 168.7 s on top of
+  12-03; Cramorant GL 1288 -> 337 s caches off, 570 s (one run) with the
+  sweep cache on, as bakes run (tier probe is cache-off only; Michael:
+  leave it). Slow tier not run on the merge; `test_deep_dive_builds` (tie
+  n 7 vs 9, Melmetal UL fork 213 vs 113) was red before it.
+- PvPoke `a8d512b52` (early self-buff throw) ported, engine tripwire
+  re-pinned. MAIN IS RED, fast tier 30 failed: an unpinned pytest run
+  refetched `gamemaster.json` and `great.json` on 2026-12-05 (13 moves
+  rebalanced), so 29 tests pin old-move ground truth (TODO "PvPoke
+  a8d512b52 port"). First job: rebalance checklist A, then C by `cp`
+  (ultra, master, mega and group files are still 11-17), re-pin from
+  PvPoke. The next bake is cold (move update; engine hash moved).
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
@@ -111,10 +110,16 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
   Florges, Ninetales (Alolan), Seismitoad, Enamorus (Therian), Sylveon and
   Yveltal sit at ratios 0.60-0.63. Decide whether pages flag rule-driven
   "breakpoints".
-- **Data refresh owed** (checklist section C, from `../pvpoke` at or after
-  `a8d512b52`): brings Clefable's new GL default (Mystical Fire + Moonblast)
-  and moves six Morpeko / Stunfisk (Galarian) cells (Rock Slide 75/45 ->
-  70/40); re-run the oracle audit after it.
+- **Data refresh half done, re-pins owed:** an unpinned pytest run on
+  2026-12-05 refetched `gamemaster.json` and `great.json`; the other cache
+  files are still 11-17 (finish checklist section C by `cp` from
+  `../pvpoke`). Then section A and re-pin the 29 red tests from new PvPoke:
+  Quagsire (Shadow) vs Feraligatr (9) and vs Gastrodon (2), Morpeko vs
+  Stunfisk (Galarian) (6), Florges vs Dunsparce (7), Mewtwo (Mega X) vs
+  Metagross, Carbink vs Malamar, Oranguru vs Orthworm (2), the move-data
+  tripwire. Attribution is by moveset (each has a rebalanced move), not
+  yet by re-running on the old gamemaster. Clefable's GL default also
+  changes (Mystical Fire + Moonblast). Re-run the oracle audit after.
 - **Full DEVELOPER_NOTES wrong-claims pass owed** (checklist B.5): the
   `a8d512b52` re-vet checked only the claims the port touches.
 
