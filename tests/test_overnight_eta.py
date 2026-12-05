@@ -14,6 +14,7 @@ Pins the load-bearing properties of `_build_slug_timing_table`:
   dives are read from its own banners; the table only seeds the
   not-yet-completed ones).
 """
+import pytest
 import sys
 from pathlib import Path
 
@@ -137,3 +138,32 @@ def test_new_logs_are_not_double_counted():
         "signature dedup: 2373 profiles x 10 opponents -> 20000 pairs (1.19x)\n"
         "sweep cache: 10/10 opponent columns hit\n")
     assert oe._agg_hit_ratio(new_format) == 16 / 30
+
+
+# ---- seed rescaling (2026-12-05) ---------------------------------------------
+
+def test_seed_scale_follows_this_runs_pace():
+    """Pre-fix the seeds were used at face value: at 3/148 dives of the
+    2026-12-05 bake the ETA read 36h59m while the three finished dives had
+    run about 4x faster than their seeds."""
+    seeds = {'a-great-league': 8.0, 'b-great-league': 12.0,
+             'c-great-league': 20.0, 'd-great-league': 40.0}
+    done = {'a-great-league': 2.0, 'b-great-league': 3.0, 'c-great-league': 5.0}
+    ratio, n = oe.seed_scale(done, seeds)
+    assert n == 3
+    assert ratio == pytest.approx(10.0 / 40.0)
+
+
+def test_seed_scale_waits_for_enough_dives_and_is_clamped():
+    seeds = {'a-great-league': 10.0, 'b-great-league': 10.0,
+             'c-great-league': 10.0}
+    # One calibrating dive: not enough, stay unscaled.
+    assert oe.seed_scale({'a-great-league': 1.0}, seeds) == (1.0, 1)
+    # A finished dive with no seed does not count toward n.
+    assert oe.seed_scale({'a-great-league': 1.0,
+                          'zzz-great-league': 1.0}, seeds) == (1.0, 1)
+    lo, hi = oe.SEED_SCALE_CLAMP
+    fast = {k: 0.01 for k in seeds}
+    slow = {k: 500.0 for k in seeds}
+    assert oe.seed_scale(fast, seeds) == (lo, 3)
+    assert oe.seed_scale(slow, seeds) == (hi, 3)

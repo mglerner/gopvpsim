@@ -302,6 +302,36 @@ def _fmt_minutes(total_min: float) -> str:
     return f'{mins}m'
 
 
+# Seeds come from an OLDER bake, so they carry that bake's engine speed. A
+# calibration needs two finished dives with seeds before it is shown (n is
+# printed beside it so an early ratio reads as early), and is
+# clamped so one odd dive cannot swing a 30-hour estimate by 20x.
+SEED_SCALE_MIN_DIVES = 2
+SEED_SCALE_CLAMP = (0.05, 3.0)
+
+
+def seed_scale(completed: dict[str, float],
+               slug_table: dict[str, float]) -> tuple[float, int]:
+    """(ratio, n): how this run's dives compare with their seeds so far.
+
+    ratio = sum(actual) / sum(seed) over the n completed dives that have a
+    seed. Per-slug seeds keep each dive's RELATIVE cost (a heavy species
+    stays heavy), but their absolute level is the old bake's: after a
+    speed-up the unscaled seeds over-estimated the whole run (36h59m shown
+    at 3/148 dives on 2026-12-05, when those three had run ~4x faster than
+    their seeds). Returns (1.0, n) until SEED_SCALE_MIN_DIVES dives can
+    calibrate it.
+    """
+    pairs = [(mins, slug_table[slug]) for slug, mins in completed.items()
+             if slug_table.get(slug)]
+    n = len(pairs)
+    seeded = sum(seed for _a, seed in pairs)
+    if n < SEED_SCALE_MIN_DIVES or seeded <= 0:
+        return 1.0, n
+    lo, hi = SEED_SCALE_CLAMP
+    return min(hi, max(lo, sum(a for a, _s in pairs) / seeded)), n
+
+
 def main(wrapper_log_path: str) -> int:
     log_path = Path(wrapper_log_path)
     if not log_path.exists():
@@ -382,6 +412,13 @@ def main(wrapper_log_path: str) -> int:
         slug_table: dict[str, float] = {}
     else:
         slug_table = _build_slug_timing_table(log_path)
+    # Rescale the old bake's seeds to this run's measured pace, and an empty
+    # bucket's fixed fallback with them (it is just as old).
+    scale, n_scale = seed_scale(completed, slug_table)
+    for b in bucket_avg:
+        if bucket_source[b] == 'fallback' and scale != 1.0:
+            bucket_avg[b] *= scale
+            bucket_source[b] = f'fallback x{scale:.2f}'
 
     # Sum remaining dive time: current dive gets (est - elapsed), other
     # not-yet-started dives get full est (per-slug seed, else bucket_avg).
@@ -396,7 +433,7 @@ def main(wrapper_log_path: str) -> int:
             continue
         seed = slug_table.get(slug)
         if seed is not None:
-            est = seed
+            est = seed * scale
             n_slug_seeded += 1
         else:
             est = bucket_avg[classify(slug)]
@@ -439,6 +476,11 @@ def main(wrapper_log_path: str) -> int:
 
     n_remaining = n_total - n_done
     bucket_bits = [f'slug-seed {n_slug_seeded}/{n_remaining} remaining']
+    if n_slug_seeded:
+        bucket_bits.append(
+            f'seeds x{scale:.2f} (this run vs last cold bake, n={n_scale})'
+            if scale != 1.0 else
+            f'seeds unscaled (need {SEED_SCALE_MIN_DIVES} calibrating dives, have {n_scale})')
     for b in ('gl_full', 'ul_full', 'forretress'):
         bucket_bits.append(f'{b}={bucket_avg[b]:.0f}m ({bucket_source[b]})')
     if ml_tail_min:
