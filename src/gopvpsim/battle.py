@@ -1907,18 +1907,24 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     # Early wait: every return path below yields None when no charged move
     # is affordable, so skip straight to it -- but only where the skipped
     # calls (turnsToLive, OMT, would_shield, the near-KO DP) leave no state
-    # a later decision reads: neither side has a form change or a
-    # self-debuffing move (both init caches say so), and no debug/trace log
-    # is being collected.
+    # a later decision reads: both init caches are built against each other
+    # (so no lazy build, frozen at this moment's stages, is deferred; a form
+    # change resets the changer's), no side changes form on anything but a
+    # charged move (Minior keeps every call), no debug/trace log is being
+    # collected, and either neither current form has a self-debuffing move
+    # or every such move's memo already holds its current damage, so the
+    # skipped memo writes (the only lasting ones; bandaid[866] reads only a
+    # self-debuffing move's) are no-ops. The same rule as simulate()'s
+    # _form_wait_below, for one side at a time.
     _a_init = attacker._dp_init_cache
     _d_init = defender._dp_init_cache
     if (_a_init is not None and _a_init['opp'] is defender
             and attacker.energy < _a_init['min_cm_energy']
             and _d_init is not None and _d_init['opp'] is attacker
             and not (_policy_debug or _dp_trace or _shield_trace)
-            and ((_a_init['quiet_wait_ok'] and _d_init['quiet_wait_ok'])
-                 or (_a_init['memo_wait_ok'] and _d_init['memo_wait_ok']
-                     and _sd_memos_fresh(attacker, defender)))):
+            and _a_init['opening_wait_ok'] and _d_init['opening_wait_ok']
+            and ((_a_init['form_wait_ok'] and _d_init['form_wait_ok'])
+                 or _sd_memos_fresh_dp(attacker, defender))):
         return None
 
     fast_turns       = dp_cache['fast_turns']
@@ -3664,11 +3670,6 @@ class BattlePokemon:
             'opening_wait_ok': (self._form_change is None
                                 or all(fd.trigger in _OPENING_FC_TRIGGERS
                                        for fd in self._form_change.forms)),
-            # The early wait past the opening for a side with no form change
-            # but a self-debuffing move: allowed at a decision where every
-            # such move's memo already holds its current damage
-            # (_sd_memos_fresh), so the skipped calls' writes are no-ops.
-            'memo_wait_ok':   self._form_change is None,
             # The early wait past the opening for a side whose form changes
             # only on a charged move: no self-debuffing move in this form
             # (so no skipped memo write is ever read), and the wait holds
@@ -4092,6 +4093,12 @@ def _sd_memos_fresh(p0, p1) -> bool:
             if cm.get('_cached_damage') != me.charged_move_damage(cm, opp):
                 return False
     return True
+
+
+# pvpoke_dp's own early wait reads the check through this second name, so
+# a test that swaps out _sd_memos_fresh (simulate()'s wait) can still make
+# a real pvpoke_dp call to see what a skipped call would have written.
+_sd_memos_fresh_dp = _sd_memos_fresh
 
 
 def _form_wait_below(p0, p1) -> tuple:
