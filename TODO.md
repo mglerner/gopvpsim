@@ -36,9 +36,9 @@ detail lives in the sections below.
   test_ml_guide_progress (sandbox only, `ps` blocked; passes outside).
 - The next bake is cold (move update; engine now `88dc5358afe2` after the
   Mimikyu-order and Minior-rounding riders), so no cache migration. Pools
-  regenerated (158 dives). Before it: the rest of
-  `docs/predive_checklist.md` (blast radius, 2-job dry run, affordances).
-  After: compare against
+  regenerated (158 dives). `docs/predive_checklist.md` run 2026-12-05,
+  clean. LAUNCH FROM MICHAEL'S OWN TERMINAL: the sandbox blocks sprite
+  fetches (pages render a fallback block) and `ps`. After: compare against
   `~/.cache/gopvpsim/sweep_pre_rebalance_20261205`, then delete it.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
