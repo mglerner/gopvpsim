@@ -232,6 +232,86 @@ def run():
     return rows
 
 
+def curated_audit():
+    """One row per curated-table entry, classified against TODAY's rankings.
+
+    Run after every pool rebuild that follows a move update (twice a year;
+    docs/rebalance_checklist.md section D). Statuses:
+
+      WORKING       the entry changes the pool (an inclusion the cut would
+                    not produce, an exclusion the cut would)
+      REDUNDANT     the cut produces the same pool without it; harmless as a
+                    pin, but its recorded reason may have aged
+      CONTRADICTED  an exclusion whose species IS in the committed pool file,
+                    so the table and the pool disagree
+    """
+    import build_opponent_pool as bop
+    from gopvpsim.data import load_rankings
+    league_of = {'gl_top50_plus_cs': 'great', 'gl_top30_plus_cs_top100': 'great',
+                 **{f: lg for f, (lg, _n) in RANKINGS_DERIVED.items()}}
+    ranks = {}
+
+    def rank(league, species):
+        if league not in ranks:
+            names = [bop.resolvable_name(r) for r in load_rankings(league)]
+            ranks[league] = {n: i + 1 for i, n in reversed(list(enumerate(names)))}
+        return ranks[league].get(species)
+
+    def without_tables(pool):
+        """The pool the cut alone produces (curated tables emptied)."""
+        if pool in RANKINGS_DERIVED:
+            league, n = RANKINGS_DERIVED[pool]
+            return set(_live_top_n(league, n))
+        saved = (bop.CURATED_INCLUSIONS, bop.CURATED_EXCLUSIONS,
+                 bop.ITSAXN_META_PLUS, bop.ITSAXN_STRONG_SPICE)
+        try:
+            bop.CURATED_INCLUSIONS, bop.CURATED_EXCLUSIONS = {}, {}
+            bop.ITSAXN_META_PLUS = type(saved[2])()
+            bop.ITSAXN_STRONG_SPICE = type(saved[3])()
+            result = bop.RECIPES[pool]()
+        finally:
+            (bop.CURATED_INCLUSIONS, bop.CURATED_EXCLUSIONS,
+             bop.ITSAXN_META_PLUS, bop.ITSAXN_STRONG_SPICE) = saved
+        names = result[0] if isinstance(result, tuple) else result
+        return set(names)
+
+    def committed(pool):
+        # BARE lines only: 'Thievul | fast=...' is a moveset variant that
+        # REPLACES the excluded bare 'Thievul', not a contradiction of it.
+        fname = pool if pool.endswith('.txt') else f'{pool}.txt'
+        with open(os.path.join(POOL_DIR, fname)) as fh:
+            return {ln.strip() for ln in fh
+                    if ln.strip() and not ln.startswith('#') and '|' not in ln}
+
+    rows, bare = [], {}
+    for pool in league_of:
+        bare[pool] = without_tables(pool)
+    for pool, table in bop.CURATED_INCLUSIONS.items():
+        for entry in table:
+            species = entry.split('|', 1)[0].strip()
+            variant = '|' in entry
+            rows.append({'table': 'inclusion', 'pool': pool, 'entry': entry,
+                         'rank': rank(league_of[pool], species),
+                         'status': 'WORKING' if variant or species not in bare[pool]
+                         else 'REDUNDANT'})
+    for label, table in (('itsaxn meta+', bop.ITSAXN_META_PLUS),
+                         ('itsaxn strong spice', bop.ITSAXN_STRONG_SPICE)):
+        pool = 'gl_top50_plus_cs'
+        for species in table:
+            rows.append({'table': label, 'pool': pool, 'entry': species,
+                         'rank': rank('great', species),
+                         'status': 'REDUNDANT' if species in bare[pool]
+                         else 'WORKING'})
+    for pool, table in CURATED_EXCLUSIONS.items():
+        have = committed(pool)
+        for species in table:
+            status = ('CONTRADICTED' if species in have
+                      else 'WORKING' if species in bare[pool] else 'REDUNDANT')
+            rows.append({'table': 'exclusion', 'pool': pool, 'entry': species,
+                         'rank': rank(league_of[pool], species), 'status': status})
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -239,7 +319,28 @@ def main():
     ap.add_argument('--quiet', action='store_true',
                     help='only print pools with a problem')
     ap.add_argument('--json', action='store_true', help='machine-readable output')
+    ap.add_argument('--curated-audit', action='store_true',
+                    help='classify every curated-table entry against live '
+                         'rankings (WORKING / REDUNDANT / CONTRADICTED); '
+                         'exits 1 on any CONTRADICTED')
     args = ap.parse_args()
+
+    if args.curated_audit:
+        rows = curated_audit()
+        if args.json:
+            print(json.dumps(rows, indent=1))
+        else:
+            for r in sorted(rows, key=lambda r: (r['status'], r['table'],
+                                                 r['pool'], r['entry'])):
+                rk = f"#{r['rank']}" if r['rank'] else 'unranked'
+                print(f"  {r['status']:13s}{r['table']:20s}{r['pool']:26s}"
+                      f"{rk:10s}{r['entry']}")
+            n = {k: sum(r['status'] == k for r in rows)
+                 for k in ('WORKING', 'REDUNDANT', 'CONTRADICTED')}
+            print(f"\n{len(rows)} curated entries: {n['WORKING']} working, "
+                  f"{n['REDUNDANT']} redundant, {n['CONTRADICTED']} "
+                  f"contradicted.")
+        return 1 if any(r['status'] == 'CONTRADICTED' for r in rows) else 0
 
     rows = run()
     if args.json:

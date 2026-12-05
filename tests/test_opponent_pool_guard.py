@@ -337,3 +337,33 @@ def test_active_variants_are_not_duplicates_of_the_default_moveset():
         f'active variants that now equal the default moveset, so the dive '
         f'sims the species twice: {redundant}. Either drop the entry or '
         f'point it at a moveset that is actually different.')
+
+
+def test_curated_audit_classifies_every_entry(monkeypatch):
+    """`--curated-audit` (rebalance checklist D) covers every curated entry
+    and can tell the three states apart.
+
+    Counts are floors. The CONTRADICTED branch is exercised on a synthetic
+    exclusion (a species certain to be in the committed GL pool), so the test
+    does not depend on which real entries happen to be stale today.
+    """
+    import build_opponent_pool as bop
+    rows = vp.curated_audit()
+    assert len(rows) >= 30
+    assert {r['status'] for r in rows} <= {'WORKING', 'REDUNDANT', 'CONTRADICTED'}
+    n_tables = (sum(len(t) for t in bop.CURATED_INCLUSIONS.values())
+                + len(bop.ITSAXN_META_PLUS) + len(bop.ITSAXN_STRONG_SPICE)
+                + sum(len(t) for t in vp.CURATED_EXCLUSIONS.values()))
+    assert len(rows) == n_tables          # derived from the same tables
+    by = {(r['table'], r['pool'], r['entry']): r['status'] for r in rows}
+    # A mega cannot reach a rank cut, so its inclusion always does work.
+    assert by[('inclusion', 'gl_top50_plus_cs', 'Sableye (Mega)')] == 'WORKING'
+    # The bare-Thievul exclusion is honoured by the pool (only moveset
+    # variants are listed), so it must not read as contradicted.
+    assert by[('exclusion', 'gl_top50_plus_cs', 'Thievul')] != 'CONTRADICTED'
+
+    monkeypatch.setitem(vp.CURATED_EXCLUSIONS, 'gl_top50_plus_cs',
+                        {'Azumarill': 'synthetic: listed in the pool file'})
+    by2 = {(r['table'], r['entry']): r['status'] for r in vp.curated_audit()
+           if r['pool'] == 'gl_top50_plus_cs'}
+    assert by2[('exclusion', 'Azumarill')] == 'CONTRADICTED'

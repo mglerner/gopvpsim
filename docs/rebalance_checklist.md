@@ -97,3 +97,26 @@ as `great/ultra/master.json`;
 `rankings_mega_{1500,2500,10000}.json`; `groups/championshipseries.json`
 as `group_championshipseries.json`. Sandboxed runs always need
 `GOPVPSIM_PIN_DATA_CACHE=1` (silences fetch retries).
+
+## D. After rebuilding the pools: audit the curated tables
+
+A move update (about twice a year) moves the rankings under every curated
+entry, so the reasons recorded next to them age. After the pools are
+regenerated, and before the bake, run:
+
+```
+python scripts/verify_opponent_pools.py --curated-audit
+```
+
+It lists every entry of the pool builder's curated inclusions, the two
+ItsAxn tier-list tables and the curated exclusions, with its live rank and
+one of three statuses:
+
+- **CONTRADICTED** (exit code 1): an exclusion whose species is in the
+  committed pool file. The table and the pool disagree; delete the entry
+  or drop the species, on purpose.
+- **REDUNDANT**: the rank cut alone produces the same pool. Harmless as a
+  pin, but read the recorded reason: does it still describe today's game?
+- **WORKING**: the entry changes the pool. These are the ones to re-decide
+  by hand: is a species still worth carrying below the cut, and is the
+  tier list they came from still the current season's?
