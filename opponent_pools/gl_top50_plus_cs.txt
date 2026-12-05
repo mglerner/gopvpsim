@@ -1,66 +1,66 @@
-# Top 60 GL overall rankings (PvPoke) plus ItsAxn tier-list picks. 75 unique species.
-# Generated 2026-11-17 by scripts/build_opponent_pool.py
+# Top 60 GL overall rankings (PvPoke) plus ItsAxn tier-list picks. 77 unique species.
+# Generated 2026-12-05 by scripts/build_opponent_pool.py
 # Format: one PvPoke speciesName per line; blank lines and # comments ignored.
 
 Melmetal
-Altaria
-Ninetales (Shadow)
 Mimikyu
+Clefable
 Cramorant
-Altaria (Shadow)
-Tinkaton
-Corviknight
-Corsola (Galarian)
+Ninetales (Shadow)
+Altaria
 Florges
-Quagsire (Shadow)
+Corsola (Galarian)
 Quagsire
-Corviknight (Shadow)
-Ninetales
+Quagsire (Shadow)
+Corviknight
 Hydreigon (Shadow)
-Sableye (Shadow)
-Clodsire
-Araquanid
-Jellicent
-Dunsparce
-Stunfisk
-Umbreon
+Stunfisk (Galarian)
 Vigoroth
-Annihilape
-Fearow
+Dunsparce
 Marowak
+Corviknight (Shadow)
+Vigoroth (Shadow)
+Clodsire
+Tinkaton
+Marowak (Shadow)
+Jellicent
+Altaria (Shadow)
+Sableye (Shadow)
+Stunfisk
 Rillaboom
-Azumarill
-Mantine
-Annihilape (Shadow)
-Carbink
-Electrode (Hisuian)
-Empoleon
-Deoxys (Defense)
-Empoleon (Shadow)
+Toxapex
+Lopunny
 Guzzlord
+Umbreon
+Azumarill
+Fearow
+Ninetales
+Annihilape (Shadow)
+Araquanid
+Charjabug
+Deoxys (Defense)
+Electrode (Hisuian)
+Machamp (Shadow)
 Malamar (Shadow)
 Sableye
-Vigoroth (Shadow)
-Araquanid (Shadow)
-Lapras
-Malamar
-Feraligatr
-Charjabug
-Dondozo
-Furret
-Hippowdon
-Medicham
+Empoleon
 Charjabug (Shadow)
+Empoleon (Shadow)
+Cradily
+Feraligatr
+Furret
+Malamar
+Annihilape
+Araquanid (Shadow)
+Dondozo
+Hippowdon
+Hydreigon
+Lapras
+Mantine
+Medicham
+Cradily (Shadow)
 Kingdra
-Forretress (Shadow)
-Mandibuzz
-Morpeko (Full Belly)
-Blastoise
-Feraligatr (Shadow)
-Jumpluff
 Kingdra (Shadow)
-Dragonair (Shadow)
-Hippowdon (Shadow)
 Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,ICY_WIND
 Thievul | fast=SUCKER_PUNCH | charged=NIGHT_SLASH,PLAY_ROUGH
 Sableye (Mega)
@@ -69,11 +69,13 @@ Oinkologne (Female)
 Aegislash (Shield)
 Aegislash (Blade)
 Ninetales (Alolan)
+Hippowdon (Shadow)
 Forretress
 Spidops
-Toxapex
+Morpeko (Full Belly)
+Jumpluff
+Blastoise
+Carbink
 Turtonator
-Cradily
 Wartortle
 Bombirdier
-Cradily (Shadow)

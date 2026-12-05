@@ -61,33 +61,55 @@ def test_sableye_pair_resolves_both_ways(dives):
     assert dr.pair_partner(shadow, dives) is plain
 
 
+def _with_plain_pin(dives):
+    """The registry with Cradily's plain page pinned to Acid, as it was
+    until the December 2026 move update (it now follows PvPoke's default,
+    so no live pair has a one-sided pin and the contract needs a synthetic
+    one)."""
+    out = [dict(d) for d in dives]
+    plain = _by_slug(out, 'cradily-great-league')
+    assert 'extra_args' not in plain          # live registry: unpinned
+    plain['extra_args'] = ['--fast', 'ACID', '--charged',
+                           'GRASS_KNOT,ROCK_TOMB']
+    return out
+
+
 def test_cradily_pairs_despite_the_plain_side_fast_pin(dives):
     # One side pinned, the other unpinned: still a pair (the shadow page
     # gains the Acid set; the plain page gains the shadow screen's set).
-    plain = _by_slug(dives, 'cradily-great-league')
-    shadow = _by_slug(dives, 'shadow-cradily-great-league')
-    assert dr.pair_partner(plain, dives) is shadow
-    assert dr.pair_partner(shadow, dives) is plain
+    for registry in (dives, _with_plain_pin(dives)):
+        plain = _by_slug(registry, 'cradily-great-league')
+        shadow = _by_slug(registry, 'shadow-cradily-great-league')
+        assert dr.pair_partner(plain, registry) is shadow
+        assert dr.pair_partner(shadow, registry) is plain
 
 
 def test_forretress_fast_move_pages_pair_only_like_with_like(dives):
     # Two Forretress GL pages per form, split by --fast pin. Each must pair
     # with the OTHER form's page carrying the same pin and never across
-    # pins. Until the 2026-09-17 pool regeneration Forretress (Shadow) was
-    # outside the GL cut, so the only shadow page was the EXTRA_DIVES
-    # bug-bite one and the volt-switch page had no partner (the pre-fix pin
-    # here was ``pair_partner(vs) is None``); it now derives the shadow
-    # volt-switch page and pairs with it.
+    # pins. With both shadow pages registered (2026-09-17 to 2026-12-05):
+    # bug-bite pairs bug-bite, volt-switch pairs volt-switch. Forretress
+    # (Shadow) left the GL cut in the December 2026 regeneration and both
+    # shadow pages were dropped, so the live registry has neither; the
+    # like-with-like rule is checked on a registry with them put back.
     vs = _by_slug(dives, 'forretress-volt-switch-great-league')
-    vs_sh = _by_slug(dives, 'forretress-shadow-volt-switch-great-league')
     bb = _by_slug(dives, 'forretress-bug-bite-great-league')
-    bb_sh = _by_slug(dives, 'forretress-shadow-bug-bite-great-league')
-    assert dr.pair_partner(bb, dives) is bb_sh
-    assert dr.pair_partner(bb_sh, dives) is bb
-    assert dr.pair_partner(vs, dives) is vs_sh
-    assert dr.pair_partner(vs_sh, dives) is vs
-    assert dr.pair_partner(vs, dives) is not bb_sh
-    assert dr.pair_partner(bb, dives) is not vs_sh
+    slugs = {d['slug'] for d in dives}
+    assert 'forretress-shadow-volt-switch-great-league' not in slugs
+    assert 'forretress-shadow-bug-bite-great-league' not in slugs
+    assert dr.pair_partner(vs, dives) is None
+    assert dr.pair_partner(bb, dives) is None
+
+    both = list(dives)
+    vs_sh = dict(vs, shadow=True,
+                 slug='forretress-shadow-volt-switch-great-league')
+    bb_sh = dict(bb, shadow=True,
+                 slug='forretress-shadow-bug-bite-great-league')
+    both += [vs_sh, bb_sh]
+    assert dr.pair_partner(bb, both) is bb_sh
+    assert dr.pair_partner(bb_sh, both) is bb
+    assert dr.pair_partner(vs, both) is vs_sh
+    assert dr.pair_partner(vs_sh, both) is vs
 
 
 def test_every_pair_is_symmetric_and_unique(dives):
@@ -116,8 +138,10 @@ def test_union_flags_mirror_the_partner_pins(dives):
     assert c_plain[c_plain.index('--union-reference') + 1] == 'SHADOW_CLAW,DRAIN_PUNCH,FOUL_PLAY'
     assert c_shadow[c_shadow.index('--union-reference') + 1] == 'auto'
     assert '--union-fast' not in c_plain and '--union-fast' not in c_shadow
-    # Cradily: the plain side is pinned, so the shadow command carries its pins.
-    c_cr_sh = rwd.build_command(_by_slug(dives, 'shadow-cradily-great-league'), dives)
+    # A pinned plain side: the shadow command carries its pins (synthetic
+    # pin; see _with_plain_pin).
+    pinned = _with_plain_pin(dives)
+    c_cr_sh = rwd.build_command(_by_slug(pinned, 'shadow-cradily-great-league'), pinned)
     assert c_cr_sh[c_cr_sh.index('--union-fast') + 1] == 'ACID'
     assert c_cr_sh[c_cr_sh.index('--union-charged') + 1] == 'GRASS_KNOT,ROCK_TOMB'
 

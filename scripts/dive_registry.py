@@ -86,13 +86,12 @@ SLUG_EXCEPTIONS = {
 # Additional pages for a species that already has one. Forretress is the ONLY
 # case in the current list -- it is dived at both fast moves because the choice
 # genuinely changes the matchup spread, which no rankings default can express.
+# Plain only since the December 2026 pool regeneration: Forretress (Shadow)
+# left the GL cut and Michael dropped both of its pages rather than curate it
+# back in.
 EXTRA_DIVES = [
     dict(species='Forretress', league='great', shadow=False,
          slug='forretress-bug-bite-great-league',
-         extra_args=['--fast', 'BUG_BITE', '--charged', 'SAND_TOMB,ROCK_TOMB'],
-         reference='BUG_BITE,SAND_TOMB,ROCK_TOMB'),
-    dict(species='Forretress', league='great', shadow=True,
-         slug='forretress-shadow-bug-bite-great-league',
          extra_args=['--fast', 'BUG_BITE', '--charged', 'SAND_TOMB,ROCK_TOMB'],
          reference='BUG_BITE,SAND_TOMB,ROCK_TOMB'),
     # Minior (2026-10-24): outside the GL pool (PvPoke rank ~130), dived on
@@ -153,19 +152,9 @@ DIVE_OVERRIDES = {'aegislash-blade-great-league': {'extra_args': ['--fast',
                                                   '--charged',
                                                   'SHADOW_BALL,GYRO_BALL'],
                                    'reference': 'AEGISLASH_CHARGE_PSYCHO_CUT,SHADOW_BALL,GYRO_BALL'},
- 'cradily-great-league': {'extra_args': ['--fast',
-                                         'ACID',
-                                         '--charged',
-                                         'GRASS_KNOT,ROCK_TOMB'],
-                          'reference': 'ACID,GRASS_KNOT,ROCK_TOMB'},
  'cramorant-great-league': {'policy': 'both'},
  'cramorant-ultra-league': {'policy': 'both'},
  'fearow-great-league': {'reference': 'PECK,DRILL_PECK,DRILL_RUN'},
- 'forretress-shadow-volt-switch-great-league': {'extra_args': ['--fast',
-                                                               'VOLT_SWITCH',
-                                                               '--charged',
-                                                               'SAND_TOMB,ROCK_TOMB'],
-                                                'reference': 'VOLT_SWITCH,SAND_TOMB,ROCK_TOMB'},
  'forretress-volt-switch-great-league': {'extra_args': ['--fast',
                                                         'VOLT_SWITCH',
                                                         '--charged',
