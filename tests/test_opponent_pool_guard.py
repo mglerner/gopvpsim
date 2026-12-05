@@ -37,15 +37,20 @@ def test_checker_runs_and_covers_every_committed_pool():
         f'RANKINGS_DERIVED entry, or a TOURNAMENT_PREFIXES skip.')
 
 
-def test_tournament_pools_are_skipped_not_checked():
+def test_tournament_pools_are_skipped_not_checked(monkeypatch):
     """They record a past event's rosters -- a historical fact that cannot drift.
 
     Checking them against live rankings would produce permanent false drift,
     and a guard that always fails is a guard nobody reads.
     """
+    # No tournament recipe is registered since the Orlando pools were deleted
+    # (2026-12-05), so register a synthetic one for the run.
+    import build_opponent_pool as bop
+    monkeypatch.setitem(bop.RECIPES, 'cs_synthetic_event',
+                        lambda: (['Azumarill'], 'synthetic'))
     rows = {r['pool']: r for r in vp.run()}
     tourney = [k for k in rows if k.startswith(vp.TOURNAMENT_PREFIXES)]
-    assert tourney, 'no tournament pools found; has the naming changed?'
+    assert tourney == ['cs_synthetic_event']
     for k in tourney:
         assert rows[k]['status'] == 'SKIP', (k, rows[k]['status'])
 
@@ -185,7 +190,7 @@ def test_recipes_actually_apply_their_inclusions():
     would leave the checker permanently red after every rebuild.
     """
     import build_opponent_pool as bop
-    for pool in ('gl_top50_plus_cs', 'gl_top30_plus_cs_top100'):
+    for pool in ('gl_top50_plus_cs',):
         required = bop.CURATED_INCLUSIONS.get(pool) or {}
         if not required:
             continue
@@ -313,7 +318,9 @@ def test_active_variants_are_not_duplicates_of_the_default_moveset():
     from gopvpsim.data import get_default_moveset
     path = REPO / 'opponent_pools' / 'active_variants.toml'
     variants = tomllib.loads(path.read_text())['variants']
-    assert variants, 'no active variants; this test is not discriminating'
+    # The file has been empty since 2026-12-05; an empty list passes
+    # trivially, which is the intended state, not a silent failure.
+    assert isinstance(variants, list)
 
     pools = {}
     for league, fname in (('great', 'gl_top50_plus_cs.txt'),
@@ -350,10 +357,9 @@ def test_curated_audit_classifies_every_entry(monkeypatch):
     """
     import build_opponent_pool as bop
     rows = vp.curated_audit()
-    assert len(rows) >= 20
+    assert len(rows) >= 2
     assert {r['status'] for r in rows} <= {'WORKING', 'REDUNDANT', 'CONTRADICTED'}
     n_tables = (sum(len(t) for t in bop.CURATED_INCLUSIONS.values())
-                + len(bop.ITSAXN_META_PLUS) + len(bop.ITSAXN_STRONG_SPICE)
                 + sum(len(t) for t in vp.CURATED_EXCLUSIONS.values()))
     assert len(rows) == n_tables          # derived from the same tables
     by = {(r['table'], r['pool'], r['entry']): r['status'] for r in rows}

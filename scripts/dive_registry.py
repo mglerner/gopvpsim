@@ -75,9 +75,9 @@ def dive_slug(species, league, shadow=False):
 
 # Slugs the rule cannot produce. Kept because the URLs are already published.
 SLUG_EXCEPTIONS = {
-    # Forretress shipped one page per FAST MOVE until 2026-12-05; the one
-    # remaining page keeps the fast move in its slug (published URL), though
-    # it is now an ordinary PvPoke-default dive with no move pin.
+    # Forretress GL shipped one page per FAST MOVE until 2026-12-05 and is
+    # out of the GL pool since (no page). Kept so that, if it returns on
+    # rank, it comes back at its published URL.
     ('Forretress', 'great', False): 'forretress-volt-switch-great-league',
     ('Forretress', 'great', True): 'forretress-shadow-volt-switch-great-league',
     # "Complete Forme" is shortened to "complete" in the published URL.
@@ -85,10 +85,8 @@ SLUG_EXCEPTIONS = {
 }
 
 # Pages for species outside the pools. Minior only since 2026-12-05 (Michael):
-# a species out of the normal union gets no page and no pinned moves, so the
-# Bug Bite Forretress page and the Oinkologne (Female) page are gone, and the
-# plain Forretress page dives at PvPoke's default. (Forretress (Shadow) left
-# with the December 2026 pool regeneration.)
+# a species out of the normal union gets no page and no pinned moves. The
+# Bug Bite Forretress and Oinkologne (Female) pages went on that rule.
 EXTRA_DIVES = [
     # Minior (2026-10-24): outside the GL pool (PvPoke rank ~130), dived on
     # request in both battle forms. Rollout pinned (the Take Down line is
@@ -138,23 +136,17 @@ EXTRA_DIVES = [
 # 'mimikyu-busted-{great,ultra}-league' (the Busted pages were dropped in the
 # pool-derived rewrite; their pins were copied here by the equivalence gate
 # and never removed). Removed with that check.
-DIVE_OVERRIDES = {'aegislash-blade-great-league': {'extra_args': ['--fast',
-                                                 'PSYCHO_CUT',
-                                                 '--charged',
-                                                 'SHADOW_BALL,GYRO_BALL'],
-                                  'reference': 'PSYCHO_CUT,SHADOW_BALL,GYRO_BALL'},
- 'aegislash-shield-great-league': {'extra_args': ['--fast',
-                                                  'AEGISLASH_CHARGE_PSYCHO_CUT',
-                                                  '--charged',
-                                                  'SHADOW_BALL,GYRO_BALL'],
-                                   'reference': 'AEGISLASH_CHARGE_PSYCHO_CUT,SHADOW_BALL,GYRO_BALL'},
+DIVE_OVERRIDES = {
+ # Aegislash: each form pins its own moves (Blade is not a ranked id, so
+ # there is no rankings default to fall back on for a top-movesets pass).
+ 'aegislash-blade-great-league': {'extra_args': ['--fast', 'PSYCHO_CUT',
+                                                 '--charged', 'SHADOW_BALL,GYRO_BALL']},
+ 'aegislash-shield-great-league': {'extra_args': ['--fast', 'AEGISLASH_CHARGE_PSYCHO_CUT',
+                                                  '--charged', 'SHADOW_BALL,GYRO_BALL']},
  'cramorant-great-league': {'policy': 'both'},
  'cramorant-ultra-league': {'policy': 'both'},
- 'fearow-great-league': {'reference': 'PECK,DRILL_PECK,DRILL_RUN'},
- 'shadow-sableye-great-league': {'reference': 'SHADOW_CLAW,DRAIN_PUNCH,FOUL_PLAY'},
  'stunfisk-great-league': {'thresholds': True},
- 'thievul-great-league': {'reference': 'SUCKER_PUNCH,NIGHT_SLASH,PLAY_ROUGH',
-                          'thresholds': True},
+ 'thievul-great-league': {'thresholds': True},
  'tinkaton-great-league': {'thresholds': True}}
 
 

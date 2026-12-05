@@ -1,4 +1,4 @@
-# Top 60 GL overall rankings (PvPoke) unioned with the top 60 of the mega cup, plus ItsAxn tier-list picks. 78 unique species.
+# Top 60 GL overall rankings (PvPoke) unioned with the top 60 of the mega cup. 68 unique species.
 # Generated 2026-12-05 by scripts/build_opponent_pool.py
 # Format: one PvPoke speciesName per line; blank lines and # comments ignored.
 
@@ -70,13 +70,3 @@ Mandibuzz
 Aromatisse
 Aegislash (Shield)
 Aegislash (Blade)
-Ninetales (Alolan)
-Hippowdon (Shadow)
-Forretress
-Spidops
-Morpeko (Full Belly)
-Blastoise
-Carbink
-Turtonator
-Wartortle
-Bombirdier

@@ -2,6 +2,30 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- Hand-kept pool and page tables cleared to PvPoke defaults
+
+**What.** Michael's calls after the curated audit, all before the cold
+bake. Rule going forward: PvPoke defaults, and no page or pin for a
+species outside the rank union, without a current reason
+(`docs/rebalance_checklist.md` D).
+
+- ItsAxn tier-list tables (September video) removed from the GL recipe.
+  GL pool 78 -> 68: out go Ninetales (Alolan), Hippowdon (Shadow),
+  Forretress, Spidops, Morpeko (Full Belly), Blastoise, Carbink,
+  Turtonator, Wartortle, Bombirdier, and their pages.
+- `opponent_pools/active_variants.toml` emptied: no more extra Bug Bite
+  Forretress or Close Combat Annihilape opponent columns.
+- `DIVE_OVERRIDES`: Thievul's Play Rough reference, and the reference
+  pins equal to the default (Fearow, Shadow Sableye, both Aegislash
+  forms) removed. Aegislash keeps its move pins (Blade is not a ranked
+  id). Minior stays in `EXTRA_DIVES`.
+- Deleted pool files and recipes nothing used: the small GL pool, three
+  Orlando 2026 rosters, the Equinox cup pool (cup plumbing untouched).
+- 15 local page folders for dropped dives pruned
+  (`prune_unlisted_dives.py --apply`).
+
+Registry: 148 dives. Curated audit: 4 entries.
+
 ## 2026-12-05 -- Pools: mega-cup union in GL and UL; curated inclusions trimmed
 
 **What.** Michael's two calls. (1) The main GL recipe and the hand-built

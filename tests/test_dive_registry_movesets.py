@@ -47,9 +47,9 @@ def test_shadow_sableye_is_no_longer_pinned_to_foul_play_pairs():
     # The pin existed to cap the 2026-06-02 three-dive collapse at 4 pages;
     # under rule 1 the screen picks its own top set, and the pin would keep
     # the shadow page from pairing with the unpinned plain page (rule 3).
-    ovr = dr.DIVE_OVERRIDES['shadow-sableye-great-league']
-    assert 'extra_args' not in ovr
-    assert ovr['reference'] == 'SHADOW_CLAW,DRAIN_PUNCH,FOUL_PLAY'
+    # Since 2026-12-05 it carries no override at all: its reference pin
+    # equalled PvPoke's default and was dropped.
+    assert 'shadow-sableye-great-league' not in dr.DIVE_OVERRIDES
 
 
 # ---- rule 3: shadow/plain pairs ---------------------------------------------
@@ -88,19 +88,18 @@ def test_fast_move_pages_pair_only_like_with_like(dives):
     # A species dived at two fast moves has two pages per form, split by
     # --fast pin; each must pair with the OTHER form's page carrying the
     # same pin and never across pins. Forretress GL shipped that way from
-    # 2026-09-17 to 2026-12-05 (shadow pages left with the pool
-    # regeneration, the Bug Bite page with the extras clean-up), so the
-    # live registry has one unpinned Forretress page and the rule is
-    # checked on a registry with all four pages put back.
-    live = _by_slug(dives, 'forretress-volt-switch-great-league')
-    assert 'extra_args' not in live           # PvPoke default, no pin
-    assert not [d for d in dives if 'bug-bite' in d['slug']]
-    assert dr.pair_partner(live, dives) is None
-
-    rest = [d for d in dives if d is not live]
-    vs = dict(live, extra_args=['--fast', 'VOLT_SWITCH'])
-    bb = dict(live, slug='forretress-bug-bite-great-league',
+    # 2026-09-17 to 2026-12-05; the rule is checked on a registry with all
+    # four pages put back.
+    # Synthetic since 2026-12-05: Forretress left the GL pool entirely, so
+    # the four pages are built from an unpaired live dive's shape.
+    assert not [d for d in dives if d['species'] == 'Forretress'
+                and d['league'] == 'great']
+    base = dict(_by_slug(dives, 'tinkaton-great-league'), species='Forretress')
+    vs = dict(base, slug='forretress-volt-switch-great-league',
+              extra_args=['--fast', 'VOLT_SWITCH'])
+    bb = dict(base, slug='forretress-bug-bite-great-league',
               extra_args=['--fast', 'BUG_BITE'])
+    rest = list(dives)
     vs_sh = dict(vs, shadow=True,
                  slug='forretress-shadow-volt-switch-great-league')
     bb_sh = dict(bb, shadow=True,
@@ -133,10 +132,18 @@ def test_union_flags_mirror_the_partner_pins(dives):
     c_shadow = rwd.build_command(shadow, dives)
     assert c_plain[c_plain.index('--union-with-form') + 1] == 'shadow'
     assert c_shadow[c_shadow.index('--union-with-form') + 1] == 'plain'
-    # Shadow Sableye's reference is pinned; the plain page must screen the
-    # partner under THAT reference to reproduce the shadow page's set.
-    assert c_plain[c_plain.index('--union-reference') + 1] == 'SHADOW_CLAW,DRAIN_PUNCH,FOUL_PLAY'
+    # Neither side pins a reference today, so both screen under 'auto'.
+    assert c_plain[c_plain.index('--union-reference') + 1] == 'auto'
     assert c_shadow[c_shadow.index('--union-reference') + 1] == 'auto'
+    # A pinned shadow reference (as Shadow Sableye's was until 2026-12-05):
+    # the plain page must screen the partner under THAT reference to
+    # reproduce the shadow page's set.
+    refd = [dict(d) for d in dives]
+    _by_slug(refd, 'shadow-sableye-great-league')['reference'] = \
+        'SHADOW_CLAW,DRAIN_PUNCH,FOUL_PLAY'
+    c_plain2 = rwd.build_command(_by_slug(refd, 'sableye-great-league'), refd)
+    assert c_plain2[c_plain2.index('--union-reference') + 1] == \
+        'SHADOW_CLAW,DRAIN_PUNCH,FOUL_PLAY'
     assert '--union-fast' not in c_plain and '--union-fast' not in c_shadow
     # A pinned plain side: the shadow command carries its pins (synthetic
     # pin; see _with_plain_pin).

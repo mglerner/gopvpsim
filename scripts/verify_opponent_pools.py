@@ -246,7 +246,7 @@ def curated_audit():
     """
     import build_opponent_pool as bop
     from gopvpsim.data import load_rankings
-    league_of = {'gl_top50_plus_cs': 'great', 'gl_top30_plus_cs_top100': 'great',
+    league_of = {'gl_top50_plus_cs': 'great',
                  **{f: lg for f, (lg, _n) in RANKINGS_DERIVED.items()}}
     ranks = {}
 
@@ -261,16 +261,12 @@ def curated_audit():
         if pool in RANKINGS_DERIVED:
             league, n = RANKINGS_DERIVED[pool]
             return set(_live_top_n(league, n))
-        saved = (bop.CURATED_INCLUSIONS, bop.CURATED_EXCLUSIONS,
-                 bop.ITSAXN_META_PLUS, bop.ITSAXN_STRONG_SPICE)
+        saved = (bop.CURATED_INCLUSIONS, bop.CURATED_EXCLUSIONS)
         try:
             bop.CURATED_INCLUSIONS, bop.CURATED_EXCLUSIONS = {}, {}
-            bop.ITSAXN_META_PLUS = type(saved[2])()
-            bop.ITSAXN_STRONG_SPICE = type(saved[3])()
             result = bop.RECIPES[pool]()
         finally:
-            (bop.CURATED_INCLUSIONS, bop.CURATED_EXCLUSIONS,
-             bop.ITSAXN_META_PLUS, bop.ITSAXN_STRONG_SPICE) = saved
+            bop.CURATED_INCLUSIONS, bop.CURATED_EXCLUSIONS = saved
         names = result[0] if isinstance(result, tuple) else result
         return set(names)
 
@@ -293,14 +289,6 @@ def curated_audit():
                          'rank': rank(league_of[pool], species),
                          'status': 'WORKING' if variant or species not in bare[pool]
                          else 'REDUNDANT'})
-    for label, table in (('itsaxn meta+', bop.ITSAXN_META_PLUS),
-                         ('itsaxn strong spice', bop.ITSAXN_STRONG_SPICE)):
-        pool = 'gl_top50_plus_cs'
-        for species in table:
-            rows.append({'table': label, 'pool': pool, 'entry': species,
-                         'rank': rank('great', species),
-                         'status': 'REDUNDANT' if species in bare[pool]
-                         else 'WORKING'})
     for pool, table in CURATED_EXCLUSIONS.items():
         have = committed(pool)
         for species in table:

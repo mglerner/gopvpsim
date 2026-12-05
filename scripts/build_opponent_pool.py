@@ -43,20 +43,6 @@ def _id_to_name_map():
     return {m['speciesId']: m['speciesName'] for m in gm['pokemon']}
 
 
-def _cs_names():
-    """Return the championshipseries group as PvPoke speciesName values."""
-    id_to_name = _id_to_name_map()
-    names = []
-    for entry in load_group('championshipseries'):
-        if isinstance(entry, str):
-            names.append(id_to_name.get(entry, entry))
-        elif isinstance(entry, dict):
-            sid = entry.get('speciesId') or entry.get('id')
-            if sid:
-                names.append(id_to_name.get(sid, sid))
-    return names
-
-
 # ---------------------------------------------------------------------------
 # Curated INCLUSIONS -- species that must be in a pool regardless of the cut
 # ---------------------------------------------------------------------------
@@ -73,63 +59,6 @@ def _cs_names():
 #
 # Add one only with a stated reason. "It seems good" is a ranking argument --
 # the recipe already handles those.
-# AUGMENTATION SOURCES (Michael, 2026-09-08)
-# ------------------------------------------
-# The GL top-N recipes cut on PvPoke's rankings alone -- a threshold on a
-# SIMULATED 1v1 score. The augmentation source is a world-class human expert's
-# tier list, and the reason (Michael, 2026-09-08) is that such a player knows
-# things a sim score structurally cannot express:
-#
-#   1. Which mons actually PERFORM, as against "sim heroes" -- species that
-#      rank well because the simulation grants them favourable play, most often
-#      by being heavily BAIT-DEPENDENT. A sim's bait policy is a modelled
-#      opponent; a real opponent does not reliably fall for the bait, so the
-#      score overstates the species by exactly the amount the bait was assumed
-#      to work.
-#   2. Which mons play well in real 3v3 battles -- swap pressure, safe-swap
-#      duty, how a species carries energy or a shield advantage into the next
-#      matchup.
-#
-# Both cut against OUR numbers as much as PvPoke's; this is not a claim that
-# their ranker is uniquely blind. We score isolated 1v1s under a bait policy of
-# our own, and `simulate()` takes exactly two BattlePokemon with no
-# incoming-Pokemon path, so every multi-mon consideration in (2) is invisible
-# to us by construction. See the Deoxys (Defense) caveat below for a case where
-# we can name the resulting error and its direction.
-#
-# Secondary, and true only in this window: a tier list is forward-looking,
-# while a ranking can only score the gamemaster it has -- and ours is still
-# partly a guess at the rebalance.
-#
-# DO NOT justify this with the Deoxys (Defense) numbers. An earlier draft of
-# this block claimed PvPoke had it GL #540 while players rated it a threat,
-# making it look like the ranker missed something the community saw. That is
-# wrong and Michael corrected it (2026-09-08): #540 scores the OLD moveset and
-# nobody rated it there either, #60 scores the NEW one and the community
-# agrees. Ranker and players concur at both points; the moveset changed between
-# them, not the opinion. It is an example of PvPoke tracking a rebalance
-# correctly -- the opposite of a blind spot.
-#
-#   * ItsAxn, expected tier list for the new season (screenshot supplied
-#     2026-09-08). Tiers, strongest first: Meta Defining, Top Meta, Meta,
-#     Strong Spice, Fringe Spice, Garbage. Anything in the top THREE tiers is
-#     a candidate for the GL pool regardless of rank.
-#
-# NOT TRANSCRIBED YET, on purpose. The source we hold is an IMAGE of ~250
-# sprites, and reading species off it by eye would land some wrong. That is a
-# silent failure: a misread species in a pool sims the wrong opponent, and no
-# test catches it -- the pool guard only checks a name against rankings, and a
-# wrong-but-real species passes.
-#
-# HOW TO TRANSCRIBE IT (Michael, 2026-09-08): the tier list comes from an
-# ItsAxn video; pull the TRANSCRIPT and take the names from there, using the
-# sprites only to cross-check. Names in text, image as verification -- never
-# the reverse. Michael has the link when it is time to build lists.
-#
-# Confidently readable from the image so far, pending that pass: Mimikyu,
-# Cramorant and Sableye (Meta Defining), Deoxys (Defense) (Top Meta), Quagsire
-# and Altaria (Meta) -- and Deoxys (Defense) is already an entry below, added
-# on independent grounds, which is a small check on the source.
 
 CURATED_INCLUSIONS = {
     'gl_top50_plus_cs': {
@@ -161,12 +90,6 @@ CURATED_INCLUSIONS = {
             'distinct opponents and each form-changes into the other mid-'
             'fight; Blade resolves through _DEFAULT_MOVESET_FALLBACK in '
             'data.py, which pins PSYCHO_CUT / SHADOW_BALL, GYRO_BALL.'),
-    },
-    'gl_top30_plus_cs_top100': {
-        'Sableye (Mega)': 'same as gl_top50_plus_cs -- the fast-dive GL pool',
-        'Malamar (Mega)': 'same as gl_top50_plus_cs -- the fast-dive GL pool',
-        'Aegislash (Shield)': 'same as gl_top50_plus_cs -- the fast-dive GL pool',
-        'Aegislash (Blade)': 'same as gl_top50_plus_cs -- the fast-dive GL pool',
     },
 }
 
@@ -242,105 +165,12 @@ def apply_exclusions(pool_key, names):
     return [n for n in names if n not in drop]
 
 
-# ---------------------------------------------------------------------------
-# ItsAxn "Meta and better" -- community tier list, folded into the GL cut
-# ---------------------------------------------------------------------------
-# Source: ItsAxn, new-season GL tier list.
-#   https://www.youtube.com/watch?v=EstL6_1AB-w
-# Tiers, strongest first: meta defining > top meta > (regular) meta > spice >
-# fringe spice > garbage (stated by him at 00:28-00:36). Michael's rule
-# (2026-09-09): everything in META OR BETTER is a pool candidate regardless of
-# where PvPoke's ranker puts it -- see AUGMENTATION SOURCES above for why an
-# expert's read catches things a 1v1 score cannot ("sim heroes", 3v3 play).
-#
-# SOURCED FROM THE IMAGE, read by Michael 2026-09-09. The transcript is good
-# for NAMES and useless for TIERS, which took two wrong attempts to learn:
-#
-#   1. First pass read "And rounding out our top meta" (15:28) as closing a
-#      *top meta* tier with a separate *meta* tier after it. It closes the
-#      whole meta block.
-#   2. Second pass mapped first-mention ORDER onto the image's row counts and
-#      appeared to fit 5/6/19 exactly. It was still wrong, because he walks
-#      the MOVE CHANGES rather than the chart: a species gets named early as a
-#      comparison and placed much later. Aegislash is the proof -- first
-#      mentioned 14:18, actually placed at 29:12 ("We have Aegislash down
-#      pretty low"). And he names only ~90 of ~250 charted species, so
-#      transcript position cannot map to tier membership at all.
-#
-# The casualty was Lickilicky: 12 mentions, first at 05:19, which the order
-# heuristic read as top meta. Almost all of those are cross-references from
-# other species' matchup talk. It is NOT in meta-or-better; it is GL #155.
-#
-# Michael's tiers, from the image (meta-or-better = 32 species):
-#
-#   Meta Defining  Mimikyu, Cramorant, Ninetales (Alolan), Melmetal, Sableye
-#   Top Meta       Tinkaton, Thievul, Corsola (Galarian), Electrode (Hisuian),
-#                  Deoxys (Defense), Corviknight
-#   Meta           Toxapex, Stunfisk (Unova), Mantine, Fearow, Kingdra,
-#                  Quagsire (+Shadow), Empoleon, Altaria, Malamar, Vigoroth,
-#                  Hippowdon (+Shadow), Charjabug, Annihilape, Forretress,
-#                  Spidops, Morpeko, Jellicent, Furret, Florges
-#
-# Only the 8 that miss the top-50 cut need an entry below; the other 24 clear
-# it on merit. Rillaboom is NOT here -- he puts it in Strong Spice, and it is
-# in the pool as a CURATED_INCLUSION on Michael's own authority.
-
-ITSAXN_META_PLUS = {
-    # META DEFINING
-    'Ninetales (Alolan)':   'META DEFINING (his #3); GL #63.',
-    # META
-    'Hippowdon (Shadow)':   'meta; GL #53 (he lists Hippowdon "including shadow").',
-    'Forretress':           'meta; GL #55.',
-    'Spidops':              'meta; GL #57.',
-    'Charjabug':            'meta; GL #60.',
-    'Morpeko (Full Belly)': 'meta; GL #88. PvPoke DISPLAYS this as "Morpeko '
-                            '(Hangry)" but ranks it under sid '
-                            'morpeko_full_belly, and only the sid-derived name '
-                            'resolves in a dive -- see resolvable_name().',
-    'Stunfisk':             'meta; GL #113. The UNOVA form, not Galarian (#99). '
-                            'Was previously reaching the pool only via the '
-                            'championshipseries group.',
-    'Toxapex':              'meta; GL #126.',
-}
-
-
-# ItsAxn STRONG SPICE -- the tier below "meta". Michael, 2026-09-09.
-# ---------------------------------------------------------------------------
-# Added when the championshipseries union was dropped (see the recipes): this
-# season is too young for a believable championship meta, so an expert's read
-# of the CURRENT meta is the better second signal.
-#
-# PARTIAL: this is the FIRST ROW of Strong Spice only, read off the image by
-# Michael. The tier continues; later rows are not transcribed. Entries already
-# inside the top-50 cut are listed anyway so the roster stays readable as a
-# tier -- apply_itsaxn only appends what is missing.
-
-ITSAXN_STRONG_SPICE = {
-    'Araquanid':        'strong spice row 1; GL #22 (clears the cut anyway)',
-    'Marowak':          'strong spice row 1; GL #29 (clears). The KANTO form -- '
-                        'Alolan is #211 and is a different pick.',
-    'Dondozo':          'strong spice row 1; GL #39 (clears). Michael also '
-                        'asked for it by name on 2026-09-09.',
-    'Jumpluff':         'strong spice row 1; GL #49 (clears)',
-    'Blastoise':        'strong spice row 1; GL #50 (clears)',
-    'Carbink':          'strong spice row 1; GL #52',
-    'Turtonator':       'strong spice row 1; GL #59',
-    'Cradily':          'strong spice row 1; GL #61',
-    'Wartortle':        'strong spice row 1; GL #110',
-    'Bombirdier':       'strong spice row 1; GL #228',
-    'Cradily (Shadow)': 'strong spice row 1; GL #251 (he lists Cradily '
-                        '"including shadow")',
-}
-
-
-def apply_itsaxn(names):
-    """Append ItsAxn meta-or-better and strong-spice picks missing from ``names``."""
-    out = list(names); have = set(out)
-    for table in (ITSAXN_META_PLUS, ITSAXN_STRONG_SPICE):
-        for species in table:
-            if species not in have:
-                out.append(species); have.add(species)
-    return out
+# REMOVED 2026-12-05 (Michael): the ItsAxn tier-list tables (meta-or-better and
+# strong spice, read off a September 2026 video) that used to be folded into
+# the GL cut. They predate the December move update; the pool is now the rank
+# union plus CURATED_INCLUSIONS, nothing else. Out with them went Hippowdon
+# (Shadow), Morpeko (Full Belly), Ninetales (Alolan), Forretress, Spidops,
+# Blastoise, Turtonator, Wartortle, Carbink and Bombirdier.
 
 
 # GL rank cut for the main pool. Raised 50 -> 60 on 2026-09-09 (Michael):
@@ -402,20 +232,12 @@ def apply_inclusions(pool_key, names):
 
 
 def recipe_gl_top50_plus_cs():
-    """Top GL_CUT (60) GL rankings, augmented from ItsAxn's tier list.
+    """Top GL_CUT (60) of the open GL rankings unioned with the mega cup's.
 
     NAME IS NOW HISTORICAL: the "_plus_cs" championshipseries union was
-    DROPPED 2026-09-09 (Michael) -- this early in the season there is not
-    enough tournament data for a believable championship meta, so an
-    expert's read of the current meta is the better second signal. The
-    filename is kept because run_website_dives.py and the committed pool
-    files reference it by path.
-
-    Dropping CS lost 7 species nothing else replaces: Medicham #54,
-    Diggersby #62, Dewgong #67, Forretress (Shadow) #76, Talonflame #84,
-    Dunsparce #91, Togekiss #123. Some may return as the remaining Strong
-    Spice rows are read; Medicham is the one to watch, being a dive focal
-    with its own threshold file.
+    DROPPED 2026-09-09 (Michael), and "top50" has been a top-60 cut since the
+    same day. The filename is kept because run_website_dives.py and the
+    committed pool files reference it by path.
     """
     top50 = top_open_plus_mega('great', GL_CUT)
     seen, union = set(), []
@@ -424,36 +246,9 @@ def recipe_gl_top50_plus_cs():
             seen.add(n)
             union.append(n)
     union = apply_exclusions('gl_top50_plus_cs',
-                             apply_itsaxn(
-                                 apply_inclusions('gl_top50_plus_cs', union)))
+                             apply_inclusions('gl_top50_plus_cs', union))
     return union, (f'Top {GL_CUT} GL overall rankings (PvPoke) unioned with the '
-                   f'top {GL_CUT} of the mega cup, plus ItsAxn tier-list picks. {len(union)} unique species.')
-
-
-def recipe_gl_top30_plus_cs_top100():
-    """Top 30 GL rankings union championshipseries members ranked <= 100.
-
-    Smaller opponent pool for faster deep dives. Drops the deepest CS
-    entries (Politoed #101, Togekiss #106, Steelix #147, Piloswines
-    #235/#256) while keeping every CS mon within realistic meta reach.
-    Lands at ~42 species vs 61 for gl_top50_plus_cs. Deep dives scale
-    worse than O(N^2), so trimming the pool is a large time win.
-    Shadow/non-shadow pairs are deliberately both kept when both fall
-    inside the cuts — the stat-multiplier shifts make them distinct
-    prep targets, not near-duplicates.
-    """
-    rankings = load_rankings('great')
-    top30 = [resolvable_name(r) for r in rankings[:30]]
-    seen, union = set(), []
-    for n in top30:
-        if n not in seen:
-            seen.add(n)
-            union.append(n)
-    union = apply_exclusions('gl_top30_plus_cs_top100',
-                             apply_itsaxn(
-                                 apply_inclusions('gl_top30_plus_cs_top100', union)))
-    return union, (f'Top 30 GL overall rankings (PvPoke) plus ItsAxn tier-list '
-                   f'picks. {len(union)} unique species.')
+                   f'top {GL_CUT} of the mega cup. {len(union)} unique species.')
 
 
 # --- Championship-series tournament pools ---
@@ -463,7 +258,9 @@ def recipe_gl_top30_plus_cs_top100():
 # recipes consume a dump and emit an opponent pool ordered by in-practice
 # usage frequency, filtered by `final_rank <= cutoff`. Useful for questions
 # like "what should I actually prep against?" where PvPoke's curated
-# championshipseries group is too broad or stale.
+# championshipseries group is too broad or stale. No tournament recipe is
+# registered right now (the three Orlando 2026 pools were deleted 2026-12-05,
+# unused); add one as `lambda: _tournament_pool(dump, cutoff, label)`.
 
 # Dracoviz encodes regional/form variants as "[<name> [<form> Form]]" or
 # "[<name> [<form> Forme]]". Extract the inner form name.
@@ -538,24 +335,6 @@ def _tournament_pool(dump_name, rank_cutoff, label):
     return names, header
 
 
-def recipe_cs_2026_orlando_all():
-    """Every species used on any 2026-Orlando team (all 156 rosters)."""
-    return _tournament_pool('cs_2026_orlando', None,
-                            'Championship Series Orlando 2026, all teams')
-
-
-def recipe_cs_2026_orlando_top32():
-    """Species used by any team finishing top-32 at 2026-Orlando."""
-    return _tournament_pool('cs_2026_orlando', 32,
-                            'Championship Series Orlando 2026, top-32 finishers')
-
-
-def recipe_cs_2026_orlando_top8():
-    """Species used by any team finishing top-8 at 2026-Orlando (corebreaker-hunting pool)."""
-    return _tournament_pool('cs_2026_orlando', 8,
-                            'Championship Series Orlando 2026, top-8 finishers')
-
-
 # --- Limited-cup meta pools ---
 #
 # A cup dive is mechanically Great League (CP 1500), but its opponent pool is
@@ -600,18 +379,8 @@ def recipe_cup_meta(cup, league, cup_pretty):
     return lines, header
 
 
-def recipe_equinox_great():
-    """Devon Equinox Cup (GL 1500) curated 20-species meta, cup movesets."""
-    return recipe_cup_meta('equinox', 'great', 'Equinox Cup')
-
-
 RECIPES = {
     'gl_top50_plus_cs': recipe_gl_top50_plus_cs,
-    'equinox_great': recipe_equinox_great,
-    'gl_top30_plus_cs_top100': recipe_gl_top30_plus_cs_top100,
-    'cs_2026_orlando_all': recipe_cs_2026_orlando_all,
-    'cs_2026_orlando_top32': recipe_cs_2026_orlando_top32,
-    'cs_2026_orlando_top8': recipe_cs_2026_orlando_top8,
 }
 
 

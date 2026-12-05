@@ -108,9 +108,8 @@ regenerated, and before the bake, run:
 python scripts/verify_opponent_pools.py --curated-audit
 ```
 
-It lists every entry of the pool builder's curated inclusions, the two
-ItsAxn tier-list tables and the curated exclusions, with its live rank and
-one of three statuses:
+It lists every entry of the pool builder's curated inclusions and curated
+exclusions, with its live rank and one of three statuses:
 
 - **CONTRADICTED** (exit code 1): an exclusion whose species is in the
   committed pool file. The table and the pool disagree; delete the entry
@@ -118,5 +117,11 @@ one of three statuses:
 - **REDUNDANT**: the rank cut alone produces the same pool. Harmless as a
   pin, but read the recorded reason: does it still describe today's game?
 - **WORKING**: the entry changes the pool. These are the ones to re-decide
-  by hand: is a species still worth carrying below the cut, and is the
-  tier list they came from still the current season's?
+  by hand: is the species still worth carrying below the cut?
+
+In the same pass, look at the other hand-kept tables for entries a move
+update has aged: `opponent_pools/active_variants.toml` (extra opponent
+movesets), and `DIVE_OVERRIDES` / `EXTRA_DIVES` in
+`scripts/dive_registry.py` (move pins and off-pool pages). The standing
+rule (Michael, December 2026): PvPoke defaults, and no page or pin for a
+species outside the rank union, unless there is a current reason.
