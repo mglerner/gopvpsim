@@ -22,10 +22,11 @@ trimmed to its read-whole cap". -->
 engine commit). `ActionLogic.js:404-422` adds an early throw of a selfBuffing
 charged move (guaranteed self Attack/Defense boost, or ANY guaranteed
 opponent debuff): if the best move is not selfBuffing and it takes more than
-one best move to KO, throw the first other affordable selfBuffing move whose
+one best move to KO (and hp / bestCycleDamage > 0.8), throw the first other affordable selfBuffing move whose
 frozen dpe is > 0.6x the best's and that costs at most 10 more energy.
 **Ported as-is** into `pvpoke_dp` at PvPoke's position (after the Cramorant
-block, before the Aegislash shield farm and the DP), reading fresh
+block, before the DP; our Aegislash shield farm follows it, PvPoke's sits
+after its DP at `:1043`), reading fresh
 `cm_dmgs[best]` / `best_cycle_dmg` and frozen `cm_dpe`; not gated on shields
 or bait, so the PoGoDives tier inherits it (no Cramorant move is
 selfBuffing). Pinned: `tests/test_selfbuff_early_throw_a8d512b.py` (incl.
@@ -35,9 +36,9 @@ byte-identical. Full audit (that JS, unchanged through `25cfce538`, on the
 375 exact, 12 documented (all Aegislash); mega fixture 90/90, re-traced.
 14,310 pool cells: 14,157 exact on score + chargedLog; the rest are the
 don't-bait carve-out (divergence #3, 122 cells) and 31 cells that missed
-before the port too. B.5 covered only the claims this change touches (one
-example re-pinned, two line refs re-anchored); a full pass is still owed
-(TODO). Digests: `tests/fixtures/pvpoke_engine_digests.json`.
+before the port too. B.5 full pass run at this pin: 13 findings, all stale line refs or wording
+(CHANGELOG), none behavioral; `battle.py` comment refs wait for an engine
+bump. Digests: `tests/fixtures/pvpoke_engine_digests.json`.
 
 Earlier vettings are archived in CHANGELOG. Record a new entry here only for
 the CURRENT pin; move the previous one to CHANGELOG when you do.
@@ -214,17 +215,17 @@ archive, no copies are kept.
 Record the baseline here BEFORE a gamemaster move (`docs/rebalance_checklist.md`
 section A) as pvpoke commit + `gamemaster_hash()` stamp; move it to
 CHANGELOG once its migration is applied. **Pending (2026-11-17):** every cached column is at
-`6d6e9a7bc32d` (the 09-28 bake; no blob pinned yet) and the data cache is now
+`6d6e9a7bc32d` (the 09-28 bake; blob = pvpoke `38f4d7d8e`) and the data cache is now
 `f40441c8a657` (pvpoke `25cfce538`, the December move update; `10d0d903c162`
-= `d02018eb6` came between and has no columns). The first stamp predates the
-per-field narrowing and the second follows it, so `--from-gamemaster`
+= `d02018eb6` came between and has no columns). The older stamps predate the
+per-field narrowing and the current one follows it, so `--from-gamemaster`
 cannot reproduce `6d6e9a7bc32d` from its blob; moot, those columns are
 engine-stale and re-sim. The older `9856aa366b5d` /
 `03e7b77024e9` pins match no column; see TODO "PvPoke sync 2026-11-17". Earlier pins:
 CHANGELOG.
 
 Operational notes: hit log line per sweep is `sweep cache: N/M opponent
-columns hit`. `scripts/gc_cache.py` (`--dry-run` default) prunes stale
+columns hit`. `scripts/gc_cache.py` (dry run unless `--apply`) prunes stale
 columns: current-schema dirs are always kept and reclaimed at COLUMN
 granularity (gamemaster stamp outside the current + N-1 window), older-schema
 dirs get DIR-level vintage pruning; `rm -r ~/.cache/gopvpsim/sweep` is always
@@ -312,7 +313,7 @@ is moot (ported), all in `docs/pvpoke_bug_reports.md`.
 ### 1. BattleState .hp/.oppHealth naming inconsistency
 
 **File**: `ActionLogic.js:1284` (class definition) vs the dominance checks at
-`:649`, `:697`, `:746` (pvpoke `38f70320d`). `BattleState` stores
+`:649`, `:697`, `:746`, `:792` (pvpoke `38f70320d`). `BattleState` stores
 `.oppHealth` and `.oppShields`, but the dominance checks reference `.hp` and
 `.shields` (undefined in JS -> always false -> dead code). We replicate the
 dead-code behavior (no pruning; the `intended_pruning` toggle is gone,
@@ -328,7 +329,7 @@ sweep showed our old per-turn recompute was not reliably better.
 
 ### 3. Aegislash selects Gyro Ball over Shadow Ball -- FIXED UPSTREAM
 
-Fixed in pvpoke `574aeb0da` (`ActionLogic.js:964`, `!selfBuffing` ->
+Fixed in pvpoke `574aeb0da` (`ActionLogic.js:945` there, `:984` now; `!selfBuffing` ->
 `!selfDebuffing`), filed by us as pvpoke/pvpoke#378. PvPoke master throws 0
 Gyro Balls across the 36 pre-09-27 Aegislash oracle cells. Kept for the
 record and the bug count. The residual Gyro-Ball-vs-Shadow-Ball first-throw
@@ -371,7 +372,7 @@ Display-only; not filed. Related non-bug: PvPoke floors displayed atk/def to
 
 ### 10. Shield-start Aegislash's first throw follows the input order (quirk, not ported)
 
-**Files**: `Pokemon.js:757-763` (shuffle clause 1), `:790-796` (clause 4;
+**Files**: `Pokemon.js:759-768` (shuffle clause 1), `:792-800` (clause 4;
 `resetMoves` at `:711` re-pushes the same move objects).
 
 **Mechanism.** `resetMoves()`'s priority shuffle has a clause 1 (same energy:
@@ -470,8 +471,8 @@ are, all exact).
 
 - **UL Meteor level 52 vs PvPoke's 55 (deliberate).** Meteor cannot reach
   2500 CP, so PvPoke's walk never steps down from its table end (55) and
-  ours stops at `max(CPM)` = 52 (`formchange._MINIOR_PVPOKE_LEVEL_CAP`
-  clamps the start; GL is unaffected because every GL answer is <= 52). UL
+  ours stops at `max(CPM)` = 52 (`formchange._minior_walk_down`
+  walks the start down; GL is unaffected because every GL answer is <= 52). UL
   Minior is unverified in-game and outside every pool. Pinned by
   `test_meteor_level_ul_clamps_to_our_cpm_table`. `docs/pvpoke_divergences.md`
   item 9.
@@ -492,7 +493,7 @@ are, all exact).
 In `pvpoke_dp`'s self-debuff-stacking handler, the terminal `elif` swaps a
 self-debuffing max-damage move to a cheaper non-debuffing move when the
 opponent would shield the nuke (or the cheaper move is self-buffing). PvPoke
-gates this swap on `baitShields` (`ActionLogic.js:940` at `38f70320d`); we
+gates this swap on `baitShields` (`ActionLogic.js:996` at `38f70320d`); we
 do not. So in no-bait analysis PvPoke keeps the self-debuffing move and we
 swap.
 
@@ -566,7 +567,7 @@ pure-formula, invariant to battle conditions ("Anchor-Driven Matchup
 Flips"). **Matchup-flipping boundaries** (`_find_matchup_boundaries`): the
 minimum def (+HP) at which the outcome flips from loss to win -- usually
 higher, because per-hit reductions must accumulate to change the turn count
-("Matchup-Flipping Boundaries", tier cards). Under energy-lead work damage
+(per-opponent threat rows, tier cards). Under energy-lead work damage
 tiers won't change, matchup boundaries will.
 
 ## Key implementation details
@@ -681,11 +682,12 @@ Non-obvious behaviors that are easy to get wrong:
 **1. HP does not scale on form change.** When Aegislash switches between
 Shield form (97 atk, 272 def) and Blade form (272 atk, 97 def), HP and
 max_hp stay fixed at the STARTING form's values -- PvPoke's `changeForm()`
-explicitly comments out the HP update (`//this.stats.hp = newStats.hp;`).
+updates only `stats.atk` / `stats.def` (`Pokemon.js:2478-2483`), never `stats.hp`.
 
 **2. Aegislash Blade form uses whole levels only.** Shield -> Blade rounds
 DOWN to the nearest whole level (a Blade that could be 22.5 sits at 22);
-PvPoke's `getFormStats()` does this via `newLevel--` (discovered by
+PvPoke's `getFormStats()` does this via an integer start
+(`ceil(level * 0.5) + 1`) and a whole-level walk-down (discovered by
 cascade1185, explained by Caleb Peng). Players picking an Aegislash to power
 up need the Blade level to land on a favorable whole number.
 

@@ -109,8 +109,15 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
   Florges, Ninetales (Alolan), Seismitoad, Enamorus (Therian), Sylveon and
   Yveltal sit at ratios 0.60-0.63. Decide whether pages flag rule-driven
   "breakpoints".
-- **Full DEVELOPER_NOTES wrong-claims pass owed** (checklist B.5): the
-  `a8d512b52` re-vet checked only the claims the port touches.
+- **Stale PvPoke line refs in `battle.py` comments** (from the B.5 pass,
+  CHANGELOG 2026-12-05): `:2276` "ActionLogic.js:1014-1022" is now
+  `:1043-1051`; `:2998` / `:3008` "947" / "947-952" (bandaid[929]) is
+  `:1016`; `:191`, `:193`, `:2286` "Pokemon.js:790-822" / ":799" is
+  `:841-872` / `:849`. Comment-only, but `battle.py` is an engine-hash
+  file: fix with the next engine edit, never on its own. Same pass: our
+  Aegislash farm gate reads the max AFFORDABLE move's damage where
+  PvPoke reads `bestChargedMove.damage`, and sits before the DP (PvPoke:
+  after); audit is green on it, one look owed.
 
 ## PvPoke sync 2026-11-17 -- open items (record: CHANGELOG 2026-11-05, 2026-11-17)
 

@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- DEVELOPER_NOTES wrong-claims pass at pvpoke a8d512b52 (checklist B.5)
+
+**What.** The full adversarial pass the `a8d512b52` re-vet owed: an Opus
+review read DEVELOPER_NOTES against our code and PvPoke's JS at
+`25cfce538` (engine files identical to the pin). 13 findings, none
+behavioral; about 85 other claims and 45 cited paths and tests checked
+correct. Fixed in the notes: the early-throw rule's omitted
+`hp / bestCycleDamage > 0.8` condition and the position wording (PvPoke's
+Aegislash farm sits after its DP, ours before); six stale line refs (bug
+#3 `:964` -> `:945` at `574aeb0da`; bug #1 gains the fourth dominance
+check `:792`; bandaid[929] `:940` -> `:996`; bug #10's two shuffle
+clauses); two descriptions of PvPoke code deleted in `4d2908fac` (the
+commented-out HP line, `newLevel--`), behavior unchanged; which helper
+clamps Minior's UL level; `gc_cache.py` has no `--dry-run` flag; a
+renamed page section. The 09-28 bake's gamemaster stamp `6d6e9a7bc32d` is
+now tied to its blob, pvpoke `38f4d7d8e`. Not checked by the pass: sync
+counts, oracle cell tallies, empirical flip counts. Left open in TODO: the
+stale refs inside `battle.py` comments (engine-hash file).
+
 ## 2026-12-05 -- Gamemaster stamp narrowed inside entries (site-UI fields dropped)
 
 **What.** `sweep_cache.gamemaster_subset` now drops eight fields no code in
