@@ -326,6 +326,20 @@ def _arm_job(shared, own, arm):
     return run_on_trimmed(registry, _arm_builds, state, arm)
 
 
+_ARM_SHARED = None      # worker side: the shared payload of _arm_init
+
+
+def _arm_init(shared):
+    global _ARM_SHARED
+    _ARM_SHARED = shared
+
+
+def _arm_task(item):
+    """Priority-task form of :func:`_arm_job`: ``(arm, its result)``."""
+    own, arm = item
+    return arm, _arm_job(_ARM_SHARED, own, arm)
+
+
 def trim_state(state, mode, skey='scores', keep=_ARM_KEYS, own_extra=()):
     """``(shared, [own per arm])``, pickled: the whole state but
     ``moveset_data``, plus each arm's ``keep`` keys (those it has) and
@@ -364,6 +378,25 @@ def _all_arm_builds(state):
     n = len(state['moveset_data'])
     _BRIEFS['state'], _BRIEFS['facts'] = state, {}
     _EARLY['state'], _EARLY['inputs'] = state, {}
+    if sweep._background is not None:
+        # Sweeps fill the pool (bake's rank columns): every arm runs as a
+        # priority task ahead of their chunks, while the parent feeds and
+        # merges them.
+        shared, own = trim_state(state, RENDER_MODE)
+        got = dict(sweep.pool_imap_unordered(
+            None, _arm_init, (shared,), _arm_task,
+            [(own[arm], arm) for arm in range(n)]))
+        out = []
+        for arm in range(n):
+            if got[arm] is None:
+                out.append(arm_build_members(state, arm))
+                continue
+            _log_guard(arm, got[arm][1])
+            if got[arm][2] is not None:
+                _keep_brief(state, arm, got[arm][2])
+            _keep_early(state, arm, got[arm][3])
+            out.append(got[arm][0])
+        return out
     pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
     if n < 2 or pool is None or sweep._background is not None:
         return [arm_build_members(state, arm) for arm in range(n)]
@@ -501,6 +534,21 @@ def check_guards(pop):
                         f"is not a column")
 
 
+def _rank_members(state, n_rank):
+    """The members :func:`select_population` adds first, in its order: the
+    top ``n_rank`` of PvPoke's rank list per pool form ([] without forms)."""
+    species, league = state['species'], state['league']
+    return [_member(species, sh, (e['atk_iv'], e['def_iv'], e['sta_iv']),
+                    league, nm, ms, e['rank'])
+            for sh, nm, ms in pool_forms(state)
+            for e in iv_rank(species, league=league, shadow=sh)[:n_rank]]
+
+
+def _col_key(m):
+    """What a member's column is swept with."""
+    return (m['name'], m['fast'], list(m['charged']), m['ivs'])
+
+
 def bake(state, movesets, bait_modes, sweep_batch_fn, sweep_kwargs,
          n_rank=N_RANK, on_select=None):
     """Choose the population and sweep every arm against it.
@@ -511,48 +559,106 @@ def bake(state, movesets, bait_modes, sweep_batch_fn, sweep_kwargs,
     takes a list of ``iv_sweep`` keyword dicts and a ``take`` function and
     returns ``take`` of each result in order; every (arm, bait) sweep goes
     in one batch. ``on_select``, when given, is called with no argument
-    once the population is chosen and before its sweeps start. Returns the
+    once the population is chosen, before the sweeps of the columns that
+    depend on it start (the rank columns may be running). Returns the
     schema dict, or None when the focal form has no moveset to sim.
     """
     import sweep_cache
+    from deep_dive_lib import sweep
     t0 = time.time()
-    arm_builds = _all_arm_builds(state)
-    pop = select_population(state, arm_builds, n_rank=n_rank)
+    n_sc = len(state['shield_scenarios'])
+
+    def take(r):
+        return r[2]
+
+    def arm_calls(arm, cols):
+        fast, charged = movesets[arm]
+        return [dict(
+            species=state['species'], fast_id=fast, charged_ids=charged,
+            league=state['league'], shadow=state['shadow'],
+            opponents=[c['name'] for c in cols],
+            opp_movesets=[(c['fast'], c['charged']) for c in cols],
+            shield_scenarios=state['shield_scenarios'],
+            opp_iv_mode=mode,
+            opp_ivs=[c['ivs'] for c in cols],
+            **sweep_kwargs) for mode in bait_modes.values()]
+
+    # The rank-list columns (select_population's first members, the same
+    # for every arm) do not depend on the arms' builds: they are swept on
+    # the pool while the builds are computed, and each arm's other columns
+    # are queued behind them once the population is chosen. A sweep's
+    # columns are independent, so the two parts, concatenated in column
+    # order, are the columns one sweep over all of them gives.
+    rank = (_rank_members(state, n_rank)
+            if sweep_batch_fn is sweep.iv_sweep_batch else [])
+    n_r = len(rank)
+    rank_calls = [kw for arm in range(len(movesets))
+                  for kw in arm_calls(arm, rank)] if rank else []
+    queued = []                 # (arm, first extra call's index)
+
+    def choose():
+        arm_builds = _all_arm_builds(state)
+        pop = select_population(state, arm_builds, n_rank=n_rank)
+        t_sel = time.time() - t0
+        extra = None
+        if pop is not None and rank:
+            members = pop['members']
+            assert [_col_key(m) for m in members[:n_r]] == [
+                _col_key(m) for m in rank], 'rank columns are not the prefix'
+            extra, at = [], len(rank_calls)
+            for arm, a in enumerate(pop['arms']):
+                if a is None or len(a['members']) == n_r:
+                    continue
+                assert a['members'][:n_r] == list(range(n_r))
+                queued.append((arm, at + len(extra)))
+                extra += arm_calls(arm, [members[m]
+                                         for m in a['members'][n_r:]])
+            if sweep.extend_background(extra, [take] * len(extra)):
+                extra = None
+        # Once the population is chosen and before the sweeps that remain
+        # run: on the background stream (rank columns) its tasks go ahead
+        # of the queued chunks; otherwise ahead of the sweeps below.
+        if pop is not None and on_select is not None:
+            on_select()
+        return pop, t_sel, extra
+
+    if rank_calls:
+        (pop, t_sel, extra), outs = sweep.background_sweeps(
+            rank_calls, [take] * len(rank_calls), choose)
+        if extra:
+            # No background stream (fork start method): sweep them now.
+            outs = list(outs) + list(sweep_batch_fn(extra, take=take))
+    else:
+        pop, t_sel, _ = choose()
+        outs = []
     if pop is None:
         return None
-    t_sel = time.time() - t0
-    if on_select is not None:
-        on_select()
-    n_sc = len(state['shield_scenarios'])
     members = pop['members']
+    if not rank:
+        calls = [kw for arm, a in enumerate(pop['arms']) if a is not None
+                 for kw in arm_calls(arm, [members[m] for m in a['members']])]
+        outs = sweep_batch_fn(calls, take=take)
+    extra_at = dict(queued)
     n_cols = 0
-    calls = []
-    for arm, a in enumerate(pop['arms']):
-        if a is None:
-            continue
-        cols = [members[m] for m in a['members']]
-        fast, charged = movesets[arm]
-        for tag, mode in bait_modes.items():
-            calls.append(dict(
-                species=state['species'], fast_id=fast, charged_ids=charged,
-                league=state['league'], shadow=state['shadow'],
-                opponents=[c['name'] for c in cols],
-                opp_movesets=[(c['fast'], c['charged']) for c in cols],
-                shield_scenarios=state['shield_scenarios'],
-                opp_iv_mode=mode,
-                opp_ivs=[c['ivs'] for c in cols],
-                **sweep_kwargs))
-    swept = iter(sweep_batch_fn(calls, take=lambda r: r[2]))
+    k = 0
     for arm, a in enumerate(pop['arms']):
         if a is None:
             continue
         n_c = len(a['members'])
         n_iv = len(state['moveset_data'][arm]['meta'])
         a['scores'] = {}
-        for tag in bait_modes:
-            cs = next(swept)
-            a['scores'][tag] = np.asarray(cs, dtype=np.int16).reshape(
-                n_iv, n_sc, n_c)
+        for b, tag in enumerate(bait_modes):
+            if rank:
+                parts = [outs[arm * len(bait_modes) + b]]
+                if arm in extra_at:
+                    parts.append(outs[extra_at[arm] + b])
+            else:
+                parts = [outs[k]]
+                k += 1
+            a['scores'][tag] = np.concatenate(
+                [np.asarray(cs, dtype=np.int16).reshape(n_iv, n_sc, -1)
+                 for cs in parts], axis=2)
+            assert a['scores'][tag].shape[2] == n_c
             n_cols += n_c
     pop['bait_modes'] = dict(bait_modes)
     pop['engine_hash'] = sweep_cache.engine_hash()

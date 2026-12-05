@@ -1097,6 +1097,11 @@ def log_run_start_fingerprint(league):
 # with the same function. Re-exported here for the existing importers.
 _pack_u16 = score_pack.pack_u16
 
+# Most pack threads a page render starts. A page rendered on a pool worker
+# (_speculative_page_job) sets this to 1: its cores are shared with the
+# sweep chunks running beside it.
+_PACK_THREADS = 8
+
 
 def _pack_grids_async(*grid_dicts):
     """Start ``_pack_u16`` of every distinct grid object in ``grid_dicts``
@@ -1110,7 +1115,7 @@ def _pack_grids_async(*grid_dicts):
             grids.setdefault(id(arr), arr)
     if not grids:
         return {}
-    ex = ThreadPoolExecutor(max_workers=min(8, len(grids)))
+    ex = ThreadPoolExecutor(max_workers=min(_PACK_THREADS, len(grids)))
     futures = {k: ex.submit(_pack_u16, arr) for k, arr in grids.items()}
     ex.shutdown(wait=False)
     return futures
@@ -3896,9 +3901,12 @@ _SPEC = {'state': None}
 
 def _speculative_page_job(blob, wb):
     """Worker side of ``_speculate_pages``: one page with its which-build
-    inputs ``wb`` (a marker section), ids numbered from ``_SPLIT_ID_BASE``."""
+    inputs ``wb`` (a marker section), ids numbered from ``_SPLIT_ID_BASE``.
+    Packs its grids on one thread: sweep chunks share this worker's cores."""
     import pickle
     import deep_dive_card
+    global _PACK_THREADS
+    _PACK_THREADS = 1
     args, kwargs, registry = pickle.loads(blob)
     kwargs.update(wb)
     _OPPONENT_VARIANT_REGISTRY.clear()
@@ -3946,7 +3954,7 @@ def _speculate_pages(state):
     if _bb_section_active(state):
         return
     pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
-    if pool is None or sweep._background is not None or getattr(
+    if pool is None or getattr(
             sys.modules.get(_speculative_page_job.__module__),
             '_speculative_page_job', None) is not _speculative_page_job:
         return
@@ -3964,12 +3972,17 @@ def _speculate_pages(state):
         wb[2][arm] = cards
     pages = _split_pages(dict(state, article_slug=slug), split_files, wb)
     registry = dict(_OPPONENT_VARIANT_REGISTRY)
-    jobs, keys = [], []
+    calls, keys = [], []
     for (args, kwargs), (blob, wbp) in zip(pages,
                                            _page_inputs(pages, registry)):
-        jobs.append(pool.apply_async(_speculative_page_job, (
-            blob, {k: kwargs[k] for k in _WB_KEYS})))
+        calls.append((blob, {k: kwargs[k] for k in _WB_KEYS}))
         keys.append((hashlib.blake2b(blob).digest(), wbp))
+    # Sweeps still running on the pool's stream (the population's): the
+    # pages go on that stream ahead of their queued chunks; otherwise
+    # straight onto the pool, ahead of the sweeps to come.
+    jobs = sweep.submit_background(_speculative_page_job, calls)
+    if jobs is None:
+        jobs = [pool.apply_async(_speculative_page_job, c) for c in calls]
     _SPEC.update(state=state, pool=pool, jobs=jobs, keys=keys)
     logger.info(f"  Split pages: {len(jobs)} rendering on the pool beside "
                 f"the mirror population")
@@ -6082,6 +6095,36 @@ def main():
                 _replay_wait()
 
     logger.info("Done.")
+    # Run as the script (not imported, not under a wrapper such as
+    # `python -m cProfile`, which writes its output after main returns).
+    if __name__ == '__main__' and getattr(
+            sys.modules.get('__main__'), 'main', None) is main:
+        _exit_now()
+
+
+def _exit_now():
+    """End the script as a normal exit does, but without the interpreter's
+    teardown: wait for the other non-daemon threads, run the exit hooks
+    (the worker pool's shutdown, logging's flush and close,
+    multiprocessing's finalizers), flush stdout and stderr, then
+    ``os._exit(0)``. Every file is written and closed before this; what
+    is skipped is freeing the run's multi-GB heap object by object, which
+    writes nothing. Returns (a normal exit follows) on an interpreter
+    without ``atexit._run_exitfuncs``."""
+    import atexit
+    import threading
+    run_hooks = getattr(atexit, '_run_exitfuncs', None)
+    if run_hooks is None:
+        return
+    me = threading.current_thread()
+    for t in threading.enumerate():
+        if t is not me and not t.daemon:
+            t.join()
+    sweep._discard_shared_pool()
+    run_hooks()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == '__main__':

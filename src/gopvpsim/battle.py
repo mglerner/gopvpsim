@@ -600,6 +600,60 @@ def _cram_tank_mult(attacker, defender, damage, attacker_energy_after=None):
     return _CRAM_TANK_MULT
 
 
+# Tier-sensitivity probe. None (the default) = off. A caller sets it to a
+# two-item list [bp, False] around a simulate() in which ``bp`` plays the
+# pvpoke tier (its ``_pogodives`` flag False); every read of the pogodives
+# rules for ``bp`` -- the Dive rule when ``bp`` decides, the tank rule when
+# ``bp`` is the shielding defender, at the real shield decision and in
+# would_shield's model of it -- then also evaluates the rule as the
+# pogodives tier would (the flag True when ``bp``'s start row is not None)
+# and sets item 1 to True when the read's boolean outcome differs. Those
+# reads are the only places the two tiers part (pogodives_dp and
+# pogodives_shield only delegate), and the extra evaluation writes only the
+# damage caches, whose entries are functions of their keys. A battle that
+# ends with item 1 still False is therefore the battle the pogodives tier
+# fights, decision for decision.
+_TIER_PROBE: "list | None" = None
+
+
+def _tier_probe_on(bp) -> bool:
+    """Whether the tier probe watches ``bp`` now and has not fired yet."""
+    probe = _TIER_PROBE
+    return (probe is not None and probe[0] is bp and not probe[1]
+            and not bp._pogodives
+            and _POGODIVES_SHEET.get(bp._start_shields) is not None)
+
+
+def _cram_gate_below(ratio, attacker, defender, **kw) -> bool:
+    """``ratio < _cram_dive_gate_dpe(attacker, defender, **kw)``, under the
+    tier probe (see _TIER_PROBE)."""
+    below = ratio < _cram_dive_gate_dpe(attacker, defender, **kw)
+    if _TIER_PROBE is not None and _tier_probe_on(attacker):
+        attacker._pogodives = True
+        try:
+            if (ratio < _cram_dive_gate_dpe(attacker, defender, **kw)) != below:
+                _TIER_PROBE[1] = True
+        finally:
+            attacker._pogodives = False
+    return below
+
+
+def _tier_probe_tank(attacker, defender, damage, attacker_energy_after,
+                     below) -> None:
+    """Tier probe (see _TIER_PROBE) of a prey-holding defender's tank read
+    whose plain outcome ``damage * _cram_tank_mult(...) < defender.hp`` was
+    ``below``."""
+    if _tier_probe_on(defender):
+        defender._pogodives = True
+        try:
+            if (damage * _cram_tank_mult(attacker, defender, damage,
+                                         attacker_energy_after)
+                    < defender.hp) != below:
+                _TIER_PROBE[1] = True
+        finally:
+            defender._pogodives = False
+
+
 def _has_pogodives_marker(policy):
     """True when a policy callable (or a functools.partial over one)
     carries the pogodives marker."""
@@ -806,10 +860,14 @@ def pvpoke_simulate_shield(attacker: "BattlePokemon", defender: "BattlePokemon",
     # Missile fires earlier.
     _prey_dmg = (attacker.charged_move_damage(move, defender)
                  if _holding_prey(defender) else None)
-    if (_prey_dmg is not None
-            and _prey_dmg * _cram_tank_mult(attacker, defender, _prey_dmg,
-                                            attacker.energy)
-                < defender.hp):
+    _prey_below = (_prey_dmg is not None
+                   and _prey_dmg * _cram_tank_mult(attacker, defender,
+                                                   _prey_dmg, attacker.energy)
+                       < defender.hp)
+    if _prey_dmg is not None and _TIER_PROBE is not None:
+        _tier_probe_tank(attacker, defender, _prey_dmg, attacker.energy,
+                         _prey_below)
+    if _prey_below:
         if _shield_trace:
             _policy_log.append(
                 f"  shield({defender.species} sh={defender.shields} vs"
@@ -1224,6 +1282,11 @@ def would_shield(attacker: "BattlePokemon", defender: "BattlePokemon", move: dic
     # Save shields in a prey-holding Cramorant so Gulp Missile fires earlier
     _tank_mult = _cram_tank_mult(attacker, defender, damage,
                                  attacker.energy - move.get('energy', 0))
+    if (_TIER_PROBE is not None
+            and _d_form_sid in ('cramorant_gulping', 'cramorant_gorging')):
+        _tier_probe_tank(attacker, defender, damage,
+                         attacker.energy - move.get('energy', 0),
+                         damage * _tank_mult < defender.hp)
     if (_d_form_sid in ('cramorant_gulping', 'cramorant_gorging')
             and damage * _tank_mult < defender.hp):
         use_shield = False
@@ -2146,12 +2209,12 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         if (_gulp_slot is not None and _nongulp_slot is not None
                 and attacker.energy >= cm_energy[_gulp_slot]
                 and defender.hp > cm_dmgs[_nongulp_slot] * _CRAM_DIVE_GATE_HP
-                and (cm_dpe[_nongulp_slot] / cm_dpe[_gulp_slot]
-                     < _cram_dive_gate_dpe(attacker, defender,
-                                           gulp_dmg=cm_dmgs[_gulp_slot],
-                                           nongulp_dmg=cm_dmgs[_nongulp_slot],
-                                           gulp_move_id=cms[_gulp_slot]
-                                           .get('moveId')))
+                and _cram_gate_below(
+                    cm_dpe[_nongulp_slot] / cm_dpe[_gulp_slot],
+                    attacker, defender,
+                    gulp_dmg=cm_dmgs[_gulp_slot],
+                    nongulp_dmg=cm_dmgs[_nongulp_slot],
+                    gulp_move_id=cms[_gulp_slot].get('moveId'))
                 and not (_CRAM_DELAY_GORGING
                          and attacker.hp / attacker.max_hp > 0.5)):
             if _policy_debug:
@@ -2307,19 +2370,32 @@ def pvpoke_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
         # as the cm_dmgs argument (root-stage ordering tiebreak).
         # The kernel takes that row itself, and the five per-move arrays
         # arrive packed in one (5, n_cms) int64 array.
+        # The kernel is a pure function of this dp-cache entry's arrays and
+        # scalars (n_cms, fast_energy and fast_turns are the entry's own)
+        # plus the root atk stage, energy, HP and shields, so its result is
+        # kept per entry under those four; the memo is dropped whenever the
+        # kernel object differs (tests swap in shims).
+        _nko = dp_cache.get('nko_memo')
+        if _nko is None or _nko[0] is not _NEAR_KO_DP_JIT:
+            _nko = dp_cache['nko_memo'] = (_NEAR_KO_DP_JIT, {})
+        _nko_key = (int(attacker.energy), float(defender.hp),
+                    int(defender.shields), int(root_atk_stage))
+        _nko_res = _nko[1].get(_nko_key)
+        if _nko_res is None:
+            _nko_res = _nko[1][_nko_key] = _NEAR_KO_DP_JIT(
+                dp_cache['cm_meta_np'],
+                dp_cache['cm_dmgs_stage_np'],
+                dp_cache['fast_dmg_stage_np'],
+                _nko_key[3],
+                n_cms,
+                _nko_key[0],
+                _nko_key[1],
+                _nko_key[2],
+                int(fast_energy),
+                int(fast_turns),
+            )
         (found, _first, _max_idx, _has_deb, _deb_cnt,
-         _f_turn, _f_hp, _f_sh, iters) = _NEAR_KO_DP_JIT(
-            dp_cache['cm_meta_np'],
-            dp_cache['cm_dmgs_stage_np'],
-            dp_cache['fast_dmg_stage_np'],
-            int(root_atk_stage),
-            n_cms,
-            int(attacker.energy),
-            float(defender.hp),
-            int(defender.shields),
-            int(fast_energy),
-            int(fast_turns),
-        )
+         _f_turn, _f_hp, _f_sh, iters) = _nko_res
         if iters < 0:
             # Queue overflow inside the kernel (iters = -1 sentinel):
             # non-dominated states were DROPPED, so the JIT result can't

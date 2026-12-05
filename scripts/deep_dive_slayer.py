@@ -505,14 +505,18 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
                     g = groups.setdefault(tuple(o for o, _ in needs),
                                           ([], needs))
                     g[0].append((pk, *dat))
-            # Split into ~100 chunks (capped by the profile count). With
-            # imap_unordered the pool grabs the next chunk as workers free
-            # up — finer granularity → more frequent progress reports and
-            # better load balancing on uneven workloads.
-            n_chunks_target = 100
-            chunk_size = max(1, (n_profiles + n_chunks_target - 1) // n_chunks_target)
+            # Split by sims, not profiles: about 8 chunks per worker over
+            # the round's (profile, opponent) pairs, each group cut by
+            # profiles so every chunk carries about the same number of
+            # pairs. Even chunks keep the round's last wave short (the
+            # round is a barrier); results are keyed by (profile, opponent)
+            # so the cut never changes them.
+            n_round_pairs = sum(len(pl) * len(go) for pl, go in groups.values())
+            n_chunks_target = 8 * n_workers
+            pairs_per_chunk = max(1, -(-n_round_pairs // n_chunks_target))
             worker_args = []
             for profile_list, g_opps in groups.values():
+                chunk_size = max(1, -(-pairs_per_chunk // len(g_opps)))
                 worker_args += [(profile_list[i:i+chunk_size], g_opps)
                                 for i in range(0, len(profile_list), chunk_size)]
             chunks = worker_args
