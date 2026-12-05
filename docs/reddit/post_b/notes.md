@@ -37,6 +37,9 @@ scenarios (PvPoke-default opponent IVs, baiting on, level cap 50);
 | Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | SP rank 1      | 2/15/15  | 1       | 516.6 | 310 |
 | Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | best avg       | 1/6/14   | 33      | 520.9 | 319 |
 | Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | most won       | 1/14/4   | 34      | 520.8 | 323 |
+| Malamar (GL)           | Psywave / Foul Play, Superpower     | SP rank 1      | 0/15/9   | 1       | 480.9 | 293 |
+| Malamar (GL)           | Psywave / Foul Play, Superpower     | best avg       | 7/4/14   | 548     | 481.0 | 295 |
+| Malamar (GL)           | Psywave / Foul Play, Superpower     | most won       | 10/1/3   | 2392    | 476.1 | 300 |
 
 ### Shadow Vigoroth (GL): the strong one
 
@@ -67,6 +70,21 @@ scenarios (PvPoke-default opponent IVs, baiting on, level cap 50);
   "more Attack". Unverified; work out what it is (a bulkpoint? a level
   difference: both are level 17.5 vs rank 1's 17?) before writing it up.
 - Moveset shown is 1 of 6 for this dive.
+
+### Malamar (GL): worth a look (Michael, 2026-12-05)
+
+- A different shape again: the cloud is wide and nearly flat. SP rank 1
+  (0/15/9) and a rank-548 spread (7/4/14) have the same average score
+  (480.9 vs 481.0), so here SP rank 1 is fine on average.
+- The interesting point is "most won": 10/1/3 at SP rank 2392 wins 300
+  matchups against rank 1's 293 while averaging 4.8 points LOWER (476.1).
+  It wins more fights but wins them narrowly / loses the rest harder
+  (unverified reading). Tied with 2 other spreads.
+- Possible angle for the post: "best average" and "most wins" are
+  different questions, and they can point at opposite ends of the IV
+  list. That is a second theme, separate from the band-split cases;
+  decide whether one post can carry both.
+- Moveset shown is 1 of 5 for this dive.
 
 ### Stunfisk (GL): the subtle one
 
