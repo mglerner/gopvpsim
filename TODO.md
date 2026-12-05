@@ -27,18 +27,20 @@ detail lives in the sections below.
   CHANGELOG 2026-12-05, two entries): benchmark 239.0 -> 168.7 s on top of
   12-03; Cramorant GL 1288 -> 337 s caches off, 570 s (one run) with the
   sweep cache on, as bakes run (tier probe is cache-off only; Michael:
-  leave it). Slow tier run 2026-12-05 after the merge: red only on the
-  second pool-containment test (same stale pages).
+  leave it). Slow tier 2026-12-05: red only on the second containment test.
 - PvPoke `a8d512b52` (early self-buff throw) ported. Data cache refreshed
   to pvpoke `25cfce538` (December move update, 13 moves) and the 29 red
   tests re-pinned from PvPoke (CHANGELOG 2026-12-05 "December move
   update"). Fast tier STILL RED on 2, both expected: pool containment
   (pages predate the 11-17 pools; clears at the next bake) and
   test_ml_guide_progress (sandbox only, `ps` blocked; passes outside).
-- The next bake is cold (move update; engine hash moved), so no cache
-  migration was run. Pre-update score planes are hardlinked at
-  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205`: compare, then delete
-  (checklist A.1). Run `docs/predive_checklist.md` first.
+- The next bake is cold (move update; engine now `88dc5358afe2` after the
+  Mimikyu-order and Minior-rounding riders), so no cache migration. Pools
+  regenerated (154 dives). Before it: the rest of
+  `docs/predive_checklist.md` (blast radius, 2-job dry run, affordances)
+  and the 2 CONTRADICTED Cramorant rows of `verify_opponent_pools.py
+  --curated-audit`. After: compare against
+  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205`, then delete it.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
@@ -80,16 +82,11 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
 
 ## PvPoke a8d512b52 port -- open items (record: CHANGELOG 2026-12-05)
 
-- **Two decisions on the ported rule** (our sim now matches PvPoke on it):
-  (i) no-shields harm: of the 42 winner flips that go against the side
-  throwing the early buff move, 25 come with the opponent at 0 shields
-  (Enamorus (Therian) vs Necrozma (Dawn Wings) ML 1-0, Sylveon vs Tinkaton
-  UL 2-0). Decide between a measured divergence, a friendly note to
-  PvPoke's author, or neither. (ii) the 0.6 knife edge: Kyurem vs Dondozo
-  UL 1-1 fires at 100 of 4,096 Kyurem spreads, non-monotone in attack IV;
-  Florges, Ninetales (Alolan), Seismitoad, Enamorus (Therian), Sylveon and
-  Yveltal sit at ratios 0.60-0.63. Decide whether pages flag rule-driven
-  "breakpoints".
+- **The 0.6 knife edge** (Michael 2026-12-05: "let's wait"): Kyurem vs
+  Dondozo UL 1-1 fires at 100 of 4,096 Kyurem spreads, non-monotone in
+  attack IV; Florges, Ninetales (Alolan), Seismitoad, Enamorus (Therian),
+  Sylveon and Yveltal sit at ratios 0.60-0.63. Open: whether pages flag
+  rule-driven "breakpoints".
 - **Aegislash farm gate, one look owed** (from the B.5 pass, CHANGELOG
   2026-12-05): ours reads the max AFFORDABLE move's damage where PvPoke
   reads `bestChargedMove.damage`, and sits before the DP (PvPoke: after,

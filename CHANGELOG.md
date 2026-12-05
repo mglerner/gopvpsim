@@ -2,6 +2,15 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- Early self-buff throw: follow PvPoke at zero shields (decision)
+
+**What.** Michael's call after an A/B of the ported `a8d512b52` rule with
+and without a "not when the opponent has 0 shields" gate: GL 447 cells
+changed, 34 wins lost and 26 gained with the gate; UL 841 changed, 67
+lost and 43 gained. The gate is not better, so there is no divergence
+and no engine change. Same day: `verify_opponent_pools.py
+--curated-audit` plus `docs/rebalance_checklist.md` section D (`6207725`).
+
 ## 2026-12-05 -- Engine riders for the cold bake: Mimikyu disguise-break order, Minior rounding
 
 **What.** Two parked fixes, taken now because the bake is cold anyway
