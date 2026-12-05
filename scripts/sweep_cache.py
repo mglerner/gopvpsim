@@ -145,6 +145,15 @@ def engine_hash():
     return _ENGINE_HASH
 
 
+# Per-entry gamemaster fields that never reach a score (see
+# gamemaster_subset). Adding a name here changes every gamemaster stamp, so
+# it rides a bake that is cold for its own reasons, never forces one.
+NON_SIM_POKEMON_FIELDS = frozenset({
+    'dex', 'buddyDistance', 'thirdMoveCost', 'released', 'searchPriority',
+    'nicknames'})
+NON_SIM_MOVE_FIELDS = frozenset({'archetype', 'abbreviation'})
+
+
 def gamemaster_subset(gm):
     """The ONLY gamemaster fields the battle engine reads: pokemon + moves.
 
@@ -156,8 +165,24 @@ def gamemaster_subset(gm):
     score depends on the gamemaster ONLY through these two keys; hashing them
     (and nothing else) is the tightest sim-relevant identity. Callers that
     diff two gamemaster vintages (migrate_cache) use the SAME subset.
+
+    Inside each entry, the fields in NON_SIM_POKEMON_FIELDS /
+    NON_SIM_MOVE_FIELDS are dropped: site-UI metadata that no code in this
+    repo reads, so PvPoke churn in them (searchPriority and released were
+    the two most-changed pokemon fields upstream) no longer moves the stamp
+    or marks a column affected in a gamemaster migration. The list is an
+    EXCLUSION list on purpose: a field PvPoke adds later is hashed until
+    someone proves it unread. tests/test_gamemaster_field_narrowing.py fails
+    if any listed field is ever read from src/ or scripts/.
     """
-    return {'pokemon': gm['pokemon'], 'moves': gm['moves']}
+    return {
+        'pokemon': [{k: v for k, v in e.items()
+                     if k not in NON_SIM_POKEMON_FIELDS}
+                    for e in gm['pokemon']],
+        'moves': [{k: v for k, v in e.items()
+                   if k not in NON_SIM_MOVE_FIELDS}
+                  for e in gm['moves']],
+    }
 
 
 def gamemaster_hash():

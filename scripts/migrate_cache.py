@@ -960,6 +960,10 @@ def build_gamemaster_delta(old_gm, new_gm):
         gm, we can't prove it unaffected -> AFFECTED (re-sim).
     """
     from gopvpsim.formchange import form_change_swapped_moves
+    # Compare what the stamp hashes: entries minus the non-sim fields, so a
+    # searchPriority-only edit touches nothing.
+    old_gm = sweep_cache.gamemaster_subset(old_gm)
+    new_gm = sweep_cache.gamemaster_subset(new_gm)
     old_pk = _id_map(old_gm, 'pokemon', 'speciesId')
     new_pk = _id_map(new_gm, 'pokemon', 'speciesId')
     old_mv = _id_map(old_gm, 'moves', 'moveId')

@@ -2,6 +2,32 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-05 -- Gamemaster stamp narrowed inside entries (site-UI fields dropped)
+
+**What.** `sweep_cache.gamemaster_subset` now drops eight fields no code in
+the repo reads (pokemon: `dex`, `buddyDistance`, `thirdMoveCost`,
+`released`, `searchPriority`, `nicknames`; moves: `archetype`,
+`abbreviation`) before hashing, and `migrate_cache.build_gamemaster_delta`
+compares the same narrowed entries. It is an exclusion list, so a field
+PvPoke adds later is hashed until proven unread. Stamp at pvpoke
+`25cfce538`: `592d73fed264` -> `f40441c8a657`.
+
+**Why now.** Michael's 2026-09-22 rule: it rides a bake only if the bake
+is cold for its own reasons, and this one is (move update, engine hash
+moved). Measured on the 61 pvpoke commits touching `gamemaster.json` since
+2026-08-15: 42 moved the old stamp, 35 move the new one; `searchPriority`
+(15 commits) and `released` (11) were the two most-changed pokemon fields.
+The larger gain is per column in a gamemaster migration, where a
+`searchPriority`-only edit used to mark every column of that species
+affected. Fields that churn but are read (`tags`, move pools,
+`defaultIVs`) stay hashed.
+
+**Tests.** `tests/test_gamemaster_field_narrowing.py`: excluded-field churn
+moves neither stamp nor affected set (the whole-entry hash did); a
+sim-read or unknown new field still does; an ast scan of `src/` and
+`scripts/` fails if any excluded name is ever used as a string constant,
+with a positive control.
+
 ## 2026-12-05 -- December move update: data cache to pvpoke 25cfce538, 29 tests re-pinned from PvPoke
 
 **What.** PvPoke's December 2026 update changed 13 existing moves

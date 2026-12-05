@@ -44,7 +44,7 @@ the CURRENT pin; move the previous one to CHANGELOG when you do.
 
 ## Current status
 
-<!-- sync:test_count -->3442<!-- /sync --> tests collected (canonical bump: `scripts/verify_dev_counts.py
+<!-- sync:test_count -->3447<!-- /sync --> tests collected (canonical bump: `scripts/verify_dev_counts.py
 --update` rewrites the derivable sentinels in place -- do not hand-edit
 this number). The oracle audit (`scripts/audit_oracle_harness.py`, GL + UL)
 verifies the simulator against PvPoke's live engine for
@@ -137,12 +137,13 @@ Canonical benchmark (single-process, ~10s, Annihilape mirror):
 python scripts/profile_slayer.py --n-focal 60 --n-opp 20
 ```
 
-**Current baseline: 5,800 sims/s** at `2932e8d` (engine `5a813036625c`,
-2026-09-25), new turn system, post-2026-09-09 gamemaster, warm JIT cache
-(the first run after an engine edit pays ~1-2 s compile). NOT re-measured
-after the later engine edits (Minior / class A, Mega Level 4 `cc80efb`) --
-run it before the next bake and record the number here. The earlier rows
-(2026-04..06, in CHANGELOG) are NOT comparable: gamemaster data changes
+**Current baseline: 9,700 sims/s** (two runs: 9,900 and 9,600) at `5120930`
+(engine `6da40f3b25b0`), new turn system, the December-move-update
+gamemaster (pvpoke `25cfce538`), warm JIT cache (the first run after an
+engine edit pays ~1-2 s compile). It follows the Minior / class A, Mega
+Level 4 and `a8d512b52` engine edits and both auto-optimize merges. The
+earlier rows (5,800 at `2932e8d` and older, in CHANGELOG) are NOT
+comparable: gamemaster data changes
 shift battle lengths and therefore sims/s, so after a rankings/gamemaster
 refresh re-baseline on a commit with a known-good number rather than
 comparing across data vintages. cProfile runs (`--profile`) are ~2-5x
@@ -180,7 +181,12 @@ fresh sims (`tests/test_sweep_cache.py`). Shared `.npz` foundation:
   iff an entry the battle reads for it (base species with `_shadow`
   stripped, transitively-expanded form-change alt forms, or a move either
   side uses) changed or was removed; an unresolvable species is re-simmed.
-  `slayer_cache.py` shares `gamemaster_hash()`.
+  `slayer_cache.py` shares `gamemaster_hash()`. Inside each entry the
+  site-UI fields in `sweep_cache.NON_SIM_POKEMON_FIELDS` /
+  `NON_SIM_MOVE_FIELDS` are dropped from both the stamp and the delta (an
+  EXCLUSION list: a new upstream field is hashed until proven unread;
+  `tests/test_gamemaster_field_narrowing.py` fails if code starts reading
+  one). Changing the list changes every stamp, so it rides a cold bake.
 - **Energy is always captured + stored**, so the default `--compare-energy`
   dive serves warm.
 
@@ -209,8 +215,11 @@ Record the baseline here BEFORE a gamemaster move (`docs/rebalance_checklist.md`
 section A) as pvpoke commit + `gamemaster_hash()` stamp; move it to
 CHANGELOG once its migration is applied. **Pending (2026-11-17):** every cached column is at
 `6d6e9a7bc32d` (the 09-28 bake; no blob pinned yet) and the data cache is now
-`592d73fed264` (pvpoke `25cfce538`, the December move update; `10d0d903c162`
-= `d02018eb6` came between and has no columns). The older `9856aa366b5d` /
+`f40441c8a657` (pvpoke `25cfce538`, the December move update; `10d0d903c162`
+= `d02018eb6` came between and has no columns). The first stamp predates the
+per-field narrowing and the second follows it, so `--from-gamemaster`
+cannot reproduce `6d6e9a7bc32d` from its blob; moot, those columns are
+engine-stale and re-sim. The older `9856aa366b5d` /
 `03e7b77024e9` pins match no column; see TODO "PvPoke sync 2026-11-17". Earlier pins:
 CHANGELOG.
 

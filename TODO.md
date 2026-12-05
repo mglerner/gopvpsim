@@ -165,11 +165,6 @@ engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
 - Data-cache refresh: docs/rebalance_checklist.md section C (`cp` from
   ../pvpoke, incl. the mega rankings; sandboxed runs need
   `GOPVPSIM_PIN_DATA_CACHE=1`).
-- Sub-entry gamemaster narrowing: hash only the sim-read FIELDS inside
-  pokemon/moves entries, so UI-only PvPoke churn stops cooling the cache.
-  Rides a bake ONLY if it is cold for its own reasons; never force a cold
-  bake for it (Michael 2026-09-22). Today `sweep_cache.gamemaster_subset`
-  hashes whole pokemon + moves.
 - Before a cold re-dive: docs/predive_checklist.md (launch + watch lines
   are there).
 
