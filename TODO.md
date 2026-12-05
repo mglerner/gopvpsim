@@ -158,6 +158,11 @@ engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
 - Next lever: `--jobs N` dive overlap, `docs/parallelize_dive_plan.md`
   (memory-bound, 4.9-11.6 GB peak RSS per render).
 
+- After the 2026-12-05 bake: `deep_dive.py` logs "--split-movesets: only
+  one moveset surviving" as a WARNING even when the moveset was pinned on
+  purpose (both Aegislash pages). Log it at info level when `--fast` /
+  `--charged` pinned it. The dashboard already treats it as a note.
+
 ## Dive tensors vs per-profile truth -- residue (record: CHANGELOG 2026-09-23..25)
 
 - Re-run the statfx lab's plain-PvPoke cross-check once on the current
