@@ -790,8 +790,7 @@ Worlds code, tests and `worlds/planes` stay in the repo DORMANT until 2027
 in `userdata/website/`; publish rsyncs with `--delete`). Plan of record for
 a revival: `docs/worlds_prep_plan.md`. Still open:
 
-- **Retire-together bundle (rides the 2027 decision):** `thresholds/thievul.toml`
-  `[Thievul.cd_prep]` (present 2026-11-18), the `worlds/meta.toml`
+- **Retire-together bundle (rides the 2027 decision):** the `worlds/meta.toml`
   `injected_move_ids` declarations + their on-page disclosures in
   `build_worlds_pages.py`, and the injection guards in
   `tests/test_worlds_bake_guards.py`.

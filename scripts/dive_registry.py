@@ -145,7 +145,6 @@ DIVE_OVERRIDES = {
                                                   '--charged', 'SHADOW_BALL,GYRO_BALL']},
  'cramorant-great-league': {'policy': 'both'},
  'cramorant-ultra-league': {'policy': 'both'},
- 'stunfisk-great-league': {'thresholds': True},
  'thievul-great-league': {'thresholds': True},
  'tinkaton-great-league': {'thresholds': True}}
 

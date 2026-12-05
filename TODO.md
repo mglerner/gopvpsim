@@ -183,9 +183,6 @@ engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
   `stage_ladder_from_rank1` in pairs/thievul_lickilicky.toml
   preserves the shipped bytes and documents it). Rebuilding with the
   current kit fixes both -- republishing is Michael's call.
-- `thresholds/thievul.toml` [cd_prep] retirement rides the
-  post-Worlds bundle (see docs/TODO_backlog.md "Worlds 2026 -- dormant
-  residue").
 
 ## Cramorant -- open items (record: CHANGELOG 2026-08-24..27, 2026-09-10..12, 2026-09-12, 2026-09-15, 2026-09-27)
 

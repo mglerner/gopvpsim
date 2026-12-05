@@ -26,6 +26,14 @@ species outside the rank union, without a current reason
 
 Registry: 148 dives. Curated audit: 4 entries.
 
+**Thresholds, same pass.** Deleted `drapion.toml`, `oinkologne.toml` and
+`oinkologne_female.toml` (no page, not in the gobattlekit bundle).
+Removed `[Thievul.cd_prep]` (Icy Wind is a legal move in the gamemaster,
+so the injection was a no-op; retired ahead of the dormant Worlds
+bundle it was parked with). Removed the `thresholds` flag on the plain
+Stunfisk page: inherited from the old hand-written dive list's default,
+and inert because plain Stunfisk has no threshold file.
+
 ## 2026-12-05 -- Pools: mega-cup union in GL and UL; curated inclusions trimmed
 
 **What.** Michael's two calls. (1) The main GL recipe and the hand-built
