@@ -26,6 +26,14 @@ record. The mirror-build tech no longer gains a mirror scenario, and
 the article now says so. The per-opponent ceiling percentages were
 dropped (nothing recomputes them).
 
+**Far-ahead guard (same day, after the push).** Three cheat-sheet rows
+told the reader to shield normally when 40+ percentage points ahead on
+HP. Re-measured on the December pools, switching `_POGODIVES_TANK_LEAD`
+off changes 6 of 2,610 lab-corpus battles (+1 win), so the rows no
+longer carry it; one paragraph states PvPoke's own 45% tank line, the
+plan's lines, and the guard with a count computed at render time
+(`_lead_guard_effect`). Logs: `userdata/validation_20261206/`.
+
 ## 2026-12-06 -- Cold bake on the December move update; Wartortle; bake dashboard
 
 **Cold bake.** Launched 2026-12-05 14:43 at a587b45 (engine

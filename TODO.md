@@ -17,7 +17,8 @@ detail lives in the sections below.
   re-run with plain Wartortle in the GL pool (69). 149 dives, 65 ML
   guides, the rewritten Cramorant article, and for the first time the
   Tinkaton and four Minior pages (CHANGELOG 2026-12-06, two entries).
-  Local tree == live site as of that push.
+  The Cramorant article in the local tree was re-rendered after that
+  push (far-ahead-guard paragraph); it rides Michael's next publish.
 - The Minior pages went out with their pre-publish caveats still open
   (Michael: "minior pages go with the push"); see "Minior -- open items".
 - Score check vs the September cache:
@@ -188,9 +189,7 @@ certification (runbook below).
 - **Article follow-ups (Michael's).** The 2026-12-06 rewrite made the
   cheat sheet follow `_POGODIVES_SHEET` and computes the data claims at
   render time (CHANGELOG 2026-12-06). Left for a human read: the four
-  showcases are still machine proposals, and the "lead of 40+ percentage
-  points" clause describes a constant the 2026-09-12 audit measured as
-  inert. Outside this repo: the `~/coding/reports/pogo-reports.html`
+  showcases are still machine proposals. Outside this repo: the `~/coding/reports/pogo-reports.html`
   Cramorant card still states the v4 "every start scenario >= 0" claim.
 - **PvPoke Report 8 -- drafted, NOT FILED** (`docs/pvpoke_bug_reports.md`):
   two `move.moveID` typos in ActionLogic.js, at :378 and :1271 on pvpoke

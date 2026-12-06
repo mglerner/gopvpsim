@@ -392,6 +392,46 @@ def _showcases_html(pages):
         for n, (league, opp, scen, blurb) in enumerate(SHOWCASES, 1))
 
 
+def _lead_guard_effect():
+    """How much the far-ahead tank guard (_POGODIVES_TANK_LEAD) decides
+    today: the policy-lab corpus (PvPoke-default IVs, Peck / Dive + Fly,
+    both leagues, nine starts, both bait modes) run with the guard as
+    shipped and with it switched off. Measured at render time so the
+    article's sentence cannot outlive a pool or engine change."""
+    import cramorant_policy_lab as lab
+    import gopvpsim.battle as B
+    assert ARTICLE_MOVESET == ('PECK', ('DIVE', 'FLY')), \
+        'the lab corpus default moveset no longer matches the article'
+    names = [n for n in dir(B)
+             if n.startswith('_POGODIVES_') or n.startswith('_CRAM_')]
+    snap = {n: getattr(B, n) for n in names}
+
+    def restore():                    # run_variant leaves globals set
+        for n, v in snap.items():
+            setattr(B, n, v)
+
+    def run():
+        out = {}
+        for lg in ('great', 'ultra'):
+            pool, _ = lab.load_pool(lg)
+            for c in lab.run_variant('x', dict(lab.PVPOKE_DEFAULTS), lg,
+                                     pool, pogodives_focal=True):
+                out[(lg, c['opp'], c['s1'], c['s2'], c['bait'])] = (
+                    c['score'], c['winner'])
+        return out
+
+    try:
+        base = run()
+        restore()
+        B._POGODIVES_TANK_LEAD = 10.0     # an HP lead cannot exceed 1.0
+        off = run()
+    finally:
+        restore()
+    return {'cells': len(base),
+            'moved': sum(1 for k in base if base[k] != off[k]),
+            'flips': sum((off[k][1] == 0) - (base[k][1] == 0) for k in base)}
+
+
 def build(out_dir=OUT_DIR):
     """Render the article into ``out_dir`` (default: the live site path).
 
@@ -463,6 +503,8 @@ def build(out_dir=OUT_DIR):
     def _spread(i):
         mv = ivmeta_gl[i]
         return f"{mv['atk_iv']}/{mv['def_iv']}/{mv['sta_iv']}"
+    lead = _lead_guard_effect()
+    print(f"far-ahead guard off: {lead['moved']} of {lead['cells']} corpus cells change, {lead['flips']:+d} wins")
     ivsec = {
         'corr_sp': iv_corr_sp, 'corr_atk': iv_corr_atk,
         'r1': _spread(rank1), 'r1_score': overall[rank1],
@@ -761,15 +803,13 @@ percentage is below theirs.</td>
 <td>No dive-rush - normal PvPoke move choices.</td>
 <td>Tank a little more bravely than usual while holding a fish: eat a
 hit that leaves you above roughly half your current HP, but only while
-the opponent stays loaded (see 2-2) and you are not far ahead on HP.
+the opponent stays loaded (see 2-2).
 Shield the big stuff, and shield anything if your own charged move
 would knock them out now or within two Pecks.</td></tr>
 <tr><td class="sc">1-1, 1-2</td>
 <td>Dive-rush always.</td>
 <td>Tank hard while holding a fish: eat anything that won't take you
-below about 30% of your current HP - <em>unless</em> you are far
-ahead on HP (a lead of 40+ percentage points), in which case shield
-normally and bank the win.</td></tr>
+below about 30% of your current HP.</td></tr>
 <tr><td class="sc">2-0, 2-1</td>
 <td colspan="2">Play plain PvPoke. You are already heavily favored;
 every tweak we tested here only gave rating back.</td></tr>
@@ -780,11 +820,21 @@ shield (eat hits up to about 60% of your current HP) <em>only while the
 opponent stays loaded</em> - that is, only if the move they are
 throwing still leaves them enough energy for another charged move. If
 this throw empties their bar, take the shield: nothing will punish them
-for a long time, so the HP buys you nothing. Two more times to shield
-normally: when you are 40+ percentage points ahead on HP, and on your
-last shield against an opponent whose fast move barely scratches you
-(1 damage per turn or less).</td></tr>
+for a long time, so the HP buys you nothing. Also shield normally on
+your last shield against an opponent whose fast move barely scratches
+you (1 damage per turn or less).</td></tr>
 </table>
+<p><b>What "shield normally" means, and one rule you can skip.</b>
+PvPoke's own Cramorant already tanks a little: while it holds a fish it
+lets through any charged move that costs less than about 45% of its
+current HP. This plan raises that line (to roughly 50% at 1-0, 60% at
+2-2 and 70% at 1-1 and 1-2) under the conditions in the table. The
+simulated plan also carries a "far ahead" guard: with an HP lead of
+more than 40 percentage points it drops back to PvPoke's 45% line.
+On today's Great and Ultra League opponents that guard decides almost
+nothing: switching it off changes {lead['moved']} of {lead['cells']:,}
+test battles (net {lead['flips']:+d} wins), so you can leave it out at
+the table.</p>
 
 
 <h2>Which IVs to build</h2>
@@ -858,7 +908,8 @@ sandbox link reproduces our line's score and ending HP exactly.</p>
 {showcases_html}
 <h2>Caveats</h2>
 <p>The conditions above carry a few tuned constants (the 40-energy
-bound, the tank thresholds, the fast-move-chip bound). They were fitted
+bound, the tank thresholds, the fast-move-chip bound, the far-ahead
+guard). They were fitted
 on the current Great and Ultra metas and verified at full resolution
 across every IV spread, all nine scenarios, both leagues, and every
 moveset page of the dives - but a move rebalance can move them, and this

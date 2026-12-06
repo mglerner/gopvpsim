@@ -46,3 +46,26 @@ def test_always_rush_rows_match_the_engine_sheet():
               if v and v['gate'] == 'always'}
     assert always
     assert {k for k, body in rows.items() if 'Dive-rush always' in body} == always
+
+
+def test_far_ahead_guard_is_stated_from_a_measurement_not_as_a_table_rule():
+    """Until 2026-12-06 three cheat-sheet rows told the reader to shield
+    normally when "40+ percentage points ahead" -- a guard that decides
+    about 6 of 2,610 corpus battles. The table no longer carries it; one
+    paragraph states it with the render-time count."""
+    for start, body in _cheat_rows().items():
+        assert not re.search(r'ahead\s+on\s+HP|40\s*\+', body), start   # pre-fix: 3 rows
+    assert "{lead['moved']}" in SRC and "{lead['cells']:,}" in SRC
+    assert 'lead = _lead_guard_effect()' in SRC
+
+
+def test_lead_guard_measurement_restores_the_engine_constants():
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'scripts'))
+    import render_pogodives_strategy_article as art
+    before = {n: getattr(battle, n) for n in dir(battle)
+              if n.startswith(('_POGODIVES_', '_CRAM_'))}
+    got = art._lead_guard_effect()
+    after = {n: getattr(battle, n) for n in before}
+    assert after == before
+    assert got['cells'] > 1000 and 0 <= got['moved'] < got['cells'] // 20
