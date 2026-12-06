@@ -10,9 +10,7 @@ detail lives in the sections below.
   drop a contributor's handles; CHANGELOG 2026-11-19. Rollback mirrors
   deleted the same day. Salvaged unreachable objects:
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete).
-- `opponent_pools/master_top60.txt:5` cites TODO "Reproducibility" (now in
-  docs/TODO_backlog.md; pool file is data, left alone). The CPM 52.5-55
-  experiment from the removed agent worktree is saved as
+- CPM 52.5-55 experiment from the removed agent worktree:
   `userdata/hygiene/agent-worktree-cpm-52.5-55.patch` (TODO "Minior").
 - Cramorant's PvPoke GL default is now Peck / Surf + Fly (UL unchanged);
   Michael accepted it as the GL page default at the next bake.
@@ -38,9 +36,11 @@ detail lives in the sections below.
 - AFTER the bake (not during: dives read the pool at start): add plain
   Wartortle to `CURATED_INCLUSIONS` (Michael: "kinda meta"), regenerate the
   GL pool (69), time ONE warm re-dive, then re-run the GL dives + tail.
-- `scripts/bake_dashboard.py` (Rich, `--watch`) is new; queued: league
-  histograms, league colours, grid arrows, `o` opens page, SP-gap column,
-  `--browse`. ASK before its refactor. Reddit: `docs/reddit/post_b/notes.md`.
+- BEFORE PUBLISH: re-render `shadow-malamar-ultra-league` from its replay
+  blob; its 6 pages embed an 8x8 test-stub sprite (a dashboard test wrote
+  stubs into the real sprite cache at 21:03; removed 22:55, tests fixed).
+- `scripts/bake_dashboard.py` (`--watch`, `--browse`): fourth pass in
+  flight. ASK before its refactor. Reddit: `docs/reddit/post_b/notes.md`.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
