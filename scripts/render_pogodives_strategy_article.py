@@ -66,11 +66,43 @@ def _unpack(b64):
     return struct.unpack(f'<{len(raw) // 2}H', raw)
 
 
+# The article is written around one build, in both leagues: Peck / Dive +
+# Fly (Michael, 2026-12-06). The cheat sheet's "prey move" / "banked Fly"
+# language assumes it. Since the December 2026 move update the Great League
+# dive's main page is Peck / Dive + Surf and PvPoke's default there is Peck
+# / Surf + Fly, so the page is found by its moveset, never by file name.
+ARTICLE_MOVESET = ('PECK', ('DIVE', 'FLY'))
+ARTICLE_MOVESET_LABEL = 'Peck / Dive + Fly'
+CERT_RECORD = REPO_ROOT / 'userdata' / 'certify' / 'cramorant_record.json'
+
+
+def _dive_pages(league):
+    return sorted((WEBSITE / f'cramorant-{league}-league').glob('index*.html'))
+
+
 def _page_tensors(league):
-    html = (WEBSITE / f'cramorant-{league}-league' / 'index.html').read_text()
-    m = re.search(r'<script>var DATA = (\{.*?\});\nvar SCORES_GZ = (\{.*?\});\n',
-                  html, re.S)
-    return json.loads(m.group(1)), json.loads(m.group(2)), html
+    """(DATA, SCORES_GZ, file name) of the league's ARTICLE_MOVESET page."""
+    fast, charged = ARTICLE_MOVESET
+    for path in _dive_pages(league):
+        html = path.read_text()
+        m = re.search(r'<script>var DATA = (\{.*?\});\nvar SCORES_GZ = (\{.*?\});\n',
+                      html, re.S)
+        if not m:
+            continue
+        data = json.loads(m.group(1))
+        ms = data['movesets'][0]
+        if ms['fast'] == fast and sorted(ms['charged']) == sorted(charged):
+            return data, json.loads(m.group(2)), path.name
+    raise SystemExit(f'no {ARTICLE_MOVESET_LABEL} page under '
+                     f'cramorant-{league}-league/')
+
+
+def _names(items):
+    """'a', 'a and b', 'a, b and c'."""
+    items = list(items)
+    if len(items) <= 1:
+        return ''.join(items)
+    return ', '.join(items[:-1]) + ' and ' + items[-1]
 
 
 def _scenario_stats(a, b, n_opp):
@@ -206,10 +238,7 @@ SHOWCASES = [
     # site and are out until PvPoke fixes that. Candidate scan:
     # userdata/analysis/2026-09-12_cramorant_showcase_audit/
     # scan_candidates_faithful.py.
-    # 2026-12-06: Toxapex 0-0 lost its premise at the December move update
-    # (615 both ways); replaced by the largest GL swing that passes every
-    # gate below. Still a proposal awaiting Michael's editorial pick.
-    ('great', 'Stunfisk (Galarian)', '1-1', ''),
+    ('great', 'Toxapex', '0-0', ''),
     ('great', 'Feraligatr', '1-1', ''),
     ('ultra', 'Feraligatr (Shadow)', '2-2', ''),
     ('ultra', 'Talonflame', '1-2',
@@ -374,8 +403,19 @@ def build(out_dir=OUT_DIR):
     page, which is not a thing to find out mid-bake.
     """
     out_dir = Path(out_dir)
-    data_gl, sc_gl, _ = _page_tensors('great')
-    data_ul, sc_ul, _ = _page_tensors('ultra')
+    data_gl, sc_gl, gl_file = _page_tensors('great')
+    data_ul, sc_ul, ul_file = _page_tensors('ultra')
+    gl_href = '../../cramorant-great-league/' + ('' if gl_file == 'index.html' else gl_file)
+    ul_href = '../../cramorant-ultra-league/' + ('' if ul_file == 'index.html' else ul_file)
+    n_pages_gl, n_pages_ul = len(_dive_pages('great')), len(_dive_pages('ultra'))
+    if not CERT_RECORD.exists():
+        raise SystemExit(f'no certification record at {CERT_RECORD}; run '
+                         'cramorant_certify.py --out first (runbook: '
+                         'docs/cramorant_policy_plan.md)')
+    cert = json.loads(CERT_RECORD.read_text())
+    if cert['bar_failures'] or cert['exemption_violations']:
+        raise SystemExit('the certification record has bar failures; the '
+                         'article states there are none')
     n_gl = len(data_gl['opponents'])
     n_ul = len(data_ul['opponents'])
     pv_gl, pg_gl, nb_gl = (_unpack(sc_gl['0_pvpoke']),
@@ -433,6 +473,9 @@ def build(out_dir=OUT_DIR):
         'mirror_atk': mirror_atk,
     }
     assert sp_gl[rank1] == 1
+    if max(overall) > overall[rank1]:
+        raise SystemExit('rank 1 is no longer the best-scoring spread; the '
+                         '"Which IVs to build" section says it is')
     r1_minus_mb = ivsec['r1_score'] - ivsec['mb_score']
     pct_cost = r1_minus_mb / ivsec['r1_score'] * 100
     scen_deltas_ul, avg_deltas_ul = _per_iv_deltas(pv_ul, pg_ul, n_ul)
@@ -450,6 +493,92 @@ def build(out_dir=OUT_DIR):
         'nb_gl_net': total(vs_nb_gl), 'nb_ul_net': total(vs_nb_ul),
         'nb_gl_pts': pts(vs_nb_gl, n_gl), 'nb_ul_pts': pts(vs_nb_ul, n_ul),
     }
+
+    # Win-rate gain in points, per scenario, vs PvPoke's plan.
+    def gain(rows, si):
+        return (rows[si]['wr_b'] - rows[si]['wr_a']) * 100
+    s11 = SCEN_LABELS.index('1-1')
+
+    # Mirror build: which mirror scenarios it wins that rank 1 does not.
+    def _mirror_won(i):
+        return [SCEN_LABELS[si] for si in range(9)
+                if pg_gl[i * 9 * n_gl + si * n_gl + mi] >= 500]
+    mb_extra = [x for x in _mirror_won(mirror_build)
+                if x not in _mirror_won(rank1)]
+    if ivsec['mb_wins'] > ivsec['r1_wins']:
+        mirror_verdict = (
+            f"converts the Cramorant mirror from {ivsec['r1_wins']}/9 "
+            f"scenarios won to <b>{ivsec['mb_wins']}/9</b> (it adds "
+            f"{_names(mb_extra)}). Pushing attack higher buys nothing more "
+            f"in the mirror while steadily bleeding bulk. Build rank 1 by "
+            f"default; build the mirror tech if you expect Cramorant "
+            f"mirrors.")
+    else:
+        mirror_verdict = (
+            f"wins the same {ivsec['r1_wins']}/9 mirror scenarios rank 1 "
+            f"already wins, so on today's data the extra attack buys "
+            f"nothing in the mirror. <b>Build rank 1.</b>")
+
+    # CMP steps: for each opponent whose attack falls inside Cramorant's IV
+    # attack range, how far the pool-averaged delta of a scenario moves
+    # between the spreads that lose CMP to it and the spreads that win it.
+    def _cmp_steps(data, pv, pg, atk, bounds, si):
+        n = len(data['opponents'])
+        lo_a, hi_a = min(atk), max(atk)
+        out = []
+        for b in bounds:
+            if not lo_a < b['atk'] <= hi_a or b['name'] not in data['opponents']:
+                continue
+            oi = data['opponents'].index(b['name'])
+            above, below = [], []
+            for iv in range(4096):
+                c = iv * 9 * n + si * n + oi
+                (above if atk[iv] >= b['atk'] else below).append(pg[c] - pv[c])
+            if above and below:
+                out.append(((sum(above) / len(above)
+                             - sum(below) / len(below)) / n, b))
+        return sorted(out, key=lambda x: -abs(x[0]))
+    disp_gl = dict(zip(data_gl['opponents'],
+                       data_gl.get('opponentsDisplay', data_gl['opponents'])))
+    steps00 = [x for x in _cmp_steps(data_gl, pv_gl, pg_gl, cram_atk,
+                                     cmp_bounds, 0) if abs(x[0]) >= 0.05]
+    n_inside = sum(1 for b in cmp_bounds
+                   if min(cram_atk) < b['atk'] <= max(cram_atk))
+    def _step(x):
+        return (f"{disp_gl[x[1]['name']]} ({x[1]['atk']:.1f}, "
+                f"{x[0]:+.1f})")
+    steps_txt = _names(_step(x) for x in steps00[:4])
+    ups = [x for x in steps00 if x[0] > 0]
+    downs = [x for x in steps00 if x[0] < 0]
+    either_way = ''
+    if ups and downs:
+        either_way = (
+            f" A step can go either way: winning CMP against "
+            f"{disp_gl[ups[0][1]['name']]} makes the dive-rush profitable "
+            f"there (step up); winning it against "
+            f"{disp_gl[downs[0][1]['name']]} turns the rule on in a fight "
+            f"where the rush doesn't pay (step down). This is also why "
+            f"shadow variants behave differently from their normal forms "
+            f"- the shadow attack bonus moves the boundary.")
+
+    # Rows where the plan is NOT ahead of never-bait (the bar is vs PvPoke).
+    def _nb_behind(rows):
+        return [f"{lab} ({r['net']:+,} net wins, {r['mr']:+.1f} rating)"
+                for lab, r in zip(SCEN_LABELS, rows)
+                if r['net'] < 0 or r['mr'] < 0]
+    nb_parts = [f"{lg}: {_names(x)}" for lg, x in
+                (('Great League', _nb_behind(vs_nb_gl)),
+                 ('Ultra League', _nb_behind(vs_nb_ul))) if x]
+    nb_note = ''
+    if nb_parts:
+        nb_note = (
+            '<p class="note">The plan is not ahead of never-bait in every '
+            'row. ' + '; '.join(nb_parts) + '. At 2-0 and 2-1 the plan '
+            '<em>is</em> PvPoke\'s plan, so a difference in those rows is '
+            'PvPoke\'s plan against never-bait. The certified '
+            'no-negative-cells guarantee is versus PvPoke\'s plan, which '
+            'is the baseline both this plan and never-bait should be judged '
+            'against.</p>')
 
     style, picker = _lift_chrome()
     plotly = _lift_plotly()
@@ -476,7 +605,25 @@ def build(out_dir=OUT_DIR):
     ul_full = _ul_rows(all_idx)
     ul_top = _ul_rows(top_idx)
     ul_full_total = sum(r['net'] for r in ul_full)
-    ul_top_00_net = ul_top[0]['net']
+    ul_flags = []
+    for si, lab in enumerate(SCEN_LABELS):
+        r = ul_top[si]
+        if r['net'] < 0 or r['mr'] < 0:
+            ul_flags.append(
+                f"the {lab} row is negative on the top-100 builds "
+                f"({r['net']:+,} net wins over {len(top_idx) * n_ul:,} "
+                f"cells, {r['mr']:+.2f} rating): if you run a max-bulk "
+                f"Cramorant, treat that row's rule as a wash at best")
+    s10 = SCEN_LABELS.index('1-0')
+    ul_flags.append(
+        f"the 2-0 and 2-1 rows are zero by design (the plan defers to "
+        f"PvPoke there), and on the top-100 builds the 1-0 row adds almost "
+        f"nothing ({ul_top[s10]['net']:+,} net wins, "
+        f"{ul_top[s10]['mr']:+.2f} rating). Those three starts are where a "
+        f"finer rule would have to earn its place in a future tuning round")
+    ul_flags_html = ('<p class="note"><b>Honest flags for Ultra League.</b> '
+                     + '; '.join(x[0].upper() + x[1:] for x in ul_flags)
+                     + '.</p>')
     ul_rows_html = '\n'.join(
         f'<tr><td>{lab}</td>'
         f'<td class="num">{ul_full[si]["net"]:+,}</td>'
@@ -542,8 +689,8 @@ Cramorant's Gulp Missile, tuned and verified across every IV spread and
 the full Great and Ultra League metas.</p>
 <div class="banner"><strong>AI + human:</strong> drafted by the lab
 AI under the developer's direction and editorial guidance. Every number is recomputed from the same
-simulations that power the <a href="../../cramorant-great-league/">Great
-League</a> and <a href="../../cramorant-ultra-league/">Ultra League</a>
+simulations that power the <a href="{gl_href}">Great
+League</a> and <a href="{ul_href}">Ultra League</a>
 dives; the strategy itself is what the dives' "PoGoDives
 strat" dropdown simulates.</div>
 </div>
@@ -555,13 +702,23 @@ strat" dropdown simulates.</div>
 scenario) matchups in Great League and <b>{hero['pv_ul_net']:+,}</b> in
 Ultra League versus playing PvPoke's default battle plan - about
 <b>+{hero['pv_gl_pts']:.1f} / +{hero['pv_ul_pts']:.1f} points of
-absolute win rate</b> overall, rising to <b>+10-12 points in the
-even-shield endgames</b> (1-1, 1-2, 2-2). Versus a never-bait plan it
-is worth <b>{hero['nb_gl_net']:+,} / {hero['nb_ul_net']:+,}</b>
-(+{hero['nb_gl_pts']:.1f} points in each league). And it is certified
-never worse than PvPoke's plan in <em>any</em> of the nine shield
-scenarios, in either league, on any of the five movesets the dives
-carry - on both win rate and average battle rating.</div>
+absolute win rate</b> overall, rising to <b>+{gain(vs_pv_gl, s11):.1f} /
++{gain(vs_pv_ul, s11):.1f} points in the 1-1 scenario</b>. Versus a
+never-bait plan it is worth <b>{hero['nb_gl_net']:+,} /
+{hero['nb_ul_net']:+,}</b> (+{hero['nb_gl_pts']:.1f} /
++{hero['nb_ul_pts']:.1f} points). And it is certified never worse than
+PvPoke's plan in <em>any</em> of the nine shield scenarios, in either
+league, on every moveset page the dives carry ({n_pages_gl} in Great
+League, {n_pages_ul} in Ultra) - on both net wins and average battle
+rating.</div>
+
+<div class="note">The numbers on this page are for one build,
+<b>{ARTICLE_MOVESET_LABEL}</b>, in both leagues. In Great League that is
+not the dive's main page since the December 2026 move update (our
+screening now puts Peck / Dive + Surf first, and PvPoke's default is Peck
+/ Surf + Fly); the Great League links here go to the
+{ARTICLE_MOVESET_LABEL} page. The plan itself is the same on every
+build.</div>
 
 <div class="note">Baseline credit where it is due: the comparison line
 here is <a href="https://pvpoke.com">PvPoke</a>'s battle AI, which is an
@@ -574,7 +731,7 @@ you do is exactly what PvPoke would do.</div>
 <p>Scenarios are written <b>your shields - their shields</b> at
 the moment the fight starts. Two moves matter: your <b>prey move</b>
 (Dive, or Surf) which loads a fish and arms the free, unshieldable Gulp
-Missile, and your <b>banked move</b> (Fly on the standard build).
+Missile, and your <b>banked move</b> (Fly on this page's build).
 "Dive-rush" means throwing the prey move the moment you have
 the energy, even though Fly hits harder. "Tanking" means
 deliberately <em>not shielding</em> while you hold a fish, so their hit
@@ -582,10 +739,17 @@ triggers your missile.</p>
 
 <table class="cheat">
 <tr><th>Start</th><th>Move choice</th><th>Shielding</th></tr>
-<tr><td class="sc">0-0, 0-1</td>
-<td>Dive-rush <b>only if you win CMP</b> (your Attack stat is higher
- -  the dive pages mark this per IV). If you lose CMP, play normal
-PvPoke move choices: bank Fly. At 0-1 with Surf as the prey move,
+<tr><td class="sc">0-0</td>
+<td>Dive-rush if you <b>win CMP</b> (your Attack stat is at least
+theirs - the dive pages mark this per IV) <em>and</em> none of their
+charged moves costs less than 40 energy. Also rush, CMP or not, when
+your Dive alone hits for at least a missile's worth (15% of their max
+HP) and the missile is worth more than four of your Pecks. Otherwise
+play normal PvPoke move choices: bank Fly.</td>
+<td>You have no shields; nothing to decide.</td></tr>
+<tr><td class="sc">0-1</td>
+<td>Dive-rush <b>only if you win CMP</b>. If you lose CMP, play normal
+PvPoke move choices: bank Fly. With Surf as the prey move,
 against an opponent where Fly deals 2.25x or more of Surf's damage per
 energy (e.g. Araquanid, Jumpluff, Kingdra), Surf-rush only while your HP
 percentage is below theirs.</td>
@@ -595,24 +759,20 @@ percentage is below theirs.</td>
 <td>Nothing to decide.</td></tr>
 <tr><td class="sc">1-0</td>
 <td>No dive-rush - normal PvPoke move choices.</td>
-<td>Tank a little more bravely than usual while holding a fish: eat any
-hit that leaves you above roughly half your current HP. Shield the big
-stuff.</td></tr>
+<td>Tank a little more bravely than usual while holding a fish: eat a
+hit that leaves you above roughly half your current HP, but only while
+the opponent stays loaded (see 2-2) and you are not far ahead on HP.
+Shield the big stuff, and shield anything if your own charged move
+would knock them out now or within two Pecks.</td></tr>
 <tr><td class="sc">1-1, 1-2</td>
 <td>Dive-rush always.</td>
 <td>Tank hard while holding a fish: eat anything that won't take you
 below about 30% of your current HP - <em>unless</em> you are far
 ahead on HP (a lead of 40+ percentage points), in which case shield
 normally and bank the win.</td></tr>
-<tr><td class="sc">2-0</td>
+<tr><td class="sc">2-0, 2-1</td>
 <td colspan="2">Play plain PvPoke. You are already heavily favored;
 every tweak we tested here only gave rating back.</td></tr>
-<tr><td class="sc">2-1</td>
-<td>Dive-rush only in a narrow window: you win CMP, <em>and</em> all
-their charged moves are expensive (40+ energy), <em>and</em> they have
-the energy to fire one right now, <em>and</em> their fast move barely
-dents you. Otherwise: normal move choices.</td>
-<td>Shield normally (PvPoke's rules).</td></tr>
 <tr><td class="sc">2-2</td>
 <td>Dive-rush always.</td>
 <td>The <b>loaded-opponent rule</b>: while holding a fish, refuse the
@@ -620,7 +780,10 @@ shield (eat hits up to about 60% of your current HP) <em>only while the
 opponent stays loaded</em> - that is, only if the move they are
 throwing still leaves them enough energy for another charged move. If
 this throw empties their bar, take the shield: nothing will punish them
-for a long time, so the HP buys you nothing.</td></tr>
+for a long time, so the HP buys you nothing. Two more times to shield
+normally: when you are 40+ percentage points ahead on HP, and on your
+last shield against an opponent whose fast move barely scratches you
+(1 damage per turn or less).</td></tr>
 </table>
 
 
@@ -632,25 +795,21 @@ negatively with attack, {ivsec['corr_atk']:.2f}), and the rank-1
 stat-product spread <b>{ivsec['r1']}</b> is the outright best build
 (average score {ivsec['r1_score']:.1f}). The plan's biggest-value
 scenarios are tank-driven, and tanking loves bulk.</p>
-<p><b>The one tech option: the mirror build.</b> The CMP staircase
+<p><b>The one tech candidate: the mirror build.</b> The CMP staircase
 (next section's plots) means specific attack thresholds buy discrete
-wins in the CMP-gated scenarios, and the most interesting threshold is
+wins in the CMP-gated scenarios, and the natural threshold to try is
 the mirror's own attack stat ({ivsec['mirror_atk']:.2f}): rank-1 sits
-just below it. <b>{ivsec['mb']}</b> (stat-product rank
-{ivsec['mb_rank']}, attack {ivsec['mb_atk']:.2f}) clears it for about
+just below it. The best spread above it, <b>{ivsec['mb']}</b>
+(stat-product rank {ivsec['mb_rank']}, attack {ivsec['mb_atk']:.2f}),
+clears it for about
 {r1_minus_mb:.1f} points of overall average ({pct_cost:.1f}%) and
-converts the Cramorant mirror from {ivsec['r1_wins']}/9 scenarios won
-to <b>{ivsec['mb_wins']}/9</b> - flipping the 0-0 and 2-1 starts
-outright - and picks up the Talonflame boundary on the way. Pushing
-attack higher buys nothing more in the mirror while steadily bleeding
-bulk, so this is the optimum, not a compromise. Build rank-1 by
-default; build the mirror tech if you expect Cramorant mirrors.</p>
+{mirror_verdict}</p>
 <h2>Why this works (the three mechanisms)</h2>
 <p><b>1. The missile is only free if your Dive isn't punished.</b>
 Dive-rushing trades your efficient Fly for tempo: a fish in the mouth
 and an unshieldable ~15%-of-their-bar missile with a guaranteed debuff.
 That trade goes bad exactly when the opponent's own charged move crosses
-yours - which is why every dive-rush rule above is gated on
+yours - which is why the no-shield rows (0-0, 0-1) gate the rush on
 <b>winning CMP</b>. This is also why the per-IV plots on the dive show
 two sharp populations: whole IV blocks flip behavior at an Attack
 breakpoint.</p>
@@ -659,7 +818,7 @@ Tanking converts HP into missile tempo. The HP price is real; the
 missile's value is capped around 15% of their bar. So the plan tanks
 hard when the game is close (1-1, 1-2, 2-2), gently when you're a
 shield up (1-0), and never when you're two shields up on a cornered
-opponent (2-0, and most of 2-1).</p>
+opponent (2-0, 2-1).</p>
 <p><b>3. Only feed on a loaded opponent.</b> The 2-2 discovery that
 closed out the tuning campaign: refusing a shield is only profitable
 while the opponent still has another charged move behind the one you're
@@ -675,8 +834,8 @@ what this page adds is <em>conditioning</em>: the same two levers,
 switched per shield scenario, per CMP, and per the opponent's energy
 state. Where our conditions say "don't", the plan
 <em>is</em> PvPoke's, unchanged - and in the two scenarios where
-we couldn't beat it cleanly for every spread (2-0, and most 2-1
-situations), the plan simply defers to PvPoke entirely. The one
+we couldn't beat it cleanly for every spread (2-0 and 2-1), the plan
+simply defers to PvPoke entirely. The one
 philosophical difference is small and honest: PvPoke optimizes each
 fight in isolation with a general rule set; we allowed ourselves nine
 scenario-specific rule rows for one very unusual bird.</p>
@@ -688,9 +847,10 @@ scenario-specific rule rows for one very unusual bird.</p>
 AI - which makes it the perfect neutral referee. For each battle below,
 the first link is the plain matchup (PvPoke's own plan plays it, and
 loses); the second is a sandbox link that forces <em>our</em> line,
-turn for turn. Both sides use PvPoke's default spread and moveset for
-the league, exactly as the dive pages do, and every link pins those
-IVs. The links are machine-verified each time this page is built: we
+turn for turn. Cramorant runs {ARTICLE_MOVESET_LABEL} at PvPoke's
+default spread; each opponent uses PvPoke's default moveset and spread
+for the league, exactly as the dive pages do, and every link pins those
+moves and IVs. The links are machine-verified each time this page is built: we
 decode each URL the way pvpoke.com's own interface does and run it
 through PvPoke's engine the way the page does, confirming that the
 plain link reproduces our simulator's PvPoke-plan score and that the
@@ -700,8 +860,8 @@ sandbox link reproduces our line's score and ending HP exactly.</p>
 <p>The conditions above carry a few tuned constants (the 40-energy
 bound, the tank thresholds, the fast-move-chip bound). They were fitted
 on the current Great and Ultra metas and verified at full resolution
-across every IV spread, all nine scenarios, both leagues, and all five
-dive movesets - but a move rebalance can move them, and this
+across every IV spread, all nine scenarios, both leagues, and every
+moveset page of the dives - but a move rebalance can move them, and this
 project's tripwires re-open the verification when that happens. Details
 and the full disclosure list live in the repo's validation docs.</p>
 
@@ -709,9 +869,10 @@ and the full disclosure list live in the repo's validation docs.</p>
 <p>The tuning bar, set by the developer, was strict: <b>the plan had to
 be at-or-above PvPoke's in every single shield scenario</b> - on
 both net wins and average battle rating, in each league, each opponent
-IV mode, each bait mode, and each of the five movesets the dives carry
-(360 cells in total), with no negative cell shipped. The loop that got
-there:</p>
+IV mode, each bait mode, each level cap (50 and 51), and each moveset
+page the dives carry ({len(cert['cells']):,} cells in the current
+certification, {cert['bar_failures']} of them below the bar). The loop
+that got there:</p>
 <ol>
 <li><b>Cell map.</b> Score every (IV &times; opponent &times; scenario)
 cell of the uniform starting rule against PvPoke's plan, from the dive
@@ -736,11 +897,11 @@ on a moveset outside the original test set; the other proved one
 what survived them.</li>
 </ol>
 
-<h3>The per-scenario deltas (Great League, Peck / Dive + Fly)</h3>
+<h3>The per-scenario deltas (Great League, {ARTICLE_MOVESET_LABEL})</h3>
 <p>Each point is one of the 4096 IV spreads; y is the PoGoDives plan's
 pool-average battle rating minus PvPoke's plan's, x is stat-product
-rank (rank 1 at the left). The flat 2-0 panel is the deference rule
-doing its job.</p>
+rank (rank 1 at the left). The flat 2-0 and 2-1 panels are the
+deference rule doing its job.</p>
 <div class="grid3" id="scatters"></div>
 <h3>Delta histograms</h3>
 <div class="grid3" id="histos"></div>
@@ -758,21 +919,15 @@ of stat-product rank and the humps resolve into a staircase: the delta
 is piecewise-constant in attack, and every hump in a histogram is one
 tread of the staircase projected sideways. Two different mechanisms cut
 the steps:</p>
-<p><b>CMP boundaries (rule-driven).</b> Twenty of the Great League
+<p><b>CMP boundaries (rule-driven).</b> {n_inside} of the Great League
 pool's opponents have an attack stat that falls <em>inside</em>
-Cramorant's own IV attack range (118.5-129.3). For the
-CMP-conditioned scenarios (0-0, 0-1, 2-1), crossing one opponent's
-attack value switches the dive-rush rule on against exactly that
+Cramorant's own IV attack range ({min(cram_atk):.1f}-{max(cram_atk):.1f}).
+For the CMP-conditioned scenarios (0-0, 0-1), crossing one opponent's
+attack value can switch the dive-rush rule on against exactly that
 opponent - a discrete step in the pool-averaged delta. In the 0-0
-panel below, the four largest steps land, to the decimal, on Shadow
-Dusclops (122.9), Shadow Lapras (125.6), the
-Feraligatr/Shadow Altaria pair (123.9-124.1), and
-Sableye (119.7). A step can go either way: winning CMP against
-Feraligatr makes the dive-rush profitable there (step up); winning it
-against Shadow Dusclops turns the rule on in a fight where the rush
-doesn't pay (step down). This is also why the shadow variants behave
-differently from their normal forms - the shadow attack bonus
-moves the boundary.</p>
+panel below, the largest steps (opponent's attack, then the change in
+pool-average rating delta between the spreads below and above it) are
+{steps_txt}.{either_way}</p>
 <p><b>Damage breakpoints (fight-driven).</b> The 2-2 scenario's gate
 has no CMP condition, yet its staircase has steps too (and 0-1 has
 steps at attack values matching no opponent). Those treads are ordinary
@@ -809,19 +964,12 @@ full opponent pool.</p>
 <th>win rate</th><th>net vs never-bait</th><th>&Delta;rating</th></tr>
 {ledger_rows(vs_pv_ul, vs_nb_ul)}
 </table>
-<p class="note">Versus never-bait, two Great League cells (0-2, 2-1)
-trade a few hundred net wins for large rating gains - the
-certified no-negative-cells guarantee is versus PvPoke's plan, which is
-the baseline both this plan and never-bait should be judged against.</p>
+{nb_note}
 
 <h2>How good is it in Ultra League?</h2>
 <p>The certification bar treated both leagues identically, and Ultra
 League passes it everywhere: {ul_full_total:+,} net wins overall, with
-the even-shield endgames carrying most of it. Measured against a
-per-opponent selection ceiling (the best any opponent-conditioned rule
-could do with the plans we tested), the shipped plan captures
-97-100% of the available value in 1-1 and 1-2, and 100% in 0-1
-and 0-2.</p>
+the even-shield endgames (1-1, 1-2, 2-2) carrying most of it.</p>
 <p>Because Ultra League Cramorants are usually built from good IVs, the
 table below also restricts to the top-100 stat-product spreads:</p>
 <table class="ledger">
@@ -831,7 +979,7 @@ table below also restricts to the top-100 stat-product spreads:</p>
 </table>
 <h3>The Ultra League graphs</h3>
 <p>The same views as the Great League showpiece, for the Ultra League
-Peck / Dive + Fly page: per-scenario per-IV deltas, their histograms,
+{ARTICLE_MOVESET_LABEL} page: per-scenario per-IV deltas, their histograms,
 the scenario average, and the two attack-staircase panels (the CMP
 boundary lines are Ultra League opponents here).</p>
 <div class="grid3" id="scatters-ul"></div>
@@ -848,17 +996,7 @@ boundary lines are Ultra League opponents here).</p>
 <div class="grid3">
   <div class="panel wide" id="hump-22-ul" style="grid-column:span 3;height:380px"></div>
 </div>
-<p class="note"><b>Two honest flags for Ultra League.</b> First: on the
-top-100 stat-product builds specifically, the 0-0 row is a small net
-<em>negative</em> on wins ({ul_top_00_net:+} over 7,200 cells, with
-rating still positive) - the 0-0 dive-rush's certified gains
-concentrate in high-attack spreads, and a bulky rank-1-style build that
-wins CMP only narrowly occasionally rushes into a bad trade. If you run
-a max-bulk UL Cramorant, treat the 0-0 dive-rush as roughly a wash.
-Second: the 2-1 and 1-0 rows sit near zero for high-SP builds while a
-per-opponent ceiling of roughly +10 rating exists there - that
-headroom needs finer conditioning than we could certify league-blind,
-and it is the flagged target for the next tuning round.</p>
+{ul_flags_html}
 
 <footer style="margin-top:30px;border-top:1px solid var(--border);padding-top:12px;font-size:0.85rem;color:var(--text-muted)">{PVPOKE_ATTRIBUTION_SHORT}</footer>
 {support_footer_html('../../')}
