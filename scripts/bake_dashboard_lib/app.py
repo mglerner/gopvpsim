@@ -88,23 +88,20 @@ def prewarm(s, console, ui, refresh_in, pending=lambda: False):
         if layout.layout_shape(s, console, alt, refresh_in is not None) in layout._LAYOUT["shapes"]:
             continue
         saved, on = dict(layout._LAYOUT), layout._XC.get("on")
-        # (the frame on screen's hit geometry, bins and plots, is the click map: not the alternate's)
-        frame0 = {k: dict(v) if isinstance(v, dict) else v for k, v in hitmap._FRAME.items()}
+        # (the frame on screen's hit geometry, bins and plots, is the click map: the alternate's goes
+        # to tables of its own, dropped)
+        frame0 = hitmap._FRAME
         n = len(layout._LAYOUT["shapes"])
         try:
             layout._XC["on"] = False
             summary._STAT["on"] = True
+            hitmap._FRAME = hitmap.new_tables()
             layout.render(s, console, alt, refresh_in)
         except Exception:
             pass
         finally:
             layout._XC["on"], summary._STAT["on"] = on, False
-            for k, v in frame0.items():
-                if isinstance(v, dict) and isinstance(hitmap._FRAME.get(k), dict):
-                    hitmap._FRAME[k].clear()
-                    hitmap._FRAME[k].update(v)
-                else:
-                    hitmap._FRAME[k] = v
+            hitmap._FRAME = frame0
             shapes = layout._LAYOUT.get("shapes", saved.get("shapes"))
             layout._LAYOUT.clear()
             layout._LAYOUT.update(saved)
@@ -216,11 +213,11 @@ def watch(console, every=5, snap_now=None, key_source=None, charts=True, ui=None
     def next_second():                               # the idle tick lands just after the wall second rolls over
         return time.monotonic() + (1.0 - time.time() % 1.0) + 0.002
 
-    def later(lines, hits):                          # deferred work after an event's frame: the exact layout (the
+    def later(lines, hits, tables):                        # deferred work after an event's frame: the exact layout (the
         if layout._XC.get("approx") and not pending():      # frame kept the last one), then a sprite asked for; each
             layout._XC.update(approx=False, exact=True)     # redrawn, each skipped while input waits
             try:
-                lines, hits = draw(ui, refresh())
+                lines, hits, tables = draw(ui, refresh())
             finally:
                 layout._XC["exact"] = False
             lv.update(hitmap.Lines(lines), refresh=True)
@@ -229,15 +226,15 @@ def watch(console, every=5, snap_now=None, key_source=None, charts=True, ui=None
                 pokedata._SPR_TODO.clear()
             elif pokedata.sprite_work(2):
                 layout._xdrop("sel")                        # (only the block that draws the sprite is redrawn)
-                lines, hits = draw(ui, refresh())
+                lines, hits, tables = draw(ui, refresh())
                 lv.update(hitmap.Lines(lines), refresh=True)
-        return lines, hits
+        return lines, hits, tables
 
     try:
         if keys:
             tty.setcbreak(sys.stdin.fileno())
         t0 = time.perf_counter()
-        lines, hits = draw(ui, every)
+        lines, hits, tables = draw(ui, every)
         hitmap._PERF.append(((time.perf_counter() - t0) * 1000, None))
         with Live(hitmap.Lines(lines), console=console, screen=True, auto_refresh=False, vertical_overflow="crop") as lv:
             if out is not None and ui.mouse:
@@ -269,7 +266,7 @@ def watch(console, every=5, snap_now=None, key_source=None, charts=True, ui=None
                         time.sleep(wait)
                     if not got and idle_at is not None and time.monotonic() >= idle_at:
                         idle_at = None               # input paused: the deferred work, then wait again
-                        lines, hits = later(lines, hits)
+                        lines, hits, tables = later(lines, hits, tables)
                         if time.monotonic() < next_tick and not motion.fx_active():
                             continue
                 tick = source is not None or time.monotonic() >= next_tick or susp.pop("redraw", False)
@@ -297,7 +294,7 @@ def watch(console, every=5, snap_now=None, key_source=None, charts=True, ui=None
                             last_key = tk
                             if kf is not None:
                                 motion.fx_start("click", kf)
-                        ui = actions.do_action(dispatch.handle_event(ui, e, snap, hits, console.width, fold), snap)
+                        ui = actions.do_action(dispatch.handle_event(ui, e, snap, hits, console.width, fold, tables=tables), snap)
                         reread = reread or ui.reread
                         if ui.quit:
                             break
@@ -351,7 +348,7 @@ def watch(console, every=5, snap_now=None, key_source=None, charts=True, ui=None
                 if not tick and ui == before and not anim_frame:   # nothing to show (a release, a hover on nothing)
                     continue
                 t0 = time.perf_counter()
-                lines, hits = draw(ui, refresh())
+                lines, hits, tables = draw(ui, refresh())
                 t1 = time.perf_counter()
                 lv.update(hitmap.Lines(lines), refresh=True)
                 t2 = time.perf_counter()
@@ -361,7 +358,7 @@ def watch(console, every=5, snap_now=None, key_source=None, charts=True, ui=None
                 fx_gap = max(1.0 / motion.FX_FPS, 2.5 * (t2 - t0))
                 if layout._XC.get("approx") or pokedata._SPR_TODO:   # the exact layout / a sprite: deferred, not in front of input
                     if source is not None:           # (tests: at once)
-                        lines, hits = later(lines, hits)
+                        lines, hits, tables = later(lines, hits, tables)
                     else:
                         idle_at = time.monotonic() + input.IDLE_WORK_S
                 if tick and not pending():           # idle: the selection's neighbours read ahead (their summaries,

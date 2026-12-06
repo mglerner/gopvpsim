@@ -3000,7 +3000,7 @@ def test_browse_rows_and_footer_keys_take_the_mouse(tmp_path, monkeypatch):
     order = [d.slug for d in bd.ordering.sort_dives(s, "avg")]
     con = Console(file=io.StringIO(), width=190, height=40, force_terminal=True, color_system="truecolor")
     ui = bd.uistate.UI(sort="avg")
-    _, hits = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
+    _, hits, _ = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
     rows = {t[1]: (x, y) for x, y, t in _spans(hits, "row")}
     assert set(rows) == set(order)
     x, y = rows[order[2]]
@@ -3010,7 +3010,7 @@ def test_browse_rows_and_footer_keys_take_the_mouse(tmp_path, monkeypatch):
     assert bd.dispatch._handle_mouse(u, bd.input.MouseEv("wheel", x, y, btn=1), s, hits).sel == order[3]
     assert bd.dispatch._handle_mouse(ui, bd.input.MouseEv("wheel", x, y, btn=1), s, hits).sel == order[1]   # nothing selected: row 0 shown
     # a hovered row is banded (and its hit target kept)
-    _, h2 = bd.layout.frame(s, con, bd.actions.dataclasses.replace(u, hover=("row", order[4])), refresh_in=3, fit=True)
+    _, h2, _ = bd.layout.frame(s, con, bd.actions.dataclasses.replace(u, hover=("row", order[4])), refresh_in=3, fit=True)
     assert {t[1] for _, _, t in _spans(h2, "row")} == set(order)
     keys = {t[1]: (x, y) for x, y, t in _spans(hits, "key")}
     assert {"down", "up", "s", "\r", "?", "q"} <= set(keys)
@@ -3408,7 +3408,7 @@ def _frame(s, w, h, ui=None, ascii_=False):
     bd.theme.configure(ascii_)
     try:
         con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system=None)
-        lines, hits = bd.layout.frame(s, con, ui or bd.uistate.UI(), refresh_in=3, fit=True)
+        lines, hits, _ = bd.layout.frame(s, con, ui or bd.uistate.UI(), refresh_in=3, fit=True)
         return ["".join(seg.text for seg in ln) for ln in lines], hits
     finally:
         bd.theme.configure(False)
@@ -3434,6 +3434,31 @@ def test_hit_map_led_cells_hold_their_glyph_and_click_selects(tmp_path, size):
         assert "key" in kinds                                    # (80x24 folds the footer into the header)
     if size == (80, 24):                                         # the live dive's name is on screen
         assert s["live"].slug.removesuffix("-league") in "\n".join(text)
+
+
+def test_frame_returns_its_own_tables_and_a_click_uses_the_ones_it_is_given(tmp_path):
+    """frame() -> (lines, hit map, tables): the tables are that frame's own (a later frame does not
+    change them), and handle_event resolves a click against the tables it is given, not against
+    whatever frame was rendered last. Before the package split the handlers read one module-level
+    dict (handle_event took no tables: TypeError here)."""
+    make_bake(tmp_path, done=8, durations=[1.0, 2.0, 3.0, 2.0, 5.0, 1.5, 2.5, 3.0])
+    s = state(tmp_path)
+    con = Console(file=io.StringIO(), width=190, height=88, force_terminal=True, color_system=None)
+    _, hits, tables = bd.layout.frame(s, con, bd.uistate.UI(), refresh_in=3, fit=True)
+    assert tables is bd.hitmap._FRAME and set(tables) == {"bins", "scatter", "prev_scatter", "popup"}
+    bins = [(y, x0, t) for y, row in hits.items() for x0, x1, t in row
+            if t[0] == "bin" and (tables["bins"][t[1:]][2] or tables["bins"][t[1:]][3])]
+    assert bins                                                             # (the positive control: a bar with dives)
+    kept = dict(tables["bins"])
+    _, _, later = bd.layout.frame(s, con, bd.uistate.UI(helping=True), refresh_in=3, fit=True)   # no histograms on it
+    assert later is not tables and later is bd.hitmap._FRAME and not later["bins"]
+    assert tables["bins"] == kept                                           # the first frame's tables: untouched
+    y, x0, t = bins[0]
+    click = bd.input.MouseEv("click", x0, y)
+    hit = bd.dispatch.handle_event(bd.uistate.UI(), click, s, hits, tables=tables)
+    assert hit.hbin and hit.hbin[:3] == t[1:] and hit.sel == hit.hbin[3][0]
+    miss = bd.dispatch.handle_event(bd.uistate.UI(), click, s, hits, tables=later)
+    assert miss.hbin is None                                                # (given tables without that bar: no bin)
 
 
 def test_real_frame_table_header_sort_and_bin_click(tmp_path):
@@ -3805,7 +3830,7 @@ def colour_text(s, w, h, ui=None, watch=False, ascii_=False):
     try:
         con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system="truecolor", record=True)
         if watch:
-            lines, _ = bd.layout.frame(s, con, ui or bd.uistate.UI(), 3)
+            lines, _, _ = bd.layout.frame(s, con, ui or bd.uistate.UI(), 3)
             con.print(bd.hitmap.Lines(lines))
         else:
             con.print(bd.layout.render(s, con, ui, fit=True))
@@ -4503,7 +4528,7 @@ def test_cross_frame_cache_draws_what_a_fresh_render_draws(tmp_path, monkeypatch
     bd.layout._XC.update(on=True, base=None, blocks={}, cbase=None, common={})
     try:
         ui = bd.uistate.UI(sel=d.slug)
-        lines, hits = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
+        lines, hits, _ = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
         targets = [t for row in hits.values() for _, _, t in row if t[0] in ("led", "plot", "key", "bin")]
         built = []
         real = bd.layout._xblock
@@ -4514,10 +4539,10 @@ def test_cross_frame_cache_draws_what_a_fresh_render_draws(tmp_path, monkeypatch
         for t in targets[::max(1, len(targets) // 12)]:
             u = dataclasses.replace(ui, hover=t + ((1,) if t[0] == "plot" else ()))
             built.clear()
-            cached, chits = bd.layout.frame(s, con, u, refresh_in=3, fit=True)
+            cached, chits, _ = bd.layout.frame(s, con, u, refresh_in=3, fit=True)
             n_built = [b[0] for b in built]
             bd.layout._XC["on"] = False
-            cold, _ = bd.layout.frame(s, con, u, refresh_in=3, fit=True)
+            cold, _, _ = bd.layout.frame(s, con, u, refresh_in=3, fit=True)
             bd.layout._XC["on"] = True
             txt = lambda ls: [re.sub(r"\d", "#", "".join(g.text for g in ln)) for ln in ls]   # (the wall clock ticks)
             assert txt(cached) == txt(cold), t
@@ -4954,12 +4979,12 @@ def test_effects_keep_the_block_cache_a_hover_in_a_flash_does_not_redraw_the_cha
     real = bd.plots.scatter_rows
     monkeypatch.setattr(bd.plots, "scatter_rows", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
     try:
-        lines, hits = bd.layout.frame(s, con, ui, 3)
+        lines, hits, _ = bd.layout.frame(s, con, ui, 3)
         leds = [(x0, y, tg) for y, row in hits.items() for x0, _, tg in row if tg[0] == "led"]
         bd.motion.fx_start("click", leds[0][2])                                       # a click flash on an LED
         n0 = len(calls)
         ui2 = dataclasses.replace(ui, hover=leds[3][2])
-        lines2, _ = bd.layout.frame(s, con, ui2, 3)
+        lines2, _, _ = bd.layout.frame(s, con, ui2, 3)
         assert len(calls) == n0                                               # the chart block came from the cache
         assert bd.layout.fx_draws("leds", {leds[0][2]}) and not bd.layout.fx_draws("sel", set())
         bd.motion.fx_start("draw", d.slug)                                           # the draw-in redraws the chart only
@@ -5278,7 +5303,7 @@ def test_first_table_toggle_frame_is_one_render_the_search_deferred(tmp_path, mo
         bd.layout.frame(s, con, ui, 3)                                               # table off: its layout searched
         ui2 = dataclasses.replace(ui, table=True)
         n0 = len(calls)
-        lines, _ = bd.layout.frame(s, con, ui2, 3)                                   # the first d
+        lines, _, _ = bd.layout.frame(s, con, ui2, 3)                                   # the first d
         assert len(calls) - n0 == 2 and bd.layout._XC["approx"]                     # was the full search, >= 3
         assert len(lines) <= 45
         bd.layout._XC.update(approx=False, exact=True)                               # the deferred (later()) frame
@@ -6328,7 +6353,7 @@ def _frame_text(s, w, h, ui, ascii_=False, color_system=None):
     bd.theme.configure(ascii_)
     try:
         con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system=color_system)
-        lines, hits = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
+        lines, hits, _ = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
         return lines, ["".join(seg.text for seg in ln) for ln in lines]
     finally:
         bd.theme.configure(False)
@@ -6929,7 +6954,7 @@ def test_browse_right_pane_one_frame_chart_aspect_and_top_spreads(tmp_path, blob
     monkeypatch.setattr(bd.browser, "browse_table", lambda s_, w, n, *a, **k: (asked.append(n), real(s_, w, n, *a, **k))[1])
     con = Console(file=io.StringIO(), width=W, height=H, force_terminal=True, color_system="truecolor")
     bd.hitmap._FRAME["scatter"].clear()
-    lines, _ = bd.layout.frame(s, con, bd.uistate.UI(sel=d.slug, sort="avg"), refresh_in=3, fit=True)
+    lines, _, _ = bd.layout.frame(s, con, bd.uistate.UI(sel=d.slug, sort="avg"), refresh_in=3, fit=True)
     txt = ["".join(seg.text for seg in ln) for ln in lines]
     body_h = H - 2                                                       # (the header and footer bands)
     assert asked == [body_h - 3]
@@ -7191,7 +7216,7 @@ def _check_prewarmed_alternates_lay_out_in_at_most_two_page_builds(tmp_path, blo
         assert bd.hitmap._FRAME["bins"] == bins0                                # (the click map is the frame on screen's)
         for alt in bd.app.prewarm_alts(ui):
             calls[0] = 0
-            lines, _ = bd.layout.frame(s, con, alt, refresh_in=3, fit=True)
+            lines, _, _ = bd.layout.frame(s, con, alt, refresh_in=3, fit=True)
             assert calls[0] <= 2, (size, alt.table, alt.search, alt.swap, alt.show_thr, alt.log_mode, calls[0])
             assert len(lines) <= size[1]
             bd.layout.frame(s, con, ui, refresh_in=3, fit=True)               # (back: the shape seen before)

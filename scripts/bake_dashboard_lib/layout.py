@@ -83,11 +83,11 @@ FOOT_KEEP_TO = next(i for i, lv in enumerate(LEVELS) if lv["chart"] != LEVELS[0]
 
 
 def frame(s, console, ui, refresh_in=None, shimmer=False, fit=None):
-    """(lines, hit map) of one --watch frame: the page (render) rendered to at most console.height
-    screen lines, the comparison popup laid over it (it has its own hit targets, and a click outside
-    it closes it), and the hit map read off those lines."""
-    hitmap._FRAME["bins"], hitmap._FRAME["popup"] = {}, None
-    hitmap._FRAME["prev_scatter"], hitmap._FRAME["scatter"] = hitmap._FRAME["scatter"], {}   # (the hover's geometry: the frame it was on)
+    """(lines, hit map, tables) of one --watch frame: the page (render) rendered to at most
+    console.height screen lines, the comparison popup laid over it (it has its own hit targets, and
+    a click outside it closes it), the hit map read off those lines, and the side tables the hit
+    targets point into (hitmap.new_tables: this frame's own, left installed as hitmap._FRAME)."""
+    tables = hitmap._FRAME = hitmap.new_tables(hitmap._FRAME)
     ui = ui or uistate.UI()
     r = render(s, console, ui, refresh_in, shimmer, fit)
     lines = console.render_lines(r, console.options.update(height=None))[:console.height]
@@ -96,7 +96,7 @@ def frame(s, console, ui, refresh_in=None, shimmer=False, fit=None):
         if pop is not None:
             top, x0, y0 = pop
             lines = hitmap.overlay(lines, top, x0, y0)
-            hitmap._FRAME["popup"] = (x0, y0, max((sum(g.cell_length for g in ln) for ln in top), default=0), len(top))
+            tables["popup"] = (x0, y0, max((sum(g.cell_length for g in ln) for ln in top), default=0), len(top))
     if finish.finish_up(s, ui):                             # the finish banner over the screen until a key, under the
         top, x0, y0 = finish.finish_render(s, console, ui)  # LED strip (its sweep plays there), over whole panels:
         strip = [y for y, sp in hitmap.hit_map(lines).items() if any(x[2][:1] in (("led",), ("rib",)) for x in sp)]
@@ -108,7 +108,7 @@ def frame(s, console, ui, refresh_in=None, shimmer=False, fit=None):
         if end - y0 > len(top):
             top = finish.finish_render(s, console, ui, end - y0)[0]
         lines = hitmap.overlay(lines, top, x0, y0)
-    return lines, hitmap.hit_map(lines)
+    return lines, hitmap.hit_map(lines), tables
 
 
 _MEMO = {}                                           # one render's side panels and their heights (see _memo)

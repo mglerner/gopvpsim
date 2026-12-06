@@ -65,7 +65,7 @@ def hit_span(hits, x, y):
 STEP_KEYS = ("left", "right", "up", "down", "j", "k")   # adjacent steps: they never set Tab's target (ui.prev)
 
 
-def handle_event(ui, ev, s, hits=None, width=None, fold=False, now=None):
+def handle_event(ui, ev, s, hits=None, width=None, fold=False, now=None, tables=None):
     """One input event -> new UI: a key (handle_key) or a MouseEv (handle_mouse, against the hit
     map of the frame on screen). Pure: the clock comes in as `now`. A selection change by a JUMP
     (anything but STEP_KEYS and the wheel; Tab sets it itself) remembers the old selection in
@@ -76,7 +76,7 @@ def handle_event(ui, ev, s, hits=None, width=None, fold=False, now=None):
             if ev.kind in ("click", "double", "press", "wheel"):     # and nothing reaches the page under it
                 return dataclasses.replace(ui, fin_up=False, drag=None)
             return ui
-        new = handle_mouse(ui, ev, s, hits, width, fold, now)
+        new = handle_mouse(ui, ev, s, hits, width, fold, now, tables)
         sp = hit_span(hits, ev.x, ev.y)              # (a click on an arrow's footer cap is a step too)
         step = ev.kind == "wheel" or bool(sp and sp[2][0] == "key" and sp[2][1] in STEP_KEYS)
     else:
@@ -139,37 +139,40 @@ def zoom_from(geo, c0, c1):
     return lo_i, max(int(math.floor(hi + 1e-9)), lo_i + 1)
 
 
-def geo_key(sid):
+def geo_key(sid, tables=None):
     """(slug, moveset, chart kind) of a plot id's geometry, or None: what a drag is keyed on. A plot
     gets a new id each time its block is redrawn (a hover redraws it), so a drag spanning several
     frames must not be keyed on the id."""
-    g = hitmap._FRAME["scatter"].get(sid) or hitmap._FRAME["prev_scatter"].get(sid)
+    tables = hitmap._FRAME if tables is None else tables
+    g = tables["scatter"].get(sid) or tables["prev_scatter"].get(sid)
     return (g["slug"], g["mi"], g["kind"]) if g and g.get("slug") else None
 
 
-def geo_find(key):
+def geo_find(key, tables=None):
     """The current frame's geometry of the plot geo_key() named (the previous frame's if gone), or None."""
-    for tab in (hitmap._FRAME["scatter"], hitmap._FRAME["prev_scatter"]):
+    tables = hitmap._FRAME if tables is None else tables
+    for tab in (tables["scatter"], tables["prev_scatter"]):
         for g in reversed(list(tab.values())):
             if g.get("slug") and (g["slug"], g["mi"], g["kind"]) == key:
                 return g
     return None
 
 
-def handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None):
+def handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None, tables=None):
     """A mouse event against the frame's hit map (what each cell is) -> new UI. See the MOUSE_HELP
     table: click selects, double-click opens, the wheel steps, a drag on the plot zooms. Pure.
     With the "/" prompt open, a mouse action that moves the selection or opens the focus view
     accepts the search first (as Enter would): the prompt never stays open behind it, and a later
     Esc does not undo the click."""
-    new = _handle_mouse(ui, ev, s, hits, width, fold, now)
+    new = _handle_mouse(ui, ev, s, hits, width, fold, now, tables)
     if ui.search is not None and new.search is not None and (new.sel != ui.sel or new.focus != ui.focus):
         new = dataclasses.replace(new, search=None, search_from=None, query=ui.search or None)
     return new
 
 
-def _handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None):
+def _handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None, tables=None):
     rep = dataclasses.replace
+    tables = hitmap._FRAME if tables is None else tables
     now = time.time() if now is None else now
     if not ui.mouse:
         return ui
@@ -182,21 +185,21 @@ def _handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None):
     k = ev.kind
     if k in ("move", "drag"):
         new = rep(ui, hover=t) if t != ui.hover else ui
-        if k == "drag" and ui.drag and t and t[0] == "plot" and geo_key(t[1]) == ui.drag[0]:
+        if k == "drag" and ui.drag and t and t[0] == "plot" and geo_key(t[1], tables) == ui.drag[0]:
             new = rep(new, drag=(ui.drag[0], ui.drag[1], t[3]))
         return new
     if ui.helping:                                   # a click closes the help, like a key
         return rep(ui, helping=False, help_page=0) if k in ("click", "double") else ui
     if k == "press":
-        if t and t[0] == "plot" and not ui.popup and geo_key(t[1]):    # may start a zoom drag
-            return rep(ui, drag=(geo_key(t[1]), t[3], t[3]), hover=t)
+        if t and t[0] == "plot" and not ui.popup and geo_key(t[1], tables):    # may start a zoom drag
+            return rep(ui, drag=(geo_key(t[1], tables), t[3], t[3]), hover=t)
         return ui
     if k == "release":
         d = ui.drag
         if d is None:
             return ui
         new = rep(ui, drag=None)
-        g = geo_find(d[0])
+        g = geo_find(d[0], tables)
         if abs(d[2] - d[1]) >= 2 and g is not None:
             lo, hi = zoom_from(g, d[1], d[2])
             new = rep(new, zoom=(g["slug"], g["mi"], g["kind"], lo, hi), cell=None, drag=None, hover=None)
@@ -222,7 +225,7 @@ def _handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None):
     dbl = k == "double"
     kind = t[0] if t else None
     if ui.popup:                                     # the popup: its own targets; a click outside closes it
-        box = hitmap._FRAME.get("popup")                    # (x0, y0, w, h) as drawn: its title / border are inside too
+        box = tables.get("popup")                    # (x0, y0, w, h) as drawn: its title / border are inside too
         inside = kind == "pop" or (box is not None and box[0] <= ev.x < box[0] + box[2] and box[1] <= ev.y < box[1] + box[3])
         if dbl and not inside:                       # (the second half of the double-click that opened it, as a rule)
             return ui
@@ -244,7 +247,7 @@ def _handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None):
         key = t[1]
         return rep(ui, sort=key, sort_rev=not ui.sort_rev if ui.sort == key else False)
     if kind == "bin":
-        info = hitmap._FRAME["bins"].get(t[1:])
+        info = tables["bins"].get(t[1:])
         if not info:
             return ui
         ids = tuple(x for x, _ in info[2]) + tuple(x for x, _ in info[3])
@@ -258,7 +261,7 @@ def _handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None):
         return rep(ui, hbin=(t[1], t[2], t[3], ids, j, info[0], info[1]), sel=ids[j], ms=0 if ids[j] != ui.sel else ui.ms,
                    cell=None)
     if kind == "plot":
-        geos = hitmap._FRAME["scatter"]
+        geos = tables["scatter"]
         if not geos.get(t[1], {}).get("slug"):
             return ui
         g = geos[t[1]]

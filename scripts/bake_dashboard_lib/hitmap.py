@@ -20,9 +20,16 @@ from . import theme, motion
 #   ("charttitle", slug) the chart's title              ("key", key) a footer key hint
 #   ("step", label) a chain step                        ("chip", text) an attention chip
 #   ("panel", title) a panel's title badge              ("pop", ...) the comparison popup's own
-# _FRAME: the side tables a frame's targets point into (each bin's members, each plot's geometry),
-# rebuilt by every frame (render() only adds to them).
-_FRAME = {"bins": {}, "scatter": {}, "prev_scatter": {}, "popup": None}
+# _FRAME: the side tables a frame's targets point into (each bin's members, each plot's geometry).
+# It is the collector the renderers write into: frame() installs a fresh one per frame (new_tables)
+# and returns it, so the event handlers are given the tables of the frame on screen; a render
+# outside frame() (print once, a test of one panel) only adds to the one in place.
+def new_tables(prev=None):
+    """Empty frame tables; prev_scatter: the plots of `prev` (the hover's geometry: the frame it was on)."""
+    return {"bins": {}, "scatter": {}, "prev_scatter": prev["scatter"] if prev else {}, "popup": None}
+
+
+_FRAME = new_tables()
 _SID = itertools.count()                             # plot ids: never reused, so a cached block's ids stay valid
 _META = {}                                           # a style's marshalled meta -> its hit target (cache)
 
