@@ -14,7 +14,16 @@ do not record one; the tree was clean at the 2026-12-05 launch).
 | ------------------------------------ | ---------------- | ------- | ----- | --------- |
 | `overnight_20260920_164044.log`      | 2026-09-20 16:40 | 7090ce0 | 136   | 134,522 s |
 | `overnight_20260926_102139.log`      | 2026-09-26 10:21 | 2932e8d | 136   | 108,358 s |
-| `overnight_20261205_144334.log`      | 2026-12-05 14:43 | a587b45 | 148   | (running) |
+| `overnight_20261205_144334.log`      | 2026-12-05 14:43 | a587b45 | 148   | 35,180 s  |
+
+The 2026-12-05 dive step ended 2026-12-06 00:29:55 with no failed dive.
+Its Master guide step ran fully cold in 126 s (chain log: `ML timing:
+126.6s for 65 guides, sweep cache 0/16900 columns hit`); the September
+runs took 3.2 and 3.4 min with most columns cached. The chain's last
+step (ship gates) failed on tests of `scripts/bake_dashboard.py`, which
+was being edited in the working tree at the time; that is unrelated to
+the dives (`verify_overnight.py`: 148 fresh dirs, pools and 65 guides
+OK, no system sleep in the window).
 
 2026-12-05 run: engine hash `88dc5358afe2` (slayer `f4543b067a5f`),
 gamemaster stamp `f40441c8a657`, pvpoke checkout `25cfce538`, sweep
@@ -72,15 +81,15 @@ agents at once, each running Python renders, greps over the chain log
 and, in the second workflow, unpickling replay blobs), plus a
 `--watch` dashboard in a terminal (re-reads the log every 5 s).
 
-| Window (local time) | What ran beside the bake                                                                                                      | Dives affected (approx.) |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| 14:43 to 14:50      | nothing                                                                                                                       | 1 to 3                   |
-| 14:50 to 15:32      | workflow 1: 2 scouts, 1 builder, 4 reviewers, fix                                                                             | 3 to 15                  |
-| 15:33 to 17:12      | workflow 2: scouts, 2 builders, 4 reviewers, fix                                                                              | 15 to 53                 |
-| 17:15 to 19:05      | workflow 3: 2 builders, 4 reviewers, fixes, referee                                                                           | 54 to 85                 |
-| 19:08 to 23:02      | workflow 4: scout, art direction, 2 builders, 4 reviewers, fixes, 3 encore rounds, referee (27 agents)                        | 85 to 126                |
-| 23:05 on (end TBD)  | workflow 5: 1 builder, 2 reviewers, fix, 2 encore rounds, referee                                                             | 126 on                   |
-| 16:53 on (end TBD)  | a second Claude session (Michael's DNA project); twice reported done while still running, so trust the load log, not this row | 48 on                    |
+| Window (local time)                      | What ran beside the bake                                                                                                      | Dives affected (approx.) |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| 14:43 to 14:50                           | nothing                                                                                                                       | 1 to 3                   |
+| 14:50 to 15:32                           | workflow 1: 2 scouts, 1 builder, 4 reviewers, fix                                                                             | 3 to 15                  |
+| 15:33 to 17:12                           | workflow 2: scouts, 2 builders, 4 reviewers, fix                                                                              | 15 to 53                 |
+| 17:15 to 19:05                           | workflow 3: 2 builders, 4 reviewers, fixes, referee                                                                           | 54 to 85                 |
+| 19:08 to 23:02                           | workflow 4: scout, art direction, 2 builders, 4 reviewers, fixes, 3 encore rounds, referee (27 agents)                        | 85 to 126                |
+| 23:05 on (past the chain's end at 00:37) | workflow 5: 1 builder, 2 reviewers, fix, 2 encore rounds, referee                                                             | 126 on                   |
+| 16:53 on (end TBD)                       | a second Claude session (Michael's DNA project); twice reported done while still running, so trust the load log, not this row | 48 on                    |
 
 Load-average readings (1 / 5 / 15 min):
 
