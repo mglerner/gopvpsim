@@ -252,6 +252,57 @@ Reading it:
 - Shadow Vigoroth's avg gap is modest (+2.5); what makes it the
   headline is the best spread's SP rank (1243+) and the two-band chart.
 
+## Matchup sweep (2026-12-06): what a non-rank-1 build actually wins
+
+Michael's brief: a meta-relevant species where the SP rank 1 build
+loses several meta-relevant matchups that another build wins. Swept
+all 149 dives (every moveset; results below are primary movesets) from
+the replay files. Scripts and output are local scratch, not committed:
+`userdata/analysis/reddit_post_b/` (`sweep.py`, `sweep2.json`).
+
+Definitions. A win is a score above 500, baiting on. "Robust" means
+the cell goes the same way against BOTH opponent-IV settings the dive
+stores (PvPoke-default IVs and rank-1 IVs): a robust gain is a cell
+the build wins in both where SP rank 1 loses in both. "Core" is an
+opponent in the first 20 of the pool (pool order is PvPoke rank order).
+
+Findings (leads, not verified against the pages; no mechanism named):
+
+- There is no free lunch. No dive has a build that loses nothing SP
+  rank 1 wins and robustly gains more than one matchup. Most flips
+  seen with one opponent-IV setting vanish with the other (e.g.
+  Mimikyu GL 2/14/13: +6 core with PvPoke-default IVs, 0 of them
+  survive rank-1 IVs).
+- Many robust gains are mirrors, where SP rank 1 ties itself (score
+  500) and more Attack wins.
+- The cases that survive are trades. Scores are SP rank 1 > build,
+  PvPoke-default opponent IVs:
+  - Shadow Vigoroth (GL, PvPoke rank 18), 8/6/3 (SP rank 1685) vs
+    1/15/15: beats Clefable (pool rank 3) in 1v1, 1v2 and 2v2
+    (404>603, 278>603, 408>778), Florges 2v2 (463>725), Jellicent
+    1v1 and 2v2, Shadow Sableye 0v0, 1v1 and 2v2, plus both Vigoroth
+    mirrors. 26 robust gains against 11 robust losses (Stunfisk-G
+    1v1, Marowak 1v1, Shadow Marowak 0v0, Guzzlord 2v2, ...).
+  - Shadow Feraligatr (UL, rank 8), 9/14/3 (SP rank 1274) vs 1/15/14:
+    beats Empoleon in 0v0, 1v1, 2v2 and Shadow Empoleon in 0v0, 1v1,
+    1v2, Cramorant 0v0 and 1v1, and the mirrors; but 22 robust
+    losses (Corviknight 0v1, Melmetal 0v0, Zygarde 1v2, ...). A
+    real fork, not an upgrade.
+  - Shadow Empoleon (UL, rank 15), 3/10/12 (SP rank 98) vs 1/15/14:
+    wins the Empoleon and Shadow Empoleon mirrors in even shields and
+    Lapras 2v2; 8 robust gains against 2 robust losses (Shadow
+    Steelix 0v0, Shadow Weezing-G 1v2). The closest to an upgrade.
+  - Weezing-G (UL, rank 55), 13/8/14 (SP rank 137) vs 8/15/15:
+    Tinkaton 2v2 (497>844), Empoleon 1v1 and 2v1, Mimikyu 0v0,
+    Florges 0v0, Skeledirge 0v0; 12 robust gains against 6 robust
+    losses, none core.
+  - Annihilape (UL, rank 56), 12/15/8 (SP rank 655) vs 0/15/15:
+    Feraligatr 0v0, 2v1, 2v2, Shadow Feraligatr 2v2, Empoleon 1v2;
+    20 robust gains against 11 robust losses.
+- Caveats: each build above is the best of 4096 by this score, so it
+  is selected on the data it is judged on; "robust losses" omit cells
+  lost under only one opponent-IV setting (15 to 32 per build above).
+
 ## To do before drafting
 
 - Pick the dives for the post from "Full ranking" above (Michael).
