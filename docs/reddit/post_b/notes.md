@@ -194,8 +194,8 @@ spreads (1.0 = SP order is the score order). "top-100 misses" is how
 many of the 100 best-averaging spreads sit outside SP's top 100. UL
 rows are out of 684 (76 opponents x 9).
 
-86 of the 149 dives have a spread that out-averages SP rank 1; 67 by
-1.0 points or more. Dives at or above +2.5 avg, or with a wins gap of
+82 of the 149 dives show an avg gap of +0.1 or more; 57 of +1.0 or
+more. Dives at or above +2.5 avg, or with a wins gap of
 10 or more:
 
 | Dive                   | avg gap | wins gap | fit  | top-100 misses | SP rank 1 | best avg (SP rank) | most won (SP rank) |
@@ -230,6 +230,8 @@ rows are out of 684 (76 opponents x 9).
 | Thievul (GL)           | +2.9    | +6       | 0.89 | 27             | 0/15/11   | 0/12/14 (2)        | 12/3/13 (1548)     |
 | Walrein (UL)           | +2.9    | +12      | 0.91 | 91             | 0/15/15   | 2/9/14 (82)        | 1/10/9 (127)       |
 | Shadow Ampharos (UL)   | +2.9    | +10      | 0.96 | 55             | 0/13/15   | 0/10/15 (10)       | 1/15/4 (103)       |
+| Mega Greninja (UL)     | +2.8    | +7       | 0.94 | 17             | 0/11/15   | 2/15/9 (12)        | 2/15/9 (12)        |
+| Greninja (UL)          | +2.8    | +6       | 0.94 | 66             | 0/13/14   | 0/14/6 (53)        | 2/11/13 (69)       |
 | Shadow Vigoroth (GL)   | +2.5    | +15      | 0.52 | 95             | 1/15/15   | 14/15/12 (1354)    | 14/13/15 (1243)    |
 | Annihilape (UL)        | +2.4    | +11      | 0.84 | 83             | 0/15/15   | 5/10/12 (115)      | 6/6/15 (298)       |
 
@@ -241,7 +243,7 @@ Reading it:
   of any dive (0.12) and a most-won spread at SP rank 3944; Feraligatr
   (GL) and Electrode-H (GL) are clean "rank ~20 to ~50 beats rank 1 by
   11 matchups" cases; Weezing-G (UL) ties Shadow Vigoroth for the
-  largest wins gap among non-Minior dives (+15).
+  largest wins gap of any dive (+15).
 - Caveats before using a row: Minior (UL) is unverified in-game and its
   pages carry open items (TODO "Minior -- open items"); both Aegislash
   forms sit on documented PvPoke divergences; the dashboard also flags
