@@ -1,5 +1,5 @@
-# Top 60 GL overall rankings (PvPoke) unioned with the top 60 of the mega cup. 68 unique species.
-# Generated 2026-12-05 by scripts/build_opponent_pool.py
+# Top 60 GL overall rankings (PvPoke) unioned with the top 60 of the mega cup. 69 unique species.
+# Generated 2026-12-06 by scripts/build_opponent_pool.py
 # Format: one PvPoke speciesName per line; blank lines and # comments ignored.
 
 Melmetal
@@ -70,3 +70,4 @@ Mandibuzz
 Aromatisse
 Aegislash (Shield)
 Aegislash (Blade)
+Wartortle

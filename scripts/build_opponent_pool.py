@@ -90,6 +90,12 @@ CURATED_INCLUSIONS = {
             'distinct opponents and each form-changes into the other mid-'
             'fight; Blade resolves through _DEFAULT_MOVESET_FALLBACK in '
             'data.py, which pins PSYCHO_CUT / SHADOW_BALL, GYRO_BALL.'),
+        'Wartortle': (
+            'Michael, 2026-12-05: "kinda meta actually", and he expects it '
+            'to matter as an opponent. Plain form only (not Shadow). It sits '
+            'at open GL #121 after the December move update, far outside '
+            'the top-60 cut, and left the pool when the tier-list tables '
+            'were removed the same day.'),
     },
 }
 
