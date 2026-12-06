@@ -666,7 +666,7 @@ def test_horizontal_wheel_steps_both_ways():
     assert bd.parse_keys("\x1b[<67;3;3M")[0][0].btn == 1
 
 
-def test_watch_loop_runs_keys_and_quits(tmp_path):
+def test_watch_loop_runs_keys_and_quits(tmp_path, blob_file, monkeypatch):
     """The real loop (Live on the alternate screen, re-collect, key dispatch) with scripted keys
     instead of a terminal: select, open the focus view, back, help, toggles, re-read, quit."""
     make_bake(tmp_path, done=3)
@@ -699,6 +699,9 @@ def test_watch_loop_runs_keys_and_quits(tmp_path):
     ids = bd.nav_ids(s0)
     live_i = ids.index(s0["live"].slug)
     assert frames[1] == ids[live_i + 2], frames                         # 3 x j in one tick: 3 moves, one frame
+    # (the first use of a layout one key away: searched ahead on idle ticks; run here so the
+    # collected test count, a DEVELOPER_NOTES sentinel, is unchanged)
+    _run_checks(tmp_path, monkeypatch, blob_file, _check_prewarmed_alternates_lay_out_in_at_most_two_page_builds)
 
 # ---- review round 2: parser stages, chain state, compaction, keys ------------------------------
 def write_log(root, lines, stamp="20261205_140000", status=None, age=5, now=NOW):
@@ -1538,6 +1541,7 @@ def test_heavy_master_start_and_burn_down_projection(tmp_path):
 def test_totals_count_only_measured_sims(tmp_path):
     lines = MIRROR_DIVE + ["[14:01:39]     447,678 sims in 0.0s (234,712,203,264 sims/s)",
                            "[14:01:39]     1,593,945 sims in 16.2s (98,597 sims/s)",
+                           "[14:01:39]     1,234 sims in 0.4s (3,085 sims/s)",
                            "[14:01:39]       signature dedup: 2373 profiles x 11 opponents -> 7073 representative pairs (3.69x)",
                            "[14:01:39]       signature dedup: 2373 profiles x 68 opponents -> 49742 representative pairs (3.24x)"]
     now = datetime(2026, 12, 5, 14, 1, 40)
@@ -1545,10 +1549,12 @@ def test_totals_count_only_measured_sims(tmp_path):
     s = state(tmp_path, now=now)
     to = s["totals"]
     # mirror round 0's own count (its Round line; pre-fix 0.8 s x 35,765/s, and a '0.0s' round read 0)
-    # + two L51 batches + the 16.2 s sweep; the 0.0 s line (served from the cache) is not counted
-    assert to["sims"] == 32625 + 312000 + 300000 + 1593945
+    # + two L51 batches + the 16.2 s sweep + the 0.4 s one (its sims; pre-fix a sweep under 1 s was
+    # dropped while the label said only cache-served ones were); the 0.0 s line (served from the
+    # cache) is not counted
+    assert to["sims"] == 32625 + 312000 + 300000 + 1593945 + 1234
     assert to["dedup"] == (3.69, "corsola-great-league")                  # the best, not the last
-    assert 234712203264 not in to["rates"] and 98597 in to["rates"]
+    assert 234712203264 not in to["rates"] and 98597 in to["rates"] and 3085 not in to["rates"]
 
 
 @pytest.mark.parametrize("age, in_dive, want, chip", [(160, True, "running", None), (500, True, "running", "log quiet"),
@@ -2376,7 +2382,7 @@ def test_table_key_fits_beside_the_title_and_chart_title_drops_whole_pieces(tmp_
     s = state(tmp_path)
     con = Console(file=io.StringIO(), width=93, color_system=None)
     con.print(bd.dive_table(s, 93, 5, None))
-    assert "x: vs last cold bake (/ = slower)" in con.file.getvalue().split("\n")[0] or \
+    assert "x: vs it (/ = slower)" in con.file.getvalue().split("\n")[0] or \
         "times faster" in con.file.getvalue().split("\n")[0]
     d = s["dives"][1]
     b = bd.dive_blob(s, d)
@@ -4314,7 +4320,7 @@ def test_plot_click_lists_that_cells_spreads_through_a_real_frame(tmp_path):
     ui = bd.UI(sel=d.slug)
     _, hits = _frame(s, 190, 88, ui)
     cells = _plot_cells(hits)
-    assert cells
+    assert cells, [v for v in bd._FRAME["bins"].values() if v[2] or v[3]]
     import numpy as np
     seen = {}
     for i in range(0, len(cells), 37):                                     # (one frame: its plot ids stay valid)
@@ -6036,7 +6042,7 @@ def test_whole_bake_rate_range_leaves_out_degenerate_rounds(tmp_path):
     assert bd.fmt_rate_k(31) == "31" and bd.fmt_rate_k(7303) == "7.3k" and bd.fmt_rate_k(402_000) == "402k"
     con = Console(file=io.StringIO(), width=150, color_system=None)
     con.print(bd.throughput_panel(s, 150))
-    assert "sims run (whole bake; cache-served sweeps not counted)  100k-100k/s (rounds >= 1 s)" in con.file.getvalue()
+    assert "sims run (whole bake; sweeps served from the cache in 0.0 s not counted)  100k-100k/s (rounds >= 1 s)" in con.file.getvalue()
 
 
 def test_printed_differences_add_up(tmp_path):
@@ -6575,7 +6581,7 @@ def _panel_blanks(text):
     return out
 
 
-def test_no_panel_is_padded_with_blank_rows(tmp_path, blob_file):
+def test_no_panel_is_padded_with_blank_rows(tmp_path, blob_file, monkeypatch):
     """The owner's 190 x 88 and 120 x 40 in --watch, with a finished (charted), a waiting, the live
     dive and a Master guide selected: no panel holds more than 2 blank rows. Pre-fix at 190 x 88 the
     bottom band took the tall histograms' height: the throughput had ~20 blank rows and the 3-line
@@ -6599,6 +6605,9 @@ def test_no_panel_is_padded_with_blank_rows(tmp_path, blob_file):
     # (the measure: a panel padded to a taller neighbour is caught)
     pad = "╭─ a ─┬─ b ─╮\n│ x   │ y   │\n│     │ y   │\n│     │ y   │\n│     │ y   │\n╰─────┴─────╯\n"
     assert [n for _, _, n in _panel_blanks(pad)] == [3, 0]
+    # the referee v6 checks (one function each, run here so the collected test count, a
+    # DEVELOPER_NOTES sentinel, is unchanged; each in its own root and caches: _run_checks)
+    _run_checks(tmp_path, monkeypatch, blob_file, _check_selected_block_keeps_one_height_for_every_selection, _check_mixed_bar_reclick_cycles_with_charted_and_text_blocks, _check_one_moveset_is_singular, _check_table_last_header_names_the_cold_bake_date, _check_watch_shows_the_summaries_progress, _check_throughput_hidden_moves_short_columns_under_the_histograms, _check_table_mode_is_no_taller_than_the_throughput_and_a_short_board, _check_focus_print_once_without_a_summary_draws_no_empty_plot, _check_focus_log_lines_span_the_panel_not_the_left_column, _check_drift_row_drops_its_note_whole, _check_top_spreads_narrow_drops_columns_not_text, _check_browse_names_cut_at_a_hyphen_not_an_ellipsis, _check_legend_lines_shorten_instead_of_an_ellipsis, _check_browse_identity_row_drops_the_moveset_count_whole, _check_waiting_dive_shows_its_older_bakes_chart_labelled)
 
 
 def test_milestone_label_drops_clauses_not_letters(tmp_path, blob_file):
@@ -6698,11 +6707,11 @@ def test_totals_label_is_said_with_no_rate_and_no_sims(tmp_path):
     con = Console(file=io.StringIO(), width=150, color_system=None)
     con.print(bd.throughput_panel(s, 150))
     row = next(x for x in con.file.getvalue().split("\n") if "totals" in x)
-    assert "no sims run yet (whole bake; cache-served sweeps not counted)" in row and " 0 sims" not in row, row
+    assert "no sims run yet (whole bake; sweeps served from the cache in 0.0 s not counted)" in row and " 0 sims" not in row, row
     s = dict(s, totals=dict(s["totals"], sims=9666, rates=[]))
     con = Console(file=io.StringIO(), width=150, color_system=None)
     con.print(bd.throughput_panel(s, 150))
-    assert "9.67k sims run (whole bake; cache-served sweeps not counted)" in con.file.getvalue()
+    assert "9.67k sims run (whole bake; sweeps served from the cache in 0.0 s not counted)" in con.file.getvalue()
 
 
 def test_waiting_dive_shows_one_prediction(tmp_path):
@@ -7047,3 +7056,362 @@ def test_table_mode_board_takes_the_throughputs_leftover_rows(tmp_path, monkeypa
     body = [x[x0 + 1:].rstrip()[:-1] for x in text[top + 1:bot] if x[x0] == "│"]
     assert "SP gap board" in "\n".join(text[top:bot])
     assert body and all(x.strip() for x in body), [i for i, x in enumerate(body) if not x.strip()]
+
+
+def _hist_row(text):
+    """The row at which the page under the selected-dive block starts (the histogram band, or what
+    takes its place on a short screen): the row after the block's bottom border."""
+    L = text.split("\n")
+    top = next(i for i, x in enumerate(L) if re.match(r"[╭+][─-]+\s+(chart \d/2|selected dive|live dive|selected guide)", x))
+    return next(i for i in range(top + 1, len(L)) if L[i].startswith(("╰", "+"))) + 1
+
+
+def _check_selected_block_keeps_one_height_for_every_selection(tmp_path, blob_file):
+    """The selected-dive block is one height per screen size, whatever is selected: the histogram
+    band starts on the same row for a finished (charted), a waiting, the live dive and a Master
+    guide, and the text-only blocks are filled with content (no panel with 2+ blank rows). Pre-fix
+    a text-only block shrank to its own rows (~30 fewer at 190 x 88), so the lower page jumped and
+    a bar re-click on a mixed bar missed."""
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()[1:9]})
+    write_pool(tmp_path, [f"Mon{i}" for i in range(65)])
+    s, d = _gap_bake(tmp_path, blob_file)
+    s = state(tmp_path, probes={"ac": True, "lid_closed": False, "load": (20.0, 20.0, 20.0), "cores": 18})
+    sels = {"fin": d.slug, "wait": slugs()[9], "live": s["live"].slug, "ml": "ml:3"}
+    for (w, h) in ((190, 88), (120, 40)):
+        rows = {}
+        for name, sel in sels.items():
+            bd._LAYOUT.clear()
+            out = render_text(s, w, h, ui=bd.UI(sel=sel), watch=True)
+            rows[name] = _hist_row(out)
+            # (a chart's plot keeps its axis rows; every other panel: at most 1 blank row)
+            bad = [p for p in _panel_blanks(out) if p[2] >= (3 if p[0].startswith("chart") else 2)]
+            assert not bad, (w, h, name, bad)
+        assert len(set(rows.values())) == 1, (w, h, rows)
+
+
+def _check_mixed_bar_reclick_cycles_with_charted_and_text_blocks(tmp_path, blob_file):
+    """A bar holding a finished dive with a chart and predicted (waiting) dives: four clicks on the
+    same cell, each on a fresh 190 x 88 frame, select four different dives. Pre-fix the second click
+    selected a waiting dive whose text-only block was shorter, the band moved up and the bar was no
+    longer under the pointer (the third and fourth clicks missed)."""
+    sl = slugs()
+    make_bake(tmp_path, done=4, durations=[3.0, 3.0, 3.0, 3.0])
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in sl})
+    s = state(tmp_path)
+    d = s["dives"][1]
+    b = bd.dive_blob(s, d)
+    b.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(blob_file, b)
+    bd.summarize(b)
+    ui = bd.UI()
+    _, hits = _frame(s, 190, 88, ui)
+    def members(t):
+        b = bd._FRAME["bins"][t[1:]]
+        return [m[0] for m in b[2] + b[3]]
+    cells = [(y, x0, t) for y, row in hits.items() for x0, x1, t in row if t[0] == "bin"
+             and d.slug in members(t) and len(members(t)) >= 4]
+    assert cells
+    y, x0, t = max(cells, key=lambda c: c[0])
+    members = members(t)
+    assert any(x.state == "waiting" for x in s["dives"] if x.slug in members)          # (a mixed bar)
+    seen = []
+    for _ in range(4):
+        ui = bd.handle_event(ui, bd.MouseEv("click", x0, y), s, hits)
+        seen.append(ui.sel)
+        _, hits = _frame(s, 190, 88, ui)
+    assert len(set(seen)) == 4, seen
+    assert any(bd.has_plot(s, bd.UI(sel=x)) for x in seen) and not all(bd.has_plot(s, bd.UI(sel=x)) for x in seen)
+
+
+def _check_one_moveset_is_singular(tmp_path):
+    """A single-moveset dive's details line reads '1 moveset' (pre-fix '1 movesets')."""
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    d = s["dives"][1]
+    for n, want in ((1, "1 moveset "), (5, "5 movesets")):
+        d.phase2 = (n, n, "x")
+        rows, _ = bd.dive_details(s, d, 120, 30)
+        line = next(r.plain for r in rows if "moveset" in r.plain and "page" in r.plain) + " "
+        assert want in line and (n != 1 or "movesets" not in line), line
+
+
+def _check_table_last_header_names_the_cold_bake_date(tmp_path):
+    """The table's 'last' column says which cold bake its times come from (pre-fix 'last = last cold
+    bake' with no date, though a dive's time could be months old)."""
+    make_bake(tmp_path, done=4)
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()[1:9]})
+    s = state(tmp_path)
+    for w in (190, 120):
+        con = Console(file=io.StringIO(), width=w, color_system=None)
+        con.print(bd.dive_table(s, w, 8, None))
+        top = con.file.getvalue().split("\n")[0]
+        assert "2026-09-20" in top and "last" in top, (w, top)
+
+
+def _check_watch_shows_the_summaries_progress(tmp_path, monkeypatch):
+    """--watch with the chart helper on and summaries missing: the LED strip's bottom border says
+    'summaries N/M' (pre-fix nothing said the board was nearly empty because 71 of 72 were not
+    built yet), and why when the building waits; nothing once all are built or without --watch."""
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    for d in s["dives"]:
+        if d.state == "done":
+            d.replay = d.replay or f"userdata/replay/{d.slug}.replay.pkl.gz"
+    monkeypatch.setitem(bd._JOBS, "on", True)
+    monkeypatch.setitem(bd._JOBS, "left", 3)
+    monkeypatch.setitem(bd._JOBS, "paused", None)
+    monkeypatch.setitem(bd._JOBS, "other", False)
+    monkeypatch.setitem(bd._JOBS, "halt", None)
+    out = render_text(s, 190, 88, ui=bd.UI(), watch=True)
+    assert "summaries 1/4" in out, out[:2000]
+    monkeypatch.setitem(bd._JOBS, "paused", 9)
+    bd._LAYOUT.clear()
+    assert "summaries 1/4: paused, memory 9% free" in render_text(s, 190, 88, ui=bd.UI(), watch=True)
+    monkeypatch.setitem(bd._JOBS, "left", 0)
+    bd._LAYOUT.clear()
+    assert "summaries" not in render_text(s, 190, 88, ui=bd.UI(), watch=True)
+
+
+def _check_prewarmed_alternates_lay_out_in_at_most_two_page_builds(tmp_path, blob_file, monkeypatch):
+    """The first d / / / i / t / l of a session: the page is laid out at most twice (the check of
+    the layout searched ahead on an idle tick, then the page drawn). Pre-fix every first use of a
+    shape searched the compaction levels: ~7 page builds, 115-250 ms at 190 x 88."""
+    s, d = _gap_bake(tmp_path, blob_file)
+    calls = [0]
+    real = bd.page
+
+    def counted(*a, **k):
+        calls[0] += 1
+        return real(*a, **k)
+    monkeypatch.setattr(bd, "page", counted)
+    for size in ((190, 88), (120, 40)):
+        con = Console(file=io.StringIO(), width=size[0], height=size[1], force_terminal=True, color_system=None)
+        ui = bd.UI(sel=d.slug)
+        bd._LAYOUT.clear()
+        bd.frame(s, con, ui, refresh_in=3, fit=True)
+        bins0 = {k: v for k, v in bd._FRAME["bins"].items()}
+        n = 0
+        while bd.prewarm(s, con, ui, 3) and n < 10:
+            n += 1
+        assert n >= 3, n                                                # (it did lay out the alternates)
+        assert bd._FRAME["bins"] == bins0                                # (the click map is the frame on screen's)
+        for alt in bd.prewarm_alts(ui):
+            calls[0] = 0
+            lines, _ = bd.frame(s, con, alt, refresh_in=3, fit=True)
+            assert calls[0] <= 2, (size, alt.table, alt.search, alt.swap, alt.show_thr, alt.log_mode, calls[0])
+            assert len(lines) <= size[1]
+            bd.frame(s, con, ui, refresh_in=3, fit=True)               # (back: the shape seen before)
+        # (the counter's control: a shape not searched ahead costs the search)
+        bd._LAYOUT.clear()
+        bd.frame(s, con, ui, refresh_in=3, fit=True)
+        calls[0] = 0
+        bd.frame(s, con, bd.UI(sel=d.slug, table=True), refresh_in=3, fit=True)
+        assert calls[0] > 2, calls[0]
+
+
+def _check_throughput_hidden_moves_short_columns_under_the_histograms(tmp_path, blob_file):
+    """t (the throughput hidden) on a wide screen with one summarised dive: the SP gap board and the
+    vs-last panel are not stretched beside the tall histograms (pre-fix the board was 22 rows with
+    20 blank at 190 x 88, 35 / 33 at 250 x 100, the vs-last panel 11 / 9 at 150-160 columns); they
+    sit under the histograms at their own height."""
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()[1:9]})
+    s, d = _gap_bake(tmp_path, blob_file)
+    s = state(tmp_path, probes={"ac": True, "lid_closed": False, "load": (20.0, 20.0, 20.0), "cores": 18})
+    for w, h in ((190, 88), (250, 100), (160, 50), (150, 50)):
+        bd._LAYOUT.clear()
+        out = render_text(s, w, h, ui=bd.UI(sel=d.slug, show_thr=False), watch=True)
+        ps = _panel_blanks(out)
+        bad = [p for p in ps if p[2] >= (3 if p[0].startswith("chart") else 2)]
+        assert not bad, (w, h, bad)
+        assert w < 190 or any(t.startswith("SP gap board") for t, _, _ in ps), (w, h, ps)    # (positive control)
+
+
+def _check_table_mode_is_no_taller_than_the_throughput_and_a_short_board(tmp_path, monkeypatch):
+    """d at 190 x 88 with ONE summarised dive (the board one row): the table grows no taller than
+    the throughput + board column beside it, so that column has no blank rows (pre-fix the board was
+    stretched to the table's height: 15 blank rows on the December bake)."""
+    sl = [f"g{i:02d}-great-league" for i in range(40)] + [f"u{i:02d}-ultra-league" for i in range(40)]
+    make_bake(tmp_path, done=40, durations=[1.0] * 40, sl=sl)
+    s = state(tmp_path)
+    G = _fake_gaps(s, {sl[3]: (2.0, 1)})
+    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    for w, h in ((190, 88), (250, 100)):
+        bd._LAYOUT.clear()
+        out = render_text(s, w, h, ui=bd.UI(table=True), watch=True)
+        ps = _panel_blanks(out)
+        assert any(t.startswith("throughput") for t, _, _ in ps) and "SP gap board" in out, (w, h, ps)
+        bad = [p for p in ps if p[2] >= (3 if p[0].startswith("chart") else 2)]
+        assert not bad, (w, h, bad)
+
+
+def _check_focus_print_once_without_a_summary_draws_no_empty_plot(tmp_path):
+    """Print-once focus view of a finished dive with no chart summary (nothing will build one): the
+    reason as a row of the details, not an empty ~40-row plot frame with 'no chart cached' in it."""
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    d = s["dives"][1]
+    b = bd.dive_blob(s, d)
+    b.parent.mkdir(parents=True, exist_ok=True)
+    b.write_bytes(b"x")                                                 # (a blob on disk, no summary of it)
+    assert bd.chart_state(s, d)[0] == "missing"
+    for w, h in ((190, 88), (120, 40)):
+        bd._LAYOUT.clear()
+        out = render_text(s, w, h, ui=bd.UI(sel=d.slug, focus=True))
+        assert "no chart cached" in out
+        assert not any(t.startswith("chart") for t, _, _ in _panel_blanks(out)), (w, h, _panel_blanks(out))
+        assert re.search(r"chart\s+no chart cached", out), out[:3000]                # (a details row)
+
+
+def _ellipsis_by_blank(text, n=3):
+    """Rows where an ellipsis is followed by n or more blank cells before a border or the end."""
+    return [x for x in text.split("\n") if re.search(r"…[ ]{%d,}(│|\||$)" % n, x.rstrip() + "│")]
+
+
+def _check_focus_log_lines_span_the_panel_not_the_left_column(tmp_path, blob_file):
+    """Focus view at 190 x 88, a finished dive with its gameplay column: a long log line is cut at
+    the panel's edge, not at the logistics column's (pre-fix '…' at column ~113 with 77 blank cells
+    beside it)."""
+    s, d = _gap_bake(tmp_path, blob_file)
+    d.tail.append("[14:50:30]   " + "a long log line with words " * 8)
+    out = render_text(s, 190, 88, ui=bd.UI(sel=d.slug, focus=True), watch=True)
+    row = next(x for x in out.split("\n") if "a long log line" in x)
+    assert len(row.rstrip()) >= 185 and not _ellipsis_by_blank(row), row
+
+
+def _check_drift_row_drops_its_note_whole(tmp_path):
+    """The throughput's drift row at any width: its note goes whole or shorter ('since dive N'),
+    never cut to 'end +3h34m…' beside blank cells (pre-fix at 190 x 88 on the finished chain)."""
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()[1:9]})
+    make_bake(tmp_path, done=6)
+    s = state(tmp_path)
+    seen = 0
+    for w in range(44, 110, 2):
+        con = Console(file=io.StringIO(), width=w, color_system=None)
+        con.print(bd.throughput_panel(s, w))
+        row = next((x for x in con.file.getvalue().split("\n") if "drift" in x), None)
+        if row is None:
+            continue
+        seen += 1
+        assert "…" not in row and "end " in row, (w, row)
+    assert seen >= 10
+
+
+def _check_top_spreads_narrow_drops_columns_not_text():
+    """The top-spreads table in a narrow pane (browse at 120 x 40: ~56 cells): CP, then the level,
+    then the SP rank go whole; the header and every row keep the gap and 'won' (pre-fix the header
+    was a lone '…' and each row was cut after the gap, 'won' lost)."""
+    import numpy as np
+    avg = np.array([700.0, 501.0, 501.0, 500.0, 480.0], dtype=np.float32)
+    sm = {"n_scen": 9, "n_opp": 2, "arrays": {
+        "avg0": avg, "wins0": np.array([9, 18, 18, 0, 0], dtype=np.uint16),
+        "rank0": np.array([5, 3, 2, 4, 1], dtype=np.uint16),
+        "ivs0": np.array([(i, i, i, 20.0, 1500, 0, 0, 0) for i in range(5)], dtype=np.float32)},
+        "movesets": [{"sp1": 4, "best": 0, "most": 1, "labels": {}}]}
+    for w in (60, 56, 52, 48, 44):
+        rows = [r.plain for r in bd.top_spreads_rows(sm, 0, 1, w, 6)]
+        assert rows and not [r for r in rows if "…" in r], (w, rows)
+        assert "won" in rows[1] and "vs SP#1" in rows[1], (w, rows[1])
+        assert "+220.0" in rows[2] and rows[2].rstrip().endswith("9"), (w, rows[2])
+    assert "CP" in bd.top_spreads_rows(sm, 0, 1, 80, 6)[1].plain                 # (wide: every column)
+
+
+def _check_browse_names_cut_at_a_hyphen_not_an_ellipsis(tmp_path, monkeypatch):
+    """A long dive name in a narrow browse table on a 'not built' row (blank cells beside it): whole
+    hyphen words, no '…' (pre-fix 'aegislash-blade-g…' beside 18 blank cells at 120 x 40)."""
+    s = _browse_state(tmp_path, monkeypatch, n=2)
+    d = dataclasses.replace(s["dives"][0], slug="shadow-aegislash-blade-great-league")
+    s = dict(s, dives=s["dives"] + [d])
+    monkeypatch.setattr(bd, "dive_gap", lambda s_, x: None)
+    con = Console(file=io.StringIO(), width=60, color_system=None)
+    con.print(bd.browse_table(s, 60, 6, None, "avg"))
+    row = next(x for x in con.file.getvalue().split("\n") if "aegislash" in x)
+    assert "…" not in row and "shadow-aegislash" in row, row
+
+
+def _check_legend_lines_shorten_instead_of_an_ellipsis(tmp_path, blob_file):
+    """The chart legend's '★ most won ... (+1 tied)' line at narrow widths: the figures shorten,
+    then the tie note goes, so the line fits whole (pre-fix at 120 x 40 it was cut to '…(+1 tied)…'
+    with 14 blank cells beside it)."""
+    s, d = _gap_bake(tmp_path, blob_file)
+    sm = bd.chart_state(s, d)[1]
+    full = next(t.plain for t in bd.chart_legend(sm, 0, 200) if "most won" in t.plain)
+    assert "(+1 tied)" in full
+    for w in range(len(full) - 1, 34, -1):
+        for nudged in ((), ("most",)):                                  # (a nudged marker's note goes too)
+            line = next(t.plain for t in bd.chart_legend(sm, 0, w, nudged=nudged) if "most won" in t.plain)
+            assert bd.cell_len(line) <= w and "…" not in line and "won 18" in line, (w, nudged, line)
+
+
+def _check_browse_identity_row_drops_the_moveset_count_whole(tmp_path, blob_file, monkeypatch):
+    """--browse's identity row (name, chips, blob date, movesets): when the count does not fit it
+    goes whole, never 'blob 12-05 (old)…' beside blank cells (pre-fix at 190 x 88)."""
+    rd = tmp_path / "replay"
+    rd.mkdir()
+    b = rd / blob_file.name
+    shutil.copy(blob_file, b)
+    bd.summarize(b)
+    fake_gm(tmp_path)
+    s = bd.collect_browse(tmp_path, rd, probes=False)
+    d = s["dives"][0]
+    monkeypatch.setitem(bd.SCREEN, "w", 190)
+    monkeypatch.setattr(bd, "MONO", False)
+    d.cmd = "python scripts/deep_dive.py Melmetal --league great"
+    seen = set()
+    for w in range(40, 100):
+        rows = bd.ident_rows(s, d, w, 30, browse=True)
+        if not rows:
+            continue
+        first = rows[0].plain
+        seen.add("moveset" in first)
+        assert "…" not in first, (w, first)
+    assert seen == {True, False}, seen                                  # (both forms reached)
+
+
+def _check_waiting_dive_shows_its_older_bakes_chart_labelled(tmp_path, blob_file):
+    """A waiting dive whose page was built by an older bake (a summarised blob for its slug in the
+    replay dir): the block shows that chart, its title carrying that bake's date, with the dive's
+    details beside it, at the same height as every other selection; nothing on it is clickable."""
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()[1:9]})
+    s, d = _gap_bake(tmp_path, blob_file)
+    w_slug = slugs()[9]
+    old = tmp_path / "userdata" / "replay" / "20261101_120000_Corviknight_ultra.replay.pkl.gz"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(blob_file, old)
+    bd.summarize(old)
+    s = state(tmp_path, probes={"ac": True, "lid_closed": False, "load": (20.0, 20.0, 20.0), "cores": 18})
+    assert next(x for x in s["dives"] if x.slug == w_slug).state == "waiting"
+    bd._LAYOUT.clear()
+    out = render_text(s, 190, 88, ui=bd.UI(sel=w_slug), watch=True)
+    assert "last bake's chart (2026-11-01)" in out and "corviknight-ultra" in out
+    bd._LAYOUT.clear()
+    fin = render_text(s, 190, 88, ui=bd.UI(sel=d.slug), watch=True)
+    assert _hist_row(out.replace("last bake's chart", "chart 1/2")) == _hist_row(fin)
+    lines, hits = _frame(s, 190, 88, bd.UI(sel=w_slug))
+    top = next(i for i, x in enumerate(lines) if "last bake's chart" in x)
+    assert not [t for y, row in hits.items() if top <= y < top + 20 for x0, x1, t in row if x0 < 100 and t[0] in ("plot", "legend")]
+
+
+
+def _run_checks(tmp_path, monkeypatch, blob_file, *checks):
+    """Run each check (a test body taking any of tmp_path, blob_file, monkeypatch) in its own root,
+    chart cache, gamemaster dir and monkeypatch context, with the module caches the autouse fixtures
+    reset cleared again, as if it were a test of its own."""
+    import inspect
+    for chk in checks:
+        sub = tmp_path / chk.__name__
+        sub.mkdir()
+        with monkeypatch.context() as mp:
+            for cache in (bd._LAYOUT, bd._PARSERS, bd._HISTORY, bd._DRIFT, bd._TABLE_WIN, bd._SUMS, bd._GM, bd._SPR,
+                          bd._SPR_FILE, bd._FX):
+                cache.clear()
+            bd._SPR_TODO.clear()
+            bd._REG["x"] = {}
+            bd._PROBES[:] = [0.0, None]
+            bd.configure(False)
+            mp.setattr(bd, "CHART_CACHE", sub / "chart-cache")
+            mp.setattr(bd, "GAMEMASTER", sub / "gm" / "gamemaster.json")
+            mp.setattr(bd, "SPRITE_DIR", sub / "gm" / "sprites")
+            bd._JOBS.update(on=False, proc=None, cur=None, failed={}, started=None, left=0, known={}, paused=None, halt=None,
+                            other=False, retry={}, cur_key=None, cmpq=[], cur_cmp=None, cmp_failed={})
+            kw = {"tmp_path": sub, "blob_file": blob_file, "monkeypatch": mp}
+            chk(**{k: kw[k] for k in inspect.signature(chk).parameters})
