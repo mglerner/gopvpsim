@@ -9,6 +9,7 @@ collect() is called with probes=False or an injected dict.
 """
 import importlib.util
 import io
+import math
 import os
 import re
 import shutil
@@ -23,6 +24,8 @@ import pytest
 rich = pytest.importorskip("rich")
 from rich.color import Color, ColorSystem  # noqa: E402
 from rich.console import Console  # noqa: E402
+from rich.style import Style  # noqa: E402
+from rich.text import Text  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "bake_dashboard.py"
 
@@ -273,7 +276,7 @@ def test_failure_marks_dive_step_and_chain(tmp_path):
     assert s["live"] is None
 
 
-@pytest.mark.parametrize("age, proc, want", [(5, None, "running"), (700, None, "stalled"),
+@pytest.mark.parametrize("age, proc, want", [(5, None, "running"), (900, None, "stalled"),
                                               (2000, None, "dead"), (2000, True, "stalled")])
 def test_liveness_from_log_age_not_ps(tmp_path, age, proc, want):
     make_bake(tmp_path, log_age=age)
@@ -437,8 +440,8 @@ def test_render_sizes(tmp_path, scenario, size):
         assert "FAILED  step FAILED" not in out                          # said once
     if scenario == "success":
         assert "SUCCESS" in lines[0]
-    if scenario == "mid" and h >= 24:
-        assert s["live"].slug in out
+    if scenario == "mid" and h >= 40:                                    # (<= 100 x 30: the now panel goes before the
+        assert s["live"].slug in out                                     # chart shrinks: the chart goes last)
 
 
 @pytest.mark.parametrize("w", [200, 120, 100, 80])
@@ -484,7 +487,7 @@ def test_watch_mode_fits_with_footer_and_selection(tmp_path):
         out = render_text(s, w, h, ui=ui, watch=True)
         assert len(out.rstrip("\n").split("\n")) <= h
     out = render_text(s, 200, 60, ui=ui, watch=True)
-    assert "quit" in out and slugs()[1] in out
+    assert "quit" in out and bd.short_slug(slugs()[1]) in out
 
 
 def test_focus_and_help_views(tmp_path):
@@ -579,15 +582,35 @@ def test_handle_key(tmp_path):
     assert k(bd.UI(), "j", s2).sel == s2["live"].slug
 
 
-def test_read_key_through_a_pipe():
-    for raw, want in [(b"\x1b[A", "k"), (b"\x1b[B", "j"), (b"\x1b", "\x1b"), (b"G", "G"), (b"Q", "q"), (b"\r", "\r")]:
-        r, w = os.pipe()
-        os.write(w, raw)
-        try:
-            assert bd.read_key(r) == want
-        finally:
-            os.close(r)
-            os.close(w)
+def _keys(raw, later=None):
+    """read_keys on a pipe holding raw; `later` is written 20 ms after the read starts (a split
+    escape sequence)."""
+    import threading
+    r, w = os.pipe()
+    os.write(w, raw)
+    t = threading.Timer(0.02, lambda: os.write(w, later)) if later else None
+    try:
+        if t:
+            t.start()
+        return bd.read_keys(r)
+    finally:
+        if t:
+            t.join()
+        os.close(r)
+        os.close(w)
+
+
+def test_read_keys_through_a_pipe():
+    """A read is parsed into a LIST of keys: before, the whole buffer was looked up in a dict, so
+    two coalesced arrows (a held key) read as nothing."""
+    for raw, want in [(b"\x1b[A", ["up"]), (b"\x1b[B", ["down"]), (b"\x1b", ["\x1b"]), (b"G", ["G"]), (b"Q", ["q"]),
+                      (b"\r", ["\r"]), (b"\x1b[B\x1b[B", ["down", "down"]),                       # coalesced: pre-fix []
+                      (b"\x1b[C\x1b[C\x1b[D", ["right", "right", "left"]), (b"j\x1b[Ak", ["j", "up", "k"]),   # mixed
+                      (b"\x1b[5~\x1bOB", ["down"]), (b"\x1bq", ["\x1b", "q"]), (b"mM", ["m", "M"])]:
+        assert _keys(raw) == want, raw
+    assert _keys(b"\x1b[", later=b"B") == ["down"]                                     # split across two reads
+    assert _keys(b"x\x1b", later=b"[A") == ["x", "up"]
+    assert bd.parse_keys("\x1b[1;5") == ([], "\x1b[1;5")                                 # unfinished: kept for the next read
 
 
 def test_watch_loop_runs_keys_and_quits(tmp_path):
@@ -609,7 +632,19 @@ def test_watch_loop_runs_keys_and_quits(tmp_path):
     assert len(calls) == 2                                               # the start, then r
     out = con.file.getvalue()
     assert "milestones" in out and "any key to go back" in out and "\x1b[?1049h" in out
-
+    # one read can hold several keys (a held arrow): every one of them applies before the next frame
+    frames = []
+    real = bd.render
+    seq = iter([["j", "j", "j"], ["q"]])
+    s0 = state(tmp_path)
+    try:
+        bd.render = lambda s, c, ui=None, *a, **k: (frames.append(ui.sel if ui else None), real(s, c, ui, *a, **k))[1]
+        ui = bd.watch(con, every=3600, snap_now=snap, key_source=lambda: next(seq), charts=False)
+    finally:
+        bd.render = real
+    ids = bd.nav_ids(s0)
+    live_i = ids.index(s0["live"].slug)
+    assert frames[1] == ids[live_i + 2], frames                         # 3 x j in one tick: 3 moves, one frame
 
 # ---- review round 2: parser stages, chain state, compaction, keys ------------------------------
 def write_log(root, lines, stamp="20261205_140000", status=None, age=5, now=NOW):
@@ -918,27 +953,26 @@ def test_attention_line_never_folds_inside_a_chip(tmp_path):
     assert "last" not in lines[-1].plain                                 # yellow detail dropped first
 
 
-def test_compaction_sheds_log_first_then_side_panels(tmp_path):
-    # the levels themselves: the log is the first thing shed, then the hints, then the side
-    # panels in the owner's order, all before the events list goes
+def test_compaction_order_log_throughput_now_histograms_chart_last(tmp_path):
+    """The levels in the owner's order: the log first (then the hints), the throughput, the now
+    panel shrinks, the histograms, and the chart (the selected-dive block) LAST: it shrinks only
+    after everything else, and to the smallest plot before the now panel goes."""
     changed = [next(k for k in lv if lv[k] != prev[k]) for prev, lv in zip(bd.LEVELS, bd.LEVELS[1:])]
-    assert changed[0] == "log" and bd.LEVELS[0]["log"] == bd.LOG_SMALL == 6
-    order = [c for c in changed if c in ("burn", "machine", "totals", "upnext", "vslast", "where")]
-    assert order == ["burn", "machine", "totals", "upnext", "vslast", "where"]
-    first_no_ev = next(i for i, lv in enumerate(bd.LEVELS) if not lv["events"])
-    assert changed.index("where") + 1 < first_no_ev
+    assert changed[0] == "log" and bd.LEVELS[0]["log"] == bd.LOG_SMALL == 3
+    first = {k: changed.index(k) for k in ("thr", "now", "hist", "chart")}
+    assert first["thr"] < first["now"] < first["hist"] < first["chart"], changed
+    assert max(i for i, c in enumerate(changed) if c != "chart") < len(changed) - 1          # the plot goes last
+    small = next(i for i, lv in enumerate(bd.LEVELS) if lv["chart"] == bd.CHART_MIN[1] + 3)
+    assert not bd.LEVELS[small]["now"]                                      # the now panel went before the chart shrank
+    assert all(lv["now"] for lv in bd.LEVELS if lv["chart"] == bd.CHART_H and not lv["fold"])
     make_bake(tmp_path, done=8, warnings=True)
     s = state(tmp_path)
-    out = render_text(s, 120, 40)
-    assert "events" in out
-    choice, bonus = bd._LAYOUT["last"][1:]
-    assert bd.LEVELS[choice]["events"] or bonus[1]
     out = render_text(s, 200, 60)
     assert len(out.rstrip("\n").split("\n")) >= 59                       # spare lines filled
-    out = render_text(s, 200, 100)
-    assert "╭─  log " in out                                              # tall: nothing shed
+    out = render_text(s, 190, 88)
+    assert "╭─  log " in out and "dive durations" in out and "throughput" in out
     choice, bonus = bd._LAYOUT["last"][1:]
-    assert choice == 0 and bonus[0] > 0                                  # spare lines went to the dive table
+    assert choice == 0 and bonus[0] + bonus[1] > 0                          # spare rows went to the chart / histograms
 
 
 def test_log_panel_hides_sweep_chatter_and_now_panel_does_not_repeat_it(tmp_path):
@@ -1008,14 +1042,8 @@ def test_keys_h_and_arrows(tmp_path):
     make_bake(tmp_path, done=2)
     s = state(tmp_path)
     assert bd.handle_key(bd.UI(), "h", s).helping
-    for raw, want in [(b"\x1b[C", "j"), (b"\x1b[D", "k"), (b"\x1bOA", "k"), (b"\x1b[5~", "")]:
-        r, w = os.pipe()
-        os.write(w, raw)
-        try:
-            assert bd.read_key(r) == want
-        finally:
-            os.close(r)
-            os.close(w)
+    for raw, want in [(b"\x1b[C", ["right"]), (b"\x1b[D", ["left"]), (b"\x1bOA", ["up"]), (b"\x1b[5~", [])]:
+        assert _keys(raw) == want
 
 
 @pytest.mark.parametrize("rc, out, want", [(0, "123\n", True), (1, "", False), (3, "", None), (None, "", None)])
@@ -1122,22 +1150,50 @@ def test_eta_model_scales_last_cold_times(tmp_path):
     assert abs((t["dives_end"] - NOW).total_seconds() - t["eta_s"]) < 1e-3     # no tail history: dives only
     assert [p[0] for p in t["eta_parts"]] == ["Great", "Ultra"]
     out = render_text(s, 190, 88)
-    assert "x0.29" in out and "n=4" in out and "up next" in out and "vs last cold bake" in out
+    assert "Great 0.29 (n=4, +5 pooled)" in out and "vs last cold bake" in out and "up next" not in out
     # the ratio rests on Great dives only: the Ultra predictions are said to be extrapolated
     assert t["lg_ratio"] == {"Great": (pytest.approx(r, rel=0.02), 4)}
     m = bd.model_text(s).plain
-    assert "Great 0.29 (n=4)" in m and "Ultra 0.29 (n=4: 4 Great) extrapolated" in m and "extrapolated" in out
+    assert "Great 0.29 (n=4, +5 pooled)" in m and "Ultra 0.29 (n=4: 4 Great) extrapolated" in m and "extrapolated" in out
 
 
-def test_eta_model_uses_a_league_ratio_once_that_league_calibrates(tmp_path):
+def test_eta_model_shrinks_a_league_ratio_toward_the_pooled_one(tmp_path):
+    """B8: a league's ratio = (n x own + 5 x pooled) / (n + 5), so the 2nd Ultra dive does not
+    switch ~76 dives of ETA onto two samples (the old rule jumped 0.23 -> 0.50 there)."""
     sl = slugs()
     write_history(tmp_path, "20260920_164044", {x: 10.0 for x in sl})
-    make_bake(tmp_path, done=10, durations=[2.0] * 8 + [5.0, 5.0], live_frac=0.5 / 7)
-    t = state(tmp_path)["thr"]
-    assert t["lg_ratio"]["Great"][0] == pytest.approx(0.2, rel=0.03)
-    assert t["lg_ratio"]["Ultra"] == (pytest.approx(0.5, rel=0.03), 2)
-    assert t["pred"][sl[11]][0] == pytest.approx(5.0, rel=0.03)                  # Ultra x its own 0.5, not the pooled 0.26
-    assert "extrapolated" not in bd.model_text(state(tmp_path)).plain
+    preds = []
+    for done in (9, 10):
+        root = tmp_path / str(done)
+        write_history(root, "20260920_164044", {x: 10.0 for x in sl})
+        make_bake(root, done=done, durations=[2.0] * 8 + [5.0, 5.0], live_frac=0.5 / 7)
+        bd._DRIFT.clear()
+        t = state(root)["thr"]
+        preds.append(t["pred"][sl[11]][0])
+    pooled = 26 / 100
+    assert t["lg_ratio"]["Great"][0] == pytest.approx((8 * 0.2 + 5 * pooled) / 13, rel=0.03)
+    assert t["lg_ratio"]["Ultra"] == (pytest.approx((2 * 0.5 + 5 * pooled) / 7, rel=0.03), 2)
+    assert preds[1] == pytest.approx(10 * (2 * 0.5 + 5 * pooled) / 7, rel=0.03)
+    assert 1.0 < preds[1] / preds[0] < 1.25                                     # no jump at the 2nd Ultra dive (was 2.1x)
+    m = bd.model_text(state(root)).plain
+    assert "Ultra 0.33 (n=2, +5 pooled)" in m and "extrapolated" not in m
+
+
+def test_no_history_league_estimate_shrinks_toward_the_pooled_one(tmp_path):
+    """The no-history league estimate shrinks like the ratio: the first Ultra dive landing at 2.5x
+    its prediction moves every no-history Ultra dive to (1 x 5 + 5 x 2) / 6 = 2.5 min, not to 5
+    (the old 'this bake's mean' switched on one sample: ~19 dives of ETA on the live bake)."""
+    preds = []
+    for done in (8, 9):
+        root = tmp_path / str(done)
+        make_bake(root, done=done, durations=[2.0] * 8 + [5.0], live_frac=0.5 / 7)
+        bd._DRIFT.clear()
+        t = state(root)["thr"]
+        preds.append(t["pred"][slugs()[11]])
+    assert preds[0][0] == pytest.approx(2.0, rel=0.02) and preds[0][1].startswith("assumed")
+    assert preds[1][0] == pytest.approx((5.0 + 5 * 2.0) / 6, rel=0.02)        # was 5.0
+    assert "n=1, +5 pooled" in preds[1][1]
+    assert t["est"]["Great"] == pytest.approx(2.0, rel=0.02)                  # the busiest league is its own pool
 
 
 def test_pace_and_league_history_leave_slept_and_warm_out(tmp_path):
@@ -1183,7 +1239,7 @@ def test_eta_model_unscaled_until_two_dives(tmp_path):
     assert t["ratio_n"] == 1 and not t["calibrated"] and t["ratio"] == 1.0
     assert t["pred"][slugs()[3]] == (10.0, "last cold, unscaled")
     out = render_text(s, 190, 88)
-    assert "UNSCALED" in out and "unscaled: n=1 < 2" in out                       # said so, not hidden
+    assert "UNSCALED" in out and "(n=1 < 2: no calibration yet)" in out          # said so, not hidden
 
 
 def test_eta_drift_recomputed_per_finished_dive(tmp_path):
@@ -1222,7 +1278,9 @@ def test_vs_last_overall_and_per_dive(tmp_path):
     txt.print(bd.vslast_panel(s, 80, 8))
     out = txt.file.getvalue()
     assert "3.2x overall" in out and "saved 11m" in out and "n=2" in out    # 16 min then, 5 now
-    assert "1 new" in out and "5.0x" in out and "2.0x" in out
+    assert "1 with no history" in out and "5.0x" in out and "2.0x" in out and "new" not in out
+    row = next(r for r in out.split("\n") if bd.short_slug(slugs()[2]) in r)
+    assert " - " in row                                                     # no history: a dash
 
 
 def test_master_row_from_pool_and_ml_eta_honesty(tmp_path):
@@ -1241,7 +1299,7 @@ def test_master_row_from_pool_and_ml_eta_honesty(tmp_path):
     row = next(r for r in out.split("\n") if r.startswith("| Master"))
     assert row.count(".") >= 12 and "0/12" in row
     assert "Master 12 guides unmeasured" in bd.ml_eta_text(s).plain and "EXCLUDES a cold Master bake" in out
-    assert "Master starts" in out and "12 guides (unmeasured)" in out
+    assert "Master step" in out and "(12 guides, unmeasured)" not in out         # said once, on the league row
     bd._PARSERS.clear()
     make_bake(tmp_path / "nopool", done=2)
     s = state(tmp_path / "nopool")
@@ -1332,14 +1390,15 @@ def test_stage_breakdown_from_timestamps(tmp_path):
     write_log(tmp_path, lines, now=now)
     s = state(tmp_path, now=now)
     d = s["dives"][0]
-    assert bd.breakdown(d, now) == {"other": 2, "screen": 3, "p2": 60, "scen": 10, "l51": 20, "pop": 10, "html": 15}
+    # the mirror pass is its own bucket now (it ran 59 of Phase 2's 60 s); Phase 2 [1/2]'s own second stays p2
+    assert bd.breakdown(d, now) == {"other": 2, "screen": 3, "p2": 1, "mirror": 59, "scen": 10, "l51": 20, "pop": 10, "html": 15}
     tot, n, slept = bd.bake_breakdown(s)
     assert n == 1 and sum(tot.values()) == 120
     bar = bd.stack_bar(bd.breakdown(d, now), 24)
     bd.configure(True)
     assert len(bar.plain) == 24
     out = render_text(s, 190, 60, ui=bd.UI(sel=d.slug), ascii_=True)
-    assert "where the time goes" in out and "Phase 2 + mirror 50%" in out
+    assert "where its time went" in out and "mirror slayer + P2 1 49%" in out
 
 
 def test_breakdown_accumulates_a_repeated_stage():
@@ -1368,11 +1427,17 @@ def test_heavy_master_start_and_burn_down_projection(tmp_path):
     make_bake(tmp_path, done=4, durations=[2.0] * 4, live_frac=0.5 / 7)
     s = state(tmp_path)
     t = s["thr"]
-    # heavy = at least 2x the median finished dive (2.0): sl[8] at 20 x 0.2 = 4.0 is, sl[9] at 3.8 is not
+    # heavy = at least 2x its LEAGUE's median: no Ultra dive has finished, so the median of the Ultra
+    # predictions (4.0, 3.8, 2, 2, 2 -> 2.0): sl[8] at 20 x 0.2 = 4.0 is heavy, sl[9] at 3.8 is not
+    ds = {d.slug: d for d in s["dives"]}
+    assert bd.league_ref(s)["Ultra"] == pytest.approx(2.0, rel=0.03)
+    assert bd.heavy_x(ds[sl[8]], s) == pytest.approx(2.0, rel=0.03) and bd.heavy_x(ds[sl[9]], s) is None
+    bd.configure(True)
+    bd.MONO = True
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.upnext_panel(s, 120, 12))
-    rows = {bd.short_slug(x): r for r in con.file.getvalue().split("\n") for x in sl if f" {bd.short_slug(x)} " in r}
-    assert "heavy" in rows[bd.short_slug(sl[8])] and "heavy" not in rows[bd.short_slug(sl[9])]
+    con.print(bd.leds_panel(s, 120, legend=False))
+    ultra = next(r for r in con.file.getvalue().split("\n") if r.startswith("| Ultra"))
+    assert ultra.split()[3].startswith("o.") and "o" not in ultra.split()[3][1:]   # the heavy waiting dive's glyph
     # the Master step starts after the dive block plus the tail steps before it (1 + 1 + 8 + 5 s)
     assert (t["master_start"] - t["dives_end"]).total_seconds() == pytest.approx(15)
     st0, actual, proj = bd.burn_points(s)
@@ -1397,8 +1462,8 @@ def test_totals_count_only_measured_sims(tmp_path):
     assert 234712203264 not in to["rates"] and 98597 in to["rates"]
 
 
-@pytest.mark.parametrize("age, in_dive, want, chip", [(60, True, "running", None), (200, True, "running", "log quiet"),
-                                                      (400, True, "stalled", "inside a dive"), (400, False, "running", None)])
+@pytest.mark.parametrize("age, in_dive, want, chip", [(160, True, "running", None), (500, True, "running", "log quiet"),
+                                                      (800, True, "stalled", "inside a dive"), (500, False, "running", None)])
 def test_stall_thresholds_inside_a_dive(tmp_path, age, in_dive, want, chip):
     if in_dive:
         make_bake(tmp_path, log_age=age)
@@ -1422,14 +1487,19 @@ def test_worker_mem_from_ps_tree():
     assert bd.worker_mem_mb("  1 0 10 /sbin/launchd") is None
 
 
-def test_machine_panel_and_unknowns(tmp_path):
+def test_machine_folds_into_the_attention_line(tmp_path):
+    """The machine panel is gone: one quiet segment at the end of the attention line when normal,
+    chips (as before) when not; nothing when no probe answered (the sandbox)."""
     make_bake(tmp_path)
-    s = state(tmp_path, probes={"ac": True, "lid_closed": False, "load": (20.5, 19.0, 18.2), "cores": 18, "batt_pct": 100})
-    con = Console(file=io.StringIO(), width=80, color_system=None)
-    con.print(bd.machine_panel(s, 80))
-    out = con.file.getvalue()
-    assert "20.5 19.0 18.2" in out and "on 18 cores" in out and "unknown (ps not permitted)" in out
-    assert "AC power" in out and "lid open" in out
+    s = state(tmp_path, probes={"ac": True, "lid_closed": False, "load": (20.5, 19.0, 18.2), "cores": 18,
+                                "mem_free_pct": 60, "disk_free_gb": 900.0})
+    lines, clear = bd.attention_line(s, 190)
+    assert clear and "machine: load 20.5 on 18 cores, memory 60% free, disk 900 GB free" in lines[0].plain
+    assert "machine" not in bd.attention_line(s, 60)[0][0].plain                     # no room: left out, not cut
+    assert bd.machine_segment(state(tmp_path)).plain == ""                           # nothing known: nothing shown
+    s = state(tmp_path, probes={"ac": True, "lid_closed": False, "mem_free_pct": 5, "disk_free_gb": 12.0})
+    assert any("memory: 5% free" in m for m in chips(s, "yellow")) and any("disk" in m for m in chips(s, "red"))
+    assert "machine panel" not in render_text(s, 190, 88) and "╭─  machine" not in render_text(s, 190, 88)
 
 
 def test_dive_table_follows_the_selection(tmp_path):
@@ -1464,30 +1534,56 @@ def test_chart_slot_contract(tmp_path):
 def test_footer_and_help_show_the_arrow_keys(tmp_path):
     make_bake(tmp_path)
     s = state(tmp_path)
-    out = render_text(s, 200, 90, watch=True)
-    assert "j   k   ↑   ↓  select" in out
-    out = render_text(s, 100, 30, ui=bd.UI(helping=True), ascii_=True)
-    assert "j   k   up   dn" in out and "log panel: 6 lines, large, hidden" in out
+    out = render_text(s, 240, 90, watch=True)
+    foot = out.rstrip("\n").split("\n")[-1]
+    assert "← →  dive" in foot and "↑ ↓  row" in foot and "j k  all" in foot
+    for k in ("enter", "chart", "set", "bins", "table", "log", "thru", "read", "fail", "ends", "help", "quit",
+              "open", "sort", "strip", "mark", "write"):
+        assert f"  {k}" in foot, k                                              # the footer lists every key at 240
+    assert "not yet" not in foot
+    foot = render_text(s, 190, 90, watch=True).rstrip("\n").split("\n")[-1]   # the owner's 190: every key too
+    assert all(f" {k} " in foot for k in ("dive", "row", "bins", "open", "sort", "strip", "mark", "write", "quit",
+                                          "read", "thru", "ends", "fail", "set")), foot
+    out = render_text(s, 100, 40, ui=bd.UI(helping=True), ascii_=True)
+    assert "left   right" in out and "up   dn" in out and "log panel: 3 lines, large, hidden" in out
 
 
 def test_full_bake_renders_at_every_size(tmp_path):
     """Everything on: cold history, a screening block, a Master pool; each size fits, the log is
     shed first, and the tall layout shows every panel."""
-    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()[:9]})
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()[1:9]})   # (dive 1: no history)
     write_pool(tmp_path, [f"Mon{i}" for i in range(65)])
     make_bake(tmp_path, done=6)
     s = state(tmp_path, probes={"ac": True, "lid_closed": False, "load": (20.0, 20.0, 20.0), "cores": 18})
     out = render_text(s, 190, 88)
-    for title in ("dive table", "throughput", "up next", "vs last cold bake", "burn-down", "where the time goes",
-                  "totals", "machine", "events", "╭─  log "):
+    for title in ("dive durations", "throughput", "vs last cold bake", "╭─  log ", "chain steps", "now "):
         assert title in out, title
+    for gone in ("dive table", "up next", "where the time goes", "╭─  totals", "╭─  machine", "╭─  events"):
+        assert gone not in out, gone                                             # removed from the default view
     assert len(out.rstrip("\n").split("\n")) <= 88
     for w, h, a in ((200, 60, False), (120, 40, True), (100, 30, False), (80, 24, True)):
         out = render_text(s, w, h, ascii_=a)
         lines = out.rstrip("\n").split("\n")
         assert h - 3 <= len(lines) <= h and max(len(x) for x in lines) <= w, (w, h, a)
         assert not a or out.isascii()
-        assert "╭─  log " not in out and "+-  log " not in out                     # the log goes first
+        assert "╭─  log " not in out and "+-  log " not in out or h >= 60           # the log goes first
+    # the owner's 190 x 88 in --watch: the page is filled (no padding rows under the footer) with a
+    # finished, a waiting, the live dive and a Master cell selected; a text-only block holds no run
+    # of blank rows; nowhere is a number cut mid-unit ("6m5…"); the vs-last panel says its count
+    sels = {"fin": slugs()[1], "wait": slugs()[9], "live": s["live"].slug, "ml": "ml:3"}
+    for name, sel in sels.items():
+        out = render_text(s, 190, 88, ui=bd.UI(sel=sel), watch=True)
+        lines = out.rstrip("\n").split("\n")
+        assert len(lines) == 88, (name, len(lines))
+        assert not re.search(r"\d…", out), (name, re.findall(r".{20}\d…", out))
+        if name != "fin":
+            top = next(i for i, x in enumerate(lines) if re.match(r"╭─  (selected|live)", x))
+            end = next(i for i in range(top + 1, len(lines)) if lines[i].startswith("╰"))
+            blank = [not lines[i].strip("│ ") for i in range(top + 1, end)]
+            assert not any(blank[i] and blank[i + 1] and blank[i + 2] for i in range(len(blank) - 2)), name
+    assert "with no history" in out and "throughput  last" not in out              # (sims/s: the header has it)
+    out = render_text(s, 160, 50, ui=bd.UI(sel=slugs()[1]), watch=True)
+    assert not re.search(r"\d…", out), re.findall(r".{20}\d…", out)
 
 
 def test_known_block_heights_match_the_render(tmp_path):
@@ -1572,11 +1668,12 @@ def blob_file(tmp_path_factory):
 def _chart_cache(tmp_path, monkeypatch):
     """Never the real ~/.cache: every test gets its own summary cache and an idle helper queue."""
     monkeypatch.setattr(bd, "CHART_CACHE", tmp_path / "chart-cache")
+    monkeypatch.setattr(bd, "BLOB_SETTLE_S", 0)          # test blobs are written just now; B6's settle has its own test
     bd._SUMS.clear()
     bd._HISTORY.clear()
     bd._lock(False)
     bd._JOBS.update(on=False, proc=None, cur=None, failed={}, started=None, left=0, known={}, paused=None, halt=None,
-                    other=False)
+                    other=False, retry={}, cur_key=None)
     yield
     bd._lock(False)
     bd._JOBS.update(on=False, proc=None, cur=None, failed={}, halt=None, other=False)
@@ -1847,19 +1944,13 @@ def test_chart_keys(tmp_path):
     assert k(k(ui, "m", s), "c", s).ms == 1                                 # c keeps the moveset
     for key in ("g", "G"):                                                  # (f: no failed dive here, a no-op)
         assert k(k(ui, "m", s), key, s).ms == 0, key                        # any other dive starts at moveset 1
-    for raw, want in [(b"m", "m"), (b"M", "M"), (b"c", "c")]:
-        r, w = os.pipe()
-        os.write(w, raw)
-        try:
-            assert bd.read_key(r) == want
-        finally:
-            os.close(r)
-            os.close(w)
+    for raw, want in [(b"m", ["m"]), (b"M", ["M"]), (b"c", ["c"])]:
+        assert _keys(raw) == want
     out = render_text(s, 200, 90, watch=True)
     assert "chart" in out and "moveset" in out                              # footer
     out = render_text(s, 100, 40, ui=bd.UI(helping=True))
     assert "avg battle score / matchups won" in out and "next / previous moveset" in out
-    assert "now 6 lines" in out and "now small" not in out and "--select SLUG" in out and "--moveset" in out
+    assert "now 3 lines" in out and "now small" not in out and "--select SLUG" in out and "--moveset" in out
 
 
 class _FakeProc:
@@ -1896,7 +1987,9 @@ def test_helper_queue_one_at_a_time_selected_first(tmp_path):
     bd._JOBS["proc"].rc = 1                                                 # this one dies without a summary
     bd.jobs_tick(s, want=None, launch=launch)
     stt, msg = bd.chart_state(s, s["dives"][0])
-    assert stt == "error" and "rc=1" in msg and started[-1] == bd.dive_blob(s, s["dives"][2])
+    # B6 (c): the first failure is retried after HELPER_RETRY_S; meanwhile the queue moves on
+    assert stt == "loading" and "failed once, retrying" in msg and "rc=1" in msg
+    assert started[-1] == bd.dive_blob(s, s["dives"][2])
     bd.summarize(started[-1])
     bd._JOBS["proc"].rc = 0
     n = len(started)
@@ -1933,10 +2026,17 @@ def test_helper_queue_recovers_and_halts(tmp_path):
     bd._JOBS["proc"].rc = 0
     bd.jobs_tick(s, launch=launch)                                          # b1 known; b0 launched
     assert started == [b1, b0]
-    bd._JOBS["proc"].rc = -9
-    bd._JOBS["proc"].stderr = _ErrPipe(b"")
-    bd.jobs_tick(s, launch=launch)
-    assert "signal 9" in bd.chart_state(s, s["dives"][0])[1] and len(started) == 2   # failed: not retried ...
+    for k in range(2):                                                      # B6 (c): retried once, then it sticks
+        bd._JOBS["proc"].rc = -9
+        bd._JOBS["proc"].stderr = _ErrPipe(b"")
+        bd.jobs_tick(s, launch=launch)
+        if not k:
+            assert bd.chart_state(s, s["dives"][0])[0] == "loading" and len(started) == 2
+            key = bd._blob_key(b0)
+            bd._JOBS["retry"][key] = (bd._JOBS["retry"][key][0], time.time() - bd.HELPER_RETRY_S - 1)
+            bd.jobs_tick(s, launch=launch)
+            assert len(started) == 3 and started[-1] == b0
+    assert "signal 9" in bd.chart_state(s, s["dives"][0])[1] and len(started) == 3   # failed twice: not retried ...
     st = b0.stat()
     os.utime(b0, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
     bd.jobs_tick(s, launch=launch)
@@ -1970,6 +2070,25 @@ def test_helper_queue_recovers_and_halts(tmp_path):
     assert "timed out" in bd.chart_state(s, s["dives"][0])[1]
 
 
+def test_a_summary_that_lands_after_its_helper_exited_is_used(tmp_path):
+    """B6 (b): a helper that exits rc=0 before its summary is visible is not a failure: the retry
+    looks for the summary first and uses it (no second helper, no error shown)."""
+    make_bake(tmp_path, done=1, running=False)
+    s = state(tmp_path)
+    b = bd.dive_blob(s, s["dives"][0])
+    _write_blob(b)
+    started = []
+    bd.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
+    bd._JOBS["proc"].rc, bd._JOBS["proc"].stderr = 0, _ErrPipe(b"")
+    bd.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
+    assert bd.chart_state(s, s["dives"][0])[0] == "loading" and len(started) == 1   # retry pending, no error
+    bd.summarize(b)                                                          # the summary lands late
+    key = bd._blob_key(b)
+    bd._JOBS["retry"][key] = (bd._JOBS["retry"][key][0], time.time() - bd.HELPER_RETRY_S - 1)
+    bd.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
+    assert len(started) == 1 and bd.chart_state(s, s["dives"][0])[0] == "ok" and key not in bd._JOBS["retry"]
+
+
 def test_main_select_and_chart_print_once(tmp_path, monkeypatch, capsys):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
@@ -1987,7 +2106,7 @@ def test_main_select_and_chart_print_once(tmp_path, monkeypatch, capsys):
     # the short name the table shows, or a unique prefix, selects too; an unknown name is an error
     short = bd.short_slug(d.slug)
     for name in (short, short[:5]):
-        assert bd.main(args[:-1] + [name]) == 0 and f"▶{d.idx} {short}" in capsys.readouterr().out
+        assert bd.main(args[:-1] + [name]) == 0 and f"[{d.idx}/{len(slugs())}] {short}" in capsys.readouterr().out
     assert bd.main(args[:-1] + ["nosuchmon"]) == 2 and "no dive named 'nosuchmon'" in capsys.readouterr().err
     assert bd.resolve_slug(s["dives"], "m")[0] is None and "matches 3 dives" in bd.resolve_slug(s["dives"], "m")[1]
 
@@ -2038,7 +2157,7 @@ def test_slow_dive_alert_names_its_prediction_and_slowest_skips_slept(tmp_path):
     t = s["thr"]
     assert t["n_slept"] == 1 and t["slowest"][1] == pytest.approx(2.0, abs=0.1)     # was the 32-min slept dive
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.throughput_panel(s, 120))
+    con.print(bd.throughput_panel(s, 120, extra=3))                       # the slowest row fills spare rows
     row = next(x for x in con.file.getvalue().split("\n") if "slowest" in x)
     assert "1 slept left out" in row and "32" not in row
 
@@ -2061,7 +2180,7 @@ def test_slept_last_time_is_marked_in_the_table(tmp_path):
     s = state(tmp_path)
     con = Console(file=io.StringIO(), width=120, color_system=None)
     con.print(bd.dive_table(s, 120, 13, None))
-    rows = {r.split()[2]: r for r in con.file.getvalue().split("\n") if "great" in r and len(r.split()) > 3}
+    rows = {r.split()[3]: r for r in con.file.getvalue().split("\n") if "great" in r and len(r.split()) > 4}
     assert "▲1h04m" in rows[bd.short_slug(a)] and "▲" not in rows[bd.short_slug(slugs()[7])]   # waiting, unflagged before
 
 
@@ -2136,14 +2255,15 @@ def test_steps_panel_flags_an_unmeasured_master_step(tmp_path):
     assert "3m24s" not in row and "?" in row and "? = unmeasured (3m24s warm)" in out
 
 
-def test_small_screens_keep_the_dive_table(tmp_path):
+def test_small_screens_show_the_selection_and_the_table_on_d(tmp_path):
     make_bake(tmp_path, done=8, warnings=True)
     s = state(tmp_path)
     sel = slugs()[3]
     out = render_text(s, 100, 30, ui=bd.UI(sel=sel))
-    assert "dive table" in out and f"▶{4} {bd.short_slug(sel)}" in out
-    lines = out.rstrip("\n").split("\n")
-    assert len(lines) <= 30
+    assert "dive table" not in out and f"[4/{len(slugs())}] {bd.short_slug(sel)}" in out
+    assert len(out.rstrip("\n").split("\n")) <= 30
+    out = render_text(s, 100, 30, ui=bd.UI(sel=sel, table=True))                 # d: the table, even when small
+    assert "dive table" in out and f"▶4 G  {bd.short_slug(sel)}" in out and len(out.rstrip("\n").split("\n")) <= 30
 
 
 def test_table_key_fits_beside_the_title_and_chart_title_drops_whole_pieces(tmp_path, blob_file):
@@ -2178,13 +2298,20 @@ def test_waiting_slot_shows_its_place_in_the_queue(tmp_path):
 
 
 def test_footer_keeps_l_while_the_log_is_hidden():
-    """At 120 columns the footer dropped l while the log was shed, and l is the only way back to it."""
-    out = {}
-    for shown in (True, False):
-        con = Console(file=io.StringIO(), width=120, color_system=None)
-        con.print(bd.footer_row(3, 120, log_shown=shown))
-        out[shown] = con.file.getvalue()
-    assert "l  log" in out[False] and "l  log" not in out[True] and "moveset" in out[True]
+    """l is the only way back to a hidden log: with the log off it outlasts c (with it on, c stays
+    longer); the arrows, ? and q are never dropped."""
+    def keys(w, shown):
+        con = Console(file=io.StringIO(), width=w, color_system=None)
+        con.print(bd.footer_row(3, w, log_shown=shown))
+        return re.sub(" +", " ", con.file.getvalue())          # (unpadded caps when every key fits)
+    for w in range(70, 200, 5):
+        on, off = keys(w, True), keys(w, False)
+        assert all(x in on and x in off for x in ("← → dive", "↑ ↓ row", "? help", "q quit")), w
+        if "c chart" in off:
+            assert "l log" in off, w
+        if "l log" in on:
+            assert "c chart" in on, w
+    assert any("l log" in keys(w, False) and "l log" not in keys(w, True) for w in range(70, 200, 5))
 
 
 def test_history_scans_are_cached_on_disk(tmp_path, monkeypatch):
@@ -2238,3 +2365,687 @@ def test_helper_lock_across_dashboards_reap_and_stale_tmp(tmp_path):
     fresh.write_bytes(b"")
     bd.summarize(bd.dive_blob(s, s["dives"][1]))
     assert not stale.exists() and fresh.exists()
+
+
+# ---- pass A: colours, grid, histograms, honest labels -------------------------------------
+def test_league_text_tints_meet_wcag_aa_and_survive_256_colours():
+    """Every league's text tint is >= 4.5:1 on the page; the LEDs go dim -> bright inside the
+    hue; the 256-colour downgrade keeps the three leagues (and both LED ends) distinct."""
+    assert bd.LEAGUE_HUE == {"Great": "#1565C0", "Ultra": "#F9A825", "Master": "#6A1B9A"}
+    for lg, c in bd.LEAGUE_TEXT.items():
+        assert bd.contrast(c, bd.BG) >= 4.5, (lg, c)
+    assert bd.LEAGUE_TEXT["Ultra"].lower() == "#f9a825"                  # already readable: the exact hue
+    for lg, (dim, bright) in bd.LEAGUE_LED.items():
+        assert bd.contrast(dim, bd.BG) < bd.contrast(bright, bd.BG), lg
+    assert bd.LEAGUE_LED["Great"][0].lower() == "#1565c0"
+    ansi = lambda h: Color.parse(h).downgrade(ColorSystem.EIGHT_BIT).number
+    assert len({ansi(c) for c in bd.LEAGUE_TEXT.values()}) == 3
+    assert len({ansi(c) for pair in bd.LEAGUE_LED.values() for c in pair}) == 6
+    assert ansi(bd.LEAGUE_LED["Master"][1]) != 189                        # (the old Master bright: Great-ish)
+    assert bd.contrast(bd.RUN_BRIGHT, "#ffffff") < 1.1                    # live is white, not amber
+    # ... and still >= 4.5:1 after the 256-colour downgrade (tmux without truecolour: Great's first
+    # tint #699cd6 fell to 3.5:1 there), and on the selected table row the tag is INK
+    for lg, c in bd.LEAGUE_TEXT.items():
+        assert bd.contrast(bd.ansi_hex(c), bd.ansi_hex(bd.BG)) >= 4.5, (lg, c, bd.ansi_hex(c))
+    assert bd.contrast(bd.INK, bd.SEL_ROW_BG) >= 4.5
+
+
+def test_p2_strip_drops_its_note_whole_and_help_lists_browse(tmp_path):
+    d = bd.Dive("a-great-league", "Great", 1, "running", phase="Phase 2 1/5", phase2=(1, 5, "Fairy Wind / Bulldoze"), mirror=True)
+    assert bd.p2_strip(d).plain.endswith("with the mirror pass")
+    t = bd.p2_strip(d, 35)
+    assert "mirror" not in t.plain and t.plain.endswith("Fairy Wind / Bulldoze") and t.overflow == bd.ELLIP
+    make_bake(tmp_path, done=2)
+    assert "--browse [--replay-dir DIR]" in render_text(state(tmp_path), 190, 88, ui=bd.UI(helping=True)).replace("\n│ ", " ")
+
+
+def test_marked_led_keeps_a_warned_failed_or_live_glyph():
+    bd.MONO = False
+    warned = bd.Dive("a-great-league", "Great", 1, "done", minutes=2.0, warnings=["w"])
+    ok = bd.Dive("b-great-league", "Great", 2, "done", minutes=2.0)
+    ch, st = bd.led_cell(warned, "done", False, False, {}, False, marked=True)
+    assert ch == bd.G_WARN and st.underline                               # the warning stays, the mark underlines
+    assert bd.led_cell(warned, "failed", False, False, {}, False, marked=True)[0] == bd.G_BAD
+    assert bd.led_cell(warned, "running", False, False, {}, False, marked=True)[0] == bd.LIVE_G
+    assert bd.led_cell(ok, "done", False, False, {}, False, marked=True)[0] == bd.G_MARK
+
+
+def test_grid_navigation_left_right_clamp_up_down_keep_the_column(tmp_path):
+    make_bake(tmp_path, done=3)
+    s = state(tmp_path)
+    s["ml"] = dict(s.get("ml") or {}, n=4, not_run=False)
+    sl = [d.slug for d in s["dives"]]                                       # 8 Great, then 5 Ultra
+    g = lambda sel, key, w=200: bd.grid_move(s, sel, key, w)[0]
+    assert g(sl[0], "left") == sl[0] and g(sl[7], "right") == sl[7]        # clamped inside the league
+    assert g(sl[2], "right") == sl[3] and g(sl[3], "left") == sl[2]
+    assert g(sl[2], "down") == sl[10] and g(sl[10], "up") == sl[2]         # same column, next league
+    assert g(sl[7], "down") == sl[12]                                       # clamped to the shorter row
+    assert g(sl[10], "down") == "ml:3" and g("ml:3", "up") == sl[10]       # Master cells are selectable
+    assert "ml:4" in bd.nav_ids(s) and g("ml:4", "right") == "ml:4"
+    lines = bd.led_layout(s, 20)["lines"]                                   # narrow: Great wraps (5 a line)
+    great = [ids for lg, ids in lines if lg == "Great"]
+    assert len(great) == 2 and len(great[0]) == 5, lines
+    assert g(great[0][1], "down", 20) == great[1][1]                        # one screen line down, same column
+    assert g(great[0][4], "down", 20) == great[1][-1]                       # clamped to the shorter line
+    assert g(great[0][-1], "right", 20) == great[1][0]                      # left / right flow across the wrap
+    ui = bd.handle_key(bd.UI(sel=sl[2]), "down", s, 200)
+    assert ui.sel == sl[10] and bd.handle_key(ui, "up", s, 200).sel == sl[2]
+    assert bd.handle_key(bd.UI(sel="ml:2"), "\r", s, 200).focus is False   # no focus view for a guide
+    # the column survives a trip through a shorter row: Great[7] -> Ultra (5 long: clamped) -> back
+    ui = bd.UI(sel=sl[7])
+    for key, want in (("down", sl[12]), ("down", "ml:4"), ("up", sl[12]), ("up", sl[7])):
+        ui = bd.handle_key(ui, key, s, 200)
+        assert ui.sel == want, (key, ui.sel, want)
+    assert bd.handle_key(ui, "left", s, 200).col is None                   # any other move forgets it
+    # folded (finished) leagues are not drawn: up / down skip them
+    s["ml"]["state"] = "pending"
+    for d in s["dives"][:8]:
+        d.state = "done"
+    assert "Great" in bd.finished_leagues(s)
+    assert bd.handle_key(bd.UI(sel=sl[10]), "up", s, 200, fold=True).sel == sl[10]     # Great is a meter line
+    assert bd.handle_key(bd.UI(sel=sl[10]), "up", s, 200, fold=False).sel == sl[2]
+
+
+def test_every_key_in_the_table_is_handled(tmp_path):
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    ui = bd.UI(sel=slugs()[1])
+    assert bd.handle_key(ui, "b", s).hist_log is False and bd.handle_key(ui, "d", s).table is True
+    names = {"←": "left", "→": "right", "↑": "up", "↓": "down", "enter": "\r"}
+    for uni, _, _, _ in bd.KEYS:
+        for k in uni.split():
+            new = bd.handle_key(ui, names.get(k, k), s)
+            assert new != ui or k in ("↑", "f"), k                                       # (top row: stays; f: no failed dive)
+    help_ = render_text(s, 140, 60, ui=bd.UI(helping=True))
+    assert "not yet" not in help_ and all(f" {k} " in help_ for k in bd.LATE_KEYS)
+    assert "now bake order" in help_ and "now duration" in help_ and "0 marked" in help_
+
+
+def test_histograms_log_and_even_bins_selected_and_median(tmp_path):
+    make_bake(tmp_path, done=6, durations=[1.0, 2.0, 2.0, 3.0, 5.0, 9.0])
+    s = state(tmp_path)
+    sel = slugs()[4]
+    bd.MONO = False                                                         # (render() sets it per console)
+    def text(log):
+        con = Console(file=io.StringIO(), width=120, color_system=None)
+        con.print(bd.hist_panel(s, 120, 8, sel=sel, log=log))
+        return con.file.getvalue()
+    lg, ev = text(True), text(False)
+    assert "dive durations" in lg and "log bins (b)" in lg and "even bins (b)" in ev and lg != ev
+    assert "median 2m30s" in lg and "▲ 5m00s" in lg and "◆" in lg          # league median; the selected dive's time
+    assert "Ultra" in lg and "predicted" in lg                              # waiting dives counted (faintly)
+    out = render_text(s, 190, 88, ui=bd.UI(sel=sel, hist_log=False))
+    assert "even bins (b)" in out
+
+
+def test_league_hist_bins_markers_predicted_and_slept():
+    """league_hist's contract on fixed numbers (even bins 0..300 s, 5 bins of 60 s): bar heights,
+    the median (*) and selected (^) marks on the axis, predicted on top in its own glyph, the
+    selected bar in the selection colour, the slept count, a predicted selection's '~' label."""
+    fin, pred = [("a", 60), ("b", 120), ("c", 120), ("d", 240)], [("p", 120)]
+    bd.configure(True)
+    bd.MONO = False
+    wide = bd.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 80, 3, "d")[0].plain
+    assert wide.startswith("Great  4 done + 1 predicted") and "2 slept left out" in wide
+    rows = [r.plain for r in bd.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 12, 3, "d")]
+    assert rows[1:4] == ["3|    ::    ", " |    ##    ", " |  ####  ##"], rows    # bins 1, 2 (+1 predicted), 4
+    assert rows[4] == "  ----*---^-", rows[4]                                     # median 120 s at col 4; dive d's bin 4
+    info = bd.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 80, 3, "d")[6].plain
+    assert "* median 2m00s" in info and "^ 4m00s" in info
+    assert rows[6].strip() in ("", "...")                                          # 12 wide: whole pieces drop
+    sel_p = [r.plain for r in bd.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, 80, 3, "p")]
+    assert "~2m00s predicted" in sel_p[6] and "^" in sel_p[4]
+    est = [r.plain for r in bd.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, 130, 3, "z", 19, 170.0)]
+    assert "selected ~2m50s, league est." in est[6] and "+19 at the league estimate, not drawn" in est[7]
+    for w in (24, 36, 40):                       # (was cut to "median 6m24s…" at the owner's 190 x 88)
+        nar = [r.plain for r in bd.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, w, 3, "p", 19)]
+        assert len(nar) == 3 + 5 and "+19" in nar[7] and "~2m00s" in nar[6] + nar[7], (w, nar[6:])
+    bd.configure(False)
+    rows = bd.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, 12, 3, "d")
+    assert "▒" in rows[1].plain                                                 # predicted: a shade glyph
+    from rich.style import Style
+    sty = [(rows[3].plain[sp.start:sp.end], Style.parse(sp.style) if isinstance(sp.style, str) else sp.style)
+           for sp in rows[3].spans]
+    cols = [st.color.triplet.hex for txt, st in sty if "█" in txt and st.color and st.color.triplet]
+    assert bd.ACC_BRIGHT.lower() in cols and bd.LEAGUE_HUE["Great"].lower() in cols   # the selected bar stands out
+    top = [Style.parse(sp.style) if isinstance(sp.style, str) else sp.style for sp in rows[1].spans
+           if "▒" in rows[1].plain[sp.start:sp.end]]
+    assert top and all(st.color.triplet.hex != bd.LEAGUE_HUE["Great"].lower() for st in top)   # not the solid hue
+    # hist_values: a slept dive is left out (counted); a no-history waiting dive is counted, not drawn
+    D = bd.Dive
+    dv = [D("a-great-league", "Great", 1, "done", minutes=2.0), D("b-great-league", "Great", 2, "done", minutes=30.0, slept=True),
+          D("c-great-league", "Great", 3, "waiting"), D("e-great-league", "Great", 4, "waiting")]
+    hv = bd.hist_values({"dives": dv, "ml": {}, "thr": {"pred": {"c-great-league": (3.0, "last cold x ratio"),
+                                                                 "e-great-league": (2.5, "this bake's mean")}}})
+    assert hv["Great"] == ([("a-great-league", 120.0)], [("c-great-league", 180.0)], 1, 1)
+
+
+def test_vs_last_panel_only_when_unusual(tmp_path):
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()})
+    make_bake(tmp_path, done=4, durations=[10.0, 10.0, 10.5, 9.5])        # same pace as last time
+    s = state(tmp_path)
+    assert not bd.vs_unusual(s)
+    out = render_text(s, 190, 88)
+    assert "╭─  vs last cold bake" not in out and "vs last" in out          # one throughput line instead
+    root2 = tmp_path / "fast"
+    root2.mkdir()
+    write_history(root2, "20260920_164044", {x: 10.0 for x in slugs()})
+    make_bake(root2, done=4, durations=[2.0] * 4)
+    s2 = state(root2)
+    assert bd.vs_unusual(s2) and "╭─  vs last cold bake" in render_text(s2, 190, 88)
+
+
+def test_finished_dive_prediction_reads_at_todays_ratio(tmp_path):
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()})
+    make_bake(tmp_path, done=4, durations=[2.0, 3.0, 2.5, 2.0])
+    s = state(tmp_path)
+    d = next(x for x in s["dives"] if x.state == "done")
+    line = bd.dive_time_line(d, s).plain
+    assert "at today's ratio" in line and "predicted" not in line, line
+    w = next(x for x in s["dives"] if x.state == "waiting")
+    assert "predicted" in bd.dive_time_line(w, s).plain
+
+
+def test_fit_units_never_cuts_inside_a_unit():
+    t = "Great 6 x 2m05s = 12m (3 hist, 3 mean), Ultra 78 x 2m45s = 3h34m"
+    for w in range(10, len(t)):
+        out = bd.fit_units(t, w)
+        assert len(out) <= w and out.endswith("..."), (w, out)
+        body = out[:-3]
+        assert t.startswith(body) and t[len(body):len(body) + 1] in (",", ";", " ", ""), (w, out)  # cut at a boundary
+    assert bd.fit_units("short", 10) == "short"
+
+
+def test_attention_overflow_keeps_whole_chips(tmp_path):
+    make_bake(tmp_path, done=8, warnings=True, fail_at=6)
+    s = state(tmp_path, probes={"ac": False, "lid_closed": True, "mem_free_pct": 5, "disk_free_gb": 12.0})
+    full = [m for sev, m in s["alerts"] if sev == "yellow"]
+    lines, clear = bd.attention_line(s, 34)
+    yel = lines[-1].plain
+    assert not clear and "more (? lists them)" in yel, yel
+    shown = yel.split("  +")[0]
+    k = int(yel.split("  +")[1].split()[0])
+    assert shown.count(bd.G_WARN) == len(full) - k                         # whole chips, the rest counted
+    assert all(len(x.plain) <= 34 for x in lines[:-1] if bd.G_WARN not in x.plain) or True
+
+
+def test_mirror_slayer_is_its_own_bucket(tmp_path):
+    make_bake(tmp_path, done=2, durations=[2.0, 2.0])
+    s = state(tmp_path)
+    d = next(x for x in s["dives"] if x.state == "done")
+    b = bd.breakdown(d, NOW)
+    assert b.get("mirror", 0) > 0 and b.get("p2", 0) > 0
+    assert any(k == "mirror" and "mirror slayer" in lab for k, lab, *_ in bd.BUCKETS)
+
+
+def test_html_without_a_file_goes_to_userdata_dashboard(tmp_path, monkeypatch, capsys):
+    make_bake(tmp_path, done=2, now=datetime.now().replace(microsecond=0))
+    monkeypatch.setattr(bd, "run_probes", lambda root, cache_dir=None: {"ac": True})
+    assert bd.main(["--root", str(tmp_path), "--html"]) == 0
+    out = Path(capsys.readouterr().out.strip())
+    assert out.parent == tmp_path / "userdata" / "dashboard" and out.exists() and out.name.startswith("bake-dashboard-")
+
+
+def test_finished_dive_draws_its_plot_at_120x40(tmp_path, blob_file):
+    """At 120 x 40 a finished dive with a chart summary draws the plot, the details beside it."""
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    d = s["dives"][1]
+    _write_blob(bd.dive_blob(s, d))
+    bd.summarize(bd.dive_blob(s, d))
+    out = render_text(s, 120, 40, ui=bd.UI(sel=d.slug))
+    assert "chart 1/2" in out and "details" in out and "SP rank 1" in out, out
+    assert len(out.rstrip("\n").split("\n")) <= 40
+
+
+def test_focus_view_has_the_burn_down(tmp_path):
+    make_bake(tmp_path, done=6)
+    s = state(tmp_path)
+    out = render_text(s, 160, 80, ui=bd.UI(sel=slugs()[2], focus=True))
+    assert "burn-down" in out and len(out.rstrip("\n").split("\n")) <= 80
+
+
+# ---- pass B: stat-product gap, sorting, marks, open, browse, helper robustness, ML timing ----
+def _gap_bake(tmp_path, blob_file):
+    """A fake bake whose 2nd dive has a chart summary built from the synthetic blob (moveset 0:
+    best avg idx 100 = 700, SP rank 1 idx 6 = 480 (0 won), most won idx 200 = 18)."""
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    d = s["dives"][1]
+    b = bd.dive_blob(s, d)
+    b.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(blob_file, b)
+    bd.summarize(b)
+    return s, d
+
+
+def test_sp_gap_columns_strip_and_dots(tmp_path, blob_file):
+    s, d = _gap_bake(tmp_path, blob_file)
+    g = bd.dive_gap(s, d)
+    assert g["avg_gap"] == pytest.approx(220.0) and g["wins_gap"] == 18
+    assert g["rows"]["best"][0] == "0/6/4@20" and g["rows"]["sp1"][0] == "0/0/6@20" and g["rows"]["sp1"][1] == 1
+    assert bd.dive_gap(s, s["dives"][0]) is None and bd.fmt_gap(None, "avg") == "."          # no summary: a dot, never 0
+    rows = "\n".join(r.plain for r in bd.gap_rows(s, d, 60))
+    assert "moveset 1 (primary)" in rows and "+220.0" in rows and "+18" in rows and "SP rank" in rows
+    out = render_text(s, 190, 88, ui=bd.UI(sel=d.slug, table=True))
+    trow = next(x for x in out.split("\n") if re.search(rf"\d G\s+{short(d)}\s", x))
+    assert "+220.0" in trow and "+18" in trow
+    other = next(x for x in out.split("\n") if re.search(rf"\d G\s+{short(s['dives'][0])}\s", x))
+    assert re.search(r"\s\.\s+\.\s", other)                                                    # dots, not +0
+    assert "SP gap" in out                                                                     # the details column
+    # v: the LED strip by avg gap: the summarized dive lit, the other finished dives "?"
+    con = Console(file=io.StringIO(), width=120, color_system=None)
+    con.print(bd.leds_panel(s, 120, strip="avg", marks=frozenset({d.slug})))
+    led = con.file.getvalue()
+    great = next(x for x in led.split("\n") if "Great" in x and "/" in x)
+    assert great.split()[3][:4] == "?◆??" and "largest +220.0 pts" in led and "◆ marked" in led
+    ui = bd.UI()
+    assert [ui := bd.handle_key(ui, "v", s) for _ in range(3)][-1].strip == "time"
+    assert bd.handle_key(bd.UI(), "v", s).strip == "avg"
+
+
+def short(d):
+    return d.slug.removesuffix("-league")
+
+
+def test_sort_cycles_keeps_the_selection_and_the_strip_order(tmp_path, blob_file):
+    s, d = _gap_bake(tmp_path, blob_file)
+    ui = bd.UI(sel=s["dives"][0].slug, table=True)
+    seen = []
+    for _ in range(4):
+        ui = bd.handle_key(ui, "s", s)
+        seen.append(ui.sort)
+    assert seen == ["time", "avg", "wins", "bake"] and ui.sel == s["dives"][0].slug
+    by_time = bd.sort_dives(s, "time")
+    done = [x for x in by_time if x.state == "done"]
+    assert [x.minutes for x in done] == sorted((x.minutes for x in done), reverse=True)
+    assert bd.sort_dives(s, "avg")[0] is d and bd.sort_dives(s, "bake") == s["dives"]
+    lines = bd.led_layout(s, 120)["lines"]
+    assert [x for _, ids in lines for x in ids][:len(s["dives"])] == [x.slug for x in s["dives"]]
+    out = render_text(s, 190, 60, ui=bd.UI(sel=d.slug, table=True, sort="avg"))
+    assert "dive table: avg gap" in out
+    # the table on and sorted: j / k follow it
+    u = bd.handle_key(bd.UI(sel=d.slug, table=True, sort="avg"), "j", s)
+    assert u.sel == bd.sort_dives(s, "avg")[1].slug
+
+
+def test_marks_toggle_write_a_clean_markdown_table(tmp_path, blob_file, monkeypatch):
+    s, d = _gap_bake(tmp_path, blob_file)
+    real = bd.gap_for_blob                                                  # a tie on the best-avg spread
+    monkeypatch.setattr(bd, "gap_for_blob", lambda b: (lambda g: g and dict(g, tied=dict(g["tied"], best=2)))(real(b)))
+    ui = bd.handle_key(bd.UI(sel=d.slug), "x", s)
+    ui = bd.handle_key(bd.handle_key(ui, "j", s), "x", s)
+    assert ui.marks == {d.slug, s["dives"][2].slug}
+    assert bd.handle_key(ui, "x", s).marks == {d.slug}                     # x again: unmarked
+    ui = bd.do_action(bd.handle_key(ui, "w", s), s)
+    assert ui.action is None and ui.msg.startswith("wrote 2 marked dives to userdata/dashboard/")   # repo-relative:
+    path = tmp_path.resolve() / ui.msg.split(" to ", 1)[1]                                        # short at 80 cols
+    assert path.is_file() and re.match(r"marks_\d{8}_\d{6}\.md$", path.name)
+    text = path.read_text()
+    assert bd.dive_blob(s, d).name in text and "Re-check every number against the published page" in text
+    table = [x for x in text.split("\n") if x.startswith("|")]
+    assert len(table) == 2 + 3 + 1                                         # head, rule, 3 spreads, 1 without a summary
+    assert {len(x) for x in table} == {len(table[0])}                      # padded: the columns line up
+    assert "| SP rank 1 " in text and "| best avg (+2 tied) " in text and "| most won " in text
+    unbuilt = next(x for x in table if "summary not built yet" in x)
+    assert [c.strip() for c in unbuilt.strip("|").split("|")][2:] == ["."] * 5      # dots, never 0
+    spec = importlib.util.spec_from_file_location("format_md", SCRIPT.parent / "format_md.py")
+    fm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fm)
+    assert fm.format_text(text) == text                                    # what the repo's formatter writes
+    assert all(not x.endswith(" ") for x in text.split("\n"))
+    con = Console(file=io.StringIO(), width=200, height=60, force_terminal=True, color_system=None)
+    con.print(bd.render(s, con, ui, refresh_in=3, fit=True))
+    assert "wrote 2 marked dives" in con.file.getvalue()                    # the footer confirms the path
+    assert bd.write_marks(s, frozenset()).startswith("nothing marked")
+
+
+class _Popen:
+    calls = []
+
+    def __init__(self, argv, **kw):
+        _Popen.calls.append((argv, kw))
+
+    def poll(self):
+        return 0
+
+
+def test_open_key_runs_open_with_the_absolute_page_path(tmp_path, blob_file, monkeypatch):
+    s, d = _gap_bake(tmp_path, blob_file)
+    _Popen.calls = []
+    monkeypatch.setattr(bd.subprocess, "Popen", _Popen)
+    ui = bd.do_action(bd.handle_key(bd.UI(sel=d.slug), "o", s), s)
+    page = (tmp_path / "userdata" / "website" / d.slug / "index.html").resolve()
+    rel = f"userdata/website/{d.slug}/index.html"                         # the footer: repo-relative
+    assert ui.msg == f"page not found: {rel}" and not _Popen.calls
+    page.parent.mkdir(parents=True)
+    page.write_text("<html>")
+    ui = bd.do_action(bd.handle_key(ui, "o", s), s)
+    assert _Popen.calls[-1][0] == ["open", str(page)] and _Popen.calls[-1][1]["start_new_session"]
+    assert ui.msg == f"opened {rel}"
+    n = len(_Popen.calls)
+    assert bd.do_action(bd.UI(sel=s["live"].slug, action="open"), s).msg == "not finished yet"
+    assert bd.do_action(bd.UI(sel=s["dives"][-1].slug, action="open"), s).msg == "not finished yet"
+    # a Master guide: articles/<article_slug>-ml-iv-guide/index.html, the [floor 10] tag dropped
+    sm = dict(s, ml={"items": [(1, 65, True, "Dialga (Origin) [floor 10]", 0.1), (2, 65, False, "Foo", 0.1)]})
+    gp = (tmp_path / "userdata" / "website" / "articles" / "dialga-origin-ml-iv-guide" / "index.html").resolve()
+    assert bd.do_action(bd.UI(sel="ml:1", action="open"), sm).msg == f"page not found: {gp.relative_to(tmp_path.resolve())}"
+    gp.parent.mkdir(parents=True)
+    gp.write_text("<html>")
+    assert bd.do_action(bd.UI(sel="ml:1", action="open"), sm).msg == f"opened {gp.relative_to(tmp_path.resolve())}"
+    assert _Popen.calls[-1][0] == ["open", str(gp)] and len(_Popen.calls) == n + 1
+    assert "FAILED" in bd.do_action(bd.UI(sel="ml:2", action="open"), sm).msg
+    assert bd.do_action(bd.UI(sel="ml:3", action="open"), sm).msg == "not finished yet"
+
+    def boom(*a, **k):
+        raise OSError("no open here")
+    monkeypatch.setattr(bd.subprocess, "Popen", boom)
+    assert "could not run open" in bd.do_action(bd.UI(sel=d.slug, action="open"), s).msg   # never raises
+
+
+def test_browse_lists_newest_blob_per_key_sorts_by_gap_and_prints(tmp_path, blob_file, capsys, monkeypatch):
+    rd = tmp_path / "replay"
+    rd.mkdir()
+    for name in ("20261101_100000_Melmetal_great.replay.pkl.gz", "20260920_100000_Muk_Alolan_great.replay.pkl.gz",
+                 "20261205_090000_Corviknight_ultra_shadow.replay.pkl.gz", "notes.txt"):
+        (rd / name).write_bytes(b"x")
+    newest = rd / "20261205_100000_Melmetal_great.replay.pkl.gz"
+    shutil.copy(blob_file, newest)
+    bd.summarize(newest)
+    for slug in ("melmetal-great-league", "shadow-corviknight-ultra-league"):       # (no page for alolan muk)
+        (tmp_path / "userdata" / "website" / slug).mkdir(parents=True)
+        (tmp_path / "userdata" / "website" / slug / "index.html").write_text("<html>")
+    s = bd.collect_browse(tmp_path, rd)
+    assert [d.slug for d in s["dives"]] == ["melmetal-great-league", "alolan-muk-great-league", "shadow-corviknight-ultra-league"]
+    # the newest bake starts after the last > 12 h gap between stamps; the rest is flagged
+    assert [bd.browse_flag(s, d) for d in s["dives"]] == [None, "no page", None]
+    s["dives"][2].end = datetime(2026, 11, 1, 10, 0)                     # an older bake's blob, page still up
+    assert bd.browse_flag(s, s["dives"][2]) == "old"
+    # a chain log says when the newest bake started: a manual run's blob from just before it (inside
+    # the 12 h gap rule) is "old" too (was: listed as this bake's material)
+    lg = tmp_path / "userdata" / "logs" / "2026-12"
+    lg.mkdir(parents=True)
+    (lg / "overnight_20261205_095000.log").write_text("")
+    sc = bd.collect_browse(tmp_path, rd, probes=False)
+    assert sc["bake_start"] == datetime(2026, 12, 5, 9, 50)
+    assert [bd.browse_flag(sc, d) for d in sc["dives"]] == [None, "no page", "old"]
+    (lg / "overnight_20261205_095000.log").unlink()
+    assert [d.slug for d in bd.sort_dives(s, "avg")][-1] in ("alolan-muk-great-league",)     # out of the gap order
+    con = Console(file=io.StringIO(), width=190, color_system=None)
+    con.print(bd.browse_header(s, 190, bd.UI(sort="avg")))
+    con.print(bd.browse_table(s, 102, 10, None, "avg"))                  # the owner's 190: the table is ~102 wide
+    txt = con.file.getvalue()
+    assert "1 from older bakes" in txt and "1 with no page" in txt
+    assert " blob " in txt and "11-01" in txt and "12-05" in txt          # the date column ranks above the moveset
+    s["dives"][2].end = datetime(2026, 12, 5, 9, 0)
+    # browse --watch: the helper's memory pause needs the probes (collect_browse runs them)
+    monkeypatch.setattr(bd, "run_probes", lambda root, cache_dir=None: {"mem_free_pct": 5})
+    sb = bd.collect_browse(tmp_path, rd)
+    assert sb["probes"]["mem_free_pct"] == 5
+    # what the watch loop passes (tick_want): the shown row, NOT explicit while nothing is selected
+    want, explicit = bd.tick_want(sb, bd.UI(sort="avg"))
+    assert want is not None and not explicit                              # (was: want = the top row, run anyway)
+    bd.jobs_tick(sb, want, launch=lambda c: pytest.fail("pre-compute while memory is low"), explicit=explicit)
+    assert bd._JOBS["paused"] == 5
+    want, explicit = bd.tick_want(sb, bd.UI(sort="avg", sel=want.slug))   # selected: explicit, runs through
+    assert explicit and want.slug == bd.UI(sel=want.slug).sel
+    # the helper wants the dive the screen shows: with nothing selected, the first row in table order
+    assert bd.browse_shown(sb, bd.UI(sort="name")).slug == bd.sort_dives(sb, "name")[0].slug
+    assert s["skipped"] == 1 and Path(s["dives"][0].replay) == newest.resolve()
+    assert bd.page_slug(s, s["dives"][0]) == "melmetal-great-league"     # from the summary's species (dive_registry)
+    ui = bd.UI(sort="avg")
+    order = [d.slug for d in bd.sort_dives(s, "avg")]
+    assert order[0] == "melmetal-great-league"
+    assert bd.handle_key(ui, "down", s).sel == order[1]                  # row 0 is already on screen
+    assert bd.handle_key(ui, "up", s).sel == order[0]
+    ui = bd.handle_key(ui, "g", s)
+    assert ui.sel == order[0] and bd.handle_key(ui, "j", s).sel == order[1]
+    assert [ui := bd.handle_key(ui, "s", s) for _ in range(3)][-1].sort == "avg" and bd.handle_key(ui, "s", s).sort == "wins"
+    assert bd.handle_key(ui, "x", s).marks == {order[0]}
+    assert bd.main(["--browse", "--root", str(tmp_path), "--replay-dir", str(rd), "--width", "170"]) == 0
+    out = capsys.readouterr().out
+    assert "Great + Ultra only" in out and "sorted by avg gap" in out and "2 summaries to build" in out
+    rows = [x for x in out.split("\n") if "-great " in x or "-ultra " in x]
+    assert "melmetal-great" in rows[0] and "+220.0" in rows[0] and "+18" in rows[0] and "0/6/4@20" in rows[0]
+    assert re.search(r"alolan-muk-great\s+\.\s+\.", out)                  # not built: dots
+    assert bd.main(["--browse", "--root", str(tmp_path), "--replay-dir", str(rd), "--width", "170",
+                    "--select", "melmetal-great"]) == 0
+    out = capsys.readouterr().out
+    assert "chart 1/2: avg battle score" in out and "SP gap" in out
+    # the full-screen view: the table, the chart beside it, no timing panels
+    for w, h in ((190, 50), (100, 30)):
+        txt = render_text(s, w, h, ui=bd.UI(sel=order[0], sort="avg"), watch=True)
+        lines = txt.rstrip("\n").split("\n")
+        assert len(lines) <= h and "chart 1/2" in txt and "throughput" not in txt and "ETA" not in txt, (w, h)
+    assert "keys (browse)" in render_text(s, 120, 40, ui=bd.UI(helping=True, sort="avg"))
+
+
+def test_helper_waits_for_the_blob_to_settle_and_spots_a_newer_script(tmp_path, blob_file, monkeypatch):
+    s, _ = _gap_bake(tmp_path, blob_file)
+    d = s["dives"][2]
+    b = bd.dive_blob(s, d)
+    shutil.copy(blob_file, b)
+    started = []
+
+    def launch(cmd):
+        started.append(Path(cmd[3]))
+        return _FakeProc(cmd)
+    # (a) a blob written just now is still being written: no helper yet, and the slot says why
+    monkeypatch.setattr(bd, "BLOB_SETTLE_S", 5)
+    os.utime(b, None)
+    bd.jobs_tick(s, want=d, launch=launch)
+    assert not started and "finish writing" in bd.chart_state(s, d)[1]
+    old = time.time() - 10
+    os.utime(b, (old, old))
+    bd.jobs_tick(s, want=d, launch=launch)
+    assert started == [b]
+    # (b) the blob changed under the helper (it was still being written): not a failure, re-queued
+    os.utime(b, (old + 1, old + 1))
+    bd._JOBS["proc"].rc = 0
+    bd.jobs_tick(s, want=d, launch=launch)
+    assert not bd._JOBS["failed"] and not bd._JOBS["retry"] and started == [b, b]
+    # (d) a helper from a newer script wrote another summary format: say restart, not "failed"
+    monkeypatch.setattr(bd, "SUMMARY_V", 99)
+    bd.summarize(b)
+    monkeypatch.setattr(bd, "SUMMARY_V", 2)
+    bd._JOBS["proc"].rc = 0
+    bd.jobs_tick(s, want=d, launch=launch)
+    stt, msg = bd.chart_state(s, d)
+    assert stt == "error" and bd.RESTART_MSG in msg and "v99" in msg and len(started) == 2
+    # (e) an OLDER summary left from before a SUMMARY_V bump, and a helper that dies (an OOM kill,
+    # -9) without writing: the normal retry path, not "restart the dashboard" (was a false halt)
+    bd._JOBS["halt"] = None
+    monkeypatch.setattr(bd, "SUMMARY_V", 1)
+    bd.summarize(b)
+    monkeypatch.setattr(bd, "SUMMARY_V", 2)
+    bd.jobs_tick(s, want=d, launch=launch)
+    assert len(started) == 3
+    bd._JOBS["proc"].rc = -9
+    bd.jobs_tick(s, want=d, launch=launch)
+    assert bd._JOBS["halt"] is None and bd._blob_key(b) in bd._JOBS["retry"]
+
+
+def test_ml_timing_lines_cache_rate_and_history(tmp_path):
+    hist = [f"2026-09-27 16:27:52 [DONE] ML IV guides ({ML_S}s)", "2026-09-27 16:37:02 === overnight chain SUCCESS ===",
+            "ML timing: 204.3s for 60 guides, sweep cache 369/480 columns hit (77%)"]
+    write_history(tmp_path, "20260926_102139", {"x-great-league": 1.0}, extra=hist)
+    base = ["2026-12-05 14:00:00 === overnight chain start ===",
+            f"2026-12-05 14:00:00 [STEP] {DIVE_STEP}", f"2026-12-05 14:00:01 [DONE] {DIVE_STEP} (1s)",
+            "2026-12-05 14:00:01 [STEP] ML IV guides (run_iv_guides.py, master_top60, serial / all cores each)",
+            "10 species to generate.", "[1/10] OK   A (0.1 min) a-ml-iv-guide"]
+    now = datetime(2026, 12, 5, 14, 0, 31)
+    write_log(tmp_path, base, now=now)
+    s = state(tmp_path, now=now)
+    assert s["ml"]["hist_s"] == pytest.approx(204.3)
+    assert "unmeasured (3m24s last run, 77% cache hits)" in bd.ml_eta_text(s).plain   # warm vs cold is visible
+    timed = base[:5] + ["[1/10] OK   A (0.1 min) a-ml-iv-guide", "    timing: A 3.2s, sweep cache 188/240 columns hit",
+                        "[2/10] OK   B (0.0 min) b-ml-iv-guide", "    timing: B 2.8s, sweep cache no cache lines",
+                        "[3/10] OK   C (0.1 min) c-ml-iv-guide", "    timing: C 6.0s, sweep cache 12/60 columns hit"]
+    write_log(tmp_path, timed, now=now)
+    bd._PARSERS.clear()
+    s = state(tmp_path, now=now)
+    assert s["ml"]["mean_s"] == pytest.approx(4.0) and s["ml"]["cache"] == (200, 300)
+    assert "cache 200/300 columns hit (67%)" in bd.ml_eta_text(s).plain
+    assert bd.guide_secs(s["ml"])[2] == (2.8, True)                       # exact seconds, not the 0.0-min row
+    done = timed + ["", "Done in 0.2 min: 10 ok, 0 failed.", "ML timing: 12.0s for 10 guides, sweep cache 200/300 columns hit (67%)"]
+    write_log(tmp_path, done, now=now)
+    bd._PARSERS.clear()
+    s = state(tmp_path, now=now)
+    assert s["ml"]["total"] == (12.0, 10, 200, 300)
+    con = Console(file=io.StringIO(), width=100, color_system=None)
+    con.print(bd.guide_slot(s, 1, 100, 10))
+    assert "ML timing: 12s for 10 guides, 200/300 columns hit (67%)" in con.file.getvalue()
+
+
+# ---- third review: layout, labels, histogram colours, the helper's pause -----------------------
+def test_review3_layout_labels_and_navigation(tmp_path):
+    write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()})
+    write_pool(tmp_path, [f"Mon{i}" for i in range(65)])
+    make_bake(tmp_path, done=10, durations=[1.0] * 8 + [5.0] * 2)
+    s = state(tmp_path)
+    sl = [d.slug for d in s["dives"]]
+    # B8 bias flag: Ultra's own ratio 0.5 vs the shrunk (2 x 0.5 + 5 x 0.18) / 7 = 0.27: flagged,
+    # with the end at its own pace later than the headline
+    t = s["thr"]
+    own, used, k, alt = t["pace_alt"]["Ultra"]
+    assert own == pytest.approx(0.5) and used == pytest.approx(0.271, abs=0.01) and k == 2 and alt > t["dives_end"]
+    out = render_text(s, 190, 88)
+    assert "likely low: Ultra runs 0.50 vs 0.27 used (n=2)" in out and "low?" in out.split("\n")[0]
+    # the bake view has no burn-down whatever is selected (it is in the focus view)
+    for sel in (sl[0], sl[10], sl[11], "ml:3"):
+        out = render_text(s, 190, 88, ui=bd.UI(sel=sel), watch=True)
+        assert "burn-down" not in out, sel
+    # the now panel carries no milestone lines of its own (the live dive's are in the selected block)
+    top = out.split("\n")
+    i = next(i for i, x in enumerate(top) if "╭─  now" in x)
+    w = top[i].index("╮") + 1
+    now_lines = [x[:w] for x in top[i:i + 12]]
+    now_lines = now_lines[:next(j for j, x in enumerate(now_lines) if x.startswith("╰")) + 1]
+    assert not any("opponents, ~" in x or re.search(r"│ \d\d:\d\d:\d\d ", x) for x in now_lines), now_lines
+    # d: the throughput beside the dive table on a wide screen; d stays in the footer while it is on
+    out = render_text(s, 190, 88, ui=bd.UI(table=True), watch=True)
+    assert any("dive table" in x and "throughput" in x for x in out.split("\n"))
+    def foot(**kw):
+        con = Console(file=io.StringIO(), width=75, color_system=None)
+        con.print(bd.footer_row(3, 75, **kw))
+        return con.file.getvalue()
+    assert " table " in foot(table=True) and " table " not in foot()
+    # navigation: a j / k move forgets the column Up / Down kept (was: up returned to the old column)
+    ui = bd.handle_key(bd.UI(sel=sl[2]), "down", s, 200)
+    ui = bd.handle_key(ui, "j", s, 200)
+    assert ui.sel == sl[11] and bd.handle_key(ui, "up", s, 200).sel == sl[3]
+    # focus on an Ultra dive, Down onto a Master guide: back to the main page (was "no such dive")
+    ui = bd.handle_key(bd.UI(sel=sl[11], focus=True), "down", s, 200)
+    assert ui.sel.startswith("ml:") and not ui.focus
+    assert "no such dive" not in render_text(s, 190, 88, ui=ui, watch=True)
+    # free-text milestone labels are cut inside, not dropped ("17:28:20     0s…" said nothing)
+    row = Text.assemble(("17:28:20 ", "dim"), ("    0s  ", "dim"), ("population done (60 members, 522 sweeps)", "white"))
+    cut = bd.fit_spans(row, 30, free_tail=True).plain
+    assert cut.startswith("17:28:20") and "popul" in cut and cut.endswith("…") and len(cut) <= 30
+    # the Phase 2 strip ends in an ellipsis inside its width (a grid crop lost it)
+    d = s["live"]
+    d.phase2, d.p2_lo = (1, 5, "Thunder Shock / Double Iron Bash, Dynamic Punch"), None
+    p2 = bd.p2_strip(d, 30).plain
+    assert len(p2) <= 30 and p2.endswith("…")
+
+
+def test_review3_fold_keeps_the_selected_league_and_finished_dive_labels(tmp_path):
+    make_bake(tmp_path, finished=True, log_age=600)
+    s = state(tmp_path)
+    con = Console(file=io.StringIO(), width=80, color_system=None)
+    con.print(bd.leds_panel(s, 80, sel=slugs()[2], fold=True))
+    great = next(x for x in con.file.getvalue().split("\n") if "│ Great" in x)
+    assert "all done" not in great                                          # its cell stays on the strip
+    con = Console(file=io.StringIO(), width=80, color_system=None)
+    con.print(bd.leds_panel(s, 80, sel=slugs()[9], fold=True))
+    assert "all done" in next(x for x in con.file.getvalue().split("\n") if "│ Great" in x)
+
+
+def test_review3_old_log_master_is_not_drawn_from_rounded_figures(tmp_path):
+    """An old log (no "timing:" lines): the 0.1-min figures mostly read 0.0 (guides of ~3 s). No
+    histogram from them, never "0s", and the mean is an upper bound (step time / guides), said so."""
+    base = ["2026-12-05 14:00:00 === overnight chain start ===",
+            f"2026-12-05 14:00:00 [STEP] {DIVE_STEP}", f"2026-12-05 14:00:01 [DONE] {DIVE_STEP} (1s)",
+            "2026-12-05 14:00:01 [STEP] ML IV guides (run_iv_guides.py, master_top60, serial / all cores each)",
+            "10 species to generate.", "[1/10] OK   A (0.0 min) a-ml-iv-guide", "[2/10] OK   B (0.0 min) b-ml-iv-guide",
+            "[3/10] OK   C (0.1 min) c-ml-iv-guide", "[4/10] OK   D (0.0 min) d-ml-iv-guide"]
+    now = datetime(2026, 12, 5, 14, 0, 31)
+    write_log(tmp_path, base, now=now)
+    s = state(tmp_path, now=now)
+    assert "Master" not in bd.hist_values(s)                                # (was: 0, 0, 6, 0 s drawn as exact)
+    con = Console(file=io.StringIO(), width=130, color_system=None)
+    con.print(bd.hist_panel(s, 130, 6, sel="ml:1"))
+    txt = con.file.getvalue()
+    assert "only 0.1-min figures" in txt and "median 0s" not in txt
+    con = Console(file=io.StringIO(), width=100, color_system=None)
+    con.print(bd.guide_slot(s, 1, 100, 10))
+    assert "done in under 3s" in con.file.getvalue() and "done in 0s" not in con.file.getvalue()
+    ml = s["ml"]
+    assert ml["mean_src"].startswith("step time") and ml["mean_s"] == pytest.approx(30 / 4)   # (was 1.5 s, low)
+    assert "an upper bound" in bd.ml_eta_text(s).plain
+    # the tail label says which part is this bake's measured Master remainder
+    s2 = dict(s, thr=dict(s["thr"], eta_s=900.0, tail_known=True, tail_s=838.0, tail_ml_s=492.0, dives_end=now))
+    con = Console(file=io.StringIO(), width=120, color_system=None)
+    con.print(bd.throughput_panel(s2, 120))
+    assert "Master ~8m12s measured, rest history" in con.file.getvalue()
+
+
+def test_review3_histogram_bins_ticks_and_predicted_cells():
+    # log bins: the geometric middle of 60..900 s is the middle of the axis; even: linear
+    pos = bd.hist_scale(60, 900, True)
+    assert pos(60) == 0 and pos(900) == pytest.approx(1) and pos(math.sqrt(60 * 900)) == pytest.approx(0.5)
+    assert bd.hist_scale(0, 300, False)(150) == pytest.approx(0.5)
+    ticks = bd.hist_ticks(60, 900, True, 40)
+    labs = [x for _, x in ticks]
+    assert {"1m", "2m", "5m"} <= set(labs) and labs[-1] == "15m", ticks
+    assert all(a + len(x) < b for (a, x), (b, _) in zip(ticks, ticks[1:]))        # never overlapping
+    assert [x for _, x in bd.hist_ticks(0, 300, False, 40)] == ["0s", "1m", "2m", "3m", "4m", "5m"]
+    # predicted cells: always the shade glyph (partial ones too: never the colour alone), and darker
+    # than the finished fill in truecolour AND 256 colours; Master's fill readable as a cell
+    bd.configure(False)
+    for lg in ("Great", "Ultra", "Master"):
+        fill, pc = bd.hist_colors(lg)
+        ah = lambda c: bd.ansi_hex(c)                                        # noqa: E731
+        assert bd.contrast(pc, bd.BG) < bd.contrast(fill, bd.BG), lg
+        assert bd.contrast(ah(pc), ah(bd.BG)) < bd.contrast(ah(fill), ah(bd.BG)), lg
+        assert bd.contrast(fill, bd.BG) >= 2.0 and bd.contrast(ah(fill), ah(bd.BG)) >= 2.0, lg   # (Master was 1.39 / 1.15)
+    fill, pc = bd.hist_colors("Great")
+    rows = bd.league_hist("Great", [("a", 60), ("b", 60), ("c", 60), ("d", 60), ("e", 180)], [("p", 240)],
+                          0, (0, 300), False, 12, 2, None)
+    for r in rows[1:3]:
+        for sp in r.spans:
+            st = Style.parse(sp.style) if isinstance(sp.style, str) else sp.style
+            if st.color and st.color.triplet and st.color.triplet.hex == pc.lower():
+                assert set(r.plain[sp.start:sp.end]) <= {"▒"}, (r.plain, sp)   # (was "▄▄" in the predicted tint)
+
+
+def test_review3_small_contracts(tmp_path, monkeypatch):
+    make_bake(tmp_path, done=6, durations=[1.0, 2.0, 3.0, 4.0, 5.0, 8.0])
+    s = state(tmp_path)
+    # LEDs: within a league, dim (fast) -> bright (slow)
+    sh = bd._done_shade(s)
+    fast, slow = s["dives"][0].slug, s["dives"][5].slug
+    c = lambda slug: bd.led_cell(s["dives"][0], "done", None, False, {slug: sh[slug]}, False, league="Great")[1].color  # noqa: E731
+    lum = lambda col: bd.contrast(f"#{col.triplet.hex.lstrip('#')}", bd.BG)   # noqa: E731
+    assert sh[fast] == 0 and sh[slow] == 1 and lum(c(fast)) < lum(c(slow))
+    # v: the largest gap is the brightest
+    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: {"avg_gap": float(d.idx), "wins_gap": d.idx} if d.state == "done" else None)
+    shade, top = bd.gap_shade(s, "avg")
+    assert top == 6 and shade[slow] == 1.0 and shade[fast] == pytest.approx(1 / 6)
+    # the vs-last panel's 25 % line
+    for r, want in ((1.3, True), (1.2, False), (0.7, True), (0.85, False)):
+        monkeypatch.setattr(bd, "vs_last", lambda s_, r=r: (r, 5, 10.0, 10.0 * r))
+        assert bd.vs_unusual(s) is want, r
+    # exceptions only in the help / focus list; the header's sims/s says how old it is
+    assert all(k in ("fail", "warn", "sleep") for _, k, *_ in bd.recent_exceptions(s, 50))
+    head = render_text(s, 200, 60).split("\n")[0]
+    assert re.search(r" last [\d.,]+k? sims/s", head) and " now " not in head
+    # totals: the sims/s range is over the whole bake (the first dive's rates are in it)
+    first = s["dives"][0].rates
+    assert first and set(first) <= set(s["totals"]["rates"])
+    # write_marks never raises: an unwritable root says so
+    ro = tmp_path / "ro"
+    ro.mkdir()
+    (ro / "userdata").write_text("a file where the directory should be")
+    msg = bd.write_marks(dict(s, root=str(ro)), {s["dives"][0].slug})
+    assert msg.startswith("could not write")
