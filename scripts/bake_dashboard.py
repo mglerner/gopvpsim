@@ -29,14 +29,21 @@ histogram bins, d the dive table in place of the bottom row, l cycles the log
 panel 3 lines -> large -> hidden, t the throughput panel, r re-read now, h or ?
 the help overlay, q quit (or back out of a view), s the dive table's order
 (bake order, duration, avg gap, wins gap; the LED strip keeps bake order), v what
-the LED brightness encodes (duration, avg gap, wins gap), x mark / unmark the
+the LED brightness encodes (duration, avg gap, wins gap, SP top-100 misses, SP fit; the SP gap
+board follows it), x mark / unmark the
 selected dive (in memory), w write the marks to userdata/dashboard/marks_<stamp>.md
 (a padded markdown table: each marked dive's SP rank 1 / best avg / most won
 spreads, with the replay files the numbers came from), o open the selected
 finished dive's local page (macOS `open` on the absolute userdata/website/<slug>/
 index.html, or the Master guide's articles/<slug>-ml-iv-guide/; detached; the
-footer says what happened or why not). Ctrl-C quits from
-anywhere and restores the terminal. A read is parsed into a list of keys, so
+footer says what happened or why not), [ / ] the previous / next dive on the SP gap
+board (its order: largest gap first), Tab back to the dive you jumped from (a
+jump: anything but an arrow, j / k or the wheel; again: forth), + the gained / lost
+matchups, p the compare popup (neither ever compares SP rank 1 with itself: said
+instead). The footer keys answer: a pressed key's cap flashes, a mode away from its
+default draws its cap solid, a key that cannot act on this dive is faint; keys are shown by family
+(move | view | chart | order | marks | system, a faint bar between families: FAMILIES), the same in
+--browse's footer and under headings in the help. Ctrl-C quits from anywhere and restores the terminal. A read is parsed into a list of keys, so
 coalesced arrows (a held key) each count.
 
 Panels (a tall wide terminal, top to bottom):
@@ -67,6 +74,9 @@ Panels (a tall wide terminal, top to bottom):
                 them). In a mirror-slayer dive Phase 2 [1/N] carries the whole
                 mirror pass and [2..N/N] print in the same second: one
                 "batched" step. In the tail steps: the step, ML guide progress.
+                Its bottom border is a progress rail: elapsed / predicted (the
+                label keeps "~" and "predicted"; WARN and "over by" past it),
+                or the ML guides done.
   chain steps   the dives step and each tail step with durations as they
                 finish (history durations, faint, for the ones still to run);
                 two columns on wide screens.
@@ -75,9 +85,12 @@ Panels (a tall wide terminal, top to bottom):
                 against stat-product rank (1 = best, at the right), avg battle
                 score or matchups won, one braille dot per IV spread, glyphs
                 for SP rank 1, the best average, the most matchups won, slayer
-                IVs ("charts" below), and a details column beside it (its time
-                and "at today's ratio" prediction, last cold time, where its
-                time went, Phase 1, milestones). A waiting dive: its predicted
+                IVs ("charts" below), and a details column beside it: gameplay
+                first (identity card, SP gap, gains; the best-avg / SP#1 IVs only
+                when no full legend is beside it), a rule, then the bake rows (its
+                time and "at today's ratio" prediction, last cold time, where its
+                time went, Phase 1, milestones). Until its summary exists: the
+                plot's empty frame with "loading chart..." in it. A waiting dive: its predicted
                 duration, start and end, and the queue around it; live / failed:
                 its time against the prediction, milestones, the failure.
   bottom row    dive durations: one histogram per league (log bins; b: even),
@@ -86,16 +99,21 @@ Panels (a tall wide terminal, top to bottom):
                 time, the league median marked, the dives predicted at the
                 league estimate counted on a line of their own. Throughput, one
                 line each: the ETA ("EXCLUDES a cold Master bake" on a row of
-                its own while the Master step is unmeasured; "likely low" when
-                a league's own pace is > 25 % off the ratio it is predicted
-                with), pace (mean, median, last 10), the ETA by league (with its
+                its own while the Master step is unmeasured; while a league's own
+                pace differs from the ratio it is predicted with, the end at its own pace,
+                "likely low" in warning colour beyond 10 %), pace (mean, median, last 10), the ETA by league (with its
                 ratio and n), when Ultra / Master start, one whole-bake time
                 bar, one drift line, one totals line ("last N sims/s" in the
                 header is the newest sim batch, not an average); spare rows add
-                the ETA model, output and the slowest dives. Vs last cold bake:
+                output, the slowest dives (and the ETA model only when it is
+                unscaled, clamped or warm). Vs last cold bake (headline only):
                 only when this bake runs > 25 % faster or slower than the last
-                cold one (n >= 2), else one line in the throughput; dives with no
-                history show "-". d swaps the histograms for the dive table
+                cold one (n >= 2), else one line in the throughput. SP gap board
+                (>= 170 columns, once a dive has a chart summary; shed first): the
+                summarised dives by avg gap (v: by wins gap, by SP top-100
+                misses), the top 3 kept and a window that follows the selection
+                below them; rows click like the ribbon, the wheel over it steps
+                in its order (as [ / ] do). d swaps the histograms for the dive table
                 (the throughput beside it on a wide screen).
   log           3 lines of the wrapper log minus the per-sweep chatter
                 (sweep cache / dedup lines); l: large, hidden.
@@ -108,20 +126,30 @@ Panels (a tall wide terminal, top to bottom):
                 duration, the command (cropped), cache hits, sims/s, replay,
                 warnings, its traceback if it failed, the milestone timeline with the time each stage took
                 (HTML writes folded into one row), pages written, log lines; a
-                burn-down when rows are left. Recent exceptions (failures,
+                burn-down when rows are left. >= 170 columns, a finished dive: a
+                gameplay column beside the details (identity card, SP gap, gained
+                / lost matchups), cropped to the details' height. Recent exceptions (failures,
                 warnings, sleep gaps) are listed in the help overlay.
 
 Stat-product (SP) gap, per finished dive, from its chart summary, PRIMARY moveset (index 0)
 only: avg gap = the best average battle score minus SP rank 1's; wins gap = the most matchups
-won minus SP rank 1's (the charts' definitions, below). In the details column, the dive table
-(avg+ / won+) and --browse, and as LED brightness (v). No summary yet: a dot (LED: "?"), never 0.
+won minus SP rank 1's (the charts' definitions, below); SP top-100 overlap = of the 100
+spreads at SP rank <= 100, how many average at or above the 100th-best average (100: SP's top
+holds all the best averages; a moveset under 200 spreads: '-'); SP fit = Spearman's rank
+correlation of SP rank with the average battle score over every spread (tied averages share their
+mean rank; 1.00: SP order is the score order; under 200 spreads: '-'). In the details column, the
+dive table (avg+ / won+), the hover caption and --browse (avg+ / won+ / fit), and as LED brightness
+(v; misses = 100 - overlap; fit: 1 - fit, the board lowest fit first). No summary yet: '-' (LED: a light shade, '?' in --ascii), never 0. A
+star after a figure (board, tables): a later moveset gaps more (avg by >= 1.0, wins by >= 3); click
+it for that dive on that moveset. The identity card (>= 150 columns,
+colour) adds every moveset's gap, clickable: the chart moves to that moveset.
 
 Browse mode (--browse): no chain log needed. Lists the newest replay blob per (species,
 league, shadow) under userdata/replay (file-name rules: the comment above BLOB_NAME), Great and
 Ultra only (ML guides write no blob). Print once: the whole table sorted by avg gap (--select
 adds that dive's chart; --chart builds its summary). --watch: [table | the selected dive's
 chart], summaries built in the background as in the bake view; keys arrows / j k, c, m M, s
-(avg gap, wins gap, species), enter, o, x, w, ?, q.
+(avg gap, wins gap, SP fit, species), enter, o, x, w, ?, q.
 
 Time buckets ("where its time went"): screening, mirror slayer + P2 1 (the
 mirror pass, which is moveset 1's Phase 2), Phase 2 2..N, scenario sweeps, L51
@@ -131,8 +159,9 @@ ETA model (one for every panel): each waiting dive's prediction is its time in
 the last COLD bake (older chain logs, warm re-renders skipped) x this bake's
 ratio sum(actual) / sum(old) over the finished, not-slept dives that have an
 old time (unscaled, and said so, until 2 can calibrate it; a league with dives
-of its own uses its own ratio shrunk toward the pooled one, (n x own + 5 x pooled)
-/ (n + 5), so its first dives nudge the ETA rather than switch it; a league with
+of its own uses its own ratio shrunk toward the pooled one, (n x own + k x pooled)
+/ (n + k) with k = 5 while n < 5, then 25 / n, and 0 from n = 10 (k_eff), so its first dives nudge
+the ETA rather than switch it and a league with 10 dives runs at its own pace; a league with
 none is labelled "extrapolated"); a dive with no old time, or whose old run slept (a clock jump
 or a log gap over 15 min), takes this bake's league mean (or the other league's
 mean x the ratio of league medians in the newest COLD chain). ETA = the live
@@ -173,6 +202,25 @@ The definitions (opponent IV mode, the win rule, the SP rank tiebreak) are the p
 see the comment above CHART_CACHE. Not drawn: the page's builds / regions overlay,
 anchor IVs, spec-card spreads, the L51 toggle, opponent filter and hover.
 
+Identity, types, motion (pass B):
+  - Details: the selected dive's sprite as half-block pixel art (Pillow, from the sprite cache
+    ~/Documents/gopvpsim_cache/sprites/<slug>.png, the slug rule of gopvpsim.data._sprite_sources;
+    never downloaded; a missing one is a placeholder in the type colour; shadow tinted purple,
+    mega / shadow chips). Not in --ascii / --mono or under 150 columns. --watch decodes after the
+    frame (never on the event path); decoded rows are cached per (file, mtime, size, slot).
+  - Type chips and move colours from the gamemaster on disk (read once; a missing file = no colour).
+  - Big ETA: 3-row digits at the header's right on screens >= 70 rows (the rows come from the
+    histograms, never the chart).
+  - Finish: a SUCCESS / FAILED banner (totals, pace vs the last cold bake with its n, slowest
+    dives; the failure and the last log lines) - over the screen in --watch until any key, at the
+    top of print-once / --html. Stretched over >= 14 spare rows (>= 150 columns): the run time in
+    big digits and three columns (by league, slowest, SP-gap leaders). --watch posts one macOS notification on the transition
+    (--no-notify; --bell also rings).
+  - Motion (--watch only): LED ripple + fade-in for a newly finished dive, chart draw-in (300 ms,
+    skipped while moving fast), progress shimmer, click flash, selection glide, the finish sweep.
+    Off: the a key, --no-anim, BAKE_DASHBOARD_NO_ANIM=1; never in ascii / mono / print-once.
+  - + : a finished dive's gained / lost matchups (best avg or most won vs SP rank 1; summary v3).
+
 Data sources (read-only; the only files written are the --html page, the marks files under
 userdata/dashboard/, and the cache dir above: chart summaries, plus history/<log>.json, each old chain log's scan keyed on its
 size and mtime, so a fresh process (--oneline) does not rescan the September logs):
@@ -207,12 +255,14 @@ tests/test_bake_dashboard.py renders a fake bake at several sizes.
 import argparse
 import dataclasses
 import io
+import itertools
 import math
 import os
 import re
 import select
 import shutil
 import signal
+import stat
 import statistics
 import subprocess
 import sys
@@ -259,11 +309,17 @@ DEAD_S = 1800          # this long and unfinished: presumed not running (red)
 DIVE_QUIET_S = 450     # yellow: a running dive's log quiet this long
 DIVE_STALL_S = 750     # red: stalled
 SEED_MIN_N = 2         # finished dives with a last-cold-bake time before the speed ratio is applied
-LEAGUE_K = 5           # pseudo-dives of the pooled ratio a league's own ratio is shrunk toward (predictor)
+LEAGUE_K = 5           # pseudo-dives of the pooled ratio a league's own ratio is shrunk toward (predictor), while
+                       # the league has < LEAGUE_K dives of its own; then k_eff = LEAGUE_K**2 / n; none from n >= 2 LEAGUE_K
 SEED_CLAMP = (0.05, 3.0)   # the ratio's clamp (scripts/overnight_eta.py seed_scale uses the same)
 WARM_RATIO = 0.5       # a chain log whose sweep-cache hit ratio is above this is warm (overnight_eta.py)
 ML_MIN_N = 3           # ML guides finished in this bake before the Master step is extrapolated
-PACE_FLAG = 0.25       # a league's own ratio this far from the shrunk one it is predicted with flags the ETA
+PACE_FLAG = 0.10       # a league's own ratio this far from the shrunk one it is predicted with flags the ETA ("low?")
+
+
+def pace_flagged(own, used):
+    """A league's own pace ratio is far enough (PACE_FLAG) from the one the ETA used to flag it."""
+    return bool(used) and abs(own / used - 1) > PACE_FLAG
 ML_POOL = "opponent_pools/master_top60.txt"   # run_iv_guides.py's default pool (the chain's ML step)
 STATUS_SLACK = 6 * 3600  # a status FAIL this long after the log's last timestamped line is not this log's
 GAP_S = 900            # a gap between consecutive log timestamps this long: sleep? (yellow)
@@ -422,6 +478,7 @@ class Step:
     secs: int = None
     state: str = "running"            # running | done | failed | warn
     rc: int = None
+    tail: deque = dataclasses.field(default_factory=lambda: deque(maxlen=200))   # its log lines (a click on the step)
 
 
 class LogParser:
@@ -539,6 +596,8 @@ class LogParser:
         if not line.strip():
             return
         self.tail.append(line[:400])
+        if self.steps and self.steps[-1].state == "running":
+            self.steps[-1].tail.append(line[:400])
         c0 = line[0]
         # A Python traceback has no [HH:MM:SS] prefix: keep it with the dive that printed it, up to
         # the next structural line (the [FAILED] banner, a timestamped or chain line, a separator).
@@ -888,6 +947,10 @@ class LogParser:
         if body.startswith("Phase 1:"):
             m = PHASE1.match(body)
             label = f"Phase 1: screening {m[1]} movesets" if m else "Phase 1"
+            if d.union:                              # the second pass ("Union with plain form" just before it):
+                label += f" ({d.union} union)"       # the two rows said the same thing; the first is the base
+                d.milestones = [(t_, x + " (base form)" if x.startswith("Phase 1") and "(" not in x else x)
+                                for t_, x in d.milestones]
             self._mile(d, ts, label)
             self._stage(d, ts, "screen")
             d.phase = "Phase 1 screening"
@@ -1185,7 +1248,7 @@ def read_pool(path):
 # ---- machine probes ---------------------------------------------------------------
 _PROBES = [0.0, None]
 PROBE_KEYS = {"ac": None, "lid_closed": None, "mem_free_pct": None, "disk_free_gb": None, "cache_age_h": None,
-              "chain_proc": None, "load": None, "cores": None, "batt_pct": None, "workers_mb": None}
+              "chain_proc": None, "load": None, "cores": None, "batt_pct": None, "workers_mb": None, "sprite_stubs": None}
 WORKER_CMDS = ("deep_dive.py", "deep_dive_slayer.py", "run_website_dives.py", "run_iv_guides.py")
 
 
@@ -1230,6 +1293,10 @@ def run_probes(root, cache_dir=CACHE_DIR):
     try:
         ages = [p.stat().st_mtime for p in Path(cache_dir).glob("*.json")]
         out["cache_age_h"] = (now - min(ages)) / 3600 if ages else None
+    except OSError:
+        pass
+    try:                                             # stub PNGs in the sprite cache (the dive pages embed them)
+        out["sprite_stubs"] = sorted(str(p) for p in SPRITE_DIR.glob("*.png") if p.stat().st_size < SPRITE_STUB_B)
     except OSError:
         pass
     # pgrep: rc 0 = found, rc 1 = the list was read and nothing matched; anything else (rc 3
@@ -1383,12 +1450,23 @@ def _mean(v):
     return sum(v) / len(v) if v else None
 
 
+def k_eff(n):
+    """The pseudo-dives of the pooled figure a league's own (n dives) is shrunk toward: LEAGUE_K while
+    n < LEAGUE_K (its first dives nudge the ETA, never switch it), then LEAGUE_K**2 / n (fading as
+    its own data grows), and none from n >= 2 LEAGUE_K: by then the league's own pace is the
+    prediction (the shrink kept a 12-dive Ultra block near the Great pace and the ETA slid ~3 h)."""
+    if n < LEAGUE_K:
+        return float(LEAGUE_K)
+    return 0.0 if n >= 2 * LEAGUE_K else LEAGUE_K * LEAGUE_K / n
+
+
 def league_est(clean, leagues, med):
     """({league: minutes}, {league: note}): per league, the busiest league's mean times the
     history ratio of medians (or 1x, said so) as the pooled estimate, and this bake's own mean of
     the league's `clean` (finished, not slept) dives shrunk toward it like predictor's ratios:
-    (n x own + LEAGUE_K x pooled) / (n + LEAGUE_K), so one dive nudges the estimate of every no-
-    history dive of its league instead of replacing it. The busiest league is its own pool."""
+    (n x own + k x pooled) / (n + k) with k = k_eff(n), so one dive nudges the estimate of every no-
+    history dive of its league instead of replacing it, and a league with 10 dives of its own is
+    predicted by its own mean. The busiest league is its own pool."""
     by = {}
     for d in clean:
         by.setdefault(d.league, []).append(d.minutes)
@@ -1408,8 +1486,9 @@ def league_est(clean, leagues, med):
             pooled, pnote = mean[src], f"assumed = {src} pace"
         n = len(by.get(lg, []))
         if n:
-            est[lg] = (n * mean[lg] + LEAGUE_K * pooled) / (n + LEAGUE_K)
-            note[lg] = f"this bake's mean (n={n}, +{LEAGUE_K} pooled: {pnote})"
+            k = k_eff(n)
+            est[lg] = (n * mean[lg] + k * pooled) / (n + k)
+            note[lg] = (f"this bake's mean (n={n}, +{k:.3g} pooled: {pnote})" if k else f"this bake's mean (n={n}, its own)")
         else:
             est[lg], note[lg] = pooled, pnote
     return est, note
@@ -1428,16 +1507,16 @@ def predictor(done, table, est, note):
     clamp = lambda r: min(SEED_CLAMP[1], max(SEED_CLAMP[0], r))         # noqa: E731
     raw = sum(a for a, _, _ in pairs) / sum(o for _, o, _ in pairs) if n else None
     ratio = clamp(raw) if n >= SEED_MIN_N else 1.0
-    # A league's own ratio is shrunk toward the pooled one: (n x own + LEAGUE_K x pooled) / (n + K),
-    # so its first dives nudge it rather than switch it (a switch at the 2nd Ultra dive used to
+    # A league's own ratio is shrunk toward the pooled one: (n x own + k x pooled) / (n + k), k =
+    # k_eff(n) (fading to 0 at 2 LEAGUE_K dives), so its first dives nudge it rather than switch it (a switch at the 2nd Ultra dive used to
     # swing ~76 dives of ETA on two samples). A league with none of its own takes the pooled ratio
     # (extrapolated from the other league(s), which the screen says). Only once the pooled ratio is
     # calibrated (SEED_MIN_N dives): before that everything is unscaled.
     by = {}
     for a, o, lg in pairs:
         by.setdefault(lg, []).append((a, o))
-    lg_ratio = {lg: (clamp((len(v) * sum(a for a, _ in v) / sum(o for _, o in v) + LEAGUE_K * ratio) / (len(v) + LEAGUE_K)),
-                     len(v)) for lg, v in by.items() if n >= SEED_MIN_N}
+    lg_ratio = {lg: (clamp((len(v) * sum(a for a, _ in v) / sum(o for _, o in v) + k_eff(len(v)) * ratio)
+                           / (len(v) + k_eff(len(v)))), len(v)) for lg, v in by.items() if n >= SEED_MIN_N}
 
     def pred(d):
         h = table.get(d.slug)
@@ -1524,12 +1603,13 @@ def throughput(s, dives, hist, now_dt):
             secs += mins * 60
         t["dives_end"] = clock
         # A league ratio shrunk toward the pooled one (predictor) is biased toward the other
-        # league's pace while the league has few dives; when its own (unshrunk) ratio differs by
-        # more than PACE_FLAG, the dives' end at its own pace is kept (the screen flags the ETA:
-        # history dives x own ratio, no-history dives at the league's own unshrunk mean).
+        # league's pace while the league has few dives; whenever its own (unshrunk) ratio differs
+        # from the one used (by more than 1 %), the dives' end at its own pace is kept, so the
+        # screen shows the range (history dives x own ratio, no-history dives at the league's own
+        # unshrunk mean); beyond PACE_FLAG the header flags the ETA too ("low?").
         for lg, (used, k) in pred.lg_ratio.items():
             own = pred.lg_own[lg]
-            if not used or abs(own / used - 1) <= PACE_FLAG:
+            if not used or abs(own / used - 1) <= 0.01:
                 continue
             own_mean = _mean([d.minutes for d in clean if d.league == lg])
             delta = 0.0
@@ -1702,6 +1782,60 @@ def bake_breakdown(s):
     return tot, n, slept
 
 
+# Known-benign WARNING lines: a dive whose only warnings match here gets no warned glyph and does
+# not count toward the attention line's warnings; the note stays in its details. Each entry:
+# (pattern on the warning's text, a predicate on the dive's slug, the note shown, why it is benign).
+BENIGN_WARNINGS = [
+    (re.compile(r"^--split-movesets: only one moveset surviving"), lambda slug, cmd: moveset_pinned(slug, cmd),
+     "single moveset (pinned), one page",
+     # a dive whose moveset is pinned (--fast and --charged on its command line: the two Aegislash
+     # pages via scripts/dive_registry.py DIVE_OVERRIDES today, Forretress on the CLI in September)
+     # has one moveset, so --split-movesets writes one file. On any other dive the same line is
+     # unexpected, so it stays a warning there.
+     "the moveset is pinned (--fast and --charged)"),
+]
+
+
+@lru_cache(maxsize=1)
+def pinned_slugs():
+    """The dives whose moveset dive_registry.DIVE_OVERRIDES pins (--fast and --charged); empty when
+    the registry cannot be read (then no warning is treated as benign)."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import dive_registry as dr
+        return frozenset(k for k, v in dr.DIVE_OVERRIDES.items()
+                         if "--fast" in (v.get("extra_args") or []) and "--charged" in (v.get("extra_args") or []))
+    except Exception:
+        return frozenset()
+
+
+def moveset_pinned(slug, cmd=None):
+    """The dive's moveset is pinned: its LOGGED command line has both --fast and --charged (the
+    truth for that run, an old log's too); with no command logged, today's registry says."""
+    if cmd:
+        return "--fast" in cmd.split() and "--charged" in cmd.split()
+    return slug in pinned_slugs()
+
+
+def benign_note(msg, slug, cmd=None):
+    """The note for a known-benign warning (BENIGN_WARNINGS), else None. cmd: the dive's logged
+    command line."""
+    for pat, ok, note, _ in BENIGN_WARNINGS:
+        if pat.search(msg) and slug is not None and ok(slug, cmd):
+            return note
+    return None
+
+
+def real_warnings(d):
+    """A dive's warnings minus the known-benign ones."""
+    return [w for w in d.warnings if benign_note(w, d.slug, d.cmd) is None]
+
+
+def warn_notes(d):
+    """The notes of a dive's known-benign warnings."""
+    return [n for n in (benign_note(w, d.slug, d.cmd) for w in d.warnings) if n]
+
+
 def alerts(s):
     """(severity, text), red before yellow; a summary of what the panels show."""
     red, yellow = [], []
@@ -1734,8 +1868,13 @@ def alerts(s):
         red.append(f"disk: {pr['disk_free_gb']:.0f} GB free")
     if pr.get("cache_age_h") is not None and pr["cache_age_h"] > CACHE_WARN_H:
         yellow.append(f"data cache {pr['cache_age_h']:.0f} h old: TTL 24 h, keeper stopped?")
+    stubs = pr.get("sprite_stubs")
+    if stubs:
+        names = ", ".join(Path(x).name for x in stubs[:3]) + (", ..." if len(stubs) > 3 else "")
+        yellow.append(f"sprite cache: {len(stubs)} stub file{'s' if len(stubs) != 1 else ''} ({names}): delete before a dive embeds them")
     if p:
-        warns = [w for w in p.warnings if "sprite for" not in w[1]]
+        cmds = {d.slug: d.cmd for d in s["dives"]}
+        warns = [w for w in p.warnings if "sprite for" not in w[1] and benign_note(w[1], w[2], cmds.get(w[2])) is None]
         if warns:
             yellow.append(f"{len(warns)} warning{'s' if len(warns) != 1 else ''}: last {warns[-1][1][:70]}")
         if p.sprite_fails:
@@ -1805,7 +1944,8 @@ def configure(ascii_=False):
                                                        ("✓", "✗", "▲", "●", "○", "◌", "▶"))
     G_HEAVY = "o" if ASCII else "•"                # a waiting dive predicted at >= 2x its league's median
     G_MARK = "*" if ASCII else "◆"                 # a dive marked with x (table, LED strip)
-    G_NOSUM = "?"                                  # LED strip in a gap mode: finished, no chart summary yet
+    G_NOSUM = "?" if ASCII else "░"                # LED strip in a gap mode: finished, no chart summary yet (a light
+                                                   # shade in the league's dim tint; --ascii '?': ':' is the next dive)
 
 
 configure(False)
@@ -1930,6 +2070,8 @@ def fmt_dur(sec):
     sec = max(0, int(round(sec)))
     if sec < 60:
         return f"{sec}s"
+    if sec >= 595:                                   # shown to the minute: rounded, not cut (10m59s is "11m"),
+        sec = int(round(sec / 60.0)) * 60            # so printed operands and their difference agree
     m, s_ = divmod(sec, 60)
     if m < 60:
         return f"{m}m{s_:02d}s" if m < 10 else f"{m}m"
@@ -1957,15 +2099,19 @@ def fmt_rate_k(r):
     return f"{r / 1000:.1f}k" if r < 10000 else f"{r / 1000:.0f}k"
 
 
-def gradient(frac, width, dark, bright, track=TROUGH):
-    """A meter on a solid track whose filled cells fade dark -> bright, ending on an eighth of a cell."""
+def gradient(frac, width, dark, bright, track=TROUGH, glint=None):
+    """A meter on a solid track whose filled cells fade dark -> bright, ending on an eighth of a cell.
+    glint: a step count; the filled cell at that step (mod the filled length) is lit (the live bar's
+    shimmer: one cell a second)."""
     frac = max(0.0, min(1.0, frac))
     width = max(0, width)
     n = int(round(frac * width)) if ASCII else int(frac * width + 1e-9)
     eighths = 0 if ASCII or n >= width else int((frac * width - n) * 8)
     t = Text()
+    g = glint % n if glint is not None and n else None
     for i in range(n):
-        t.append(FULL, Style(color=mix(dark, bright, i / max(1, width - 1)), bgcolor=None if MONO else track))
+        c = mix(dark, bright, i / max(1, width - 1))
+        t.append(FULL, Style(color=mix(c, "#ffffff", 0.55) if i == g else c, bgcolor=None if MONO else track))
     if eighths:
         t.append(PARTIAL[eighths - 1], Style(color=mix(dark, bright, n / max(1, width - 1)), bgcolor=None if MONO else track))
     t.append((EMPTY if ASCII or MONO else " ") * (width - n - bool(eighths)), Style(color=BORDER, bgcolor=None if MONO else track))
@@ -1990,7 +2136,8 @@ def sparkline(values, lo=None, hi=None, body=None, cap=ACC_BRIGHT):
 
 def badge(title, note="", accent=ACCENT, solid=False):
     t = Text()
-    t.append(f" {title} ", f"bold {BAR_BG} on {accent}" if solid else f"bold {mix(accent, '#ffffff', 0.15)} on {mix(BG, accent, 0.20)}")
+    t.append(f" {title} ", hot(f"bold {BAR_BG} on {accent}" if solid else f"bold {mix(accent, '#ffffff', 0.15)} on {mix(BG, accent, 0.20)}",
+                               "panel", str(title)))
     if note:
         t.append_text(note if isinstance(note, Text) else Text(" " + note.strip() + " ", f"italic {FAINT}"))
     return t
@@ -2091,14 +2238,19 @@ def attention_line(s, width=None):
         ago = f", log written {fmt_dur(age)} ago" if age is not None and s["chain"]["result"] == "running" else ""
         return [with_machine(Text.assemble(chip(f"all clear{ago}", G_OK, OK), no_wrap=True, overflow=ELLIP))], True
 
+    full = {}                                        # a chip's text -> its alert's full text (a click finds its dive)
+
     def one(its, tight):
         t = Text(no_wrap=True, overflow=ELLIP)
         for i, (sev, msg) in enumerate(its):
             t.append(" " if i or not tight else "")
-            t.append_text(chip(msg, G_BAD, RED, True, tight) if sev == "red" else chip(msg, G_WARN, WARN, True, tight))
+            c = chip(msg, G_BAD, RED, True, tight) if sev == "red" else chip(msg, G_WARN, WARN, True, tight)
+            t.append_text(tag(c, "chip", full.get(msg, msg)))
         return t
 
     shortened = [(sev, msg if sev == "red" else _short_alert(msg)) for sev, msg in items]
+    for (_, short), (_, msg) in zip(shortened, items):
+        full.setdefault(short, msg)
     for its, tight in ((items, False), (items, True), (shortened, True)):
         t = one(its, tight)
         if width is None or len(t.plain) <= width:
@@ -2116,12 +2268,26 @@ def attention_line(s, width=None):
     return lines, False
 
 
-def header(s, width, refresh_in=None, hint=False):
+def header(s, width, refresh_in=None, hint=False, big=False, no_eta=False, steps_shown=False):
     """The header band: line 1 title, meter, ETA (or the final state), step, sims/s, clock; then
     the attention line(s) (folded onto line 1 when it is the bare all-clear and fits). Shed in
     this order when narrow: the date, elapsed, sims/s, step, the meter; the ETA or the final
-    state is never shed."""
+    state is never shed. big (a tall screen, HERO_H rows and HERO_W columns): the ETA moves out of
+    line 1 into 3-row digits at the band's right (hero), its qualifiers beside them; no_eta: line 1
+    without the ETA (the hero has it)."""
     now = s["now"] if refresh_in is None else datetime.now()
+    if big and width >= HERO_W and not (ASCII or MONO):
+        h = hero(s, now)
+        if h is not None:
+            hw = max(cell_len(x.plain) for x in h) + 2
+            rows = header(s, width - hw, refresh_in, hint, no_eta=True)
+            rows += [band(Text(""))] * max(0, 3 - len(rows))
+            g = Table.grid(expand=True, padding=0)
+            g.add_column(ratio=1)
+            g.add_column(width=hw)
+            g.add_row(Group(*rows[:3]), Padding(Group(*h), 0, style=f"on {BAR_BG}", expand=True))
+            g._rows = 3                              # (page(): the rows the hero adds come out of the histograms)
+            return [g] + rows[3:]
     t = s["thr"]
     n, tot = s["n_done"], s["n_total"]
     frac = n / tot if tot else 0.0
@@ -2147,7 +2313,7 @@ def header(s, width, refresh_in=None, hint=False):
         eta.append(f" {ARROW} ", FAINT).append(fmt_when(now + timedelta(seconds=t["eta_s"]), now) if t["eta_s"] < 6 * 86400 else "-", f"bold {ACC_BRIGHT}")
         if not t["tail_known"]:
             eta.append("+tail", FAINT)
-        if any(a > t["dives_end"] for _, _, _, a in (t.get("pace_alt") or {}).values()):
+        if any(a > t["dives_end"] and pace_flagged(o, u) for o, u, _, a in (t.get("pace_alt") or {}).values()):
             eta.append(" low?", f"bold {WARN}")         # a league's own pace says later (throughput says how much)
         if t.get("eta_excl_ml"):
             eta.append(" excl. Master", WARN)
@@ -2155,14 +2321,16 @@ def header(s, width, refresh_in=None, hint=False):
         eta.append("  ETA ", FAINT).append("waiting for the dive list", DIM)
     elif s["chain"]["result"] in ("running", "stalled"):
         eta.append("  ETA ", FAINT).append("after the first dive", DIM)
+    if no_eta and fin is None:
+        eta = Text()
     start = s["chain"]["start"]
     end = s["chain"]["end"] or now
     elapsed = Text()
-    if start:
+    if start and s["chain"]["result"] not in ("success", "failed"):   # (final: the result chip says "in 1d06h")
         elapsed.append("  elapsed ", FAINT).append(fmt_dur((end - start).total_seconds()), VALUE)
     step = Text()
     cur = s["chain"]["step"]
-    if cur is not None:
+    if cur is not None and not no_eta and not steps_shown:   # (the chain-steps panel on the page says it)
         k = next((i for i, st in enumerate(s["steps"]) if st is cur), None)
         step.append("  step ", FAINT).append(f"{k + 1}/{len(STEPS)} " if k is not None and k < len(STEPS) else "", DIM)
         step.append(cur.short, VALUE)
@@ -2205,7 +2373,7 @@ def header(s, width, refresh_in=None, hint=False):
         mlt = short_ml                               # the ML count stays, short: 148 dives are not everything
         keep.append(mlt)
         room -= len(mlt.plain)
-    if room < 0 and fin is None and t["eta_s"] is not None:      # very narrow: the ETA without its clock time
+    if room < 0 and fin is None and t["eta_s"] is not None and not no_eta:   # very narrow: the ETA without its clock time
         short = Text("  ETA ", FAINT).append(fmt_dur(t["eta_s"]), f"bold {INK}")
         if t.get("eta_excl_ml"):
             short.append("+ML?", WARN)
@@ -2242,35 +2410,137 @@ def header(s, width, refresh_in=None, hint=False):
     return out
 
 
-def footer_row(refresh_in, width, log_shown=True, msg=None, table=False):
-    """The key hints from KEYS (the reserved, not-yet keys are only in the help); when narrow
-    they drop r, t, g G, b, d, then f, m M, l, c, j k, enter (the arrows, ? and q stay). With
-    the log panel not on screen, l (the only way back to it) outlasts f and m M; with the dive
-    table on, d (the way to hide it) stays like ? and q."""
+KEY_OF = {"←": "left", "→": "right", "↑": "up", "↓": "down", "dn": "down", "enter": "\r", "tab": "\t"}   # a cap's word -> its key
+
+
+def key_lit(ui, k, browse=False):
+    """A footer key whose mode is away from its default (UI(); browse: sorted by avg gap): its cap is
+    drawn solid."""
+    return {"d": ui.table, "c": ui.chart != 1, "v": ui.strip != "time",
+            "s": ui.sort != (BROWSE_SORTS[0] if browse else "bake") or ui.sort_rev,
+            "b": not ui.hist_log, "+": bool(ui.gains), "i": ui.swap, "e": ui.burn, "t": not ui.show_thr,
+            "l": ui.log_mode != "small", "a": not ui.anim}.get(k, False)
+
+
+def inert_keys(s, ui):
+    """The footer keys that would do nothing on this screen (their caps are faint; they stay
+    clickable and keep their message): the chart keys and o without a finished dive's chart, e
+    outside the focus view, w with no marks, f with no failed dive, n N with no search, [ ] with no
+    summary, tab with nothing to flip to."""
+    out = set()
+    ml = (ui.sel or "").startswith("ml:")
+    d = None if ml else block_pick(s, ui.sel)
+    if ml or d is None or chart_state(s, d)[0] == "none":
+        out |= {"c", "m", "M", "p", "+"}
+    if not ml and (d is None or d.state != "done"):
+        out.add("o")
+    if not ui.focus:
+        out.add("e")
+    if not ui.marks:
+        out.add("w")
+    if not any(x.state == "failed" for x in s["dives"]):
+        out.add("f")
+    if not ui.query:
+        out |= {"n", "N"}
+    if not any(x.state == "done" and dive_gap(s, x) is not None for x in s["dives"]):
+        out |= {"[", "]"}
+    if not ui.prev or ui.prev not in nav_ids(s):
+        out.add("\t")
+    return out
+
+
+def footer_row(refresh_in, width, log_shown=True, msg=None, table=False, ui=None, s=None, keys=None, browse=False):
+    """The key hints from KEYS, a toolbar (each cap a hit target: a click does what the key does;
+    the hovered one lights up), and the mouse state (ui). Narrower, they lose their padding, then
+    their labels (compact keycaps: the help overlay names them); only then do keys drop: r, t, g G,
+    b, d, then f, m M, l, c, j k, enter (the arrows, ? and q stay). With the log panel not on
+    screen, l (the only way back to it) outlasts f and m M; with the dive table on, d (the way to
+    hide it) stays like ? and q. With the "/" prompt open (ui.search) the line is the prompt. Keys are
+    shown by family (by_family), a faint bar in place of the space between two families. keys /
+    browse: --browse's footer (BROWSE_KEYS), the same grammar."""
     right = Text("refresh ", FAINT).append(f"{max(0, int(refresh_in or 0))}", f"bold {VALUE}").append("s ", FAINT)
+    if ui is not None:                               # the mouse state (u toggles it), a hit target too
+        right = tag(Text("mouse ", FAINT).append("on" if ui.mouse else "off", f"bold {ACC_BRIGHT}" if ui.mouse else DIM)
+                    .append("  ", FAINT), "key", "u").append_text(right)
+    if ui is not None and ui.search is not None:     # "/": the prompt replaces the key hints
+        n = len(search_hits(s, ui.search)) if s is not None else 0
+        p = Text(" / ", f"bold {BAR_BG} on {ACCENT}").append(" " + ui.search, f"bold {INK}").append("_" if ASCII else "▏", ACC_BRIGHT)
+        p.append(f"   {n} match{'es' if n != 1 else ''}" if ui.search else "   type part of a name", DIM)
+        p.append("   enter: keep  esc: back", FAINT)
+        return band(fit_spans(p, width - len(right.plain)), right)
     if msg:                                          # the result of o / w / x, for MSG_S seconds
         return band(Text(" " + msg, f"bold {ACC_BRIGHT}", no_wrap=True, overflow=ELLIP), right)
-    items = [(asc if ASCII else uni, label) for uni, asc, label, _ in KEYS if label]
-    drop = ["r", "t", "g G", "b", "v", "w", "s", "d", "o", "x"] + (["f", "m M", "l"] if log_shown else ["f", "m M"]) + ["c", "l", "j k", "enter"]
+    # u's hint is left out when the mouse state is on the right: that labelled "mouse on" is its button
+    items = [(asc if ASCII else uni, label, FAMILY_OF.get(uni, (len(FAMILIES),))[0])
+             for uni, asc, label, _ in by_family(keys or KEYS) if label and not (uni == "u" and ui is not None)]
+    if browse:
+        drop = ["tab", "g G", "w", "x", "o", "s", "m M", "c", "enter"]
+    else:
+        drop = ["r", "t", "g G", "b", "v", "w", "s", "d", "o", "x"] + (["f", "m M", "l"] if log_shown else ["f", "m M"]) + ["c", "l", "j k", "enter"]
     if table:
         drop.remove("d")
+    sep = "|" if ASCII else "│"                      # between two families, in place of a space
+    hover = ui.hover if ui is not None else None
+    inert = inert_keys(s, ui) if ui is not None and s is not None and "dives" in s else set()
+    plain = MONO                                     # no colour: lit = reverse, faint = unchanged (--ascii keeps colour)
+    dim = f"{FAINT} on {mix(BAR_BG, ACCENT, 0.22)}"  # (the unlit cap's own band colour)
 
-    def line(items, gap, tight):
+    def cap_of(keys, tight):
+        """A key hint's cap, each key in it its own hit target (a pair shares one cap: "m M"); a key
+        away from its default mode solid (key_lit), one that cannot act faint (inert_keys)."""
+        k0 = KEY_OF.get(keys.split()[0], keys.split()[0])
+        base = keycap(keys, solid=False).style
+        if ui is not None and key_lit(ui, k0, browse):
+            base = keycap(keys).style + (" reverse" if plain else "")
+        out = Text("" if tight else " ", hot(base, "key", k0))
+        for i, k in enumerate(keys.split()):
+            kk = KEY_OF.get(k, k)
+            st = base if plain or kk not in inert or key_lit(ui, kk, browse) else dim
+            st = f"bold {BAR_BG} on {ACC_BRIGHT}" if hover == ("key", kk) else st
+            if i:
+                out.append(" ", hot(base, "key", kk))
+            out.append(k, hot(st, "key", kk))
+        if not tight:
+            out.append(" ", hot(base, "key", KEY_OF.get(keys.split()[-1], keys.split()[-1])))
+        return out
+
+    def line(items, gap, tight, bare=()):
         left = Text(" ")
-        for keys, what in items:                         # a key pair shares one cap ("← →", "m M")
-            cap = keycap(keys, solid=False)
-            if tight:                                    # the cap without its padding
-                cap = Text(keys, cap.style)
-            left.append_text(cap).append(" ").append(f"{what}{gap}", DIM)
+        for i, (keys, what, fam) in enumerate(items):    # a key pair shares one cap ("← →", "m M")
+            left.append_text(cap_of(keys, tight))
+            tail = " " if keys in bare else f" {what}{gap}"
+            if i + 1 < len(items) and items[i + 1][2] != fam:    # a family ends: its last space is a bar
+                left.append(tail[:-1], DIM).append(sep, FAINT)
+            else:
+                left.append(tail, DIM)
         return left
-    # every key if it fits: padded caps two spaces apart, one space, then unpadded caps (two, one); else the
-    # padded caps one space apart, dropping keys in `drop` order
+    # every key if it fits: padded caps two spaces apart, one space, then unpadded caps (two, one); then
+    # keys lose their labels (compact keycaps: the help overlay names them), the least used first (the
+    # newest keys, then `drop` order), the arrows, ?, q last; only then do caps drop, in `drop` order.
+    # (Every key on screen at the owner's 190 columns beats a label on each: all labelled is 203 cells.)
     for gap, tight in (("  ", False), (" ", False), ("  ", True), (" ", True)):
         left = line(items, gap, tight)
         if len(left.plain) + len(right.plain) <= width:
             return band(left, right)
+    # [ ] and tab go first, whole: the SP gap board's title names [ ], the underlined LED marks Tab's
+    # target and the help names the key (a bare cap would cost another key its label: at 190, "r read")
+    for gone in ("tab", "[ ]"):                      # (tab first: it is the newer, rarer key)
+        items = [x for x in items if x[0] != gone]
+        for gap, tight in (("  ", False), (" ", False), ("  ", True), (" ", True)):
+            left = line(items, gap, tight)
+            if len(left.plain) + len(right.plain) <= width:
+                return band(left, right)
+    core = {"← →", "↑ ↓", "left right", "up dn", "?", "q"} | ({"d"} if table else set()) | (set() if log_shown or browse else {"l"})
+    order = ([] if browse else ["a", "e", "+", "i", "p", "/"]) + drop
+    order = [k for k in order + [x[0] for x in items if x[0] not in order] if k not in core]
+    bare = []
+    for k in order:
+        bare.append(k)
+        left = line(items, " ", True, bare)
+        if len(left.plain) + len(right.plain) <= width:
+            return band(left, right)
     while True:
-        left = line(items, " ", False)
+        left = line(items, " ", True, bare)
         if len(left.plain) + len(right.plain) <= width or not drop:
             break
         k = drop.pop(0)
@@ -2317,7 +2587,7 @@ def heavy_x(d, s, ref=None):
     return m / r if r and m and m >= 2 * r else None
 
 
-def led_cell(d, state, sel, shimmer, shade, is_next, heavy=False, league=None, marked=False, gap_mode=False):
+def led_cell(d, state, sel, shimmer, shade, is_next, heavy=False, league=None, marked=False, gap_mode=False, prev=False):
     """(glyph, style) of one LED. Done: the league's hue, dim (fast) -> bright (slow); live:
     white with its own glyph (breathing in --watch); next / waiting / heavy waiting: grey glyphs
     (heavy: a bigger dot in the league's text tint); warned / failed: their glyphs."""
@@ -2328,10 +2598,10 @@ def led_cell(d, state, sel, shimmer, shade, is_next, heavy=False, league=None, m
         ch = LIVE_G                              # its own glyph in every mode, not colour alone
         st = Style(color=mix(RUN_DARK, RUN_BRIGHT, breathe()) if shimmer else RUN_BRIGHT, bold=True,
                    bgcolor=None if ASCII or MONO else (mix(TROUGH, "#ffffff", 0.06 + 0.2 * breathe(2)) if shimmer else LIVE_TRACK))
-    elif state == "done" and d is not None and d.warnings:
+    elif state == "done" and d is not None and real_warnings(d):
         ch, st = G_WARN, Style(color=WARN)
     elif state == "done" and gap_mode and (d is None or d.slug not in shade):
-        ch, st = G_NOSUM, Style(color=league_text(lg))        # v: a gap mode, and no summary yet: never 0
+        ch, st = G_NOSUM, Style(color=LEAGUE_LED.get(lg, (DONE_DARK,))[0])   # v: a gap mode, no summary yet: never 0
     elif state == "done":
         dark, bright = LEAGUE_LED.get(lg, (DONE_DARK, DONE_BRIGHT))
         ch, st = LED, Style(color=mix(dark, bright, shade.get(d.slug, 0.5) if d is not None else 0.5))
@@ -2345,6 +2615,8 @@ def led_cell(d, state, sel, shimmer, shade, is_next, heavy=False, league=None, m
         st += Style(underline=True)                  # x on a failed / live / warned dive: its glyph stays
     elif marked:
         ch = G_MARK                                  # x: marked (the colour still tells the state)
+    if prev and not ASCII and not MONO:              # Tab's target (ui.prev): underlined
+        st += Style(underline=True)
     if sel:
         st = Style(reverse=True) if MONO else st + Style(bgcolor=ACC_BRIGHT, color=BAR_BG)
     return ch, st
@@ -2392,12 +2664,114 @@ def _league_label(lg, done, n, nw, label_w):
     return lab.append(" " * max(0, label_w - len(lab.plain)))
 
 
-def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip="time", marks=frozenset()):
+def rib_name(d):
+    """A dive's name on the ribbon: the slug without '-league', and without its league word too
+    when there is colour to say the league (MONO keeps it)."""
+    name = short_slug(d.slug)
+    if not MONO:
+        name = re.sub(r"-(great|ultra|master)$", "", name)
+    return name
+
+
+def ribbon(s, width, sel=None, lit=frozenset(), hover=None, prev=None):
+    """The neighbour ribbon: one line under the LED strip, the selected dive (else the live one,
+    else the next waiting one, else the newest finished) in the middle and the dives either side of
+    it by name, in bake order, as many as fit; finished names bright in their league's tint,
+    waiting ones dim, the live one with its glyph, failed red; fading toward the edges; a divider
+    where the league changes; '…' where more dives are cut off. Each name is a hit target
+    ('rib', slug). lit: names to emphasise (search matches, a histogram bin's dives). The dive the
+    details column shows (block_pick: the selection, else the newest finished) wears the chip."""
+    dives = s["dives"]
+    if not dives or width < 20:
+        return None
+    ids = [d.slug for d in dives]
+    by = {d.slug: d for d in dives}
+    centre = sel if sel in by else (s["live"].slug if s["live"] else
+                                     next((d.slug for d in dives if d.state == "waiting"), None) or
+                                     next((d.slug for d in reversed(dives) if d.state == "done"), ids[0]))
+    k = ids.index(centre)
+    shown = getattr(block_pick(s, sel), "slug", None)    # the chip: the dive the details column shows (with no
+    more = "..." if ASCII else "…"                      # selection the newest finished one, beside the live centre)
+    edge_w = len(more) + 1                           # an edge's "… " / " …" (4 cells in --ascii, not 2)
+    sep = f" {DOT} "
+    div = f" {VBAR} "
+
+    def piece(d, dist, far):
+        fade = 1.0 - 0.55 * (dist / max(1, far))
+        if d.state == "failed":
+            txt, col = f"{G_BAD} {rib_name(d)}", RED
+        elif d.state == "running":
+            txt, col = f"{LIVE_G} {rib_name(d)}", RUN_BRIGHT
+        elif d.state == "done":
+            txt, col = rib_name(d), league_text(d.league)
+        else:
+            txt, col = rib_name(d), mix(BG, league_text(d.league), 0.62)
+        if d.slug == shown:
+            return Text(f"[ {txt} ]" if MONO or ASCII else f" {txt} ",
+                        hot(Style(reverse=True) if MONO else f"bold {BAR_BG} on {ACC_BRIGHT}", "rib", d.slug))
+        st = col if d.slug in lit or not dist else mix(BG, col, fade)
+        if d.slug in lit or not dist:
+            st = "bold " + st
+        if MONO:
+            st = "bold" if not dist else ""
+        if d.slug in lit:
+            st += " underline"
+        elif d.slug == prev and not ASCII and not MONO:      # Tab's target: a dim underline
+            st = f"{mix(BG, col, 0.75)} underline"
+        if hover == ("rib", d.slug) and not MONO:
+            st += f" on {HEAD_BG}"
+        return Text(txt, hot(st.strip() or None, "rib", d.slug))
+    mid = piece(by[centre], 0, 1)
+    room = width - cell_len(mid.plain)
+    half_l, half_r = room // 2, room - room // 2
+    left, right = [], []
+    used_l = used_r = 0
+    far = 12
+    for i in range(1, len(ids)):
+        grew = False
+        for side, j in (("r", k + i), ("l", k - i)):
+            if not 0 <= j < len(ids):
+                continue
+            d = by[ids[j]]
+            nb = by[ids[j - 1 if side == "r" else j + 1]]
+            joint = div if d.league != nb.league else sep
+            p = piece(d, i, far)
+            w = cell_len(p.plain) + len(joint)
+            if side == "r" and used_r + w <= half_r - edge_w:
+                right.append((joint, nb.league != d.league, p))
+                used_r += w
+                grew = True
+            elif side == "l" and used_l + w <= half_l - edge_w:
+                left.append((joint, nb.league != d.league, p))
+                used_l += w
+                grew = True
+        if not grew:
+            break
+    t = Text(no_wrap=True, overflow="crop")
+    n_left = len(left)
+    pad = half_l - used_l - (edge_w if k - n_left > 0 else 0)
+    t.append(" " * max(0, pad))
+    if k - n_left > 0:
+        t.append(more + " ", FAINT)
+    for joint, edge, p in reversed(left):
+        t.append_text(p).append(joint, f"bold {FAINT}" if edge else FAINT)
+    t.append_text(mid)
+    for joint, edge, p in right:
+        t.append(joint, f"bold {FAINT}" if edge else FAINT).append_text(p)
+    if k + len(right) < len(ids) - 1:
+        t.append(" " + more, FAINT)
+    return t
+
+
+def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip="time", marks=frozenset(),
+               lit=frozenset(), rib=None, caption=None, prev=None):
     """One LED per dive, a row group per league (its hue), a gap every 10; the Master row has one
     cell per ML IV guide. fold: finished leagues (nothing waiting or running, nothing failed)
     become one meter line. strip (v): a finished dive's brightness is its duration within its
     league, or its SP avg / wins gap over the bake's largest ('?' while it has no summary).
-    Marked dives (x) show G_MARK. The strip is always in bake order."""
+    Marked dives (x) show G_MARK. The strip is always in bake order. Each LED is a hit target
+    ('led', id); lit: LEDs lit up (search matches, a clicked histogram bar's dives); rib: the
+    neighbour ribbon line under the LEDs; caption: the bottom border's text (a hovered LED)."""
     dives = s["dives"]
     inner = width - 4
     ml = s.get("ml") or {}
@@ -2415,22 +2789,28 @@ def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip
     # the league holding the selection never folds: its cell must stay visible on the strip
     sel_lg = "Master" if (sel or "").startswith("ml:") else next((d.league for d in dives if d.slug == sel), None)
     folds = finished_leagues(s) - {sel_lg}
+    order = {x: i for i, x in enumerate(x for _, ids in L["lines"] for x in ids)} if _FX and anim_on() else None
     for lg, ids in L["lines"]:
         guides = ids[0].startswith("ml:")
         first = lg not in seen
         seen.add(lg)
         if guides:
             n_done, n_all = ml.get("done", 0), ml["n"]
-            mins = []
         else:
             group = [d for d in dives if d.league == lg]
             n_done, n_all = sum(d.state == "done" for d in group), len(group)
-            mins = [d.minutes for d in group if d.minutes]
         if fold and lg in folds:
             if first:
                 lab = _league_label(lg, n_done, n_all, nw, label_w)
-                note = Text(f"  all {n_all} guides done" if guides else f"  all done, mean {(_mean(mins) or 0):.1f} min", DIM)
-                n_warn = 0 if guides else sum(1 for d in group if d.warnings)
+                if guides:
+                    note = Text(f"  all {n_all} guides done", DIM)
+                else:                                # the median of the dives that did not sleep (as the
+                    secs = sorted(dive_secs(d) for d in group if d.minutes and not d.slept)   # histograms say it)
+                    n_sl = sum(1 for d in group if d.minutes and d.slept)
+                    note = Text(f"  all done, median {fmt_secs(statistics.median(secs))}" if secs else "  all done", DIM)
+                    if n_sl:
+                        note.append(f", {n_sl} slept left out", DIM)
+                n_warn = 0 if guides else sum(1 for d in group if real_warnings(d))
                 if n_warn:
                     note.append(f", {n_warn} warned", WARN)
                 dark, bright = LEAGUE_LED.get(lg, (DONE_DARK, DONE_BRIGHT))
@@ -2445,13 +2825,17 @@ def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip
                 i = int(x[3:])
                 state = ("done" if status[i] else "failed") if i in status else \
                     "running" if ml.get("state") == "running" and i == ml_next else "waiting"
-                ch, st = led_cell(None, state, sel == x, shimmer, {}, False, league="Master")
+                ch, st = led_cell(None, state, sel == x, shimmer, {}, False, league="Master", prev=prev == x)
             else:
                 d = by[x]
                 hv = d.state == "waiting" and heavy_x(d, s, ref) is not None
                 ch, st = led_cell(d, d.state, sel == x, shimmer, shade, d is nxt, heavy=hv, marked=x in marks,
-                                  gap_mode=strip != "time")
-            line.append(ch, st)
+                                  gap_mode=strip != "time", prev=prev == x)
+            if order is not None:                    # motion: a finished dive's ripple, a glide, the finish sweep
+                st = led_fx(x, order[x], st, order, lg)
+            if x in lit and sel != x:                # a search match / a clicked bar's dive: lit up
+                st = st + (Style(underline=True, bold=True) if MONO else Style(bgcolor=mix(BG, ACC_BRIGHT, 0.38), bold=True))
+            line.append(ch, hot(st, "led", x))
         rows.append(line)
     if not any(d.league == "Master" for d in dives) and not any(lg == "Master" for lg, _ in L["lines"]):
         lab = _league_label("Master", 0, 0, nw, label_w)
@@ -2469,18 +2853,46 @@ def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip
         rows.insert(0, Text(msg, FAINT))
         if not ml.get("n") or ml.get("state") == "pending":
             rows = rows[:1]
+    if rib is not None and dives:
+        rows.append(rib)
     if legend and dives:
-        rows.append(legend_row(strip, top, bool(marks)))
+        rows.append(legend_row(strip, top, bool(marks), width=inner))
     note = " + ".join(f"{sum(d.league == lg for d in dives)} {lg}" for lg in ("Great", "Ultra", "Master") if any(d.league == lg for d in dives))
     if dives and not any(d.league == "Master" for d in dives):
         note += " + Master not run" if ml.get("not_run") else f" + {ml.get('n') or '?'} Master guides"
     elif not dives and ml.get("n") and ml.get("state") != "pending":
         note = f"{ml['n']} Master guides"
-    return panel("dives", Group(*rows), note=note)
+    p = panel("dives", Group(*rows), note=note)
+    if caption is not None:
+        p.subtitle, p.subtitle_align = caption, "left"
+    return p
 
 
-def legend_row(strip="time", top=None, marks=False):
-    """The LED legend; its first two entries follow the strip mode (v)."""
+def legend_row(strip="time", top=None, marks=False, width=None):
+    """The LED legend; its first two entries follow the strip mode (v). width: when it does not fit
+    on one line it breaks between entries (never inside one, never cut)."""
+    if width is not None:
+        full = legend_row(strip, top, marks)
+        if cell_len(full.plain.rstrip()) <= width:
+            full.rstrip()                            # (its last entry's trailing spaces would draw an ellipsis)
+            return full
+        out, cur = Text(no_wrap=True, overflow=ELLIP), 0
+        # entry by entry: an entry is a glyph and its words, followed by three spaces
+        pieces, start = [], 0
+        plain = full.plain
+        for m in re.finditer(r"   ", plain):
+            pieces.append(full[start:m.end()])
+            start = m.end()
+        if start < len(plain):
+            pieces.append(full[start:])
+        for p in pieces:
+            n = cell_len(p.plain)
+            if cur and cur + cell_len(p.plain.rstrip()) > width:
+                out.append("\n")
+                cur = 0
+            out.append_text(p)
+            cur += n
+        return out
     lg = Text(no_wrap=True, overflow=ELLIP)
     dark, bright = LEAGUE_LED["Great"]
     if strip == "time":
@@ -2489,7 +2901,15 @@ def legend_row(strip="time", top=None, marks=False):
         unit = f"+{top:.1f} pts" if strip == "avg" and top else f"+{top:.0f} matchups" if top else "n/a"
         ends = ((LED, Style(color=dark), f"{STRIP_NAMES[strip]} 0 (v)"),
                 (LED, Style(color=bright), f"largest {unit} (SP = stat product, moveset 1)"),
-                (G_NOSUM, Style(color=league_text("Great")), "no summary yet"))
+                (G_NOSUM, Style(color=LEAGUE_LED["Great"][0]), "no summary yet"))
+        if strip == "fit":
+            ends = ((LED, Style(color=dark), "SP fit 1.00 (v)"),
+                    (LED, Style(color=bright), f"lowest {1 - top:.2f} (rank corr., moveset 1)" if top else "n/a"),
+                    (G_NOSUM, Style(color=LEAGUE_LED["Great"][0]), f"no summary / < {FIT_MIN_N} spreads"))
+        if strip == "miss":                          # (as short as the gap modes' legend: one line at 190)
+            ends = ((LED, Style(color=dark), f"SP top {TOP_N} holds all best avgs (v)"),
+                    (LED, Style(color=bright), f"holds {TOP_N - round(top)} (moveset 1)" if top else "n/a"),
+                    (G_NOSUM, Style(color=LEAGUE_LED["Great"][0]), f"no summary / < {2 * TOP_N} spreads"))
     if marks:
         ends += ((G_MARK, Style(color=INK), "marked (a warned / failed / live one: underlined)"),)
     for ch, st, what in ends + (
@@ -2510,7 +2930,8 @@ def sims_text(d, now, width):
         tail = Text(f" {pct:3d}%", f"bold {VALUE}").append(f" {a}/{b} chunks", DIM)
         tail.append(f", eta {eta}s", VALUE).append(f" ({fmt_dur((now - ts).total_seconds())} ago)", FAINT)
         w = max(6, min(30, width - len(tail.plain) - 1))
-        return Text.assemble(gradient(pct / 100, w, RUN_DARK, RUN_BRIGHT), tail)
+        glint = int(ANIM["clock"]()) if anim_on() else None      # motion: a lit cell travels the fill, 1 cell/s
+        return Text.assemble(gradient(pct / 100, w, RUN_DARK, RUN_BRIGHT, glint=glint), tail)
     if d.last_sim is None:
         return None
     age = fmt_dur((now - d.last_sim).total_seconds())
@@ -2588,6 +3009,30 @@ def milestone_rows(d, now):
     return rows
 
 
+def rail(frac, width, label, dark, bright, over=False, shimmer=False):
+    """A progress rail for a panel's bottom border (Panel subtitle): exactly `width` cells, heavy line
+    cells ('=' in --ascii) fading dark -> bright up to frac, the plain border line for the rest, the
+    head cell breathing (shimmer, --watch), `label` at the right. over: the whole rail in WARN (past
+    its prediction). Narrow: the label goes first, then the rail (None). Without colour: the label
+    alone (a rail of equal glyphs would say nothing)."""
+    if MONO:
+        return Text(label, no_wrap=True) if cell_len(label) <= width else None
+    lab = f" {label}" if label and width - cell_len(label) - 1 >= 12 else ""
+    cells = width - cell_len(lab)
+    if cells < 8:
+        return None
+    hv, ln = ("=", "-") if ASCII else ("━", "─")
+    n = cells if over else max(0, min(cells, int(round(frac * cells))))
+    t = Text(no_wrap=True)
+    for i in range(n):
+        c = WARN if over else mix(dark, bright, i / max(1, cells - 1))
+        if i == n - 1 and shimmer and not over:
+            c = mix(c, "#ffffff", 0.5 * breathe())
+        t.append(hv, f"bold {c}")
+    t.append(ln * (cells - n), BORDER)
+    return t.append(lab, f"bold {WARN}" if over else DIM)
+
+
 def now_panel(s, width, brief=False, shimmer=False, screen=True):
     """The live dive: slug, elapsed against its prediction, phase (and what it is doing), the
     Phase 2 moveset strip, the sim progress bar; on wide screens its Phase 1 screening top five
@@ -2600,10 +3045,21 @@ def now_panel(s, width, brief=False, shimmer=False, screen=True):
     if d is not None:
         el = (now - d.start).total_seconds() if d.start else 0
         rows = []
-        head = Text()
         lamp = Style(color=mix(RUN_DARK, RUN_BRIGHT, breathe()) if shimmer else RUN_BRIGHT, bold=True)
-        head.append(f"{LIVE_G} ", lamp).append(d.slug, f"bold {INK}").append(f"  [{d.idx}/{s['n_total']}]", DIM)
-        head.append(f"  {d.league}", f"bold {league_text(d.league)}")
+        sw = 0                                   # the screening column beside the key rows (+ its 3-column gap)
+        if screen and not brief and d.screens and inner >= 110:
+            need = max(len(r.plain) for r in screening_rows(d, 200))
+            sw = max(30, min(67, inner - 54, need + 3))      # its text (+ the gap), leaving the key rows >= 54
+        val_w = inner - (sw + 6 if sw else 0) - 9
+        # whole pieces drop to fit beside the screening column (the league word first: the LED and
+        # the ribbon colour say it; then the "-league" slug tail), never a cut name ("[100/148]  Ul")
+        for name, lg in ((d.slug, True), (d.slug, False), (short_slug(d.slug), False)):
+            head = Text()
+            head.append(f"{LIVE_G} ", lamp).append(name, f"bold {INK}").append(f"  [{d.idx}/{s['n_total']}]", DIM)
+            if lg:
+                head.append(f"  {d.league}", f"bold {league_text(d.league)}")
+            if len(head.plain) <= val_w:
+                break
         rows.append(("dive", head))
         e = Text(fmt_dur(el), f"bold {RUN_BRIGHT}")
         est = s["thr"]["live_est"]
@@ -2617,11 +3073,10 @@ def now_panel(s, width, brief=False, shimmer=False, screen=True):
         ph = Text(d.phase or "starting", f"bold {VALUE}")
         if d.activity and not (d.phase.startswith("Phase 2") and d.phase2 and d.activity == d.phase2[2]):
             ph.append(f"  {DOT} {d.activity}", DIM)
-        rows.append(("phase", ph))
-        sw = 0                                   # the screening column beside the key rows (+ its 3-column gap)
-        if screen and not brief and d.screens and inner >= 110:
-            need = max(len(r.plain) for r in screening_rows(d, 200))
-            sw = max(30, min(67, inner - 54, need + 3))      # its text (+ the gap), leaving the key rows >= 54
+        # what it is doing goes to the next row whole rather than being cut mid-word beside the
+        # screening column ("sweeping opponent columns (46 swee")
+        for i, piece in enumerate(wrap_spans(ph, inner - (sw + 6 if sw else 0) - 9)[:2]):
+            rows.append(("phase" if not i else "", piece))
         if not brief:
             if d.phase2:
                 # the key rows' value column: inner less the screening column and both its gaps, the
@@ -2640,12 +3095,20 @@ def now_panel(s, width, brief=False, shimmer=False, screen=True):
             g.add_column(width=sw)
             g.add_row(Group(*body), Group(*screening_rows(d, sw)))
             body = [g]
-        return panel("now", Group(*body), note="live dive", accent=RUN_DARK)
+        kw = {}
+        if est:                                  # the bottom border: a rail of elapsed / predicted
+            over = el > est * 60
+            lab = f"over by {fmt_dur(el - est * 60)}" if over else f"{el / (est * 60):.0%} of ~{fmt_min(est)} predicted"
+            r = rail(el / (est * 60), width - 6, lab, RUN_DARK, RUN_BRIGHT, over, shimmer)
+            if r is not None:
+                kw = dict(subtitle=r, subtitle_align="left")
+        return panel("now", Group(*body), note="live dive", accent=RUN_DARK, **kw)
     rows = []
+    kw = {}
     if ch["result"] in ("success", "failed"):
         rows.append(("chain", final_chip(s)))
         if ch["start"] and ch["end"]:
-            rows.append(("ran", Text(f"{ch['start']:%a %H:%M} {ARROW} {ch['end']:%a %H:%M}  ({fmt_dur((ch['end'] - ch['start']).total_seconds())})", VALUE)))
+            rows.append(("ran", Text(f"{ch['start']:%a %H:%M} {ARROW} {ch['end']:%a %H:%M}", VALUE)))   # (the chip says how long)
     elif ch["step"] is not None:
         st = ch["step"]
         rows.append(("step", Text(st.short, f"bold {INK}").append(f"  running {fmt_dur((now - st.start).total_seconds()) if st.start else ''}", RUN_BRIGHT)))
@@ -2655,8 +3118,14 @@ def now_panel(s, width, brief=False, shimmer=False, screen=True):
             line = Text(f"{done}/{ml['n'] or '?'} guides", VALUE)
             if ml["fail"]:
                 line.append(f"  {G_BAD} {ml['fail']} failed", f"bold {RED}")
-            if ml["n"]:
-                line.append("  ").append_text(gradient(done / ml["n"], 24, mix(BG, LEAGUE_HUE["Master"], 0.8), LEAGUE_LED["Master"][1]))
+            if ml["n"]:                          # the bottom border: a rail of guides done (the Master hue)
+                r = rail(done / ml["n"], width - 6, f"{done}/{ml['n']} guides", mix(BG, LEAGUE_HUE["Master"], 0.8),
+                         LEAGUE_LED["Master"][1], shimmer=shimmer)
+                if r is not None:
+                    kw = dict(subtitle=r, subtitle_align="left")
+                else:
+                    line.append("  ").append_text(gradient(done / ml["n"], 24, mix(BG, LEAGUE_HUE["Master"], 0.8),
+                                                           LEAGUE_LED["Master"][1]))
             rows.append(("ML", line))
     elif ch["result"] == "none":
         rows.append(("chain", Text(ch["why"], f"bold {RED}")))
@@ -2664,7 +3133,7 @@ def now_panel(s, width, brief=False, shimmer=False, screen=True):
         rows.append(("chain", Text("waiting for the first step", FAINT)))
     else:
         rows.append(("chain", Text(f"{ch['result']}: {ch['why'] or 'between steps'}", DIM)))
-    return panel("now", kv(rows, 7))
+    return panel("now", kv(rows, 7), **kw)
 
 
 NOISE = ("sweep cache:", "signature dedup", "opponent dedup", "best-buddy:")
@@ -2709,7 +3178,8 @@ def steps_panel(s, compact=False, width=None, cols=1):
                     t.append(f"{g}x{j - i + 1}", c)
                 else:
                     name = st.short if st.state in ("running", "failed", "warn") or i == len(steps) - 1 else st.short.split()[0]
-                    t.append(g + " ", c).append(name, DIM if st.state == "pending" else f"bold {INK}" if st.state == "running" else VALUE)
+                    t.append_text(tag(Text(g + " ", c).append(name, DIM if st.state == "pending" else f"bold {INK}" if st.state == "running"
+                                                             else VALUE), "step", st.label))
                 i = j + 1
             return t
         t = line(False)
@@ -2745,8 +3215,9 @@ def steps_panel(s, compact=False, width=None, cols=1):
             dur = Text(f"~{fmt_dur(hist[st.short])}", FAINT)
         else:
             dur = Text("")
-        name = Text(st.short, f"bold {INK}" if st.state == "running" else DIM if st.state == "pending" else VALUE)
-        cells.append((Text(gl, c), name, dur))
+        name = tag(Text(st.short, f"bold {INK}" if st.state == "running" else DIM if st.state == "pending" else VALUE),
+                   "step", st.label)
+        cells.append((tag(Text(gl, c), "step", st.label), name, dur))
     per = -(-len(cells) // cols)
     for r in range(per):
         row = []
@@ -2817,7 +3288,8 @@ def model_text(s):
         model.append("last cold time x ", DIM)
         own = t.get("lg_ratio") or {}
         for i, (lg, (r, k)) in enumerate(own.items()):
-            model.append(("; " if i else "") + f"{lg} {r:.2f}", VALUE).append(f" (n={k}, +{LEAGUE_K} pooled)", FAINT)
+            ke = k_eff(k)
+            model.append(("; " if i else "") + f"{lg} {r:.2f}", VALUE).append(f" (n={k}, +{ke:.3g} pooled)" if ke else f" (n={k}, its own)", FAINT)
         waiting = {lg for lg, k in (t.get("left") or {}).items() if k} - set(own)
         if waiting or not own:
             mix = ", ".join(f"{k} {lg}" for lg, k in sorted((t.get("ratio_lg_n") or {}).items()))
@@ -2868,10 +3340,12 @@ def throughput_panel(s, width, brief=False, extra=0, vs_line=True):
     if t["eta_s"] is not None and t.get("eta_excl_ml"):
         rows.append(("", Text("EXCLUDES a cold Master bake", f"bold {WARN}")))     # a row of its own: never split
     for lg, (own, used, k, alt) in (t.get("pace_alt") or {}).items():
-        # the shrunk league ratio (B8) leans on the pooled one: when the league's own pace differs
-        # by > PACE_FLAG, the ETA is flagged with the end at the league's own pace
-        rows.append(("", Text(f"likely {'low' if alt > t['dives_end'] else 'high'}: ", f"bold {WARN}").append(
-            f"{lg} runs {own:.2f} vs {used:.2f} used (n={k}); at its own pace dives end ~{fmt_when(alt, now)}", WARN)))
+        # the shrunk league ratio leans on the pooled one: while the league's own pace differs, the
+        # end at its own pace is printed (a range); beyond PACE_FLAG in warning colour, "likely low"
+        big = pace_flagged(own, used)
+        head = (Text(f"likely {'low' if alt > t['dives_end'] else 'high'}: ", f"bold {WARN}") if big else Text(""))
+        rows.append(("", head.append(f"{lg} runs {own:.2f} vs {used:.2f} used (n={k}); at its own pace dives end "
+                                     f"~{fmt_when(alt, now)}", WARN if big else DIM)))
     if t["mins"]:
         pace = Text(f"mean {fmt_min(t['mean'])}", VALUE).append(f"  median {fmt_min(t['median'])}", VALUE)
         if t["last10"] is not None:
@@ -2891,7 +3365,7 @@ def throughput_panel(s, width, brief=False, extra=0, vs_line=True):
             elif t["calibrated"] and own:                # predicted with the other league's ratio: said here
                 lg.append(" extrapolated", WARN)             # too (the model row is a spare-row filler)
             if note != "last cold bake":                 # (the rest are by last cold bake x the ratio)
-                lg.append(f" ({re.sub(r'^[0-9]+ hist, ', '', short_note(note))})", FAINT)
+                lg.append(f" ({league_basis(note, n)})", FAINT)
             rows.append(("league" if not i else "", lg))
         mt = ml_eta_text(s)
         if mt.plain.startswith("Master"):
@@ -2940,34 +3414,48 @@ def throughput_panel(s, width, brief=False, extra=0, vs_line=True):
         if to["rates"]:
             tl.append(f"  {fmt_rate_k(min(to['rates']))}-{fmt_rate_k(max(to['rates']))}/s", DIM).append(" (whole bake)", FAINT)
         if to["dedup"]:
-            tl.append(f"  dedup {to['dedup'][0]:.0f}x", DIM).append(f" {short_slug(to['dedup'][1])}", FAINT)
-        rows.append(("totals", fit_spans(tl, val_w)))
+            tl.append(f"  dedup {to['dedup'][0]:.0f}x ({short_slug(to['dedup'][1])})", DIM)   # (one phrase: never split)
+        rows.append(("totals", tl))
     for _ in range(max(0, extra)):
-        if not brief and t["eta_s"] is not None and s["history"].get("slugs") and not any(k == "model" for k, _ in rows):
-            m = model_text(s)
-            m.no_wrap, m.overflow = True, ELLIP
-            rows.append(("model", m))
+        if not brief and t["eta_s"] is not None and s["history"].get("slugs") and not any(k == "model" for k, _ in rows) \
+                and (not t["calibrated"] or t.get("warm") is not None or (t["ratio_raw"] is not None and t["ratio"] != t["ratio_raw"])):
+            rows.append(("model", model_text(s)))      # (only what the league rows do not say: unscaled, clamped, warm)
         elif not brief and not any(k == "output" for k, _ in rows):
             rows.append(("output", Text(f"{t['pages']} page{'s' if t['pages'] != 1 else ''}", VALUE).append(f", {t['html_mb']:,.0f} MB HTML", DIM)))
-        elif not brief and not any(k == "slowest" for k, _ in rows):
+        elif not brief and not any(k == "slowest" for k, _ in rows) and s["chain"]["result"] not in ("success", "failed"):
+            # (final: the finish banner lists the slowest dives; the table sorted by time does too)
             # slept dives are left out (their minutes include the sleep), and said so
             done = sorted((d for d in s["dives"] if d.minutes is not None and not d.slept), key=lambda d: -d.minutes)
             if len(done) < 2:
                 break
             sl = Text(no_wrap=True, overflow=ELLIP)
             for i, d in enumerate(done[:3]):                     # whole entries only, as many as fit
-                piece = ("   " if i else "") + f"{fmt_min(d.minutes)} {short_slug(d.slug)}"
+                piece = ("   " if i else "") + f"{fmt_secs(dive_secs(d))} {short_slug(d.slug)}"
                 if i and len(sl.plain) + len(piece) > val_w:
                     break
-                sl.append(("   " if i else "") + f"{fmt_min(d.minutes)} ", VALUE).append(short_slug(d.slug), DIM)
+                sl.append(("   " if i else "") + f"{fmt_secs(dive_secs(d))} ", VALUE).append(short_slug(d.slug), DIM)
             if t["n_slept"] and len(sl.plain) + len(f"   ({t['n_slept']} slept left out)") <= val_w:
                 sl.append(f"   ({t['n_slept']} slept left out)", FAINT)
             rows.append(("slowest", sl))
         else:
             break
+    # a row longer than the panel breaks between its phrases (wrap_spans), never inside one ("(18 mean"
+    # / "(n=17, its own))" was a mid-phrase fold when the panel sat beside the histograms)
+    rows = [(k if i == 0 else "", piece) for k, v in rows
+            for i, piece in enumerate(wrap_spans(v, val_w) if isinstance(v, Text) else [v])]
     g = kv(rows, 7)                                  # (the latest sims/s is in the header)
     g.columns[1].no_wrap, g.columns[1].overflow = False, "fold"
     return panel("throughput", g)
+
+
+def league_basis(note, n):
+    """How a league's waiting dives are predicted, for its ETA row: '19 with no history at the league
+    estimate' (the estimate's own basis is the ETA model's business, not this row's)."""
+    if note.startswith("last cold bake"):
+        return note.replace("last cold bake, ", "")
+    m = re.match(r"(\d+) by last cold bake, (\d+) by ", note)
+    k = int(m[2]) if m else n
+    return f"{k if m else 'all ' + str(k)} with no history at the league estimate"
 
 
 def short_note(note):
@@ -3019,10 +3507,16 @@ def ev_glyph(kind):
             "warn": (G_WARN, WARN), "sleep": (G_WARN, WARN), "success": (G_OK, OK)}.get(kind, (G_OFF, FAINT))
 
 
-def log_panel(s, n, width):
+def log_panel(s, n, width, step=None):
+    """The newest n lines of the wrapper log, minus the sweep / dedup chatter; step (a clicked chain
+    step's label): that step's own lines instead (the newest 200 the parser kept)."""
     p = s["parser"]
-    lines = quiet(p.tail) if p else []
-    t = log_lines(lines, n, width - 4) if lines else Text("empty", FAINT)
+    st = next((x for x in s.get("steps", []) if x.label == step), None) if step else None
+    lines = quiet(st.tail if st is not None else p.tail) if p else []
+    t = log_lines(lines, n, width - 4) if lines else Text("no lines kept for this step (it has not run in this log)"
+                                                           if st is not None else "empty", FAINT)
+    if st is not None:
+        return panel(f"log: {st.short}", t, note="its own lines; esc: the whole log")
     note = f"{Path(s['log']).name}, {s['log_mb']:.1f} MB, sweep/dedup chatter hidden" if s["log"] else ""
     return panel("log", t, note=note)
 
@@ -3124,7 +3618,7 @@ def dive_time_line(d, s):
     pm, src = t.get("pred", {}).get(d.slug, (None, None))
     out = Text()
     if d.state == "done" and d.minutes is not None:
-        out.append(f"took {fmt_min(d.minutes)}", f"bold {INK}")
+        out.append(f"took {fmt_secs(dive_secs(d))}", f"bold {INK}")        # (fmt_secs: the dive's one duration on screen)
     elif d.state == "running" and d.start:
         out.append(f"running {fmt_dur((s['now'] - d.start).total_seconds())}", f"bold {RUN_BRIGHT}")
     elif d.state == "failed":
@@ -3148,16 +3642,26 @@ def vs_last_line(d, s):
     out = Text()
     if not h:
         return out.append("not in the last cold bake (new, or warm runs only)", FAINT)
-    out.append("last cold bake ", FAINT).append(fmt_min(h[0]), VALUE).append(f" ({stamp_label(h[1])})", FAINT)
+    # the old time, the new one and the difference all to the second under an hour (22m - 2m48s
+    # printed "saved 19m": 22m was 21m58s rounded): the printed difference is the printed operands'
+    a, b = int(round(h[0] * 60)), int(round(d.minutes * 60)) if d.minutes is not None else None
+    out.append("last cold bake ", FAINT).append(fmt_secs(a), VALUE).append(f" ({stamp_label(h[1])})", FAINT)
     if h[2]:
         out.append(f" {G_WARN} slept then", WARN)
     sp = speedup(d, s)
-    if sp:
+    if sp and b is not None:
         r = sp[3]
-        out.append(f"  {ARROW} ", FAINT).append(fmt_min(d.minutes), VALUE).append("  ")
+        out.append(f"  {ARROW} ", FAINT).append(fmt_secs(b), VALUE).append("  ")
         out.append(x_faster(r), f"bold {OK if r <= 1 else WARN}")
-        out.append(f"  saved {fmt_min(h[0] - d.minutes)}" if r <= 1 else f"  lost {fmt_min(d.minutes - h[0])}", DIM)
+        out.append(f"  saved {fmt_secs(a - b)}" if a >= b else f"  lost {fmt_secs(b - a)}", DIM)
     return out
+
+
+def fmt_secs(sec):
+    """A duration to the second under an hour ("21m58s"; fmt_dur rounds 10 min and up to the minute),
+    for figures whose printed difference must add up; an hour and over as fmt_dur."""
+    sec = int(round(sec))
+    return f"{sec // 60}m{sec % 60:02d}s" if 60 <= sec < 3600 else fmt_dur(sec)
 
 
 def stamp_label(name):
@@ -3179,7 +3683,7 @@ def screening_rows(d, width, n=5):
     best = max((r[2] for r in b["rows"]), default=0)
     for rank, mv, avg in b["rows"][:n]:
         out.append(Text.assemble((f"{rank:>2} ", FAINT), (f"{avg:>4}", f"bold {OK}" if avg == best else VALUE),
-                                 ("  " + mv, DIM), no_wrap=True, overflow=ELLIP))
+                                 "  ", moves_text(mv, DIM), no_wrap=True, overflow=ELLIP))
     return out
 
 
@@ -3200,7 +3704,10 @@ def screening_rows(d, width, n=5):
 #            average (argmax, lowest index on a tie), most matchups won (same),
 #            slayer IVs = the union over slayer_iter_result['categories'] (the page's slayerIvs)
 CHART_CACHE = Path.home() / ".cache" / "gopvpsim" / "dashboard"
-SUMMARY_V = 2                    # 2: + sp1_tied
+SUMMARY_V = 3                    # 2: + sp1_tied; 3: + the highlights' per-matchup scores (hl / hlw), every
+                                 # spread's IVs (ivs), opponent names and scenario labels ("0v1", the page's)
+SUMMARY_OLD_OK = (2,)            # older formats still drawn (charts, gaps) while the helper rebuilds them in
+                                 # the background, after the missing ones (jobs_tick); B6's lists wait for it
 CHART_MIN = (50, 10)             # chart_body width x height below which it shows numbers, not a plot
                                  # (10 = subtitle + 8 plot rows incl. the x axis + a one-line legend;
                                  # a slot of 50 x 13 with its border and title line)
@@ -3208,8 +3715,9 @@ CHART_NAMES = {1: "avg battle score", 2: "matchups won"}
 MODE_TEXT = {"pvpoke": "PvPoke opp IVs, bait on", "pvpoke:nobait": "PvPoke opp IVs, no bait",
              "rank1": "rank-1 opp IVs, bait on", "rank1:nobait": "rank-1 opp IVs, no bait"}
 _SUMS = {}                       # summary path -> (mtime_ns, summary): the last few read
+SUMS_MAX = 32                    # (~1 MB each; watch() reads the selection's neighbours ahead, on idle ticks)
 _JOBS = {"on": False, "proc": None, "cur": None, "failed": {}, "started": None, "left": 0, "known": {}, "paused": None,
-         "halt": None, "lock": None, "other": False, "retry": {}, "cur_key": None}
+         "halt": None, "lock": None, "other": False, "retry": {}, "cur_key": None, "upgrade": set()}
 HELPER_TIMEOUT = 600             # s: a --watch helper running longer than this is stopped and recorded
 BLOB_SETTLE_S = 5                # s: a blob modified more recently than this is still being written (deep_dive
                                  # logs "Replay state:" up to ~2 s before the gzip is complete): no helper yet
@@ -3240,6 +3748,28 @@ def _repo_pretty():
 def iv_label(row):
     """A meta row (a, d, s, level, ...) as the page writes it: '1/15/14@15.5'."""
     return f"{int(row[0])}/{int(row[1])}/{int(row[2])}@{float(row[3]):g}"
+
+
+# --watch: the render reads stat results taken once per tick, not the disk (rule b: no file work on
+# an input event). _STAT["on"] is set only while frame() renders; watch() clears the table on each
+# tick (and jobs_tick / the helpers always stat for real: they run outside frame()).
+_STAT = {"on": False, "t": {}, "gen": 0}           # gen: bumped on each tick (keys _BMEMO)
+
+
+def _fstat(p):
+    """os.stat(p) or None (missing); inside a --watch render, the result cached until the next tick."""
+    if not _STAT["on"]:
+        try:
+            return os.stat(p)
+        except OSError:
+            return None
+    k = str(p)
+    if k not in _STAT["t"]:
+        try:
+            _STAT["t"][k] = os.stat(p)
+        except OSError:
+            _STAT["t"][k] = None
+    return _STAT["t"][k]
 
 
 def summary_path(blob, cache_dir=None):
@@ -3291,6 +3821,16 @@ def summary_arrays(st, pretty=_title_moveset):
         arrays[f"avg{i}"] = avg.astype(np.float32)
         arrays[f"wins{i}"] = wins.astype(np.uint16)
         arrays[f"slayer{i}"] = np.asarray(slay, dtype=np.uint16)
+        # the comparison popup and the gained / lost lists (v3): every spread's (a, d, s, level, cp, atk, def, hp), and the
+        # per-matchup scores of the three highlights in the order of HL (flat index = scenario x
+        # n_opp + opponent), in the avg mode and, when it differs, the wins mode
+        arrays[f"ivs{i}"] = meta[:, :8].astype(np.float32)
+        arrays[f"hl{i}"] = s1[[sp1, best, most]].astype(np.int16)
+        if s2 is not s1:
+            arrays[f"hlw{i}"] = s2[[sp1, best, most]].astype(np.int16)
+    out["opp_names"] = [str(x) for x in st["opponent_names"]]
+    # as the page labels them (deep_dive_brief.scenario_label): "<focal shields>v<opponent shields>"
+    out["scen"] = ["v".join(str(v) for v in sc) if isinstance(sc, (list, tuple)) else str(sc) for sc in st["shield_scenarios"]]
     return out, arrays
 
 
@@ -3341,10 +3881,10 @@ def load_summary(blob, cache_dir=None):
     import json
     import numpy as np
     p = summary_path(blob, cache_dir)
-    try:
-        m = p.stat().st_mtime_ns
-    except OSError:
+    st0 = _fstat(p)
+    if st0 is None:
         return None
+    m = st0.st_mtime_ns
     hit = _SUMS.get(str(p))
     if hit and hit[0] == m:
         sm = hit[1]
@@ -3356,15 +3896,17 @@ def load_summary(blob, cache_dir=None):
         except Exception:
             return None                  # an unreadable summary is rebuilt like a missing one
         _SUMS[str(p)] = (m, sm)
-        while len(_SUMS) > 8:
+        while len(_SUMS) > SUMS_MAX:
             _SUMS.pop(next(iter(_SUMS)))
-    try:
-        st = Path(blob).stat()
-        if (st.st_mtime_ns, st.st_size) != (sm.get("mtime_ns"), sm.get("size")):
-            return None
-    except OSError:
-        pass
-    return sm if sm.get("v") == SUMMARY_V else None
+    st = _fstat(blob)
+    if st is not None and (st.st_mtime_ns, st.st_size) != (sm.get("mtime_ns"), sm.get("size")):
+        return None
+    return sm if sm.get("v") == SUMMARY_V or sm.get("v") in SUMMARY_OLD_OK else None
+
+
+def summary_old(sm):
+    """An older summary format, still drawn, queued for a rebuild (SUMMARY_OLD_OK)."""
+    return bool(sm) and not sm.get("error") and sm.get("v") != SUMMARY_V
 
 
 def summary_version(blob, cache_dir=None):
@@ -3381,10 +3923,8 @@ def summary_version(blob, cache_dir=None):
 def blob_settling(blob):
     """True while the blob was modified within BLOB_SETTLE_S (still being written): its mtime moves
     with every write, so an mtime that old means size and mtime have both held that long."""
-    try:
-        return 0 <= time.time() - Path(blob).stat().st_mtime < BLOB_SETTLE_S   # (a future mtime: skew, not a write)
-    except OSError:
-        return False
+    st = _fstat(blob)
+    return st is not None and 0 <= time.time() - st.st_mtime < BLOB_SETTLE_S   # (a future mtime: skew, not a write)
 
 
 def dive_blob(s, d):
@@ -3409,7 +3949,7 @@ def chart_state(s, d):
         if sm.get("error"):
             return "error", f"replay blob unreadable: {sm['error']}\n(re-bake the dive for a chart; {RETRY_HINT})"
         return "ok", sm
-    if not blob.exists():
+    if _fstat(blob) is None:
         return "none", f"replay blob gone: {blob.name}"
     key = _blob_key(blob)
     bad = _JOBS["failed"].get(key) or _JOBS.get("halt")
@@ -3441,9 +3981,8 @@ def _helper_env():
 
 def _blob_key(b):
     """(path, mtime_ns, size) of a blob, or None: a failure is remembered for this version only."""
-    try:
-        st = Path(b).stat()
-    except OSError:
+    st = _fstat(b)
+    if st is None:
         return None
     return (str(b), st.st_mtime_ns, st.st_size)
 
@@ -3581,18 +4120,31 @@ def jobs_tick(s, want=None, launch=None, explicit=True):
     if J["halt"]:
         return
 
-    def todo(d):
+    stale = []                                       # older-format summaries: rebuilt after the missing ones
+
+    def todo(d, first=False):
         b = dive_blob(s, d)
         if b is None or d.state != "done":
             return None
         key = _blob_key(b)
         if key is None or key in J["failed"]:
             return None
-        if J["known"].get(str(b)) == key and summary_path(b).exists():   # summarized: no npz read every tick
+        up = str(b) in J.setdefault("upgrade", set())       # the popup asked for a summary with its comparison data
+        if J["known"].get(str(b)) == key and summary_path(b).exists() and not up:   # summarized: no npz read every tick
             return None
-        if load_summary(b) is not None:
+        sk = (key, _mtime(summary_path(b)))
+        if J.setdefault("stale", {}).get(str(b)) == sk and not up and not first:    # (no npz read every tick either)
+            stale.append(b)
+            return None
+        sm = load_summary(b)
+        if summary_old(sm) and not up and not first:         # drawn as it is; rebuilt in the background, later
+            J["stale"][str(b)] = sk
+            stale.append(b)
+            return None
+        if sm is not None and not summary_old(sm) and not (up and not sm.get("error") and "hl0" not in sm.get("arrays", {})):
             J["known"][str(b)] = key
             J["retry"].pop(key, None)
+            J["upgrade"].discard(str(b))
             return None
         J["known"].pop(str(b), None)
         if blob_settling(b):                         # still being written: not yet
@@ -3601,10 +4153,11 @@ def jobs_tick(s, want=None, launch=None, explicit=True):
             return None
         return b
     queue = [b for b in (todo(d) for d in reversed(s["dives"])) if b is not None]
+    queue += [b for b in stale if b not in queue]
     J["left"] = len(queue)
     free = (s.get("probes") or {}).get("mem_free_pct")
     J["paused"] = free if free is not None and free < MEM_FREE_MIN else None
-    nxt = todo(want) if want is not None and (explicit or J["paused"] is None) else None
+    nxt = todo(want, first=True) if want is not None and (explicit or J["paused"] is None) else None
     if nxt is None:
         if not queue or J["paused"] is not None:
             return
@@ -3676,21 +4229,37 @@ def _ramp():
 def _hl_style():
     """(glyph, colour) per highlight; ascii / no colour get letters."""
     if ASCII:
-        return {"sp1": ("1", INK), "best": ("A", OK), "most": ("W", VIOLET), "slayer": ("s", "#e5c07b")}
-    return {"sp1": ("◆", INK), "best": ("●", OK), "most": ("▲", VIOLET), "slayer": ("×" if MONO else "", "#e5c07b")}
+        return {"sp1": ("1", INK), "best": ("A", OK), "most": ("W", ACC_BRIGHT), "slayer": ("s", "#e5c07b")}
+    # (most won was ▲ in violet: ▲ also means "warned" and violet sits on Master and Poison)
+    return {"sp1": ("◆", INK), "best": ("●", OK), "most": ("★", ACC_BRIGHT), "slayer": ("×" if MONO else "", "#e5c07b")}
 
 
-def scatter_rows(sm, mi, kind, w, h):
+def scatter_rows(sm, mi, kind, w, h, opts=None):
     """The plot: h rows of exactly w cells. Braille dots (2 x 4 per cell), each cell coloured by how
     many spreads fall in it; slayer cells gold; SP1 / best avg / most won as glyphs on top. y tick
     labels on the left, x ticks (SP rank, 1 at the right) on the last row. --ascii: one point per
     cell, a character per density step. Returns (rows, the highlight keys moved one cell aside
-    because another highlight's spread holds their cell)."""
+    because another highlight's spread holds their cell).
+    opts (--watch): zoom (rank lo, rank hi): only those spreads, x over that span and y over their
+    values; cell: spread indices whose cell is marked (a clicked cell); flash: a highlight key drawn
+    reversed (its legend entry was clicked); cross: (row, col) of a light crosshair; drag: (col a,
+    col b) shaded (a zoom being dragged). Each plot row's cells are one hit target ('plot', scatter
+    id, row): the column is the click's offset into it; the geometry goes to _FRAME["scatter"]."""
     import numpy as np
+    opts = opts or {}
     ms = sm["movesets"][mi]
     A = sm["arrays"]
-    rank = A[f"rank{mi}"].astype(float)
-    y = A[f"avg{mi}"].astype(float) if kind == 1 else A[f"wins{mi}"].astype(float)
+    rank_all = A[f"rank{mi}"].astype(float)
+    n_all = len(rank_all)
+    zoom = opts.get("zoom")
+    sub = np.arange(n_all)
+    if zoom:
+        sub = np.nonzero((rank_all >= zoom[0]) & (rank_all <= zoom[1]))[0]
+        if len(sub) < 2:
+            sub, zoom = np.arange(n_all), None
+    rlo, rhi = (float(zoom[0]), float(zoom[1])) if zoom else (1.0, float(n_all))
+    rank = rank_all[sub]
+    y = (A[f"avg{mi}"] if kind == 1 else A[f"wins{mi}"]).astype(float)[sub]
     n = len(rank)
     ph = h - 1
     ylo, yhi = float(y.min()), float(y.max())
@@ -3730,7 +4299,8 @@ def scatter_rows(sm, mi, kind, w, h):
     lab_w = max(len(fmt(t)) for t in ticks)
     cw = max(4, w - lab_w - 1)
     PX = cw * sx
-    px = np.rint((n - rank) / max(1, n - 1) * (PX - 1)).astype(int)
+    span = max(1.0, rhi - rlo)
+    px = np.rint((rhi - rank) / span * (PX - 1)).astype(int)
     py = np.clip(ymap(y).astype(int), 0, PY - 1)
     r_, c_ = py // sy, px // sx
     counts = np.zeros((ph, cw), dtype=int)
@@ -3741,7 +4311,12 @@ def scatter_rows(sm, mi, kind, w, h):
     style = _hl_style()
     over = {}
     nudged = Marks()
+    pos = np.full(n_all, -1)
+    pos[sub] = np.arange(n)                          # spread index -> its place in the plotted subset
     sl = A.get(f"slayer{mi}")
+    if sl is not None and len(sl):
+        sl = pos[sl.astype(int)]
+        sl = sl[sl >= 0]
     if sl is not None and len(sl):
         # a cell is drawn as slayer only when at least half its spreads are slayer IVs: a slayer
         # union can be half the cloud, and colouring every cell it touches would hide the density
@@ -3751,7 +4326,9 @@ def scatter_rows(sm, mi, kind, w, h):
             over[(int(r), int(c))] = "slayer"
     placed = {}
     for key, _ in HL:                                # coinciding spreads share one glyph (the legend merges them);
-        k = ms[key]                                  # a different spread in an occupied cell moves to a free neighbour
+        k = int(pos[ms[key]])                        # a different spread in an occupied cell moves to a free neighbour
+        if k < 0:                                    # (zoomed past it)
+            continue
         cell = (int(r_[k]), int(c_[k]))
         if k in placed.values():
             continue
@@ -3764,6 +4341,18 @@ def scatter_rows(sm, mi, kind, w, h):
         placed[cell] = k
         over[cell] = key
     nudged.slayer_cells = sum(1 for v in over.values() if v == "slayer")
+    sid = next(_SID)
+    _FRAME["scatter"][sid] = ({"sub": sub, "r": r_, "c": c_, "cw": cw, "ph": ph, "rlo": rlo, "rhi": rhi, "PX": PX, "sx": sx,
+                              "over": {k_: v for k_, v in over.items()}, "placed": {k_: int(sub[v]) for k_, v in placed.items()},
+                              "mi": mi, "kind": kind, "src": sm.get("src"), "zoom": opts.get("zoom")})
+    marked = None
+    if opts.get("cell"):
+        k0 = int(pos[opts["cell"][0]]) if 0 <= opts["cell"][0] < n_all else -1
+        marked = (int(r_[k0]), int(c_[k0])) if k0 >= 0 else None
+    cross = opts.get("cross")
+    drag = opts.get("drag")
+    dlo, dhi = (min(drag), max(drag)) if drag else (None, None)
+    flash = opts.get("flash")
     tick_rows = {}
     for t in sorted(ticks, key=lambda v: -v):
         r = int(ymap(t)) // sy
@@ -3771,35 +4360,54 @@ def scatter_rows(sm, mi, kind, w, h):
             tick_rows[r] = fmt(t)
     nz = counts[counts > 0]
     top = max(1, int(np.percentile(nz, 95))) if nz.size else 1
+    # SP rank 1's reference rule: a faint dashed line across its row's EMPTY cells, left of its marker
+    # (everything above it beats the textbook spread); never over a dot or a marker
+    k1 = int(pos[ms["sp1"]])
+    rule = (int(r_[k1]), int(c_[k1])) if k1 >= 0 and ph >= CHART_MIN[1] - 1 else None
+    rule_ch, rule_c = ("-", FAINT) if ASCII or MONO else (chr(0x2812), mix(BG, INK, 0.3))
     ramp = _ramp()
     dens_ch = ".:+*#"
     grid = mix(BG, FAINT, 0.22)                      # well below the first density step
-    xt_cols = [round((n - r) / max(1, n - 1) * (PX - 1)) // sx for r in nice_ticks(1, n, max(2, cw // 14))]
+    xticks = nice_ticks(rlo, rhi, max(2, cw // 14))
+    xt_cols = [round((rhi - r) / span * (PX - 1)) // sx for r in xticks]
     rows = []
+    mark_bg = mix(BG, ACC_BRIGHT, 0.32)
     for r in range(ph):
         t = Text(f"{tick_rows.get(r, ''):>{lab_w}}", FAINT, no_wrap=True).append("┤" if r in tick_rows and not ASCII else
                                                                                 ("+" if r in tick_rows else VBAR), FAINT)
+        row = Text(no_wrap=True)
         for c in range(cw):
             k = over.get((r, c))
             cnt = counts[r, c]
             lvl = min(len(ramp) - 1, int(math.log1p(cnt - 1) / math.log1p(top - 1) * (len(ramp) - 1) + 0.5)) if cnt and top > 1 else 0
+            bg = mark_bg if (r, c) == marked or (dlo is not None and dlo <= c <= dhi) else None
             if k is not None and (k != "slayer" or ASCII or MONO):
                 g, col = style[k]
-                t.append(g, None if MONO else f"bold {col}")
+                st = None if MONO else f"bold {col}"
+                if flash == k or (r, c) == marked:
+                    st = Style(reverse=True, bold=True) if MONO else Style(color=BAR_BG, bgcolor=col, bold=True)
+                row.append(g, st)
             elif cnt:
                 ch = dens_ch[min(len(dens_ch) - 1, lvl)] if ASCII else chr(0x2800 + int(bits[r, c]))
-                t.append(ch, None if MONO else (style["slayer"][1] if k == "slayer" else ramp[lvl]))
+                colr = style["slayer"][1] if k == "slayer" else ramp[lvl]
+                row.append(ch, (Style(underline=True) if (r, c) == marked else None) if MONO else
+                           Style(color=colr, bgcolor=bg) if bg else colr)
+            elif cross and not MONO and (c == cross[1] or r == cross[0]):
+                row.append(chr(0x2800 + (0x40 if c == cross[1] else 0x08)) if not ASCII else ".", Style(color=mix(BG, FAINT, 0.6), bgcolor=bg))
+            elif rule and r == rule[0] and c < rule[1]:
+                row.append(rule_ch, None if MONO else Style(color=rule_c, bgcolor=bg) if bg else rule_c)
             elif not (ASCII or MONO) and (c in xt_cols or (r in tick_rows and c % 2 == 0)):
                 # light dotted gridlines, colour only (without colour a lone dot reads as a spread):
                 # one dot per row on a vertical line, every other cell on a horizontal one
-                t.append(chr(0x2800 + (0x40 if c in xt_cols else 0x08)), grid)
+                row.append(chr(0x2800 + (0x40 if c in xt_cols else 0x08)), Style(color=grid, bgcolor=bg) if bg else grid)
             else:
-                t.append(" ")
-        rows.append(t)
+                row.append(" ", Style(bgcolor=bg) if bg and not MONO else None)
+        row.stylize(Style(meta={"hit": ("plot", sid, r)}))
+        rows.append(t.append_text(row))
     ax = [" "] * cw
-    for r in nice_ticks(1, n, max(2, cw // 14)) + [1]:
-        lab = str(int(r))
-        c = round((n - r) / max(1, n - 1) * (PX - 1)) // sx
+    for r in xticks + [rhi if zoom else 1]:
+        lab = str(int(round(r)))
+        c = round((rhi - r) / span * (PX - 1)) // sx
         c0 = min(cw - len(lab), max(0, c - len(lab) // 2))
         if all(x == " " for x in ax[max(0, c0 - 1):c0 + len(lab) + 1]):
             ax[c0:c0 + len(lab)] = list(lab)
@@ -3807,9 +4415,11 @@ def scatter_rows(sm, mi, kind, w, h):
     return rows, nudged
 
 
-def chart_legend(sm, mi, width, full=True, nudged=()):
+def chart_legend(sm, mi, width, full=True, nudged=(), kind=None, zoom=False):
     """One line per highlight (coinciding ones merged), the slayer line and the density ramp; or,
-    full=False, all of it on one line. nudged: highlights drawn one cell aside (said so)."""
+    full=False, all of it on one line. nudged: highlights drawn one cell aside (said so). kind (the
+    chart on screen): SP rank 1's line ends with how many spreads beat it on that chart's measure
+    (whole moveset, also under a zoom: then 'of N')."""
     ms = sm["movesets"][mi]
     A = sm["arrays"]
     style = _hl_style()
@@ -3823,15 +4433,30 @@ def chart_legend(sm, mi, width, full=True, nudged=()):
         g, col = style[key]
         name = " = ".join(nm for _, nm in members)
         tied = [f"+{ms[x + '_tied']} tied" for x, _ in members if ms.get(x + "_tied")]
-        t = Text(no_wrap=True, overflow=ELLIP)
-        t.append(g + " ", None if MONO else f"bold {col}").append(name, f"bold {VALUE}")
-        t.append(f"  {ms['labels'][str(k)]}", f"bold {INK}")
-        t.append(f"  rank {int(A[f'rank{mi}'][k])}  avg {float(A[f'avg{mi}'][k]):.1f}  won {int(A[f'wins{mi}'][k])}/{tot}", DIM)
-        if tied:
-            t.append(f"  ({', '.join(tied)})", FAINT)
-        if key in nudged:
-            t.append("  (nudged 1 cell: shares a cell)", FAINT)
-        lines.append(t)
+        rk, av, wn = int(A[f'rank{mi}'][k]), float(A[f'avg{mi}'][k]), int(A[f'wins{mi}'][k])
+        # narrow: the figures shorten before a note ("(+1 tied)") is dropped
+        for stats in (f"  rank {rk}  avg {av:.1f}  won {wn}/{tot}", f"  rank {rk}  avg {av:.1f}  won {wn}", f"  avg {av:.1f}  won {wn}"):
+            t = Text(no_wrap=True, overflow=ELLIP)
+            t.append(g + " ", None if MONO else f"bold {col}").append(name, f"bold {VALUE}")
+            t.append(f"  {ms['labels'][str(k)]}", f"bold {INK}")
+            t.append(stats, DIM)
+            if tied:
+                t.append(f"  ({', '.join(tied)})", FAINT)
+            if key in nudged:
+                t.append("  (nudged 1 cell: shares a cell)", FAINT)
+            if cell_len(t.plain) <= width:
+                break
+        if kind in (1, 2) and any(x == "sp1" for x, _ in members):
+            nb = beat_counts(sm, mi)
+            b, n = nb[kind - 1], nb[2]
+            what = "a higher average" if kind == 1 else "more matchups won"
+            for piece in ((f"   {b} of {n} spreads have {what}" if zoom else
+                           f"   {b} spreads have {what} ({b / n:.0%})") if b else "   nothing beats it",
+                          f"   {b} of {n} beat it" if b else "   nothing beats it"):
+                if cell_len(t.plain) + len(piece) <= width:
+                    t.append(piece, f"bold {VALUE}" if b else FAINT)
+                    break
+        lines.append(tag(t, "legend", key))
     sl = A.get(f"slayer{mi}")
     # nudged comes from scatter_rows (a Marks); without it (a legend measured before the plot is
     # drawn) the slayer mark is assumed drawn
@@ -3854,8 +4479,8 @@ def chart_legend(sm, mi, width, full=True, nudged=()):
             leg.append("⣿", None if MONO else c)
         leg.append(" many", FAINT)
     lines.append(leg)
-    if full:
-        return lines
+    if full:                                         # a narrow chart drops whole pieces ("(+2 tied)"), never "(+2 tie…"
+        return [fit_spans(x, width) for x in lines]
     # one line: highlights on the same spread share one glyph (only the first is drawn), so they
     # share one entry; "~" marks a glyph drawn one cell aside; ties are counted
     one = Text(no_wrap=True, overflow=ELLIP)
@@ -3863,14 +4488,14 @@ def chart_legend(sm, mi, width, full=True, nudged=()):
     for k, members in groups.items():
         key = members[0][0]
         g, col = style[key]
-        one.append(g, None if MONO else f"bold {col}").append(" " + "=".join(short[x] for x, _ in members) + " ", FAINT)
-        one.append(ms["labels"][str(k)], VALUE)
+        piece = Text(g, None if MONO else f"bold {col}").append(" " + "=".join(short[x] for x, _ in members) + " ", FAINT)
+        piece.append(ms["labels"][str(k)], VALUE)
         for x, _ in members:
             if ms.get(x + "_tied"):
-                one.append(f" (+{ms[x + '_tied']} tied" + (f" {short[x]})" if len(members) > 1 else ")"), FAINT)
+                piece.append(f" (+{ms[x + '_tied']} tied" + (f" {short[x]})" if len(members) > 1 else ")"), FAINT)
         if key in nudged:
-            one.append(" (1 cell off)", WARN)
-        one.append("  ")
+            piece.append(" (1 cell off)", WARN)
+        one.append_text(tag(piece, "legend", key)).append("  ")
     if sl is not None and len(sl):
         if drawn == 0:
             one.append("no slayer cell", FAINT)
@@ -3944,9 +4569,10 @@ def compact_numbers(sm, mi):
     return out
 
 
-def chart_body(sm, mi, kind, w, h):
+def chart_body(sm, mi, kind, w, h, opts=None):
     """Exactly h rows of at most w cells: subtitle, plot, legend (one line below 18 rows); below
-    CHART_MIN the numbers only."""
+    CHART_MIN the numbers only. opts: scatter_rows' (--watch: zoom, a marked cell, ...); a zoom
+    replaces the first subtitle line with its note (a hit target: a click resets it)."""
     mi %= len(sm["movesets"])
     if w < CHART_MIN[0] or h < CHART_MIN[1]:
         rows = (chart_subtitles(sm, mi, kind, w, 1) + compact_numbers(sm, mi) + [Text("")] * h)[:h]
@@ -3954,28 +4580,104 @@ def chart_body(sm, mi, kind, w, h):
         full = h >= 18
         # two subtitle lines only when the plot keeps its minimum height
         sub = chart_subtitles(sm, mi, kind, w, 2 if h > CHART_MIN[1] else 1)
+        z = (opts or {}).get("zoom")
+        if z:
+            sub[0] = tag(Text(f"zoom: SP ranks {int(z[0])}-{int(z[1])}", f"bold {ACC_BRIGHT}").append(
+                "  esc or click here resets", FAINT), "zoomnote")
+        rd = (opts or {}).get("readout")
+        if rd is not None:                           # the pointer's readout: on the x-definition line; with one
+            if z and len(sub) == 1:                  # subtitle line and a zoom, after the zoom note (never over it)
+                sub[0] = sub[0].append("   ").append_text(rd)
+            else:
+                sub[-1] = rd
         plot_h = h - len(sub) - len(chart_legend(sm, mi, w, full))
-        plot, nudged = scatter_rows(sm, mi, kind, w, plot_h)
-        rows = sub + plot + chart_legend(sm, mi, w, full, nudged)
+        plot, nudged = scatter_rows(sm, mi, kind, w, plot_h, opts)
+        rows = sub + plot + chart_legend(sm, mi, w, full, nudged, kind, bool(z))
     for r in rows:
         r.truncate(w, overflow=ELLIP)
     return rows
 
 
-def chart_title(sm, mi, kind):
+def chart_title(sm, mi, kind, width=None, bare=False):
+    """The chart's first line: species, league, its type chips, the moveset with each move in its
+    type's colour. Wider than `width`: without the chips (they go first, never the moves). bare:
+    the moveset only (the identity card beside the chart names the species and its types)."""
     mi %= len(sm["movesets"])
     ms = sm["movesets"][mi]
     sp = ("Shadow " if sm.get("shadow") else "") + str(sm.get("species", "?"))
     n = len(sm["movesets"])
-    return Text.assemble((f"{sp} {str(sm.get('league', '')).title()}  ", f"bold {INK}"),
-                         (f"moveset {mi + 1}/{n} ", f"bold {ACC_BRIGHT}"), (ms["pretty"], VALUE),
-                         no_wrap=True, overflow=ELLIP)
+    types = species_types(str(sm.get("species", "")))
+
+    def build(chips):
+        t = Text(no_wrap=True, overflow=ELLIP)
+        if bare:
+            chips = False
+        else:
+            t.append(f"{sp} {str(sm.get('league', '')).title()}  ", f"bold {INK}")
+        if chips and types:                          # the species' type chips (from the gamemaster on disk)
+            for ty in types:
+                t.append_text(type_chip(ty)).append(" ")
+            t.append(" ")
+        t.append(f"moveset {mi + 1}/{n} ", f"bold {ACC_BRIGHT}")
+        return t.append_text(moves_text(ms["pretty"]))     # each move in its type's colour
+    t = build(True)
+    return t if width is None or cell_len(t.plain) <= width else build(False)
 
 
-def chart_panel(s, d, width, height, kind=1, mi=0, title="chart", times=True):
+def chart_opts(ui, d, sm, mi, kind):
+    """scatter_rows' opts for the dive's chart from the UI state (--watch), else None."""
+    if ui is None or d is None:
+        return None
+    mi %= len(sm["movesets"])
+    o = {}
+    if ui.zoom and ui.zoom[:3] == (d.slug, mi, kind):
+        o["zoom"] = ui.zoom[3:]
+    if ui.cell and ui.cell[:3] == (d.slug, mi, kind) and ui.cell[5]:
+        o["cell"] = ui.cell[5]
+    if ui.flash and ui.flash[1] > time.time():
+        o["flash"] = ui.flash[0]
+    if ui.drag and ui.drag[0] == (d.slug, mi, kind):
+        o["drag"] = ui.drag[1:]
+    h = ui.hover
+    prev = _FRAME.get("prev_scatter") or {}
+    if h and h[0] == "plot" and len(h) > 3 and h[1] in prev and prev[h[1]]["src"] == sm.get("src") and \
+            (prev[h[1]]["mi"], prev[h[1]]["kind"], prev[h[1]].get("zoom")) == (mi, kind, o.get("zoom")):
+        # (the geometry the pointer was over is the one drawn now: not a frame of another zoom / moveset)
+        o["cross"] = (h[2], h[3])
+        o["readout"] = cell_readout(sm, prev[h[1]], h[2], h[3])
+    return o or None
+
+
+def cell_readout(sm, geo, r, c):
+    """The line under a hovered / dragged-over plot cell: its SP rank span and the score span of the
+    spreads in it (exact, from the summary), or the rank there when it is empty."""
+    import numpy as np
+    mi, kind = geo["mi"], geo["kind"]
+    A = sm["arrays"]
+    k = np.nonzero((geo["r"] == r) & (geo["c"] == c))[0]
+    t = Text(no_wrap=True, overflow=ELLIP)
+    lo_px, hi_px = c * geo["sx"], c * geo["sx"] + geo["sx"] - 1
+    span = max(1.0, geo["rhi"] - geo["rlo"])
+    r_hi = geo["rhi"] - lo_px / max(1, geo["PX"] - 1) * span
+    r_lo = geo["rhi"] - hi_px / max(1, geo["PX"] - 1) * span
+    if not len(k):
+        return t.append(f"pointer: SP rank ~{r_lo:.0f}-{r_hi:.0f}, no spread here", FAINT)
+    idx = geo["sub"][k]
+    rk = A[f"rank{mi}"][idx]
+    v = (A[f"avg{mi}"] if kind == 1 else A[f"wins{mi}"])[idx]
+    fmt = (lambda x: f"{x:.1f}") if kind == 1 else (lambda x: f"{int(x)}")
+    t.append(f"pointer: {len(idx)} spread{'s' if len(idx) != 1 else ''}", f"bold {VALUE}")
+    t.append(f", SP rank {int(rk.min())}-{int(rk.max())}" if len(idx) > 1 else f", SP rank {int(rk[0])}", DIM)
+    t.append(f", {CHART_NAMES[kind]} {fmt(v.min())}-{fmt(v.max())}" if len(idx) > 1 else f", {CHART_NAMES[kind]} {fmt(v[0])}", DIM)
+    return t.append("   click: list them", FAINT)
+
+
+def chart_panel(s, d, width, height, kind=1, mi=0, title="chart", times=True, ui=None, bare=False):
     """The dive's chart in a panel exactly height x width, or None when the dive has no chart
     (still running, waiting, failed): the caller shows something else. times: the dive's time
-    lines under a missing chart (False when a details column beside it shows them)."""
+    lines under a missing chart (False when a details column beside it shows them). ui (--watch):
+    the zoom, a clicked cell, a flashing marker, the crosshair (chart_opts). bare: the identity card
+    beside it names the species (chart_title without it)."""
     stt, x = chart_state(s, d)
     if stt == "none":
         return None
@@ -3984,28 +4686,80 @@ def chart_panel(s, d, width, height, kind=1, mi=0, title="chart", times=True):
     note = f"c: {'wins' if kind == 1 else 'avg'}  m: moveset"
     if stt != "ok":
         msg, _, hint = x.partition("\n")
+        tl = [dive_time_line(d, s), vs_last_line(d, s)] if times else []
+        if stt in ("loading", "missing") and inner_w >= CHART_MIN[0] and inner_h - 1 - len(tl) >= CHART_MIN[1]:
+            # the plot's empty frame (axes, grid) with the message in it: the data then arrives into
+            # the same frame, no layout jump. Not a plot: no hit targets, no geometry in _FRAME.
+            rows = [head] + chart_skeleton(inner_w, inner_h - 1 - len(tl), msg, hint, pulse=stt == "loading") + tl
+            for r in rows:
+                r.no_wrap, r.overflow = True, ELLIP
+            return panel(f"{title}: {CHART_NAMES[kind]}", Group(*rows[:max(1, inner_h)]), note=note, height=height)
         rows = [head.append(msg, FAINT if stt != "error" else f"bold {RED}")]
         if hint:
             rows.append(Text(hint, FAINT))
-        rows += [dive_time_line(d, s), vs_last_line(d, s)] if times else []
+        rows += tl
         for r in rows:
             r.no_wrap, r.overflow = True, ELLIP
         return panel(f"{title}: {CHART_NAMES[kind]}", Group(*rows[:max(1, inner_h)]), note=note, height=height)
-    body = [chart_title(x, mi, kind)] + chart_body(x, mi, kind, inner_w, inner_h - 1)
+    n0 = set(_FRAME["scatter"])
+    body = [tag(chart_title(x, mi, kind, inner_w, bare), "charttitle", d.slug)] + chart_body(x, mi, kind, inner_w, inner_h - 1,
+                                                                              chart_opts(ui, d, x, mi, kind))
+    for k_, geo in _FRAME["scatter"].items():       # (the plot's dive, for a click / drag on it)
+        if k_ not in n0:
+            geo["slug"] = d.slug
     if (inner_w < CHART_MIN[0] or inner_h - 1 < CHART_MIN[1]) and times:
         # numbers only: the blank rows under them take the dive's times instead
         used = max(i for i, r in enumerate(body) if r.plain.strip()) + 1
         extra = [Text(""), dive_time_line(d, s), vs_last_line(d, s)]
         if used + len(extra) <= inner_h:
             body[used:used + len(extra)] = extra
+    dr = fx("draw") if _FX else None
+    if dr is not None and dr[1] == d.slug:          # motion: a newly selected dive's chart draws itself in
+        body = body[:1] + reveal(body[1:], ease_out(dr[0]))
     for r in body:
         r.no_wrap, r.overflow = True, ELLIP
-    took = f"  {fmt_min(d.minutes)}" if d.minutes is not None else ""
+    took = f"  {fmt_secs(dive_secs(d))}" if d.minutes is not None and times else ""   # (details beside: its "took")
     ttl = f"{title} {kind}/2: {CHART_NAMES[kind]}"
     # whole pieces drop (the duration first: the table shows it; then the key hints), never cut
     notes = [f"{short_slug(d.slug)}{took}   {note}", f"{short_slug(d.slug)}   {note}", short_slug(d.slug), ""]
     nt = next(x for x in notes if len(ttl) + len(x) + 4 + 4 <= width or not x)
     return panel(ttl, Group(*body[:inner_h]), note=nt, height=height)
+
+
+def chart_skeleton(w, h, msg, hint="", pulse=True):
+    """h rows of w cells: an empty plot frame (the y axis rule, the dotted grid in its usual faint
+    colour, the x axis's fixed labels: 'SP rank', 1 at the right) with the message centred in it,
+    pulsing (breathe) while it loads. Plain Texts: no hit targets."""
+    lab_w = 4
+    cw = w - lab_w - 1
+    ph = h - 2
+    grid = mix(BG, FAINT, 0.22)
+    xt = {round(cw * k / 4) for k in range(1, 4)}            # three vertical grid lines
+    yt = {r for r in range(ph) if r % 5 == 2}                # a horizontal one every 5 rows
+    dots = not (ASCII or MONO)                               # (the grid is colour only, as in scatter_rows)
+    rows = [Text(" " * (lab_w + 1) + f"x SP rank (1 best) {ARROW}", FAINT)]
+    lines = [msg] + ([hint] if hint else [])
+    mid = ph // 2 - len(lines) // 2
+    col = mix(FAINT, ACC_BRIGHT, 0.25 + 0.5 * breathe()) if pulse and not MONO else FAINT
+    for r in range(ph):
+        t = Text(" " * lab_w + VBAR, FAINT, no_wrap=True)              # (no tick marks: no scale yet)
+        row = Text(no_wrap=True)
+        for c in range(cw):
+            if dots and (c in xt or (r in yt and c % 2 == 0)):
+                row.append(chr(0x2800 + (0x40 if c in xt else 0x08)), grid)
+            else:
+                row.append(" ")
+        k = r - mid
+        if 0 <= k < len(lines):
+            m = lines[k][:cw - 2]
+            a = (cw - len(m)) // 2
+            row = row[:a] + Text(m, f"bold {col}" if k == 0 else FAINT) + row[a + len(m):]
+        rows.append(t.append_text(row))
+    ax = Text(" " * (lab_w + 1), FAINT, no_wrap=True)
+    lab = "SP rank"
+    ax.append(lab + " " * max(1, cw - len(lab) - 1) + "1", FAINT)
+    rows.append(ax)
+    return rows[:h]
 
 
 def chart_width(W):
@@ -4018,9 +4772,10 @@ def chart_width(W):
 def dive_state_text(d, s):
     """The dive's state in words, with its glyph."""
     if d.state == "done":
-        t = Text(f"{G_WARN} done, {len(d.warnings)} warning{'s' if len(d.warnings) != 1 else ''}", WARN) if d.warnings \
-            else Text(f"{G_OK} done", OK)
-        return t.append(f" at {fmt_when(d.end, s['now'])}" if d.end else "", DIM)
+        rw = real_warnings(d)
+        at = f" at {fmt_when(d.end, s['now'])}" if d.end else ""     # one piece with "done": never wrapped apart
+        return Text(f"{G_WARN} done{at}, {len(rw)} warning{'s' if len(rw) != 1 else ''}", WARN) if rw \
+            else Text(f"{G_OK} done{at}", OK)
     if d.state == "failed":
         return Text(f"{G_BAD} FAILED (exit {d.exit_code})", f"bold {RED}")
     if d.state == "running":
@@ -4032,15 +4787,23 @@ def dive_state_text(d, s):
 QUEUE_SPAN = 4                   # a waiting dive's block lists this many queued dives either side of it
 
 
-def dive_details(s, d, width, room, span=QUEUE_SPAN):
+def details_head(s, d):
+    """The details' plain first row: [i/N], the dive, its league and state (the identity card's
+    place on a narrow / ascii screen)."""
+    return Text.assemble((f"[{d.idx}/{s['n_total']}] ", DIM), (short_slug(d.slug), f"bold {INK}"),
+                         (f"  {d.league}", f"bold {league_text(d.league)}"), "  ", dive_state_text(d, s))
+
+
+def dive_details(s, d, width, room, span=QUEUE_SPAN, gap=True):
     """(left rows, right rows) about one dive for the selected-dive block: its state, time
     against the prediction and the last cold bake, heavy flag, pages / MB, its place in the queue
     (waiting), its failure, where its time went, Phase 1; right: the queue around a waiting dive,
-    else its milestones (newest `room` of them)."""
-    rows = [Text.assemble((f"[{d.idx}/{s['n_total']}] ", DIM), (short_slug(d.slug), f"bold {INK}"),
-                          (f"  {d.league}", f"bold {league_text(d.league)}"), "  ", dive_state_text(d, s)),
-            dive_time_line(d, s), vs_last_line(d, s)]
-    if d.state == "done" and chart_state(s, d)[0] != "none":
+    else its milestones (newest `room` of them). gap=False: without the SP-gap rows (dive_chart_slot
+    puts them with the other gameplay rows, above these)."""
+    rows = [details_head(s, d), dive_time_line(d, s), vs_last_line(d, s)]
+    if warn_notes(d):                                # a known-benign warning: a note, not a warning
+        rows.append(Text("note: " + "; ".join(warn_notes(d)), f"italic {DIM}"))
+    if gap and d.state == "done" and chart_state(s, d)[0] != "none":
         rows += gap_rows(s, d, width)
     hx = heavy_x(d, s)
     if hx:
@@ -4091,8 +4854,14 @@ def dive_details(s, d, width, room, span=QUEUE_SPAN):
         for x in (d.traceback or [])[-4:]:
             rows.append(Text(x, f"bold {RED}" if ERROR_LINE.match(x) else FAINT))
     parts = breakdown(d, s["now"]) if d.stages else {}
+    took = dive_secs(d) if d.state == "done" else None
+    if parts and took is not None:                   # one duration per dive on screen: its "took"; time the stage
+        rest = took - sum(parts.values())            # marks do not cover (before the first) is "other"
+        if rest >= 1:
+            parts["other"] = parts.get("other", 0.0) + rest
     if parts:
-        rows += [Text(""), Text.assemble(("where its time went", f"bold {ACCENT}"), (f"   {fmt_dur(sum(parts.values()))}", VALUE),
+        rows += [Text(""), Text.assemble(("where its time went", f"bold {ACCENT}"),
+                                         (f"   {fmt_secs(took if took is not None else sum(parts.values()))}", VALUE),
                                          (f"  {G_WARN} includes a sleep gap" if d.slept else "", WARN)),
                  stack_bar(parts, width)]
         rows += bucket_legend(parts, width)
@@ -4102,15 +4871,25 @@ def dive_details(s, d, width, room, span=QUEUE_SPAN):
     if not right:
         mil = milestone_rows(d, s["now"])
         if mil and room >= 2:
-            right = [Text.assemble(("milestones", f"bold {ACCENT}"), ("   start, time to the next", FAINT))]
+            right = [mil_head(max(0, len(mil) - (room - 1)))]
             for ts, dur, label, cur in mil[-(room - 1):]:
                 right.append(Text.assemble((f"{ts:%H:%M:%S} ", FAINT), (f"{fmt_dur(dur) if dur is not None else '':>6}  ", f"bold {RUN_BRIGHT}" if cur else DIM),
                                            (label, RUN_BRIGHT if cur else VALUE)))
-    rows = [fit_spans(r, width) for r in rows]     # never "6m5…": whole pieces drop instead
+    # a narrow column (120 x 40) wraps between whole phrases: the state / time / last-cold lines kept
+    # their key figures only up to an ellipsis ("done…", "~4m00s…", "→ 2m48s…")
+    rows = [x for r in rows for x in wrap_spans(r, width)]
     right = [fit_spans(r, width, free_tail=d.state != "waiting") for r in right]   # milestones: the label is cut
     for r in rows + right:
         r.no_wrap, r.overflow = True, ELLIP
     return rows, right
+
+
+def mil_head(n_cut, width=None):
+    """The milestones' heading; n_cut: the oldest left out for room, said ("+8 earlier") so the list
+    never reads as complete when it is not (the hint drops first when narrow)."""
+    t = Text.assemble(("milestones", f"bold {ACCENT}"), (f"   +{n_cut} earlier" if n_cut else "", f"bold {WARN}"),
+                      ("   start, time to the next", FAINT))
+    return fit_spans(t, width) if width else t
 
 
 def guide_slot(s, i, width, height):
@@ -4120,6 +4899,11 @@ def guide_slot(s, i, width, height):
     item = next((it for it in ml.get("items", []) if it[0] == i), None)
     gs = guide_secs(ml)
     head = Text.assemble(("Master", f"bold {league_text('Master')}"), (f" guide {i}/{n or '?'}", f"bold {INK}"))
+    pool = ml.get("pool") or []
+    if item:                                         # the species: as the log named it, else the pool file's i-th
+        head.append(f"  {item[3]}", f"bold {VALUE}")
+    elif 0 < i <= len(pool):
+        head.append(f"  {pool[i - 1]}", f"bold {VALUE}").append("  (the pool file's order)", FAINT)
     rows = [head]
     if item:
         sec, exact = gs.get(i, (item[4] * 60, False))
@@ -4142,12 +4926,48 @@ def guide_slot(s, i, width, height):
         sec, ng, hit, tot = ml["total"]
         rows.append(Text(f"ML timing: {fmt_dur(sec)} for {ng} guides, {cache_pct(hit, tot)}", VALUE))
     rows.append(ml_eta_text(s))
-    for r in rows:
-        r.no_wrap, r.overflow = True, ELLIP
+    rows = [x for r in rows for x in wrap_spans(r, width - 4)]
     return panel("selected guide", Group(*rows[:max(1, height - 2)]), note="Master League IV guide", height=height)
 
 
-def dive_chart_slot(s, d, width, height, kind=1, mi=0):
+def cell_rows(s, d, ui, width, room):
+    """A clicked chart cell's spreads (ui.cell) for the details column: the heading, then each
+    spread's IVs, SP rank, average and matchups won, best average first, up to `room` - 2 of them
+    and "+N more"; each a hit target ('spread', index): a click opens the comparison popup."""
+    import numpy as np
+    if not ui or not ui.cell or ui.cell[0] != d.slug:
+        return []
+    st, sm = chart_state(s, d)
+    if st != "ok":
+        return []
+    _, mi, kind, r, c, idx = ui.cell
+    mi %= len(sm["movesets"])
+    A = sm["arrays"]
+    if not idx:
+        return []
+    idx = sorted(idx, key=lambda k: -float(A[f"avg{mi}"][k]))
+    ivs = A.get(f"ivs{mi}")
+    ms = sm["movesets"][mi]
+    tot = sm["n_scen"] * sm["n_opp"]
+    out = [Text.assemble((f"clicked cell: {len(idx)} spread{'s' if len(idx) != 1 else ''}", f"bold {ACCENT}"),
+                         ("   click one: compare with SP rank 1   esc: clear", FAINT))]
+    n = max(1, min(8, room - 2))
+    for k in idx[:n if len(idx) <= n else n - 1]:
+        lab = iv_label(ivs[k]) if ivs is not None else ms["labels"].get(str(k), f"spread #{k}")
+        hl = " ".join(nm for key, nm in HL if ms[key] == k)
+        out.append(tag(Text.assemble((f"{lab:<15}", f"bold {INK}"), (f"  SP#{int(A[f'rank{mi}'][k]):<5}", DIM),
+                                     (f" avg {float(A[f'avg{mi}'][k]):.1f}", VALUE), (f"  won {int(A[f'wins{mi}'][k])}/{tot}", DIM),
+                                     (f"  {hl}" if hl else "", f"bold {ACC_BRIGHT}")), "spread", int(k)))
+    if len(idx) > n:
+        out.append(Text(f"+{len(idx) - (n - 1)} more", FAINT))
+    if ivs is None:
+        out.append(Text("(IVs of other spreads come with a newer summary: p or a click rebuilds it)", f"italic {FAINT}"))
+    for x in out:
+        x.no_wrap, x.overflow = True, ELLIP
+    return out
+
+
+def dive_chart_slot(s, d, width, height, kind=1, mi=0, ui=None):
     """The selected-dive block, exactly `height` lines x `width` columns. A finished dive: its
     chart (kind 1 / 2, moveset mi) from the summary cache (else "loading chart..."), with its
     details in a column beside it when there is room (chart_width). A waiting / live / failed dive
@@ -4156,11 +4976,33 @@ def dive_chart_slot(s, d, width, height, kind=1, mi=0):
     if d is None:
         return panel("selected dive", Text("no dives yet", FAINT), height=height)
     cw = chart_width(width)
-    if chart_state(s, d)[0] != "none":
-        cp = chart_panel(s, d, cw, height, kind, mi, times=cw == width)
+    stt = chart_state(s, d)[0]
+    if stt != "none":
+        dw = width - cw - 4
+        idn = ident_rows(s, d, dw, height - 2, ui) if cw != width else []
+        cp = chart_panel(s, d, cw, height, kind, mi, times=cw == width, ui=ui, bare=bool(idn))
         if cw == width:
             return cp
-        left, right = dive_details(s, d, width - cw - 4, height - 2)
+        # gameplay first (identity card with its moveset strip, the SP gap, the gains), a faint rule,
+        # then the bake rows (took, last cold, counts, where its time went, Phase 1; milestones below).
+        # The legend of a full plot beside it carries the best-avg and SP#1 IVs: not repeated here.
+        ch = height - 3                              # chart_body's rows (the panel's border, the title row)
+        legend = stt == "ok" and cw - 4 >= CHART_MIN[0] and ch >= 18
+        left, right = dive_details(s, d, dw, height - 2, gap=False)
+        n0 = len(wrap_spans(details_head(s, d), dw))    # (the first row's lines: a narrow column wraps it)
+        game = (idn or left[:n0]) + (gap_rows(s, d, dw, ivs=not legend) if d.state == "done" else [])
+        gl = gains_rows(s, d, ui, dw, max(4, height - 2 - len(game) - 1))
+        if gl:                                       # +: what the best avg / most won gains and loses vs SP rank 1
+            game += [Text("")] + gl
+        left = game + [Text(("-" if ASCII else "─") * dw, FAINT)] + left[n0:]
+        cl = cell_rows(s, d, ui, width - cw - 4, height - 2)
+        if cl:                                       # a clicked chart cell: its spreads first
+            left = cl + [Text("")] + left
+        free = height - 2 - len(left) - 1
+        if right and free >= 3 and len(right) > free:   # the milestones: their heading and the newest that fit
+            right = right[:1] + right[len(right) - (free - 1):]
+            if right[0].plain.startswith("milestones"):
+                right[0] = mil_head(len(milestone_rows(d, s["now"])) - (len(right) - 1), width - cw - 4)
         rows = left + ([Text("")] + right if right and len(left) + 1 + len(right) <= height - 2 else [])
         det = panel("details", Group(*rows[:max(1, height - 2)]), height=height)
         g = Table.grid(expand=True, padding=0)
@@ -4203,12 +5045,13 @@ def table_width(s):
     return sum(c[1] for c in cols) + len(cols) - 1 + 4
 
 
-def dive_table(s, width, n_rows, sel, order="bake", marks=frozenset()):
-    """One row per dive in table order (s: bake order, duration, avg gap, wins gap; the window
-    around the selection, else the live dive), the selected row highlighted, marked dives with
-    G_MARK. avg+ / won+ are the stat-product gaps (a dot until the summary is built). Columns drop
-    from the right when narrow."""
-    dives = sort_dives(s, order)
+def dive_table(s, width, n_rows, sel, order="bake", marks=frozenset(), rev=False, hover=None):
+    """One row per dive in table order (s: bake order, duration, avg gap, wins gap; a click on a
+    header: that column, again: reversed; the window around the selection, else the live dive),
+    the selected row highlighted, marked dives with G_MARK. avg+ / won+ are the stat-product gaps
+    ('-' until the summary is built). Columns drop from the right when narrow. Headers are hit
+    targets ('sort', key), rows ('row', slug)."""
+    dives = sort_dives(s, order, rev)
     t_ = s["thr"]
     if not dives:
         return panel("dive table", Text("no dives listed yet", FAINT))
@@ -4227,7 +5070,8 @@ def dive_table(s, width, n_rows, sel, order="bake", marks=frozenset()):
     while len(cols) > 9 and over() > 0:                               # the extras go first,
         cols.pop()
     if over() > 0:                                                    # then long names are cut to 20,
-        cols[2] = ("dive", max(min(20, slug_w), slug_w - over()), "left")
+        w0 = cols[2][1]
+        cols[2] = ("dive", max(min(20, w0), w0 - over()), "left")
     while len(cols) > 7 and over() > 0:                               # then "x" and "last" go
         cols.pop()
     while len(cols) > 5 and over() > 0:                               # then the gaps
@@ -4236,13 +5080,15 @@ def dive_table(s, width, n_rows, sel, order="bake", marks=frozenset()):
         cols[2] = ("dive", max(8, cols[2][1] - over()), "left")
     tb = Table(box=None, padding=(0, 1, 0, 0), show_edge=False, pad_edge=False, header_style=f"bold {FAINT}")
     for name, w, just in cols:
-        tb.add_column(name, width=w, justify=just, no_wrap=True, overflow=ELLIP)
+        tb.add_column(sort_header(name, SORT_COLS.get(name), order, rev, hover), width=w, justify=just, no_wrap=True,
+                      overflow=ELLIP)
     nxt = next((d for d in dives if d.state == "waiting"), None) if s["chain"]["result"] in ("running", "stalled") else None
+    sc_a, sc_w = gap_scale(s, "avg"), gap_scale(s, "wins")
     for d in shown:
         pm = t_.get("pred", {}).get(d.slug, (None, None))[0]
         h = s["history"].get("slugs", {}).get(d.slug)
         if d.state == "done":
-            stt, sc = (G_WARN + " warn", WARN) if d.warnings else (G_OK + " done", OK)
+            stt, sc = (G_WARN + " warn", WARN) if real_warnings(d) else (G_OK + " done", OK)
             tm = Text(fmt_min(d.minutes), VALUE)
         elif d.state == "failed":
             stt, sc, tm = G_BAD + " FAIL", f"bold {RED}", Text("-", FAINT)
@@ -4268,32 +5114,39 @@ def dive_table(s, width, n_rows, sel, order="bake", marks=frozenset()):
                 Text(d.league[:1], f"bold {INK if d.slug == sel else league_text(d.league)}"),   # (INK: the teal row)
                 Text(short_slug(d.slug), f"bold {INK}" if d.state == "running" else VALUE if d.state != "waiting" else DIM),
                 Text(stt, sc), tm,
-                Text(fmt_gap(g, "avg"), f"bold {ACC_BRIGHT}" if g else FAINT), Text(fmt_gap(g, "wins"), VALUE if g else FAINT),
+                Text(fmt_gap(g, "avg"), gap_tint(g and g["avg_gap"], sc_a)).append_text(alt_mark(g, "avg", d.slug, "row")),
+                Text(fmt_gap(g, "wins"), gap_tint(g and g["wins_gap"], sc_w)).append_text(alt_mark(g, "wins", d.slug, "row")),
                 last, xf,
                 Text(str(d.phase2[1]) if d.phase2 else "", DIM), Text(str(len(d.pages)) if d.pages else "", DIM),
                 Text(f"{mb:.0f}" if mb else "", DIM), Text(fmt_rate(max(d.rates)) if d.rates else "", DIM)]
         style = None
         if d.slug == sel:
             style = Style(reverse=True) if MONO else Style(bgcolor=SEL_ROW_BG)
-        tb.add_row(*vals[:len(cols)], style=style)
+        elif hover == ("row", d.slug) and not MONO:
+            style = Style(bgcolor=BAND)
+        tb.add_row(*vals[:len(cols)], style=hot(style, "row", d.slug))
     note = f"{start + 1}-{start + len(shown)} of {len(dives)}" + (" (s: order)" if order != "bake" else "")
     names = {c[0] for c in cols}
+    if "avg+" in names and any(alt_of(dive_gap(s, d), k) for d in shown for k in ("avg", "wins")):
+        k = "   * = a later moveset gaps more"
+        if len(" dive table ") + len(note + k) + 2 + 4 <= width:
+            note += k
     if "x" in names:                                 # the longest key that fits beside the title
         for k in ("   last = last cold bake, x = times faster (/ = slower)", "   x: vs last cold bake (/ = slower)",
                   "   x: vs last cold"):
             if len(" dive table ") + len(note + k) + 2 + 4 <= width:
                 note += k
                 break
-    return panel("dive table" + (f": {SORT_NAMES[order]}" if order != "bake" else ""), tb, note=note)
+    return panel("dive table" + (f": {SORT_NAMES[order]}" if order != "bake" else "") + (" (reversed)" if rev else ""), tb, note=note)
 
 
 VS_MIN_W = 46            # the vs-last panel's narrowest width: below it the slugs, not the numbers, would be cut
 
 
 def vslast_panel(s, width, n=8):
-    """This bake against the last cold bake: overall and per finished dive, newest first. The
-    numbers never cut: the slug column takes what is left (its names end in an ellipsis); the
-    no-history count rides in the title when it fits, else on the second line."""
+    """This bake against the last cold bake, headline only: the overall factor, the time saved, n,
+    what was left out and why (no per-dive list: the selected dive's own speed-up is in its details).
+    n: unused (the panel's rows are padded by its row)."""
     pairs = [(d, speedup(d, s)) for d in s["dives"] if d.state == "done"]
     have = [(d, sp) for d, sp in pairs if sp and not d.slept and not sp[2]]
     head = Text(no_wrap=True, overflow=ELLIP)
@@ -4308,38 +5161,32 @@ def vslast_panel(s, width, n=8):
         head.append("no cold-bake history found (older overnight_*.log with dive times)", FAINT)
     else:
         head.append("no finished dive with a last cold time yet", FAINT)
-    slept = sum(1 for d, sp in pairs if sp and (d.slept or sp[2]))
-    sub = Text(no_wrap=True, overflow=ELLIP)
-    if slept:
-        sub.append(f"{slept} slept, left out", WARN)
+    lines = [head]
+    if s["thr"].get("warm") is not None:
+        lines.append(Text.assemble((f"WARM bake ({s['thr']['warm']:.0%} cache hits):", f"bold {WARN}"),    # two phrases: a
+                                   (" speed-up mostly cache, not engine", WARN)))                         # wrap at the colon
+    lines += [Text(x, WARN) for x in slept_out(pairs)]
+    if new_n:
+        lines.append(Text(f"{new_n} new or warm-only: no history", FAINT))
     srcs = sorted({stamp_label(x) for x in s["history"].get("slug_logs", [])})
     note = f"vs {srcs[-1]}" + (f" (+{len(srcs) - 1} older)" if len(srcs) > 1 and width >= 56 else "") if srcs else ""
-    if new_n:
-        extra = f"{new_n} with no history"
-        if len(" vs last cold bake ") + len(note) + 2 + len(extra) + 8 <= width:
-            note = f"{note}, {extra}" if note else extra
-        else:
-            sub.append(("   " if sub.plain else "") + extra, FAINT)
-    rows = []
-    for d, sp in [x for x in reversed(pairs)][:n]:
-        if sp:
-            rows.append((short_slug(d.slug), Text(fmt_min(sp[0]), DIM), Text(fmt_min(d.minutes), VALUE),
-                         Text("slept", WARN) if sp[2] or d.slept else Text(x_faster(sp[3]), f"bold {OK}" if sp[3] <= 1 else f"bold {WARN}")))
-        else:
-            rows.append((short_slug(d.slug), Text("-", FAINT), Text(fmt_min(d.minutes), VALUE), Text("")))
-    nw = [max([len(r[i].plain) for r in rows] + [1]) for i in (1, 2, 3)]
-    slug_w = max(6, min(max([len(r[0]) for r in rows] + [6]), width - 4 - sum(nw) - 3))
-    g = Table.grid(padding=(0, 1))
-    g.add_column(no_wrap=True, overflow=ELLIP, width=slug_w)
-    for w in nw:
-        g.add_column(no_wrap=True, justify="right", width=w)
-    for r in rows:
-        g.add_row(Text(r[0], VALUE), *r[1:])
-    warm = []
-    if s["thr"].get("warm") is not None:
-        warm = [Text(f"WARM bake ({s['thr']['warm']:.0%} cache hits): speed-up mostly cache, not engine",
-                     f"bold {WARN}", no_wrap=True, overflow=ELLIP)]
-    return panel("vs last cold bake", Group(head, *warm, *([sub] if sub.plain else []), g), note=note)
+    out = []
+    for t in lines:                                  # whole phrases per line, never cut mid-word
+        out += wrap_spans(t, max(10, width - 4))
+    return panel("vs last cold bake", Group(*out), note=note)
+
+
+def slept_out(pairs):
+    """The left-out wording of a vs-last figure, by cause: dives that slept in THIS bake and dives
+    whose LAST COLD run slept (a clock jump or a log gap: either time is not the engine's)."""
+    this = sum(1 for d, sp in pairs if sp and d.slept)
+    old = sum(1 for d, sp in pairs if sp and sp[2] and not d.slept)
+    out = []
+    if this:
+        out.append(f"{this} that slept this bake, left out")
+    if old:
+        out.append(f"{old} whose last cold run slept, left out")
+    return out
 
 
 # ---- stat-product gap, table order, marks, opening a page ------------------------------------
@@ -4348,14 +5195,23 @@ def vslast_panel(s, width, n=8):
 # score minus SP rank 1's average (chart 1's definition: opp_iv_modes[0], all 9 shield scenarios x
 # every opponent, L50); wins gap = the most matchups won minus SP rank 1's (chart 2's: 'pvpoke'
 # opponent IVs, score > 500). Both >= 0 by construction. A dive whose summary is not built shows a
-# dot, never 0.
+# dash, never 0. SP top-100 overlap (top_hit): of the TOP_N spreads at SP rank <= TOP_N, how many
+# average at or above the TOP_N-th best average (tie-inclusive: deterministic); TOP_N means SP's top
+# holds every one of the best averages, 0 that none of them is there. A moveset with fewer than
+# 2 x TOP_N spreads has none (top_n None: a dash, never 0). Where the avg gap measures one outlier,
+# this measures the top of the cloud (a +0.0 dive can still hold few of the best averages). SP fit
+# (sp_fit) measures the whole cloud: Spearman's rank correlation of SP order with average score.
 _GAPS = {}                       # (summary path, its mtime_ns, blob key) -> gap dict or None
-NO_GAP = "."
+NO_GAP = "-"                     # no value (no summary yet, too few spreads): never 0
 SORTS = ("bake", "time", "avg", "wins")
-SORT_NAMES = {"bake": "bake order", "time": "duration", "avg": "avg gap", "wins": "wins gap", "name": "species"}
-BROWSE_SORTS = ("avg", "wins", "name")
-STRIPS = ("time", "avg", "wins")
-STRIP_NAMES = {"time": "duration", "avg": "avg gap", "wins": "wins gap"}
+SORT_NAMES = {"bake": "bake order", "time": "duration", "avg": "avg gap", "wins": "wins gap", "name": "species",
+              "miss": "SP top-100 misses", "fit": "SP fit (lowest first)"}
+BROWSE_SORTS = ("avg", "wins", "fit", "name")
+STRIPS = ("time", "avg", "wins", "miss", "fit")
+STRIP_NAMES = {"time": "duration", "avg": "avg gap", "wins": "wins gap", "miss": "SP top-100 misses", "fit": "SP fit"}
+TOP_N = 100                      # the SP top-100 overlap's N
+FIT_MIN_N = 200                  # SP fit: a moveset with fewer spreads shows the dot
+ALT_MIN = {"avg": 1.0, "wins": 3}  # a later moveset whose gap beats the primary's by this much gets a star
 MSG_S = 10                       # s a footer message (o / w) stays up
 
 
@@ -4369,10 +5225,80 @@ def sp_gap(sm, mi=0):
             for k in ("sp1", "best", "most")}
     tied = {"sp1": ms.get("sp1_tied", 0), "best": ms.get("best_tied", 0), "most": ms.get("most_tied", 0)}
     return {"moveset": ms.get("pretty") or ms.get("label", ""), "n": ms["n"], "rows": rows, "tied": tied,
-            "avg_gap": rows["best"][2] - rows["sp1"][2], "wins_gap": rows["most"][3] - rows["sp1"][3],
+            **dict(zip(("avg_gap", "wins_gap"), _gaps_of(rows))),
             "mode": ms.get("mode_avg"), "mode_wins": ms.get("mode_wins"), "n_cells": sm["n_scen"] * sm["n_opp"],
             "n_opp": sm["n_opp"], "n_scen": sm["n_scen"], "species": sm.get("species"),
-            "shadow": sm.get("shadow"), "league": sm.get("league"), "n_movesets": len(sm["movesets"])}
+            "shadow": sm.get("shadow"), "league": sm.get("league"), "n_movesets": len(sm["movesets"]),
+            **dict(zip(("n_beat_avg", "n_beat_wins", "n_spreads"), beat_counts(sm, mi))),
+            **dict(zip(("top_hit", "top_n"), top_overlap(sm, mi))), "fit": sp_fit(sm, mi)}
+
+
+def _gaps_of(rows):
+    """(avg gap, wins gap) from sp_gap's rows. The avg gap is that of the PRINTED operands (avg to
+    .1f): "best 501.7, SP#1 496.9" then reads +4.8, never the +4.7 of the unrounded difference
+    (501.74 - 496.86 = 4.88 -> 4.9 is wrong too)."""
+    return (round(float(f"{rows['best'][2]:.1f}") - float(f"{rows['sp1'][2]:.1f}"), 1), rows["most"][3] - rows["sp1"][3])
+
+
+def ms_gaps(sm, mi):
+    """(avg gap, wins gap) of moveset mi, as sp_gap computes them, without its other figures (the
+    identity card's strip and the starred moveset need only these, for every moveset)."""
+    a, ms = sm["arrays"], sm["movesets"][mi]
+    avg, wins = a[f"avg{mi}"], a[f"wins{mi}"]
+    return _gaps_of({k: (None, None, float(avg[ms[k]]), int(wins[ms[k]])) for k in ("sp1", "best", "most")})
+
+
+def sp_fit(sm, mi):
+    """SP fit of moveset mi: Spearman's rank correlation between stat-product order (the summary's SP
+    rank, 1 = best; SP ties broken by IV sum as the rank is) and average battle score (tied averages
+    share their mean rank), over every spread. 1.0: SP order is the score order; near 0: SP says
+    little about the score. None with fewer than FIT_MIN_N spreads. ~0.2 ms (numpy), cached with
+    the gap."""
+    import numpy as np
+    a = sm["arrays"]
+    avg, rank = np.asarray(a[f"avg{mi}"], dtype=np.float64), np.asarray(a[f"rank{mi}"], dtype=np.float64)
+    n = len(avg)
+    if n < FIT_MIN_N:
+        return None
+    _, inv, cnt = np.unique(avg, return_inverse=True, return_counts=True)
+    ra = (np.cumsum(cnt) - (cnt - 1) / 2.0)[inv]            # ascending average ranks of the scores
+    rs = n + 1 - rank                                       # SP rank 1 -> n (higher = better, as ra)
+    ra, rs = ra - ra.mean(), rs - rs.mean()
+    den = math.sqrt(float((ra * ra).sum() * (rs * rs).sum()))
+    return None if den == 0 else float((ra * rs).sum() / den)
+
+
+def top_overlap(sm, mi, n=None):
+    """(hit, n) of moveset mi: of the spreads at SP rank <= n, how many average at or above the n-th
+    best average (tie-inclusive); (None, None) with fewer than 2n spreads."""
+    import numpy as np
+    n = n or TOP_N
+    a = sm["arrays"]
+    avg, rank = np.asarray(a[f"avg{mi}"]), np.asarray(a[f"rank{mi}"])
+    if len(avg) < 2 * n:
+        return None, None
+    thr = np.partition(avg, len(avg) - n)[len(avg) - n]          # the n-th best average
+    return int((avg[rank <= n] >= thr).sum()), n
+
+
+def gap_val(g, kind):
+    """The number a gap kind sorts and shades by: 'avg' / 'wins' gap, 'miss' = TOP_N - top_hit (the
+    best averages outside SP's top); None when unknown."""
+    if g is None:
+        return None
+    if kind == "miss":
+        return None if g.get("top_n") is None else g["top_n"] - g["top_hit"]
+    if kind == "fit":                                # 1 - fit: larger = SP explains less (sorts, shades first)
+        return None if g.get("fit") is None else 1.0 - g["fit"]
+    return g["avg_gap" if kind == "avg" else "wins_gap"]
+
+
+def beat_counts(sm, mi):
+    """(spreads with a higher average than SP rank 1, with more matchups won, spreads) of moveset mi:
+    exact counts on the summary's arrays, strict > (ties with SP rank 1 do not count)."""
+    a, k = sm["arrays"], sm["movesets"][mi]["sp1"]
+    avg, wins = a[f"avg{mi}"], a[f"wins{mi}"]
+    return int((avg > avg[k]).sum()), int((wins > wins[k]).sum()), int(len(avg))
 
 
 def gap_for_blob(blob):
@@ -4382,15 +5308,16 @@ def gap_for_blob(blob):
     if blob is None:
         return None
     p = summary_path(blob)
-    try:
-        m = p.stat().st_mtime_ns
-    except OSError:
+    st0 = _fstat(p)
+    if st0 is None:
         return None
-    key = (str(p), m, _blob_key(blob))
+    key = (str(p), st0.st_mtime_ns, _blob_key(blob))
     if key not in _GAPS:
         sm = load_summary(blob)
         try:
             g = sp_gap(sm) if sm and not sm.get("error") and sm.get("movesets") else None
+            if g is not None:
+                g["alt"] = alt_sets(sm)
         except (KeyError, IndexError, ValueError):
             g = None
         if len(_GAPS) > 4000:
@@ -4399,43 +5326,164 @@ def gap_for_blob(blob):
     return _GAPS[key]
 
 
+def alt_sets(sm):
+    """{kind: (moveset index, its gap) or None} for 'avg' / 'wins': the later moveset with the largest
+    gap when it beats the primary's by ALT_MIN[kind] or more (the overview is primary-only; this is
+    what puts a star beside a dive whose biggest gap hides on another moveset)."""
+    out = {}
+    pairs = []                                       # (not moveset_gaps: its cache would pin ~150 summaries in memory)
+    for i in range(len(sm["movesets"])):
+        try:
+            pairs.append(ms_gaps(sm, i))
+        except (KeyError, IndexError, ValueError):
+            pairs.append((None, None))
+    for k, kind in enumerate(("avg", "wins")):
+        gs = [p[k] for p in pairs]
+        rest = [(v, i) for i, v in enumerate(gs) if i and v is not None]
+        out[kind] = None
+        if rest and gs[0] is not None:
+            v, i = max(rest, key=lambda x: (x[0], -x[1]))
+            if v - gs[0] >= ALT_MIN[kind] - 1e-9:
+                out[kind] = (i, v)
+    return out
+
+
+def alt_of(g, kind):
+    """(moveset index, gap) of g's starred later moveset for `kind` (the board's miss / fit orders use
+    the avg one), or None."""
+    return ((g or {}).get("alt") or {}).get("avg" if kind in ("miss", "fit") else kind)
+
+
+def alt_mark(g, kind, slug, ctx):
+    """The star after a gap figure: ACC_BRIGHT, its own hit target ('alt', slug, moveset index, ctx):
+    a click selects the dive showing that moveset. '' when no later moveset gaps more."""
+    a = alt_of(g, kind)
+    if a is None:
+        return Text("")
+    return Text("*", hot("bold" if MONO else f"bold {ACC_BRIGHT}", "alt", slug, a[0], ctx))
+
+
+def fmt_alt(g, kind="avg"):
+    """'m4 +3.8' (the starred moveset and its gap) or ''."""
+    a = alt_of(g, kind)
+    if a is None:
+        return ""
+    return f"m{a[0] + 1} +{a[1]:.1f}" if kind in ("avg", "miss", "fit") else f"m{a[0] + 1} +{a[1]}"
+
+
+def gap_cached(s, d):
+    """dive_gap from memory only (_GAPS), or None: never reads a summary (the hover caption)."""
+    if d is None or d.state != "done" or (b := dive_blob(s, d)) is None:
+        return None
+    p = summary_path(b)
+    st0 = _fstat(p)
+    return None if st0 is None else _GAPS.get((str(p), st0.st_mtime_ns, _blob_key(b)))
+
+
 def dive_gap(s, d):
     """The SP gap of a finished dive, or None (not finished, no blob, no summary yet)."""
     if d is None or d.state != "done":
         return None
-    return gap_for_blob(dive_blob(s, d))
+    m = _bmemo(s)
+    if m is None:
+        return gap_for_blob(dive_blob(s, d))
+    if d.slug not in m["gap"]:
+        m["gap"][d.slug] = gap_for_blob(dive_blob(s, d))
+    return m["gap"][d.slug]
+
+
+def tick_sorted(s, order, rev=False):
+    """sort_dives for the event path (a key, the wheel): it reads this tick's stat results, as the
+    render does (board_order), so a keypress does no fresh file work once a frame has drawn."""
+    on = _STAT["on"]
+    _STAT["on"] = True
+    try:
+        return sort_dives(s, order, rev)
+    finally:
+        _STAT["on"] = on
 
 
 def fmt_gap(g, kind):
-    """'+1.0' (avg gap, battle-score points) / '+2' (wins gap, matchups); a dot when unknown."""
+    """'+1.0' (avg gap, battle-score points) / '+2' (wins gap, matchups); NO_GAP ('-') when unknown."""
     if g is None:
         return NO_GAP
+    if kind == "miss":
+        v = gap_val(g, kind)
+        return NO_GAP if v is None else f"{v}"
+    if kind == "fit":
+        return NO_GAP if g.get("fit") is None else f"{g['fit']:.2f}"
     return f"+{g['avg_gap']:.1f}" if kind == "avg" else f"+{g['wins_gap']}"
 
 
-def sort_dives(s, order):
-    """The dives in table order: bake order (browse: s["dives"] as listed), or by duration / avg gap
-    / wins gap, largest first; dives without the figure (not finished, no summary yet) after them in
-    bake order. 'name': by species then league (browse)."""
+# A click on a table header sorts by that column (again: reversed): header -> sort key. The s key
+# cycles SORTS (and clears the reversal); a header sort outside SORTS goes back to SORTS[0] on s.
+SORT_COLS = {"#": "bake", "lg": "league", "dive": "name", "state": "state", "time": "time", "avg+": "avg",
+             "won+": "wins", "fit": "fit", "last": "last", "x": "x", "sets": "sets", "pages": "pages", "MB": "mb", "peak/s": "peak"}
+SORT_NAMES.update({"league": "league", "state": "state", "last": "last cold time", "x": "speed-up", "sets": "movesets",
+                   "pages": "pages", "mb": "HTML MB", "peak": "peak sims/s"})
+ASCENDING = {"bake", "league", "name", "state", "x"}   # the rest: largest first (x: fastest first = smallest ratio)
+
+
+def sort_dives(s, order, rev=False):
+    """The dives in table order: bake order (browse: s["dives"] as listed), or by a column (SORT_COLS):
+    duration / avg gap / wins gap ... largest first, name / league / state ascending, speed-up fastest
+    first; rev reverses that. Dives without the figure (not finished, no summary yet) always after
+    them, in bake order. 'name': by species then league (browse)."""
     dives = list(s["dives"])
     if order in ("bake", None):
-        return dives
+        return dives[::-1] if rev else dives
     if order == "name":
-        return sorted(dives, key=lambda d: (short_slug(d.slug).removeprefix("shadow-"), d.league, d.slug))
+        out = sorted(dives, key=lambda d: (short_slug(d.slug).removeprefix("shadow-"), d.league, d.slug))
+        return out[::-1] if rev else out
+    st_order = {"failed": 0, "running": 1, "waiting": 2, "done": 3}
+    lg_order = {"Great": 0, "Ultra": 1, "Master": 2}
 
     def val(d):
         if order == "time":
             return d.minutes if d.state == "done" else None
-        g = dive_gap(s, d)
-        return None if g is None else g["avg_gap" if order == "avg" else "wins_gap"]
+        if order == "league":
+            return lg_order.get(d.league, 3)
+        if order == "state":
+            return st_order.get(d.state, 4)
+        if order == "last":
+            h = s["history"].get("slugs", {}).get(d.slug) if "history" in s else None
+            return h[0] if h else None
+        if order == "x":
+            sp = speedup(d, s) if "history" in s else None
+            return sp[3] if sp and not sp[2] and not d.slept else None
+        if order == "sets":
+            return d.phase2[1] if d.phase2 else None
+        if order == "pages":
+            return len(d.pages) or None
+        if order == "mb":
+            return sum(p[1] for p in d.pages) or None
+        if order == "peak":
+            return max(d.rates) if d.rates else None
+        return gap_val(dive_gap(s, d), order)
     vals = {id(d): val(d) for d in dives}
     # browse: a blob with no page on the site (retired) goes last, out of the gap order
     gone = {id(d) for d in dives if s.get("browse") and order in ("avg", "wins") and browse_flag(s, d) == "no page"}
-    return sorted(dives, key=lambda d: (id(d) in gone, vals[id(d)] is None, -(vals[id(d)] or 0), d.idx or 0))
+    sign = (1 if order in ASCENDING else -1) * (-1 if rev else 1)
+    return sorted(dives, key=lambda d: (id(d) in gone, vals[id(d)] is None, sign * (vals[id(d)] or 0), d.idx or 0))
 
 
-def gap_rows(s, d, width):
-    """The details column's SP-gap rows of a finished dive (primary moveset, said so)."""
+def sort_header(name, key, order, rev, hover=None):
+    """A table header as a hit target ('sort', key): the sorted column gets an arrow (down: the
+    column's default direction, up: reversed); the hovered header lights up."""
+    if key is None:
+        return Text(name)
+    arrow = ""
+    if key == order:
+        arrow = ("^" if rev else "v") if ASCII else ("▴" if rev else "▾")
+    st = f"bold {ACCENT}" if key == order else f"bold {FAINT}"
+    if hover == ("sort", key) and not MONO:
+        st = f"bold {INK} on {HEAD_BG}"
+    return Text(name + arrow, hot(st, "sort", key))
+
+
+def gap_rows(s, d, width, ivs=True):
+    """The details column's SP-gap rows of a finished dive (primary moveset, said so). ivs=False:
+    without the best-avg / SP#1 IVs rows (the chart's legend beside them already has both)."""
     if d is None or d.state != "done":
         return []
     g = dive_gap(s, d)
@@ -4444,16 +5492,197 @@ def gap_rows(s, d, width):
     if g is None:
         return [head, Text(f"avg {NO_GAP}  won {NO_GAP}  (summary not built yet)", FAINT)]
     r = g["rows"]
+    nb = g.get("n_beat_avg")
+    nw = g.get("n_beat_wins")
+
+    def fit(*forms):                                 # the first form that fits; a narrow column (120 x 40)
+        return next((t for t in forms if t.cell_len <= width), forms[-1])   # shortens, the counts never cut
+
+    def gap_line(kind, label, mid, beat, beat_st):
+        lead = ((f"{label} ", DIM), (f"{fmt_gap(g, kind):<5}", f"bold {ACC_BRIGHT}"))
+        return [Text.assemble(*lead, *(((m, DIM),) if m else ()), (b if nb is not None else "", beat_st))
+                for m, b in zip(mid, beat)]
+
     out = [head,
-           Text.assemble(("avg ", DIM), (f"{fmt_gap(g, 'avg'):<5}", f"bold {ACC_BRIGHT}"),
-                         (f" best {r['best'][2]:.1f}, SP#1 {r['sp1'][2]:.1f}", DIM)),
-           Text.assemble(("won ", DIM), (f"{fmt_gap(g, 'wins'):<5}", f"bold {ACC_BRIGHT}"),
-                         (f" most {r['most'][3]}, SP#1 {r['sp1'][3]} of {g['n_cells']}", DIM)),
-           Text.assemble(("best avg IVs ", DIM), (r["best"][0], VALUE), (f", SP rank {r['best'][1]}", DIM)),
-           Text.assemble(("SP#1 IVs ", DIM), (r["sp1"][0], VALUE))]
+           fit(*gap_line("avg", "avg", (f" best {r['best'][2]:.1f}, SP#1 {r['sp1'][2]:.1f}",
+                                        f" {r['best'][2]:.1f} vs SP#1 {r['sp1'][2]:.1f}", ""),
+                         (f"   {nb} of {g['n_spreads']} beat SP#1", f"  {nb}/{g['n_spreads']} beat",
+                          f" {nb}/{g['n_spreads']} beat SP#1"), VALUE if nb else FAINT)),
+           fit(*gap_line("wins", "won", (f" most {r['most'][3]}, SP#1 {r['sp1'][3]} of {g['n_cells']}",
+                                         f" {r['most'][3]} vs SP#1 {r['sp1'][3]}/{g['n_cells']}", ""),
+                         (f"   {nw} beat SP#1", f"  {nw} beat", f" {nw} beat SP#1"), VALUE if nw else FAINT)),
+           top_row(g), fit_row(g, width)]
+    if ivs:
+        out += [Text.assemble(("best avg IVs ", DIM), (r["best"][0], VALUE), (f", SP rank {r['best'][1]}", DIM)),
+                Text.assemble(("SP#1 IVs ", DIM), (r["sp1"][0], VALUE))]
     for x in out:
         x.no_wrap, x.overflow = True, ELLIP
     return out
+
+
+def top_row(g):
+    """The details' SP top-100 row: how many of the TOP_N best averages SP's top TOP_N holds (bold
+    under half, faint at 90 % or more); NO_GAP with fewer than 2 x TOP_N spreads."""
+    if g.get("top_n") is None:
+        return Text.assemble((f"SP top {TOP_N} ", DIM), (NO_GAP, FAINT), (f"  (under {2 * TOP_N} spreads)", FAINT))
+    h, n = g["top_hit"], g["top_n"]
+    st = f"bold {ACC_BRIGHT}" if h < n / 2 else FAINT if h >= 0.9 * n else VALUE
+    return Text.assemble((f"SP top {n} holds ", DIM), (f"{h}", st), (f" of the {n} best averages", DIM))
+
+
+def fit_row(g, width=99):
+    """The details' SP fit row: bold under 0.6, faint at 0.95 or more (as top_row); NO_GAP under
+    FIT_MIN_N spreads."""
+    f = g.get("fit")
+    if f is None:
+        why = f"under {FIT_MIN_N} spreads" if (g.get("n_spreads") or 0) < FIT_MIN_N else "no spread differs"
+        return Text.assemble(("SP fit ", DIM), (NO_GAP, FAINT), (f"  ({why})", FAINT))
+    st = f"bold {ACC_BRIGHT}" if f < 0.6 else FAINT if f >= 0.95 else VALUE
+    note = "  (rank corr.; 1.00 = SP order is the score order)" if width >= 62 else "  (rank corr.; 1 = SP order)"
+    return Text.assemble(("SP fit ", DIM), (f"{f:.2f}", st), (note, FAINT))
+
+
+def gap_scale(s, kind):
+    """(median, 90th percentile, max) of the summarised dives' `kind` gaps ('avg' / 'wins'; 'rank':
+    the SP rank of the best-average spread), for gap_tint; None when no dive has a summary."""
+    key = {"avg": "avg_gap", "wins": "wins_gap"}.get(kind)
+    if kind == "fit":                                # 1 - fit (gap_val), dives under FIT_MIN_N spreads left out
+        vals = sorted(v for d in s["dives"] if (v := gap_val(dive_gap(s, d), "fit")) is not None)
+    else:
+        vals = sorted((g[key] if key else g["rows"]["best"][1]) for d in s["dives"] if (g := dive_gap(s, d)))
+    if not vals:
+        return None
+    return vals[len(vals) // 2], vals[min(len(vals) - 1, int(len(vals) * 0.9))], vals[-1]
+
+
+def gap_tint(v, scale, floor=0):
+    """The style of one gap cell, so outliers pop in a column of equal-weight numbers: at or below
+    `floor` (no gap; SP#: rank <= 100) FAINT, up to the bake's median VALUE, above it a ramp to bold
+    ACC_BRIGHT, the top decile bold on a HEAD_BG chip. The number itself still carries the value
+    (no colour: plain)."""
+    if v is None or scale is None or v <= floor:
+        return FAINT
+    med, p90, top = scale
+    med = max(med, floor)
+    if v <= med or top <= med:
+        return VALUE
+    if v >= p90 and p90 > med:
+        return f"bold {ACC_BRIGHT} on {HEAD_BG}"
+    return f"bold {mix(VALUE, ACC_BRIGHT, (v - med) / (top - med))}"
+
+
+BOARD_MIN_W = 170                # the SP gap board (bottom row, third column) only on a screen this wide
+
+
+def board_order(s, kind):
+    """The finished dives with a chart summary, largest `kind` gap ('avg' / 'wins') first (the dive
+    table's sort_dives order): the SP gap board's rows and the [ / ] keys' order. Reads this tick's
+    stat results (the event path does no fresh file work once a frame has drawn)."""
+    on = _STAT["on"]
+    _STAT["on"] = True
+    try:
+        return [d for d in sort_dives(s, kind) if dive_gap(s, d) is not None]
+    finally:
+        _STAT["on"] = on
+
+
+def board_kind(strip):
+    """The board's order follows the strip's mode: wins gap / SP top-100 misses when v shows them,
+    else avg gap."""
+    return strip if strip in ("wins", "miss", "fit") else "avg"
+
+
+def board_pick(n_rows, k, n_all):
+    """The board's row indices (None: a rule) for n_rows rows of n_all, the selection at rank index k
+    (or None). Inside the first screenful: the top n_rows. Below it, with 8 rows or more: the top 3
+    as anchors, a rule, then a window centred on the selection (clamped at the list's end), so the
+    rows either side of it show; fewer rows: the top, a rule and the selection's own row."""
+    n = max(1, n_rows)
+    pick = list(range(min(n, n_all)))
+    if k is None or k < n or n < 3:
+        return pick
+    if n < 8:
+        return pick[:n - 2] + [None, k]
+    w = n - 4                                        # 3 anchors + the rule
+    lo = max(3, min(k - w // 2, n_all - w))
+    return [0, 1, 2, None] + list(range(lo, min(n_all, lo + w)))
+
+
+def gap_board(s, width, n_rows, sel, strip="time"):
+    """The SP gap board: one row per summarised dive, largest gap first (rank, an 8-cell bar in the
+    dive's league hue scaled to the top gap, the gap in bold, the other figure dim, the short slug in
+    the league tint), as many as n_rows; the dive the details column shows is drawn as the ribbon's
+    chip and, when it ranks below the fold, the window follows it (board_pick). v picks the order:
+    avg gap, wins gap, or SP top-100 misses (the best averages outside SP's top 100; dim: avg gap).
+    Rows are ('board', slug) hit targets: click selects, double-click focuses, the wheel steps in
+    this order. Moveset 1 (primary) only; the note says how many finished dives are summarised, so
+    the board never implies completeness."""
+    kind = board_kind(strip)
+    other = "wins" if kind == "avg" else "avg"
+    order = board_order(s, kind)
+    n_done = sum(1 for d in s["dives"] if d.state == "done")
+    shown = getattr(block_pick(s, sel), "slug", None)
+    inner = width - 4
+    title = (f"SP gap board  by {STRIP_NAMES[kind] if kind == 'miss' else 'SP fit (lowest first)' if kind == 'fit' else kind + ' gap'}"
+             + ("  moveset 1" if width >= 50 and kind != "fit" else ""))
+    rows = [Text(f"{len(order)} of {n_done} summarised", FAINT, no_wrap=True, overflow=ELLIP)]
+    if not order:
+        rows.append(Text("no chart summaries yet" if n_done else "no finished dive yet", FAINT))
+        return panel(title, Group(*rows))
+    top = max(0.0, gap_val(dive_gap(s, order[0]), kind) or 0.0)
+    k = next((i for i, d in enumerate(order) if d.slug == shown), None)
+    pick = board_pick(n_rows, k, len(order))
+    gaps = {i: dive_gap(s, order[i]) for i in pick if i is not None}
+    rw = max(2, len(str(max(gaps) + 1)))
+    mw = max(len(fmt_gap(g, kind)) for g in gaps.values())
+    ow = max(len(fmt_gap(g, other)) for g in gaps.values())
+    star = any(alt_of(g, kind) for g in gaps.values())   # a star column only while a shown row has one
+    if cell_len(rows[0].plain) + 20 <= inner:
+        rows[0].append("   [ ] / wheel: step", FAINT)
+    for i in pick:
+        if i is None:
+            rows.append(Text(("-" if ASCII else "┄") * inner, FAINT, no_wrap=True))
+            continue
+        d = order[i]
+        g = gaps[i]
+        v = gap_val(g, kind)
+        me = d.slug == shown
+        t = Text(no_wrap=True, overflow=ELLIP)
+        t.append(f"{i + 1:>{rw}} ", FAINT)
+        t.append_text(gap_bar(v or 0.0, top, 8, d.league)).append(" ")
+        t.append(f"{fmt_gap(g, kind):>{mw}}", "bold" if MONO else f"bold {VALUE if v else FAINT}")
+        a0 = len(t.plain)
+        if star:
+            t.append_text(alt_mark(g, kind, d.slug, "board") if alt_of(g, kind) else Text(" "))
+        tail = f" {fmt_gap(g, other):>{ow}} "
+        name = short_slug(d.slug)
+        if cell_len(t.plain) + len(tail) + len(name) > inner:    # the league word goes before the name is cut
+            name = rib_name(d)                                   # (the bar's hue says it)
+        if cell_len(t.plain) + len(tail) + len(name) > inner:    # then the dim second figure
+            tail = " "
+        t.append(tail, DIM)
+        t.append(name, "bold" if MONO else league_text(d.league))
+        st = (Style(reverse=True) if MONO else Style.parse(f"bold {BAR_BG} on {ACC_BRIGHT}")) if me else None
+        if st is not None:
+            t.stylize(st)
+            t.append(" " * max(0, inner - cell_len(t.plain)), st)
+        tag(t, "board", d.slug)
+        if star and alt_of(g, kind):                 # the star keeps its own target over the row's
+            t.stylize(Style(meta={"hit": ("alt", d.slug, alt_of(g, kind)[0], "board")}), a0, a0 + 1)
+        rows.append(t)
+    sub = Text(" * a later moveset gaps more ", f"italic {FAINT}") if star and width >= 34 else None   # (the bottom border:
+    return panel(title, Group(*rows), subtitle=sub, subtitle_align="left")                       # no row of its own)
+
+
+def gap_bar(v, top, width, league=None):
+    """A `width`-cell bar of v / top in the league's hue, ending on an eighth of a cell ('#' in
+    --ascii); empty when top is 0."""
+    frac = max(0.0, min(1.0, v / top)) if top else 0.0
+    n = frac * width
+    full = int(n + 1e-9)
+    part = "" if ASCII or full >= width else PARTIAL[int((n - full) * 8) - 1] if int((n - full) * 8) else ""
+    col = None if MONO else LEAGUE_HUE.get(league, ACCENT)
+    return Text(FULL * full + part + " " * (width - full - len(part)), col, no_wrap=True)
 
 
 def gap_shade(s, mode):
@@ -4461,9 +5690,9 @@ def gap_shade(s, mode):
     gap over the bake's largest (linear, 0 = no gap); dives without a summary are left out."""
     vals = {}
     for d in s["dives"]:
-        g = dive_gap(s, d)
-        if g is not None:
-            vals[d.slug] = max(0.0, g["avg_gap" if mode == "avg" else "wins_gap"])
+        v = gap_val(dive_gap(s, d), mode)
+        if v is not None:
+            vals[d.slug] = max(0.0, v)
     top = max(vals.values(), default=0.0)
     return {k: (v / top if top > 0 else 0.0) for k, v in vals.items()}, top
 
@@ -4495,7 +5724,7 @@ def marks_text(s, marks, when):
             rows.append([name, why, NO_GAP, NO_GAP, NO_GAP, NO_GAP, NO_GAP])
             continue
         files.append(f"- {b.name}: avg with {MODE_TEXT.get(g['mode'], g['mode'])}, {g['n_opp']} opponents x "
-                     f"{g['n_scen']} shield scenarios")
+                     f"{g['n_scen']} shield scenarios" + (f"; SP fit {g['fit']:.2f}" if g.get("fit") is not None else ""))
         for k, label in HL:
             iv, rank, avg, won = g["rows"][k]
             tie = f" (+{g['tied'][k]} tied)" if g["tied"].get(k) else ""
@@ -4504,9 +5733,15 @@ def marks_text(s, marks, when):
              "Numbers from the bake dashboard's chart summaries, moveset 1 (primary) only: avg = mean battle score "
              "over every shield scenario x opponent at L50; won = matchups won (score > 500) with PvPoke opponent "
              "IVs; SP rank 1 = highest stat product (ties by IV sum); best avg and most won take the lowest index "
-             "on a tie (the tie count is shown). Replay files and settings:", ""] + (files or ["- (none)"]) + [
+             "on a tie (the tie count is shown); SP fit = Spearman rank correlation of SP rank with avg over every spread "
+             "(1.00 = SP order is the score order). Replay files and settings:", ""] + (files or ["- (none)"]) + [
              "", "Re-check every number against the published page before using it.", ""]
     lines += md_table(["dive", "moveset", "spread", "IVs", "SP rank", "avg", "won"], rows, right=(4, 5, 6))
+    extra = [x for d in picked if d.state == "done" for x in gains_md(s, d)]
+    if extra:                                        # (only with summaries that keep the per-matchup scores)
+        lines += ["", "## Gained and lost matchups against SP rank 1",
+                  "", "Per marked dive, moveset 1: the matchups (opponent, shields focal v opponent) the spread wins and "
+                  "SP rank 1 does not (gained), and the reverse (lost); scores are SP rank 1's, then the spread's."] + extra
     return "\n".join(lines) + "\n"
 
 
@@ -4524,6 +5759,8 @@ def write_marks(s, marks, now=None):
     footer message (the path, or why not). Never raises."""
     if not marks:
         return "nothing marked (x marks the selected dive)"
+    if not any(d.slug in marks and d.state == "done" and gap_for_blob(dive_blob(s, d)) for d in s["dives"]):
+        return "nothing written: no marked dive has a chart summary yet (its numbers come from it)"
     now = now or datetime.now()
     try:
         out = Path(s["root"]).resolve() / "userdata" / "dashboard" / f"marks_{now:%Y%m%d_%H%M%S}.md"
@@ -4567,7 +5804,8 @@ def page_path(s, sel):
         if d.state != "done":
             return None, "not finished yet"
         p = root / "userdata" / "website" / page_slug(s, d) / "index.html"
-    return (p, None) if p.is_file() else (None, f"page not found: {rel_path(s, p)}")
+    st = _fstat(p)                                   # (inside a --watch frame: this tick's stat, not the disk)
+    return (p, None) if st is not None and stat.S_ISREG(st.st_mode) else (None, f"page not found: {rel_path(s, p)}")
 
 
 def open_page(s, sel):
@@ -4692,25 +5930,29 @@ def hist_colors(lg):
     96 under 97), so a waiting dive never outshines a finished one."""
     hue = LEAGUE_HUE.get(lg, ACCENT)
     fill = hue if contrast(hue, BG) >= 2.0 else LEAGUE_LED.get(lg, (hue,))[0]
-    for x in (0.7, 0.6, 0.5, 0.4):
+    # (a predicted bar must read clearly fainter than a measured one: <= 0.5 of the way to the fill;
+    # it was 0.7, Ultra's #bb842b beside #F9A825)
+    for x in (0.5, 0.45, 0.4, 0.35):
         pc = mix(BG, fill, x)
         if contrast(ansi_hex(pc), ansi_hex(BG)) < contrast(ansi_hex(fill), ansi_hex(BG)):
             return fill, pc
     return fill, pc
 
 
-def league_hist(lg, fin, pred, slept, lohi, log, w, h, sel, n_est=0, sel_est=None):
+def league_hist(lg, fin, pred, slept, lohi, log, w, h, sel, n_est=0, sel_est=None, active=None, hover=None):
     """One league's histogram, w x (h + 5) lines: title, h plot rows (finished solid in the
     league's hue, predicted stacked above them in a shade glyph (▒) of a darker tint: never the
     colour alone), the axis with the median (◆) and the selected dive (▲), tick labels, the
     median and the selected dive's own time, then the not-drawn count (its own line: never cut).
     The selected dive's bar is in the selection colour (ACC_BRIGHT). n_est: dives predicted at the
     league estimate only (counted, not drawn); sel_est: the selected dive's seconds when it is one
-    of them (printed, not marked)."""
+    of them (printed, not marked). Each bar's column (every plot row of it) is a hit target
+    ('bin', league, i, nb); its range and members go to _FRAME["bins"]. active: the clicked bar
+    (bin, nb), drawn in the selection colour; hover: the hovered one (lighter)."""
     lo, hi = lohi
     tint = league_text(lg)
     hue, faint = hist_colors(lg)
-    hot = ACC_BRIGHT
+    hot_c = ACC_BRIGHT
     yw = len(str(len(fin) + len(pred))) + 1
     plot_w = max(6, w - yw)
     nb = min(30, max(4, plot_w // 2))
@@ -4727,6 +5969,11 @@ def league_hist(lg, fin, pred, slept, lohi, log, w, h, sel, n_est=0, sel_est=Non
     ymax = max([a + b for a, b in zip(nf, npd)] + [1])
     sel_v = next(((v, False) for x, v in fin if x == sel), None) or next(((v, True) for x, v in pred if x == sel), None)
     sb = bin_of(sel_v[0]) if sel_v else None
+    inv = (lambda f: lo * (hi / lo) ** f) if log else (lambda f: lo + (hi - lo) * f)
+    for i in range(nb):                              # each bar's range and dives, for a click (finished first, by time)
+        _FRAME["bins"][(lg, i, nb)] = (inv(i / nb), inv((i + 1) / nb),
+                                       tuple(sorted(((x, v) for x, v in fin if bin_of(v) == i), key=lambda p: p[1])),
+                                       tuple(sorted(((x, v) for x, v in pred if bin_of(v) == i), key=lambda p: p[1])))
     title = Text(f"{lg}", f"bold {tint}").append(f"  {len(fin)} done", VALUE)
     if pred:
         title.append(f" + {len(pred)} predicted", DIM)
@@ -4743,8 +5990,8 @@ def league_hist(lg, fin, pred, slept, lohi, log, w, h, sel, n_est=0, sel_est=Non
             tot = (nf[i] + npd[i]) / ymax * h * 8
             sol = nf[i] / ymax * h * 8
             te, se = max(0, min(8, round(tot - base))), max(0, min(8, round(sol - base)))
-            col_s = hot if i == sb else hue
-            col_f = mix(BG, hot, 0.6) if i == sb else faint
+            col_s = hot_c if i == sb else hue
+            col_f = mix(BG, hot_c, 0.6) if i == sb else faint
             if block:
                 ch = "#" if se >= 4 else ":" if te >= 4 else " "
                 st = Style(color=None if MONO else (col_s if ch == "#" else col_f), bold=i == sb)
@@ -4761,7 +6008,11 @@ def league_hist(lg, fin, pred, slept, lohi, log, w, h, sel, n_est=0, sel_est=Non
             else:
                 ch, st = " ", Style()
             fillw = cw if cw <= 2 else cw - 1
-            t.append(ch * fillw, st).append(" " * (cw - fillw))
+            if active == (i, nb):
+                st = st + (Style(reverse=True) if MONO else Style(bgcolor=mix(BG, ACC_BRIGHT, 0.25)))
+            elif hover == ("bin", lg, i, nb) and not MONO:
+                st = st + Style(bgcolor=HEAD_BG)
+            t.append(ch * fillw, hot(st, "bin", lg, i, nb)).append(" " * (cw - fillw), hot(None, "bin", lg, i, nb))
         rows.append(t)
     axis = [("─" if not block else "-")] * (nb * cw)
     marks = {}
@@ -4809,9 +6060,53 @@ def league_hist(lg, fin, pred, slept, lohi, log, w, h, sel, n_est=0, sel_est=Non
     return rows
 
 
-def hist_panel(s, width, h, sel=None, log=True):
+def bin_list(s, hb, width, n_rows, vals):
+    """A clicked histogram bar's dives (ui.hbin = (league, bin, nb, ids, k, lo, hi)) as rows: the
+    bar's range and count as the heading, then each dive's name and time (finished first, then the
+    predicted ones marked "~"), the one selected marked, "+N more" when they do not all fit. Each
+    name is a hit target ('item', slug)."""
+    lg, _, _, ids, k, lo, hi = hb
+    fin, pr = dict(vals.get(lg, ([], [], 0, 0))[0]), dict(vals.get(lg, ([], [], 0, 0))[1])
+    n_f = sum(1 for x in ids if x in fin)
+    head = Text(f"{lg} {fmt_tick(lo)}-{fmt_tick(hi)}", f"bold {league_text(lg)}").append(
+        f"  {len(ids)} dive{'s' if len(ids) != 1 else ''}" + (f", {len(ids) - n_f} predicted" if len(ids) > n_f else ""), VALUE)
+    rows = [fit_spans(head, width)]
+    by = {d.slug: d for d in s["dives"]}
+    room = max(1, n_rows - 2)
+    if len(ids) <= room:
+        top, shown = 0, ids
+    else:                                            # a window that holds the selected row k (clicking the bar
+        top = max(0, min(k - (room - 2), len(ids) - (room - 1)))   # again walks k past the first page)
+        shown = ids[top:top + room - 1]
+    for j, x in enumerate(shown, top):
+        d = by.get(x)
+        name = rib_name(d) if d is not None else x
+        me = j == k
+        if x in fin:
+            tm = Text(f"{fmt_dur(fin[x]):>7}", VALUE)
+        else:
+            tm = Text(f"{'~' + fmt_dur(pr.get(x, 0)):>7}", f"italic {DIM}")
+        t = Text(f"{G_SEL if me else ' '} ", f"bold {ACC_BRIGHT}")
+        t.append(f"{name[:max(4, width - 10)]:<{max(4, min(width - 10, 26))}} ", hot(f"bold {INK}" if me else
+                 (league_text(d.league) if d is not None and x in fin else DIM), "item", x))
+        rows.append(t.append_text(tm))
+    if len(shown) < len(ids):
+        rest = len(ids) - top - len(shown)
+        rows.append(Text((f"  {top} above, " if top else "  ") + (f"+{rest} more" if rest else "the last") +
+                         " (click the bar again: the next)", FAINT))
+    rows.append(Text("  esc: close", FAINT))
+    for r in rows:
+        r.no_wrap, r.overflow = True, ELLIP
+    return rows
+
+
+def hist_panel(s, width, h, sel=None, log=True, ui=None):
     """Dive duration per league, one small histogram each (Great, Ultra; Master once guides have
-    finished), Great and Ultra on one shared axis. log: log-spaced bins, else evenly spaced."""
+    finished), Great and Ultra on one shared axis. log: log-spaced bins, else evenly spaced. A
+    clicked bar (ui.hbin) lists its dives beside it (in the other league's place), or in the plot's
+    place when the panel is too narrow for both."""
+    hb = ui.hbin if ui is not None else None
+    hover = ui.hover if ui is not None else None
     inner = width - 4
     vals = hist_values(s)
     pick = sel if sel and sel.startswith("ml:") else (block_pick(s, sel).slug if block_pick(s, sel) else None)
@@ -4829,7 +6124,12 @@ def hist_panel(s, width, h, sel=None, log=True):
         return panel("dive durations", rounded or Text("no durations yet", FAINT), note=note)
     k = len(vals)
     hw = (inner - 3 * (k - 1)) // k
-    if hw < 24 and k > 1:                            # too narrow for side by side: the selected league only
+    all_vals = vals
+    if hb is not None and hb[0] in vals:            # a clicked bar: its league, and its list beside it
+        vals = {hb[0]: vals[hb[0]]}
+        k = 1
+        hw = max(24, (inner - 3) * 55 // 100) if inner >= 24 + 3 + 26 else inner
+    elif hw < 24 and k > 1:                          # too narrow for side by side: the selected league only
         lg = next((d.league for d in s["dives"] if d.slug == pick), None) or ("Master" if pick and pick.startswith("ml:") else None)
         vals = {lg: vals[lg]} if lg in vals else dict([next(iter(vals.items()))])
         k, hw = 1, inner
@@ -4852,10 +6152,22 @@ def hist_panel(s, width, h, sel=None, log=True):
         pe = (s["thr"].get("pred") or {}).get(pick) if pick else None
         sel_est = (pe[0] * 60 if pe and pe[0] and not (pe[1] or "").startswith("last cold")
                    and any(d.slug == pick and d.league == lg and d.state != "done" for d in s["dives"]) else None)
-        cols.append(league_hist(lg, fin, pr, slept, (lo, hi), log, hw, h, pick, n_est, sel_est))
+        cols.append(league_hist(lg, fin, pr, slept, (lo, hi), log, hw, h, pick, n_est, sel_est,
+                                active=(hb[1], hb[2]) if hb is not None and hb[0] == lg else None,
+                                hover=hover))
+    widths = [hw] * len(cols)
+    if hb is not None and hb[0] in all_vals:
+        lw = inner - hw - 3
+        lst = bin_list(s, hb, lw if lw >= 20 else inner, h + 5, all_vals)
+        lst = (lst + [Text("")] * (h + 5))[:h + 5]
+        if lw >= 20:
+            cols.append(lst)
+            widths.append(lw)
+        else:                                        # too narrow for both: the list in the plot's place
+            cols, widths = [lst], [inner]
     g = Table.grid(padding=(0, 3))
-    for _ in cols:
-        g.add_column(width=hw, no_wrap=True)
+    for w_ in widths:
+        g.add_column(width=w_, no_wrap=True)
     for r in range(h + 5):
         g.add_row(*[c[r] for c in cols])
     return panel("dive durations", Group(g, rounded) if rounded else g, note=note)
@@ -5015,16 +6327,74 @@ def fmt_pct(a, b):
     return "<1%" if 0 < pct < 1 else f"{pct:.0f}%"
 
 
-def focus_panel(s, slug, width, shed=0, brief=False, note=None):
+FOCUS_SPLIT_W = 170             # the focus view's details get a gameplay column on a screen this wide
+_FOCUS_R = {}                   # the gameplay column's rendered lines, across frames (see focus_right)
+
+
+class Beside:
+    """left (a renderable) at width lw, then a gap, then the right column's lines at rw, cropped to
+    the left's height: the right column never adds a row (it gives rows back first when the left
+    sheds). right(n, console) returns at most n rendered lines (lists of Segments)."""
+
+    def __init__(self, left, lw, right, rw, gap=2):
+        self.left, self.lw, self.right, self.rw, self.gap = left, lw, right, rw, gap
+
+    def __rich_console__(self, console, options):
+        from rich.segment import Segment
+        L = console.render_lines(self.left, options.update(width=self.lw, height=None))
+        R = self.right(len(L), console)
+        for i, line in enumerate(L):
+            yield from line
+            yield Segment(" " * self.gap)
+            if i < len(R):
+                yield from R[i]
+            else:
+                yield Segment(" " * self.rw)
+            yield Segment.line()
+
+    def __rich_measure__(self, console, options):
+        from rich.measure import Measurement
+        return Measurement(self.lw + self.gap + self.rw, self.lw + self.gap + self.rw)
+
+
+def focus_right(s, d, ui, rw):
+    """The focus view's gameplay column for a finished dive (right of the logistics): its identity
+    card (sprite, name, chips, moves), the SP-gap rows, then the gained / lost matchups of the
+    best-avg spread (or the + key's choice) against SP rank 1, always on here. A function of the
+    rows it gets (n), rendered once per (dive, moveset, gains, summary, width, n) across frames."""
+    def build(n, console):
+        st, sm = chart_state(s, d)
+        key = (d.slug, ui.ms if ui else 0, (ui.gains if ui else None) or "best", st, id(sm), rw, n, ASCII, MONO,
+               SCREEN["tc"], SCREEN["w"], _GEN[0])
+        got = _FOCUS_R.get(key)
+        if got is None:
+            u = dataclasses.replace(ui or UI(), gains=(ui.gains if ui else None) or "best")
+            rows = ident_rows(s, d, rw, n, u)
+            rows += ([Text("")] if rows else []) + gap_rows(s, d, rw)
+            if n - len(rows) - 1 >= 4:
+                rows += [Text("")] + gains_rows(s, d, u, rw, n - len(rows) - 1)
+            got = console.render_lines(Group(*rows[:n]), console.options.update(width=rw, height=None))[:n]
+            if len(_FOCUS_R) > 16:
+                _FOCUS_R.clear()
+            _FOCUS_R[key] = got
+        return got
+    return build
+
+
+def focus_panel(s, slug, width, shed=0, brief=False, note=None, ui=None):
     """Everything about one dive. shed: lines to give back, in this order: the last log lines,
     the page list (to one line), the command (to one line), the traceback (to its last 4 lines),
     then the older milestones (down to 3). brief: only the key rows (dive, state, times, replay),
-    for a short screen where the chart comes first. note: a row saying why the chart is not shown."""
+    for a short screen where the chart comes first. note: a row saying why the chart is not shown.
+    A finished dive on a screen >= FOCUS_SPLIT_W wide: the logistics on the left, the gameplay
+    (focus_right) beside them, cropped to the left's height (so it gives its rows back first)."""
     d = next((x for x in s["dives"] if x.slug == slug), None)
     if d is None:
         return panel(f"dive {slug}", Text("no such dive in this bake", FAINT), solid=True)
     now = s["now"]
     inner = width - 4
+    gw = min(74, inner * 2 // 5) if width >= FOCUS_SPLIT_W and not brief and d.state == "done" else 0
+    inner -= gw + 2 if gw else 0                      # the logistics column (the command wraps inside it)
     val_w = inner - 10                                # kv: an 8-wide key column + 2 of padding
     budget = shed
     n_log = 10
@@ -5049,10 +6419,10 @@ def focus_panel(s, slug, width, shed=0, brief=False, note=None):
            "done": Text(f"{G_OK} done", OK), "running": Text(f"{G_ON} running", f"bold {RUN_BRIGHT}")}.get(d.state, Text(f"{SOCKET} waiting", FAINT))
     rows.append(("state", stt))
     if d.start:
-        if d.minutes is not None:
-            took = f"  took {d.minutes:.1f} min"
+        if d.minutes is not None:                    # the one figure every panel prints for the dive (dive_secs)
+            took = f"  took {fmt_secs(dive_secs(d))}"
         else:
-            took = f"  {'running' if d.state == 'running' else 'ran'} {((d.end or now) - d.start).total_seconds() / 60:.1f} min"
+            took = f"  {'running' if d.state == 'running' else 'ran'} {fmt_secs(((d.end or now) - d.start).total_seconds())}"
         tt = Text(f"{d.start:%a %H:%M:%S}", VALUE).append(took, DIM)
         if d.slept:
             tt.append(f"  {G_WARN} includes a sleep gap", WARN)
@@ -5076,7 +6446,10 @@ def focus_panel(s, slug, width, shed=0, brief=False, note=None):
         rows.append(("sims/s", Text(f"last {d.rates[-1]:,}  median {int(statistics.median(d.rates)):,}  max {max(d.rates):,}  ({len(d.rates)} sim rounds)", VALUE)))
     if d.replay:
         rows.append(("replay", Text(d.replay, DIM)))
-    rows.append(("warnings", Text(chunk("; ".join(d.warnings), val_w, 2), WARN) if d.warnings else Text("none", FAINT)))
+    rw = real_warnings(d)
+    rows.append(("warnings", Text(chunk("; ".join(rw), val_w, 2), WARN) if rw else Text("none", FAINT)))
+    if warn_notes(d):
+        rows.append(("note", Text("; ".join(warn_notes(d)), DIM)))
     info = kv(rows, 8)
     info.columns[1].no_wrap = False
     info.columns[1].overflow = "fold"
@@ -5119,6 +6492,9 @@ def focus_panel(s, slug, width, shed=0, brief=False, note=None):
         body += [Text(f"pages written: {len(d.pages)}, {sum(p[1] for p in d.pages):.1f} MB", ACCENT)]
     if n_log:
         body += [Text(""), Text("last log lines", f"bold {ACCENT}"), log_lines(list(d.tail), n_log, inner)]
+    if gw:
+        return panel(f"dive: {d.slug}", Beside(Group(*body), inner, focus_right(s, d, ui, gw), gw), solid=True,
+                     note="esc / q: back")
     return panel(f"dive: {d.slug}", Group(*body), solid=True, note="esc / q: back")
 
 
@@ -5142,10 +6518,55 @@ KEYS = [("← →", "left right", "dive", "previous / next dive in this league's
         ("q", "q", "quit", "quit (in the focus view or here: back); esc: back, clear the selection; ctrl-c: quit from anywhere"),
         ("o", "o", "open", "open the selected finished dive's local page (macOS open)"),
         ("s", "s", "sort", "dive table order: bake order, duration, avg gap, wins gap; now {sort}"),
-        ("v", "v", "strip", "LED brightness: duration, avg gap, wins gap (SP = stat product); now {strip}"),
+        ("v", "v", "strip", "LED brightness and the SP gap board order: duration, avg gap, wins gap, SP top-100 misses "
+                           "(SP = stat product), SP fit; now {strip}"),
         ("x", "x", "mark", "mark / unmark the selected dive; {marks} marked"),
-        ("w", "w", "write", "write the marked dives to userdata/dashboard/marks_<stamp>.md")]
-LATE_KEYS = ("o", "s", "v", "x", "w")   # the help's last level sheds these
+        ("w", "w", "write", "write the marked dives to userdata/dashboard/marks_<stamp>.md"),
+        ("/", "/", "find", "type to jump: dives whose name holds the words, in order ('s ape' finds shadow-annihilape); "
+                           "enter keeps the selection, esc goes back"),
+        ("n N", "n N", "", "next / previous match of the last search"),
+        ("p", "p", "compare", "compare popup: the best-avg spread against SP rank 1; p again: most won; esc / q closes"),
+        ("i", "i", "swap", "the histograms in the chart's place (short screens); now {swap}"),
+        ("e", "e", "burn", "focus view: the bake's burn-down chart on top; now {burn}"),
+        ("u", "u", "mouse", "mouse on / off: off lets you drag to select text (Terminal.app: Cmd-R toggles mouse "
+                            "reporting too, Fn-drag selects while it is on); now {mouse}"),
+        ("+", "+", "gains", "a finished dive's gained / lost matchups in the details: best avg vs SP rank 1, again: "
+                           "most won, again: off; now {gains}"),
+        ("a", "a", "motion", "animation on / off (also --no-anim, BAKE_DASHBOARD_NO_ANIM=1); now {anim}"),
+        ("[ ]", "[ ]", "hunt", "previous / next dive on the SP gap board (largest gap first; by wins gap / SP top-100 "
+                               "misses while v shows them; from the top when the selection has no summary)"),
+        ("tab", "tab", "flip", "back to the dive you jumped from; again: forth")]
+# The footer and the help show the keys by family (KEYS keeps its order: the dispatch tests and the
+# help's paging read it): move | view | chart | order | marks | system. A key not listed here sorts last.
+FAMILIES = (("move", ("← →", "↑ ↓", "j k", "g G", "f", "/", "n N", "[ ]", "tab")),
+            ("view", ("enter", "d", "l", "t", "i", "e")),
+            ("chart", ("c", "m M", "+", "p", "b")),
+            ("order", ("s", "v")),
+            ("marks", ("x", "w", "o")),
+            ("system", ("r", "a", "u", "?", "q")))
+FAMILY_OF = {k: (i, j, name) for i, (name, ks) in enumerate(FAMILIES) for j, k in enumerate(ks)}
+
+
+def by_family(keys):
+    """KEYS (or BROWSE_KEYS) in display order: family by family, FAMILIES' order inside each."""
+    return sorted(keys, key=lambda k: FAMILY_OF.get(k[0], (len(FAMILIES), 0, ""))[:2])
+
+
+LATE_KEYS = ("o", "s", "v", "x", "w")   # (kept for the help's wording test: every key is always listed now)
+# Mouse (--watch, mode u on): click an LED, a ribbon name or a table row to select it, double-click
+# for the focus view; the wheel over the strip, the ribbon or the chart steps through the dives (over
+# the table: its order); a table header sorts (again: reversed); a histogram bar lists its dives
+# (click again: the next of them); a chart cell lists its spreads, a drag across the plot zooms (esc
+# or the note resets); a legend entry flashes its marker, a double-click (or a click on the marker)
+# opens the comparison popup; a footer key does what the key does; a chain step shows its log lines;
+# an attention chip jumps to its dive.
+MODES_HELP = ("modes: --watch [N] live screen, re-read every N s  --oneline tmux line  --html [FILE] page  "
+              "--focus SLUG one dive  --select SLUG --chart [1|2] --moveset K  --browse [--replay-dir DIR] by SP gap  "
+              "--ascii  --root DIR  --log FILE  (--help for all)")
+MOUSE_HELP = ("click: select (LED, ribbon name, table row); double-click: focus view   wheel: previous / next dive "
+              "(over the table / the SP gap board: its order)   header: sort, again reverses   histogram bar: its dives   chart cell: "
+              "its spreads; drag: zoom   legend: flash; double-click or a marker: compare popup   a moveset's gap "
+              "(identity card) or a gap's * (board, tables): show it   footer keys, chain steps (their log), chips: clickable")
 
 
 def recent_exceptions(s, n=5):
@@ -5189,18 +6610,32 @@ def fit_units(text, width):
     return (cut[:k] if k > 0 else cut) + "..."
 
 
-def help_panel(ui, s=None, width=100, level=0):
-    """The keys (two columns on a wide screen), the LED legend, the current alerts and the most
-    recent exceptions, the command-line modes. level sheds: 0 spaced, 1 unspaced, 2 without the
-    exceptions and modes, 3 without the reserved keys."""
+def help_panel(ui, s=None, width=100, level=0, page=None):
+    """The keys (two columns on a wide screen), the LED legend, the mouse, the current alerts and
+    the most recent exceptions, the command-line modes, the last frame times. level sheds: 0
+    spaced, 1 unspaced, 2 without the exceptions and modes; every key is always listed: when even
+    level 2 does not fit, page = (first key, keys per page) shows them a page at a time (space /
+    down: the next page; ui.help_page)."""
     now = {"chart": CHART_NAMES[ui.chart], "bins": "log" if ui.hist_log else "even",
            "table": "on" if ui.table else "off", "small": LOG_SMALL,
            "log": {"small": f"{LOG_SMALL} lines", "large": "large", "off": "hidden"}.get(ui.log_mode, ui.log_mode),
            "thr": "on" if ui.show_thr else "off", "sort": SORT_NAMES.get(ui.sort, ui.sort),
-           "strip": STRIP_NAMES.get(ui.strip, ui.strip), "marks": len(ui.marks)}
-    keys = [k for k in KEYS if level < 3 or k[0] not in LATE_KEYS]
-    two = width >= 130
-    half = -(-len(keys) // 2) if two else len(keys)
+           "strip": STRIP_NAMES.get(ui.strip, ui.strip), "marks": len(ui.marks),
+           "swap": "on" if ui.swap else "off", "burn": "on" if ui.burn else "off", "mouse": "on" if ui.mouse else "off",
+           "gains": dict(HL).get(ui.gains, "off"), "anim": "on" if ui.anim else "off"}
+    keys = by_family(KEYS)
+    if page is not None:                             # the last resort: every key, a page at a time,
+        n_pages = -(-len(KEYS) // page[1]) + 1       # then a page with the LED legend and the mouse
+        pg_note = Text(f"page {min(page[0], len(KEYS)) // page[1] + 1 if page[0] < len(KEYS) else n_pages}/{n_pages}: "
+                       f"space or {'dn' if ASCII else '↓'} next page, any other key closes", f"italic {FAINT}")
+        if page[0] >= len(KEYS):
+            lg = Text.assemble(("LEDs  ", f"bold {ACCENT}"), legend_row())
+            lg.no_wrap, lg.overflow = False, "fold"
+            ms = Text.assemble(("mouse  ", f"bold {ACCENT}"), (MOUSE_HELP, DIM))
+            return panel("keys", Group(lg, Text(""), ms, Text(""), Text(MODES_HELP, f"italic {FAINT}"), pg_note),
+                         solid=True, note="space: more")
+        keys = keys[page[0]:page[0] + page[1]]
+    two = width >= 130 and page is None
     g = Table.grid(padding=(0, 2))
     for _ in range(2 if two else 1):
         g.add_column(no_wrap=True, justify="right")
@@ -5214,31 +6649,1000 @@ def help_panel(ui, s=None, width=100, level=0):
         if nowv:
             t.append("; now ", FAINT).append(nowv, f"bold {ACC_BRIGHT}")
         return Text(" ").join(keycap(x) for x in (asc if ASCII else uni).split()), t
-    for i in range(half):
-        row = list(cell(keys[i]))
-        if two and i + half < len(keys):
-            row += list(cell(keys[i + half]))
-        if i and level == 0:
-            g.add_row(*[""] * len(row))
-        g.add_row(*row)
+    if page is not None:                             # (a page: the keys in family order, no headings)
+        for k in keys:
+            g.add_row(*cell(k))
+    else:                                            # the keys under their family's heading (FAMILIES), the
+        groups = []                                  # families split across two columns at a family boundary
+        for k in keys:
+            fam = FAMILY_OF.get(k[0], (len(FAMILIES), 0, "other"))[2]
+            if not groups or groups[-1][0] != fam:
+                groups.append((fam, []))
+            groups[-1][1].append(k)
+        blocks = []
+        for i, (fam, ks) in enumerate(groups):
+            b = ([(Text(""), Text(""))] if i and level == 0 else []) + [(Text(fam, f"bold {ACCENT}"), Text(""))]
+            blocks.append(b + [cell(k) for k in ks])
+        cols = [[r for b in blocks for r in b]]
+        if two:                                      # the split that best balances the two columns
+            n = [len(b) for b in blocks]
+            tot = sum(n)
+            cut = min(range(1, len(blocks)), key=lambda j: abs(2 * sum(n[:j]) - tot)) if len(blocks) > 1 else 1
+            cols = [[r for b in blocks[:cut] for r in b], [r for b in blocks[cut:] for r in b]]
+            if cols[1] and cols[1][0][0].plain == "":
+                cols[1] = cols[1][1:]                # (no blank row at the top of the right column)
+        for i in range(max(len(c) for c in cols)):
+            row = []
+            for c in cols:
+                row += list(c[i]) if i < len(c) else [Text(""), Text("")]
+            g.add_row(*row)
+    if page is not None:
+        note = Text(f"keys {page[0] + 1}-{min(len(KEYS), page[0] + page[1])} of {len(KEYS)}, ", f"italic {FAINT}").append_text(pg_note)
+        return panel("keys", Group(g, note), solid=True, note="space: more")
     lg = Text.assemble(("LEDs  ", f"bold {ACCENT}"), legend_row())
     lg.no_wrap, lg.overflow = False, "fold"
-    parts = [g, Text(""), lg]
+    ms = Text.assemble(("mouse  ", f"bold {ACCENT}"), (MOUSE_HELP, DIM))
+    parts = [g, Text(""), lg, ms]
     if s is not None and level < 2:
         ex = [Text("alerts and recent exceptions", f"bold {ACCENT}")]
         for sev, msg in s["alerts"]:
             ex.append(Text(f"{G_BAD if sev == 'red' else G_WARN} {fit_units(msg, width - 8)}", f"bold {RED}" if sev == "red" else WARN))
+        for x in (s.get("probes") or {}).get("sprite_stubs") or ():
+            ex.append(Text(f"  stub sprite: {fit_units(x, width - 22)}", WARN))
         for ts, kind, text in recent_exceptions(s):
             gl, c = ev_glyph(kind)
             ex.append(Text(f"{fmt_when(ts, s['now']):>9} ", FAINT).append(f"{gl} {fit_units(text, width - 20)}", c))
         if len(ex) == 1:
             ex.append(Text("none", FAINT))
         parts += [Text("")] + ex
+    if _PERF and level < 2:
+        rs = sorted(r for r, _ in _PERF)
+        ev = sorted(e for _, e in _PERF if e is not None)
+        t = Text(f"frames: render median {rs[len(rs) // 2]:.0f} ms, max {rs[-1]:.0f} ms (last {len(rs)})", FAINT)
+        if ev:
+            t.append(f"; input -> screen median {ev[len(ev) // 2]:.0f} ms, max {ev[-1]:.0f} ms", FAINT)
+        parts.append(t)
     if level < 2:
-        parts.append(Text("modes: --watch [N] live screen, re-read every N s  --oneline tmux line  --html [FILE] page  "
-                          "--focus SLUG one dive  --select SLUG --chart [1|2] --moveset K  --browse [--replay-dir DIR] by SP gap  "
-                          "--ascii  --root DIR  --log FILE  (--help for all)", f"italic {FAINT}"))
+        parts.append(Text(MODES_HELP, f"italic {FAINT}"))
     return panel("keys", Group(*parts), solid=True, note="any key to go back")
+
+
+# ---- pass B: motion -----------------------------------------------------------------------------
+# Every effect is short, starts from an event the live loop saw (a selection change, a click, a dive
+# finishing, the chain ending) and is a pure function of its progress 0..1 on ANIM["clock"] (tests
+# inject it), so a slow frame drops frames instead of queueing them. While one runs the loop draws at
+# most FX_FPS frames a second, else it ticks at 1 Hz. Nothing animates outside --watch, under
+# --ascii / no colour, with --no-anim or BAKE_DASHBOARD_NO_ANIM=1, or after the a key.
+ANIM = {"on": True, "watch": False, "clock": time.monotonic}
+_FX = {}                                             # name -> (start, duration, data)
+FX_FPS = 15                                          # frames a second at most while an effect runs (watch() also spaces
+                                                     # them >= 2.5x the last frame's cost: the loop stays mostly idle)
+FX_DUR = {"draw": 0.30, "ripple": 0.70, "click": 0.25, "glide": 0.25, "finish": 1.40}
+FAST_S = 0.35                                        # selection changes closer than this (a held arrow): no draw-in, no glide
+GLIDE_MIN = 8                                        # a jump of at least this many LEDs glides
+
+
+def anim_on():
+    return ANIM["on"] and ANIM["watch"] and not ASCII and not MONO
+
+
+def fx_start(name, data=None, now=None, dur=None):
+    if anim_on():
+        _FX[name] = (ANIM["clock"]() if now is None else now, dur or FX_DUR[name], data)
+
+
+def fx(name, now=None):
+    """(progress 0..1, data) of a running effect, else None (over, or animation off)."""
+    e = _FX.get(name)
+    if e is None or not anim_on():
+        return None
+    t = (ANIM["clock"]() if now is None else now) - e[0]
+    return (t / e[1], e[2]) if 0 <= t < e[1] else None
+
+
+def fx_active(now=None):
+    """Any effect still running (finished ones are dropped)."""
+    now = ANIM["clock"]() if now is None else now
+    for k in [k for k, (t0, dur, _) in _FX.items() if now - t0 >= dur]:
+        del _FX[k]
+    return bool(_FX) and anim_on()
+
+
+def ease_out(p):
+    return 1 - (1 - max(0.0, min(1.0, p))) ** 3
+
+
+def _hexof(color, default=INK):
+    c = getattr(color, "triplet", None)
+    return c.hex if c is not None else default
+
+
+def led_fx(x, i, st, order, lg):
+    """An LED cell's style under the running effects: a finished dive's cell fades in and a ripple
+    runs out along the strip from it; a long selection jump leaves a glide trail; the finish sweep
+    runs across the whole strip in each league's colour. i: the cell's place in `order`."""
+    r = fx("ripple")
+    if r is not None and r[1] in order:
+        p, k = r[0], order[r[1]]
+        if x == r[1]:
+            st = st + Style(color=mix(BG, _hexof(st.color), 0.25 + 0.75 * ease_out(p)))
+        else:
+            front = ease_out(p) * 14
+            if abs(abs(i - k) - front) < 1.2:
+                st = st + Style(bgcolor=mix(BG, LEAGUE_LED.get(lg, (ACCENT, ACC_BRIGHT))[1], 0.55 * (1 - p)))
+    g = fx("glide")
+    if g is not None and g[1][0] in order and g[1][1] in order and x != g[1][1]:
+        a, b = order[g[1][0]], order[g[1][1]]
+        if i == round(a + (b - a) * ease_out(g[0])):
+            st = st + Style(bgcolor=mix(BG, ACC_BRIGHT, 0.6 * (1 - g[0])))
+    f = fx("finish")
+    if f is not None:
+        front = f[0] * (len(order) + 8)
+        if 0 <= front - i < 8:
+            k = 1 - (front - i) / 8
+            st = st + Style(bgcolor=mix(BG, LEAGUE_HUE.get(lg, ACCENT), 0.85 * k))
+    return st
+
+
+def reveal(rows, p, lead=5):
+    """Plot rows drawn in from the left (the chart's draw-in): each row cut at `lead` + p of the rest,
+    padded back to its width."""
+    out = []
+    for r in rows:
+        n = cell_len(r.plain)
+        k = lead + int(max(0.0, min(1.0, p)) * max(0, n - lead))
+        if k >= n:
+            out.append(r)
+            continue
+        c = r[:k]
+        c.append(" " * (n - k))
+        out.append(c)
+    return out
+
+
+# ---- pass B: type colours, the gamemaster, sprites ----------------------------------------------
+# Types: one hex per type, >= 4.5:1 on the page in truecolour AND after the 256-colour downgrade, 18
+# distinct 256-colour indexes (tests check both). The same hex tints a move's name and fills its chip
+# (BAR_BG ink); a chip always carries its three letters, so nothing rests on colour alone.
+TYPE_C = {"normal": "#a8a77a", "fire": "#f08a3c", "water": "#5b9bef", "electric": "#f7d02c", "grass": "#6cc850",
+          "ice": "#8fddd8", "fighting": "#dc7f6a", "poison": "#c67dd4", "ground": "#d9a066", "flying": "#9db7f5",
+          "psychic": "#ff6c96", "bug": "#a9be2a", "rock": "#a8985c", "ghost": "#a58dd0", "dragon": "#999fff",
+          "dark": "#a9968c", "steel": "#8fb0c0", "fairy": "#f0a0d8"}
+SHADOW_C = "#b58ee6"                                 # the shadow mark and the sprite's tint (a subtle purple)
+SHADOW_TINT = ((123, 63, 160), 0.22)
+GAMEMASTER = CACHE_DIR / "gamemaster.json"
+SPRITE_DIR = CACHE_DIR / "sprites"
+# gopvpsim.data.SPECIES_VARIANTS, mirrored: a synthetic variant ranks (and looks) like its base form
+SPECIES_VARIANTS = {"Minior (Core only)": "Minior (Core)"}
+_GM = {}
+
+
+def gm_index():
+    """The gamemaster on disk (GAMEMASTER), read lazily and once: speciesName -> speciesId,
+    speciesId -> types, moveId -> type, move name -> type. Empty when the file is missing or
+    unreadable (never fetched: the dashboard does no network)."""
+    if "x" not in _GM:
+        import json
+        out = {"id": {}, "types": {}, "moves": {}, "mname": {}}
+        try:
+            with open(GAMEMASTER) as f:
+                g = json.load(f)
+            for p in g.get("pokemon") or []:
+                out["id"][p["speciesName"]] = p["speciesId"]
+                out["types"][p["speciesId"]] = [t for t in p.get("types") or [] if t and t != "none"]
+            for m in g.get("moves") or []:
+                out["moves"][m.get("moveId")] = m.get("type")
+                out["mname"][str(m.get("name", "")).lower()] = m.get("type")
+        except Exception:
+            pass
+        _GM["x"] = out
+    return _GM["x"]
+
+
+def gm_species_id(name, shadow=False):
+    """gopvpsim.data.species_id's rule, mirrored here (no gopvpsim import at the dashboard's start):
+    the gamemaster's speciesName -> speciesId, else the name lower-cased, spaces to '_', parentheses
+    dropped; '_shadow' appended for a shadow (tests compare it with the real function)."""
+    name = SPECIES_VARIANTS.get(name, name)
+    sid = gm_index()["id"].get(name) or name.lower().replace(" ", "_").replace("(", "").replace(")", "")
+    if shadow and not sid.endswith("_shadow"):
+        sid += "_shadow"
+    return sid
+
+
+def species_types(name):
+    """The species' types (no 'none'), [] when unknown."""
+    if not name:
+        return []
+    return gm_index()["types"].get(gm_species_id(name), [])
+
+
+def move_type(move):
+    """A move's type from its moveId ('FOUL_PLAY') or its name ('Foul Play'), else None."""
+    ix = gm_index()
+    m = move.strip()
+    return ix["moves"].get(m) or ix["mname"].get(m.lower()) or ix["moves"].get(m.upper().replace(" ", "_"))
+
+
+def type_chip(t):
+    """A type's chip: ' PSY ' on its colour (no colour: '[PSY]')."""
+    lab = t[:3].upper()
+    if MONO or ASCII:
+        return Text(f"[{lab}]", "bold")
+    return Text(f" {lab} ", f"bold {BAR_BG} on {TYPE_C.get(t, FAINT)}")
+
+
+def moves_text(pretty, base=VALUE):
+    """'Psywave / Foul Play, Superpower' with each move in its type's colour (unknown: `base`)."""
+    t = Text()
+    fast, sep, charged = pretty.partition(" / ")
+    for i, part in enumerate([fast] + (charged.split(",") if sep else [])):
+        name = part.strip()
+        if i:
+            t.append(" / " if i == 1 else ", ", FAINT)
+        ty = move_type(name)
+        t.append(name, TYPE_C.get(ty, base) if ty and not MONO else base)
+    return t
+
+
+_REG = {}
+
+
+def registry_species():
+    """slug -> (species, shadow) from scripts/dive_registry.py (stdlib only; read once): the species
+    of a dive whose command line has not been logged yet. {} when it cannot be read."""
+    if "x" not in _REG:
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import dive_registry as dr
+            _REG["x"] = {d["slug"]: (d["species"], bool(d.get("shadow"))) for d in dr.all_dives()}
+        except Exception:
+            _REG["x"] = {}
+    return _REG["x"]
+
+
+def dive_species(d):
+    """(species display name or None, shadow) of a dive: its logged deep_dive command line (the name
+    between 'deep_dive.py' and the first option, quotes dropped; '--shadow' on it), else the registry."""
+    m = re.search(r"deep_dive\.py (.+?) --", d.cmd or "")
+    if m:
+        return m.group(1).strip().strip("'\""), "--shadow" in d.cmd
+    return registry_species().get(d.slug, (None, d.slug.startswith("shadow-")))
+
+
+def sprite_file(name):
+    """The cached sprite of a species (gopvpsim.data._sprite_sources' cache names: '<slug>.png', then
+    the HOME fallback '<slug>-home.png'; slug = the speciesId with '-' for '_', never the shadow id), or
+    None. Never fetched."""
+    slug = gm_species_id(name).replace("_", "-")
+    for f in (f"{slug}.png", f"{slug}-home.png"):
+        p = SPRITE_DIR / f
+        if p.is_file():
+            return p
+    return None
+
+
+_SPR = {}                                            # (path, mtime_ns, size, w, h, shadow, truecolour) -> rows
+_SPR_FILE = {}                                       # species -> (path, mtime_ns, size) or None
+_SPR_TODO = []                                       # (species, w, h, shadow, tc): asked for by a frame (--watch)
+SPRITE_LAZY = [False]                                # --watch: decode after the frame, not inside it
+SPRITE_MIN_W = 150                                   # no sprite on a narrower screen (the details need the room)
+SPR_LAST = [None]                                    # (w, h, truecolour) of the last sprite drawn: neighbours decode ahead
+SPRITE_MIN_PX = 16                                   # a sprite's opaque box under this on either side is a stub
+SPRITE_STUB_B = 200                                  # run_probes: a cached sprite PNG under this many bytes is a stub
+
+
+def _sprite_res(name):
+    p = sprite_file(name)
+    try:
+        st = p.stat() if p else None
+    except OSError:
+        st = None
+    _SPR_FILE[name] = (str(p), st.st_mtime_ns, st.st_size) if st else None
+    return _SPR_FILE[name]
+
+
+def decode_sprite(path, w, h, shadow=False, truecolour=True):
+    """A PNG as w x h cells of half blocks (fg = the top pixel, bg = the bottom one, so a cell is
+    1 x 2 pixels, about square in Terminal.app): transparent margins cropped, scaled to fit with
+    LANCZOS, centred, partial alpha blended onto the page, shadow forms tinted purple; under 256
+    colours first quantised to 24 colours (each then takes its nearest 256 index). None if unreadable."""
+    try:
+        from PIL import Image
+        im = Image.open(path, formats=["PNG"]).convert("RGBA")    # (PNG only: a truncated file fails at once, not after every plugin)
+        bb = im.getchannel("A").point(lambda v: 255 if v >= 128 else 0).getbbox()
+        if bb is None:
+            return None
+        im = im.crop(bb)
+        if min(im.size) < SPRITE_MIN_PX:                          # a stub (a test fixture once leaked into the
+            return None                                           # real cache): the placeholder, not a smear
+        sc = min(w / im.width, 2 * h / im.height)
+        nw, nh = max(1, round(im.width * sc)), max(1, round(im.height * sc))
+        im = im.resize((nw, nh), Image.LANCZOS)
+        if not truecolour:
+            alpha = im.getchannel("A")
+            im = im.convert("RGB").quantize(24).convert("RGB")
+            im.putalpha(alpha)
+        px = im.load()
+    except Exception:
+        return None
+    ox, oy = (w - nw) // 2, (2 * h - nh) // 2
+    bg = tuple(int(BG[i:i + 2], 16) for i in (1, 3, 5))
+
+    def pix(x, y):
+        x, y = x - ox, y - oy
+        if not (0 <= x < nw and 0 <= y < nh):
+            return None
+        r, g, b, a = px[x, y]
+        if a < 96:
+            return None
+        f = a / 255
+        c = [round(v * f + u * (1 - f)) for v, u in zip((r, g, b), bg)]
+        if shadow:
+            (tr, tg, tb), k = SHADOW_TINT
+            c = [round(v * (1 - k) + u * k) for v, u in zip(c, (tr, tg, tb))]
+        return "#%02x%02x%02x" % tuple(c)
+    rows = []
+    for r in range(h):
+        t = Text(no_wrap=True, overflow="crop")
+        for c in range(w):
+            top, bot = pix(c, 2 * r), pix(c, 2 * r + 1)
+            if top and bot:
+                t.append("▀", Style(color=top, bgcolor=bot))
+            elif top:
+                t.append("▀", Style(color=top))
+            elif bot:
+                t.append("▄", Style(color=bot))
+            else:
+                t.append(" ")
+        rows.append(t)
+    return rows
+
+
+def sprite_rows(name, w, h, shadow=False, truecolour=True):
+    """The species' sprite as h Texts of w cells; None when there is no cached sprite (the caller
+    draws the placeholder); False while --watch has not decoded it yet (it is, right after the frame:
+    sprite_work). Cached per (file, mtime, size, slot)."""
+    if name not in _SPR_FILE:
+        if SPRITE_LAZY[0]:
+            _SPR_TODO.append((name, w, h, shadow, truecolour))
+            return False
+        _sprite_res(name)
+    f = _SPR_FILE[name]
+    if f is None:
+        return None
+    key = f + (w, h, shadow, truecolour)
+    if key not in _SPR:
+        if SPRITE_LAZY[0]:
+            _SPR_TODO.append((name, w, h, shadow, truecolour))
+            return False
+        _SPR[key] = decode_sprite(f[0], w, h, shadow, truecolour)
+        while len(_SPR) > 64:
+            _SPR.pop(next(iter(_SPR)))
+    return _SPR[key]
+
+
+def sprite_work(limit=4):
+    """--watch, after a frame is on screen: resolve and decode the sprites it asked for (at most
+    `limit`). True when one was (the loop then draws again)."""
+    did = False
+    lazy, SPRITE_LAZY[0] = SPRITE_LAZY[0], False
+    try:
+        while _SPR_TODO and limit > 0:
+            name, w, h, sh, tc = _SPR_TODO.pop(0)
+            sprite_rows(name, w, h, sh, tc)
+            did, limit = True, limit - 1
+        _SPR_TODO.clear()
+    finally:
+        SPRITE_LAZY[0] = lazy
+    return did
+
+
+def sprite_placeholder(name, types, w, h):
+    """A neat stand-in when no sprite is cached (or not decoded yet): a block in the species' first
+    type's colour with its initials; never a download, never an error."""
+    col = TYPE_C.get(types[0], FAINT) if types else FAINT
+    fill = mix(BG, col, 0.20)
+    ini = "".join(x[0] for x in re.sub(r"[()]", "", name or "?").split()[:2]).upper() or "?"
+    rows = []
+    for r in range(h):
+        if r == 0:
+            rows.append(Text(" " + "▄" * (w - 2) + " ", fill))
+        elif r == h - 1:
+            rows.append(Text(" " + "▀" * (w - 2) + " ", fill))
+        elif r == h // 2 - 1:
+            rows.append(Text(ini.center(w), f"bold {col} on {fill}"))
+        elif r == h // 2 and h >= 5:
+            rows.append(Text("no sprite".center(w)[:w], f"{mix(fill, col, 0.6)} on {fill}"))
+        else:
+            rows.append(Text(" " * w, f"on {fill}"))
+    return rows
+
+
+SCREEN = {"w": 999, "tc": True}                     # render(): the screen's width and whether it is truecolour
+
+
+def ident_rows(s, d, width, room, ui=None):
+    """The details column's identity block for a finished dive: its sprite (or the placeholder)
+    beside its name, shadow / mega marks, type chips, league chip, state and the shown moveset with
+    each move in its type's colour. [] when there is no room for it (or --ascii / no colour): the
+    plain first row stays."""
+    if ASCII or MONO or width < 40 or room < 16 or SCREEN["w"] < SPRITE_MIN_W:
+        return []
+    sw, sh = (20, 10) if width >= 60 and room >= 30 else (14, 7)
+    name, shadow = dive_species(d)
+    if not name:
+        return []
+    types = species_types(name)
+    spr = sprite_rows(name, sw, sh, shadow, SCREEN["tc"])
+    SPR_LAST[0] = (sw, sh, SCREEN["tc"])
+    if not spr:
+        spr = sprite_placeholder(name, types, sw, sh)
+    iw = width - sw - 2
+    lines = []
+    nm = Text(re.sub(r"\s*\(Mega\)", "", name), f"bold {INK}")
+    if shadow:
+        nm.append("  ").append(" SHADOW ", f"bold {BAR_BG} on {SHADOW_C}")
+    if "(Mega)" in name or "mega" in d.slug.split("-"):
+        nm.append("  ").append(" MEGA ", f"bold {INK} on {HEAD_BG}")
+    lines.append(nm)
+    chips = Text()
+    for t in types:
+        chips.append_text(type_chip(t)).append(" ")
+    chips.append(" ").append(f" {d.league.upper()} ", f"bold {INK if d.league != 'Ultra' else BAR_BG} on "
+                                                       f"{LEAGUE_HUE.get(d.league, ACCENT)}")
+    lines.append(chips)
+    lines.append(Text.assemble((f"[{d.idx}/{s['n_total']}]  ", DIM), dive_state_text(d, s)))
+    st, sm = chart_state(s, d)
+    if st == "ok" and sm.get("movesets"):
+        mi = (ui.ms if ui else 0) % len(sm["movesets"])
+        pretty = sm["movesets"][mi].get("pretty") or ""
+        fast, _, charged = pretty.partition(" / ")
+        lines.append(Text(""))
+        lines.append(Text("fast     ", FAINT).append_text(moves_text(fast)))
+        if charged:
+            lines.append(Text("charged  ", FAINT).append_text(moves_text(charged)))
+        strip = moveset_strip(sm, mi, "wins" if ui is not None and ui.chart == 2 else "avg", iw)
+        if strip and sh - len(lines) >= len(strip) + 1:
+            lines.append(Text(""))
+        if sh - len(lines) >= 2:                     # (the heading never without its cells)
+            lines.extend(strip[:sh - len(lines)])
+    out = []
+    for i in range(sh):
+        t = Text(no_wrap=True, overflow="crop")
+        t.append_text(spr[i] if i < len(spr) else Text(" " * sw))
+        if i < len(lines):
+            t.append("  ").append_text(fit_spans(lines[i], iw))
+        out.append(t)
+    return out
+
+
+_MSGAPS = {}                     # id(summary) -> (summary, {kind: [each moveset's gap]}): the identity card's strip
+
+
+def moveset_gaps(sm, kind):
+    """Every moveset's SP gap ('avg' / 'wins'), computed once per summary (kept while it is in
+    memory: the entry holds the summary, so its id cannot be reused under it)."""
+    hit = _MSGAPS.get(id(sm))
+    if hit is None or hit[0] is not sm:
+        if len(_MSGAPS) > 64:
+            _MSGAPS.clear()
+        hit = _MSGAPS[id(sm)] = (sm, {})
+    if kind not in hit[1]:                           # (both kinds from one sp_gap per moveset)
+        a, w = [], []
+        for i in range(len(sm["movesets"])):
+            try:
+                ga, gw = ms_gaps(sm, i)
+                a.append(ga)
+                w.append(gw)
+            except (KeyError, IndexError, ValueError):
+                a.append(None)
+                w.append(None)
+        hit[1].update(avg=a, wins=w)
+    return hit[1][kind]
+
+
+def moveset_strip(sm, mi, kind, width):
+    """The identity card's gap-by-moveset rows: a heading, one cell per moveset (its number dim, its
+    gap; the shown moveset mi as the selection chip, the largest gap bold, a zero faint), each cell a
+    ('ms', i) hit target (a click shows that moveset), and, when the largest gap is on another
+    moveset, a line naming it. Too wide: one space between cells, then the five (four, ...) largest
+    and the shown one, with '+k'. [] with one moveset (the SP gap rows already say it)."""
+    gs = moveset_gaps(sm, kind)
+    if len(gs) < 2 or all(g is None for g in gs):
+        return []
+    fmt = (lambda v: f"+{v:.1f}") if kind == "avg" else (lambda v: f"+{v}")
+    vals = [g if g is not None else -1 for g in gs]
+    big = max(range(len(gs)), key=lambda i: vals[i])
+    big = big if vals[big] > 0 else None
+
+    def cells(idx, gap):
+        t = Text(no_wrap=True, overflow="crop")
+        for j, i in enumerate(idx):
+            if j:
+                t.append(" " * gap)
+            g = gs[i]
+            num = NO_GAP if g is None else fmt(g)
+            if i == mi % len(gs):
+                t.append(f" {i + 1} {num} ", hot(Style(reverse=True) if MONO else f"bold {BAR_BG} on {ACC_BRIGHT}", "ms", i))
+                continue
+            st = FAINT if g is None or g <= 0 else f"bold {ACC_BRIGHT}" if i == big else VALUE
+            t.append(f"{i + 1} ", hot(DIM, "ms", i)).append(num, hot(st, "ms", i))
+        return t
+    idx = list(range(len(gs)))
+    row = cells(idx, 2)
+    if row.cell_len > width:
+        row = cells(idx, 1)
+    for k in range(5, 0, -1):                        # the k largest (and the shown one), in moveset order, '+n'
+        if row.cell_len <= width:
+            break
+        top = sorted(idx, key=lambda i: -vals[i])[:k]
+        keep = sorted(set(top) | {mi % len(gs)})
+        row = cells(keep, 1).append(f" +{len(gs) - len(keep)}", FAINT)
+    out = [Text(f"{'wins' if kind == 'wins' else 'avg'} gap by moveset", FAINT).append("  (click: show it)", FAINT),
+           row]
+    if big is not None and big != mi % len(gs):
+        out.append(Text(f"largest: moveset {big + 1} (click it, or m)", FAINT))
+    return out
+
+
+# ---- pass B: the big ETA ------------------------------------------------------------------------
+# 3-row digits from half and full blocks (each glyph 3 cells wide, 'm' 5, ':' 1): the header's hero
+# when the screen is at least HERO_H rows (shed on a smaller one: the plain ETA stays on line 1).
+HERO_H, HERO_W = 70, 150
+BIG = {"0": ("█▀█", "█ █", "▀▀▀"), "1": ("▀█ ", " █ ", "▀▀▀"), "2": ("▀▀█", "█▀▀", "▀▀▀"), "3": ("▀▀█", " ▀█", "▀▀▀"),
+       "4": ("█ █", "▀▀█", "  ▀"), "5": ("█▀▀", "▀▀█", "▀▀▀"), "6": ("█▀▀", "█▀█", "▀▀▀"), "7": ("▀▀█", "  █", "  ▀"),
+       "8": ("█▀█", "█▀█", "▀▀▀"), "9": ("█▀█", "▀▀█", "▀▀▀"), "h": ("█  ", "█▀█", "▀ ▀"), "m": ("     ", "█▀█▀█", "▀ ▀ ▀"),
+       "s": ("   ", "█▀▀", "▄▄█"), "d": ("  █", "█▀█", "▀▀▀"), ":": (" ", "▀", "▀"), " ": ("  ", "  ", "  "),
+       "~": ("    ", "▄▀▄▀", "    "), "?": ("▀▀█", " █▀", " ▀ ")}
+
+
+def big_text(s_):
+    """Three Texts: s_ in the 3-row block digits (characters outside BIG are skipped)."""
+    rows = ["", "", ""]
+    for ch in s_:
+        g = BIG.get(ch)
+        if g is None:
+            continue
+        for i in range(3):
+            rows[i] += g[i] + " "
+    return [r.rstrip() for r in rows]
+
+
+def hero(s, now):
+    """The big ETA block: the time left in 3-row digits (a gradient, bright on top), beside it the
+    finish clock and the same qualifiers as line 1 in plain text. None when there is no ETA."""
+    t = s["thr"]
+    if t["eta_s"] is None or s["chain"]["result"] not in ("running", "stalled"):
+        return None
+    big = big_text("~" + fmt_dur(t["eta_s"]))
+    cols = [ACC_BRIGHT, ACCENT, ACC_DARK] if not MONO else [None] * 3
+    when = fmt_when(now + timedelta(seconds=t["eta_s"]), now) if t["eta_s"] < 6 * 86400 else "-"
+    side = [Text("ETA ", FAINT).append(f"{ARROW} ", FAINT).append(when, f"bold {ACC_BRIGHT}"),
+            Text("time left: the dives" + (" + the tail steps" if t["tail_known"] else " (no tail history)"), FAINT),
+            Text("excl. Master" if t.get("eta_excl_ml") else "", WARN)]
+    if any(a > t["dives_end"] and pace_flagged(o, u) for o, u, _, a in (t.get("pace_alt") or {}).values()):
+        side[2].append("  low?" if side[2].plain else "low?", f"bold {WARN}")
+    w = max(len(r) for r in big)
+    return [Text(" ").append(b.ljust(w), f"bold {c}" if c else "bold").append("   ").append_text(x) for b, c, x in zip(big, cols, side)]
+
+
+# ---- pass B: the finish screen ------------------------------------------------------------------
+FIN_MAX = 40                     # the tall finish banner's slowest / SP-gap-leader columns list at most this many
+def finish_info(s):
+    """What the finish banner says, from the snapshot: the end state, totals, the pace against the
+    last cold bake (with its n and what was left out), the slowest dives, the SP-gap leaders."""
+    ch, t = s["chain"], s["thr"]
+    took = (ch["end"] - ch["start"]).total_seconds() if ch["end"] and ch["start"] else None
+    done = [d for d in s["dives"] if d.state == "done"]
+    ml = s.get("ml") or {}
+    pairs = [(d, speedup(d, s)) for d in done]
+    gaps = [(d, dive_gap(s, d)) for d in done]
+    gaps = [(d, g) for d, g in gaps if g]
+    return {"result": ch["result"], "why": ch.get("why") or "", "took": took, "end": ch["end"], "n_done": len(done),
+            "n_total": s["n_total"], "n_failed": s["n_failed"], "ml_done": ml.get("done", 0), "ml_n": ml.get("n"),
+            "pages": t.get("pages", 0), "mb": t.get("html_mb", 0.0), "vs": vs_last(s),
+            "slept": slept_out(pairs), "nohist": sum(1 for _, sp in pairs if not sp),
+            "slowest": sorted((d for d in done if d.minutes is not None and not d.slept), key=lambda d: -d.minutes)[:FIN_MAX],
+            "avg_lead": sorted(gaps, key=lambda x: -x[1]["avg_gap"])[:FIN_MAX],
+            "won_lead": sorted(gaps, key=lambda x: -x[1]["wins_gap"])[:FIN_MAX],
+            "n_gap": len(gaps), "failed": [d for d in s["dives"] if d.state == "failed"],
+            "fail_step": next((st for st in s["steps"] if st.state == "failed"), None)}
+
+
+def finish_leagues_rows(s, f, short=False):
+    """The finish banner's 'by league' column: each league's finished dives, their median (the dives
+    that did not sleep, as the folded LED row says it) and total; the Master guides and their step.
+    short (a narrow column): 'med' / 'tot', so no figure is cut."""
+    out = []
+    for lg in ("Great", "Ultra", "Master"):
+        group = [d for d in s["dives"] if d.league == lg and d.state == "done" and d.minutes]
+        if not group:
+            continue
+        secs = sorted(dive_secs(d) for d in group if not d.slept)
+        t = Text(f"{lg:<6} ", f"bold {league_text(lg)}").append(f"{len(group)} dives", VALUE)
+        if secs:
+            t.append("  med " if short else "  median ", FAINT).append(fmt_secs(statistics.median(secs)), VALUE)
+        t.append("  tot " if short else "  total ", FAINT).append(fmt_dur(sum(dive_secs(d) for d in group)), VALUE)
+        out.append(t)
+        n_sl = len(group) - len(secs)
+        if n_sl:
+            out.append(Text(f"       {n_sl} slept: left out of the median", WARN))
+    st = next((x for x in s["steps"] if x.short == "ML IV guides"), None)
+    if f["ml_n"]:
+        t = Text("Master ", f"bold {league_text('Master')}").append(f"{f['ml_done']}/{f['ml_n']} guides", VALUE)
+        if st is not None and st.secs is not None:
+            t.append("  step ", FAINT).append(fmt_dur(st.secs), VALUE)
+        out.append(t)
+    return out
+
+
+def finish_columns(s, f, n, width):
+    """The finish banner's three columns (by league, slowest, SP-gap leaders), n rows each at most;
+    the leaders column only when some dive has a chart summary. A narrow column (under 44 cells, 120
+    columns): 5-cell bars and the short league rows, so the figures and names fit."""
+    cw = (width - 4 - 4) // 3
+    bw, narrow = (8, False) if cw >= 44 else (5, True)
+    lead = []
+    if f["avg_lead"]:
+        lead.append(Text("SP gap leaders", f"bold {ACCENT}").append(f"  avg, won (of the {f['n_gap']} summarised)"
+                                                                     if f["n_gap"] < f["n_done"] else "  avg, won", FAINT))
+        top = f["avg_lead"][0][1]["avg_gap"]
+        for d, x in f["avg_lead"][:n]:
+            lead.append(gap_bar(x["avg_gap"], top, bw, d.league).append(f" +{x['avg_gap']:.1f}", f"bold {VALUE}")
+                        .append(f" +{x['wins_gap']:<3} ", DIM).append(short_slug(d.slug), league_text(d.league)))
+    slow = []
+    if f["slowest"]:
+        slow.append(Text("slowest", f"bold {ACCENT}").append("  (slept dives left out)" if f["slept"] else "", FAINT))
+        top = dive_secs(f["slowest"][0])
+        for d in f["slowest"][:n]:
+            slow.append(Text(f"{fmt_secs(dive_secs(d)):>7} ", VALUE).append_text(gap_bar(dive_secs(d), top, bw, d.league))
+                        .append(" " + short_slug(d.slug), league_text(d.league)))
+    cols = [[Text("by league", f"bold {ACCENT}")] + finish_leagues_rows(s, f, narrow)[:n], slow]
+    if lead:
+        cols.append(lead)
+    g = Table.grid(padding=(0, 4))
+    for _ in cols:
+        g.add_column(width=cw, no_wrap=True, overflow=ELLIP)
+    for c in cols:
+        for x in c:
+            x.no_wrap, x.overflow = True, ELLIP
+    g.add_row(*(Group(*c) for c in cols))
+    return g
+
+
+_FIN = {}                        # (snapshot, width, height, watch, glyphs) -> the finish banner (redrawn every tick)
+
+
+def finish_panel(s, width, watch=False, height=None):
+    """The finish banner (memoised per snapshot and size: it is redrawn on every tick while up)."""
+    k = (s.get("at"), id(s["dives"]), width, height, watch, ASCII, MONO)
+    if k not in _FIN:
+        if len(_FIN) > 8:
+            _FIN.clear()
+        _FIN[k] = _finish_panel(s, width, watch, height)
+    p = _FIN[k]
+    p.height = height
+    return p
+
+
+def _finish_panel(s, width, watch=False, height=None):
+    """The finish banner: SUCCESS (green) or FAILED (red) with the totals, the pace against the last
+    cold bake, the slowest dives and the SP-gap leaders; a failure names its step / dive and shows the
+    last log lines. --watch: any key dismisses it (said so). height (the rows it covers on the
+    --watch screen): with >= 14 rows to spare on a screen >= 150 wide (and colour), the run time in
+    big digits beside the end state and totals, and three columns (by league, slowest, SP-gap
+    leaders) in place of the one-line slowest / leaders rows."""
+    f = finish_info(s)
+    ok = f["result"] == "success"
+    dot = f"  {DOT}  "
+    rows = []
+    tall_drop = set()
+    c = g = None                                     # the one-line slowest / leaders rows
+    a = Text()
+    a.append(f"{f['n_done']}", f"bold {INK}").append(f"/{f['n_total']} dives", DIM)
+    if f["ml_n"]:
+        a.append(dot, FAINT).append(f"{f['ml_done']}", f"bold {INK}").append(f"/{f['ml_n']} guides", DIM)
+    if f["took"] is not None:
+        a.append(dot, FAINT).append(fmt_dur(f["took"]), f"bold {INK}").append(" in all", DIM)
+    if f["end"]:
+        a.append(dot, FAINT).append("ended ", FAINT).append(fmt_when(f["end"], s["now"]), VALUE)
+    a.append(dot, FAINT).append(f"{f['pages']:,} pages", VALUE).append(f", {f['mb'] / 1000:,.1f} GB HTML written", DIM)
+    if f["n_failed"]:
+        a.append(dot, FAINT).append(f"{G_BAD} {f['n_failed']} failed", f"bold {RED}")
+    rows.append(a)
+    tall_drop.add(id(a))                             # (the tall banner: in its big block)
+    v = f["vs"]
+    if v and v[0]:
+        b = Text("vs the last cold bake  ", FAINT).append(x_faster(v[0]) + (" faster" if v[0] <= 1 else ""),
+                                                           f"bold {OK if v[0] <= 1 else WARN}")
+        b.append(f"  {'saved' if v[2] >= v[3] else 'lost'} {fmt_min(abs(v[2] - v[3]))}", VALUE)
+        left = [x.replace(", left out", "") for x in f["slept"]] + ([f"{f['nohist']} with no history"] if f["nohist"] else [])
+        b.append(f"   (n={v[1]} dives with a last cold time{'; ' + ', '.join(left) + ', left out' if left else ''})", FAINT)
+        if s["thr"].get("warm") is not None:         # the vs-last panel's caveat (it may be shed: said here too)
+            b.append(f"   WARM bake ({s['thr']['warm']:.0%} cache hits):", f"bold {WARN}").append(" speed-up mostly cache, not engine", WARN)
+        rows.append(b)
+    if f["slowest"]:
+        c = Text("slowest  ", FAINT)
+        for i, d in enumerate(f["slowest"][:3]):
+            c.append("   " if i else "").append(f"{fmt_secs(dive_secs(d))} {short_slug(d.slug)}", VALUE)   # (one phrase: wraps whole)
+        rows.append(c)
+        tall_drop.add(id(c))                         # (the tall banner: in its columns)
+    if f["avg_lead"]:
+        g = Text("SP-gap leaders  ", FAINT).append("avg ", FAINT)
+        for i, (d, x) in enumerate(f["avg_lead"][:3]):
+            g.append("  " if i else "").append(f"+{x['avg_gap']:.1f}", f"bold {OK}").append(f" {short_slug(d.slug)}", DIM)
+        g.append("    won ", FAINT)
+        for i, (d, x) in enumerate(f["won_lead"][:3]):
+            g.append("  " if i else "").append(f"+{x['wins_gap']}", f"bold {OK}").append(f" {short_slug(d.slug)}", DIM)
+        if f["n_gap"] < f["n_done"]:
+            g.append(f"   (of the {f['n_gap']} with a chart summary)", FAINT)
+        rows.append(g)
+        tall_drop.add(id(g))
+    if not ok:
+        why = Text(f"{G_BAD} ", f"bold {RED}").append(f["why"] or "the chain failed", f"bold {RED}")
+        fs = f["fail_step"]
+        if fs is not None and fs.rc is not None and f"{fs.short} (rc={fs.rc})" not in f["why"]:
+            why.append(f"   step: {fs.short}, rc={fs.rc}", VALUE)    # (only what the header's words do not say)
+        if fs is not None and fs.secs is not None:
+            why.append(f"   after {fmt_dur(fs.secs)}", VALUE)
+        rows.insert(0, why)
+        if fs is not None and fs.rc is not None:
+            tall_drop.add(id(why))                   # (the tall banner: its big block names the step and rc)
+        for d in f["failed"][:4]:
+            rows.append(Text(f"{G_BAD} {short_slug(d.slug)}", f"bold {RED}").append(f"  exit {d.exit_code}", DIM))
+        p = s["parser"]
+        if p is not None:
+            rows.append(Text("last lines of the log", f"bold {ACCENT}"))
+            rows += [Text(x, DIM) for x in quiet(list(p.tail))[-5:]]
+    if watch:
+        rows.append(Text("any key: back to the dashboard", f"italic {FAINT}"))
+    rows_src = rows
+    wrapped = [(x, id(r) in tall_drop) for r in rows for x in wrap_spans(r, width - 4)]
+    rows = [x for x, _ in wrapped]                   # whole phrases wrap, never an ellipsis
+    spare = (height or 0) - len(rows) - 2
+    if spare >= 14 and width >= 150 and not MONO and f["took"] is not None:
+        rows = big_finish(s, f, [x for x, drop in wrapped if not drop], height, width, ok, watch)
+    elif spare >= 4 and width >= 100 and (f["slowest"] or f["avg_lead"]):
+        # rows to spare (120 x 40): the three columns in place of the one-line slowest / leaders rows
+        cut = {id(x) for x in (c, g) if x is not None}
+        keep = [x for r in [r for r in rows_src if id(r) not in cut] for x in wrap_spans(r, width - 4)]
+        tail = [x for x in keep if x.plain == "any key: back to the dashboard"]
+        keep = [x for x in keep if x.plain != "any key: back to the dashboard"]
+        n = max(1, min(FIN_MAX, height - 2 - len(keep) - 2 - (1 + len(tail) if tail else 0)))
+        rows = keep + [Text(""), finish_columns(s, f, n, width)] + ([Text("")] + tail if tail else [])
+    title = Text(f" {G_OK if ok else G_BAD}  BAKE {'COMPLETE' if ok else 'FAILED'} ", f"bold {BAR_BG} on {OK if ok else RED_FILL}")
+    return Panel(Group(*rows), title=title, title_align="left", box=BOX, border_style=OK if ok else RED,
+                 style="none" if MONO else f"on {mix(BG, OK if ok else RED_FILL, 0.07)}", width=width, padding=(0, 1))
+
+
+def big_finish(s, f, rows, height, width, ok, watch):
+    """The tall finish banner's rows (see _finish_panel): the big run time and the three columns
+    replace the totals line and the one-line slowest / leaders rows; everything else stays as it was."""
+    big = big_text(fmt_dur(f["took"]))
+    hue = OK if ok else RED
+    cols = [mix(hue, "#ffffff", 0.35), hue, mix(BG, hue, 0.6)]
+    fs = f["fail_step"]
+    side = [Text("BAKE COMPLETE" if ok else (f"FAILED at {fs.short} (rc={fs.rc})" if fs is not None and fs.rc is not None
+                                             else "FAILED"), f"bold {hue}")]
+    if not ok and fs is not None and fs.secs is not None:
+        side[0].append(f"  after {fmt_dur(fs.secs)}", VALUE)
+    a = Text().append(f"{f['n_done']}", f"bold {INK}").append(f"/{f['n_total']} dives", DIM)
+    if f["ml_n"]:
+        a.append(f"  {DOT}  ", FAINT).append(f"{f['ml_done']}", f"bold {INK}").append(f"/{f['ml_n']} guides", DIM)
+    if f["end"]:
+        a.append(f"  {DOT}  ", FAINT).append("ended ", FAINT).append(fmt_when(f["end"], s["now"]), VALUE)
+    if f["n_failed"]:
+        a.append(f"  {DOT}  ", FAINT).append(f"{G_BAD} {f['n_failed']} failed", f"bold {RED}")
+    side.append(a)
+    side.append(Text(f"{f['pages']:,} pages", VALUE).append(f", {f['mb'] / 1000:,.1f} GB HTML written", DIM))
+    w = max(len(r) for r in big)
+    top = [Text(" ").append(b.ljust(w), f"bold {c}").append("    ").append_text(x) for b, c, x in zip(big, cols, side)]
+    # rows: the rest as before, minus the totals line (the block above has it) and the one-line slowest
+    # / leaders rows (the columns have them)
+    keep = [r for r in rows if r.plain != "any key: back to the dashboard"]
+    # the columns fill the rows left (their heading row, and the key line with a blank above it, aside)
+    mid = [Text("")] + keep if keep else []
+    n = max(1, min(FIN_MAX, height - 2 - (len(top) + len(mid) + 1) - 1 - (2 if watch else 0)))
+    out = top + mid + [Text(""), finish_columns(s, f, n, width)]
+    if watch:
+        out.append(Text(""))
+        out.append(Text("any key: back to the dashboard", f"italic {FAINT}"))
+    return out
+
+
+def finish_up(s, ui):
+    """The finish banner is over the --watch screen (until a key dismisses it)."""
+    return bool(ui and ui.fin_up and s["chain"]["result"] in ("success", "failed"))
+
+
+def finish_render(s, console, ui, height=None):
+    """(lines, x0, y0) of the finish banner over the --watch screen, under the header; height: drawn
+    that tall (frame() makes it cover whole panels, never half of one)."""
+    W = console.width
+    p = finish_panel(s, W, watch=True, height=height)   # full width
+    r = Asciify(p) if ASCII else p
+    lines = console.render_lines(r, console.options.update(width=W, height=None))
+    return lines, 0, 3
+
+
+# ---- pass B: gained / lost matchups (B6) ----------------------------------------------------------
+GAINS = ("best", "most")                             # + cycles: best avg vs SP rank 1, most won vs SP rank 1, off
+
+
+def tie_note(ms, key):
+    """'(tied with N others at X)' when the `key` highlight (best avg / most won) is one of a tie, else ''."""
+    n = ms.get(f"{key}_tied", 0) if key in ("best", "most") else 0
+    if not n:
+        return ""
+    at = f"{ms['best_avg']:.1f} avg" if key == "best" else f"{ms['most_wins']} won"
+    return f"(tied with {n} other{'s' if n != 1 else ''} at {at})"
+
+
+def gains_cycle(ui, s):
+    """+: off -> best avg -> most won -> off, skipping a state whose spread is SP rank 1 on the shown
+    dive (nothing gained or lost: both coincide, one press goes straight back to off); with both
+    skipped from off, a footer message instead."""
+    rep = dataclasses.replace
+    seq = [None, *GAINS]
+    nxt = seq[(seq.index(ui.gains) + 1) % len(seq)] if ui.gains in seq else None
+    d = browse_shown(s, ui) if s.get("browse") else block_pick(s, ui.sel)
+    st, sm = chart_state(s, d) if d is not None and d.state == "done" else ("none", None)
+    if st != "ok" or not sm.get("movesets"):
+        return rep(ui, gains=nxt)
+    ms = sm["movesets"][ui.ms % len(sm["movesets"])]
+    while nxt is not None and ms[nxt] == ms["sp1"]:
+        nxt = seq[(seq.index(nxt) + 1) % len(seq)]
+    if nxt is None and ui.gains is None:
+        return rep(ui, msg="+: best avg and most won are SP rank 1 here: no matchups gained or lost", msg_at=time.time())
+    return rep(ui, gains=nxt)
+
+
+def gains_data(sm, mi, key):
+    """(compare_lists of the `key` highlight against SP rank 1, its stats, SP1's stats) or None while
+    the summary has no per-matchup scores (an older format: rebuilt in the background)."""
+    ms = sm["movesets"][mi]
+    cl = compare_lists(sm, mi, ms[key], ms["sp1"])
+    if cl is None:
+        return None
+    ivs = sm["arrays"].get(f"ivs{mi}")
+    return cl, (ivs[ms[key]] if ivs is not None else None), (ivs[ms["sp1"]] if ivs is not None else None)
+
+
+def gains_rows(s, d, ui, width, room):
+    """The details column's gained / lost list (the + key): what the best-avg (again: most-won) spread
+    wins that SP rank 1 does not (score > 500 against <= 500: an exact 500 is not a win) and the
+    reverse, gained first, each (opponent, shields as the page labels them, SP rank 1's score ->
+    this spread's), with the counts, the net and both spreads' Atk / Def / HP."""
+    if not ui or not ui.gains or d is None or d.state != "done":
+        return []
+    st, sm = chart_state(s, d)
+    if st != "ok":
+        return []
+    mi = ui.ms % len(sm["movesets"])
+    key = ui.gains
+    name = dict(HL)[key]
+    if sm["movesets"][mi][key] == sm["movesets"][mi]["sp1"]:     # the same spread: nothing to list
+        return [Text(f"{name} is SP rank 1 here: no matchups gained or lost", FAINT, no_wrap=True, overflow=ELLIP)][:max(1, room)]
+    g = gains_data(sm, mi, key)
+    head = Text(f"{name} vs SP rank 1", f"bold {ACCENT}")
+    tie = tie_note(sm["movesets"][mi], key)
+    if tie:                                          # the one shown is the lowest index of a tie, said so
+        head.append(f"  {tie}", WARN)
+    head.append("   + : " + ("most won" if key == "best" else "off"), FAINT)
+    head = wrap_spans(head, width)                  # (the tie note must not be cut)
+    if g is None:                                    # (an older summary: --watch rebuilds it, print-once --chart too)
+        how = "rebuilding it in the background" if ANIM["watch"] else "--chart rebuilds it"
+        return [*head, *wrap_spans(Text(f"per-matchup scores need a newer summary: {how}", f"italic {FAINT}"), width)]
+    cl, a, b = g
+    ms = sm["movesets"][mi]
+    out = list(head)
+    if a is not None:
+        wide = width >= 50                           # the IVs column (16) only where it fits: under 50 the
+        out.append(Text(f"{'':9}{'IVs':>14}  " if wide else f"{'':9}", FAINT)     # stats lost their HP
+                   .append(f"{'Atk':>7} {'Def':>7} {'HP':>4}", FAINT))            # (the legend has the IVs)
+        for lab, r, col in ((name, a, INK), ("SP rank 1", b, VALUE)):
+            out.append(Text(f"{lab:<9}", DIM).append(f"{iv_label(r):>14}  " if wide else "", f"bold {col}")
+                       .append(f"{float(r[5]):>7.2f} {float(r[6]):>7.2f} {int(r[7]):>4}", col))
+    else:
+        out.append(Text(f"{name} {ms['labels'].get(str(ms[key]), '?')}  SP rank 1 {ms['labels'].get(str(ms['sp1']), '?')}", VALUE))
+    ng, nl = len(cl["gains"]), len(cl["losses"])
+    out.extend(wrap_spans(Text(f"gains {ng}", f"bold {OK}").append("  ").append(f"losses {nl}", f"bold {RED}").append("  net ", FAINT)
+                          .append_text(_signed(ng - nl, "{:+d}")).append(f"   wins > 500, {MODE_TEXT.get(cl['mode'], cl['mode'])}", FAINT),
+                          width))
+    left = max(2, room - len(out))
+    kg = min(ng, max(1, left // 2)) if nl else min(ng, left)
+    kl = min(nl, left - kg - (ng > kg) - (nl > left - kg - (ng > kg)))
+    for sign, items, k, col in (("+", cl["gains"], kg, OK), ("-", cl["losses"], kl, RED)):
+        for o, sc, x, y in items[:max(0, k)]:
+            out.append(Text.assemble((f"{sign} ", f"bold {col}"), (f"{o[:24]:<24} ", VALUE), (f"{sc:>4}  ", FAINT),
+                                     (f"{x:>3} ", DIM), (f"{ARROW} ", FAINT), (f"{y:>3}", f"bold {col}")))
+        if len(items) > max(0, k):
+            out.append(Text(f"  +{len(items) - max(0, k)} more {'gained' if sign == '+' else 'lost'}", FAINT))
+    for x in out:
+        x.no_wrap, x.overflow = True, ELLIP
+    return out[:max(1, room)]
+
+
+def gains_md(s, d):
+    """The marks file's optional section for one marked dive: best avg and most won against SP rank 1,
+    gained then lost. [] without the per-matchup scores."""
+    st, sm = chart_state(s, d)
+    if st != "ok":
+        return []
+    out = []
+    for key in GAINS:
+        g = gains_data(sm, 0, key)
+        if g is None:
+            return []
+        cl, a, b = g
+        name = dict(HL)[key]
+        ms = sm["movesets"][0]
+        out += ["", f"### {short_slug(d.slug)}: {name} {ms['labels'].get(str(ms[key]), '?')} vs SP rank 1 "
+                    f"{ms['labels'].get(str(ms['sp1']), '?')} (moveset 1)", "",
+                f"gains {len(cl['gains'])}, losses {len(cl['losses'])}, net {len(cl['gains']) - len(cl['losses']):+d} "
+                f"(a win is a score > 500; {MODE_TEXT.get(cl['mode'], cl['mode'])})", ""]
+        rows = [["gained", o, sc, str(x), str(y)] for o, sc, x, y in cl["gains"]] + \
+               [["lost", o, sc, str(x), str(y)] for o, sc, x, y in cl["losses"]]
+        out += md_table(["", "opponent", "shields", "SP rank 1", name], rows, right=(3, 4))
+    return out
+
+
+# ---- pass B: notification -----------------------------------------------------------------------
+def notify(msg, bell_out=None, run=None):
+    """A macOS notification (osascript, title "gopvpsim bake") and, with bell_out, the terminal bell.
+    Detached; never raises. run: the Popen to use (tests)."""
+    import json
+    try:
+        (run or subprocess.Popen)(["osascript", "-e", f'display notification {json.dumps(msg)} with title "gopvpsim bake"'],
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+    if bell_out is not None:
+        _write_seq(bell_out, "\a")
+
+
+def outcome_line(s):
+    """The chain's outcome in one line (the notification)."""
+    f = finish_info(s)
+    if f["result"] == "success":
+        return (f"SUCCESS: {f['n_done']}/{f['n_total']} dives" + (f", {f['ml_done']}/{f['ml_n']} guides" if f["ml_n"] else "")
+                + (f" in {fmt_dur(f['took'])}" if f["took"] is not None else ""))
+    return f"FAILED: {f['why'] or 'the chain failed'}" + (f" ({f['n_failed']} dive{'s' if f['n_failed'] != 1 else ''} failed)" if f["n_failed"] else "")
+
+
+def wrap_spans(t, width):
+    """A Text broken into lines of at most `width` cells between its styled pieces (each a phrase:
+    a number with its unit, a note in parentheses), never inside one. A line that would end less
+    than half full breaks after the last '; ' or ', ' instead, else the last space (a long piece of
+    prose). [t] when it fits."""
+    if cell_len(t.plain) <= width or width < 8:
+        return [t]
+    P = t.plain
+    cuts = sorted({sp.start for sp in t.spans} | {sp.end for sp in t.spans} | {0, len(P)})
+    out, a = [], 0
+    while a < len(P):
+        fits = [c for c in cuts if a < c and cell_len(P[a:c].rstrip()) <= width]
+        k = max(fits, default=None)
+        if k is None or (k - a < width // 2 and cell_len(P[a:].rstrip()) > width):
+            seg = P[a:a + width + 1]
+            alt = max((seg.rfind(x) + len(x) for x in ("; ", ", ") if seg.rfind(x) > 0), default=-1)
+            if alt <= width // 3:
+                alt = seg.rfind(" ") + 1
+            if alt > 0 and (k is None or a + alt > k):
+                k = a + alt
+        if k is None:
+            out.append(fit_spans(t[a:], width))
+            break
+        if P[k:k + 2] in ("; ", ", ") and cell_len(P[a:k + 1]) <= width:
+            k += 1                                   # the separator stays at the end of its line
+        piece = t[a:k]
+        piece.rstrip()
+        out.append(piece)
+        a = k
+        while a < len(t.plain) and t.plain[a] == " ":
+            a += 1
+    return out
 
 
 # ---- layout -------------------------------------------------------------------------
@@ -5262,6 +7666,31 @@ class UI:
     msg_at: float = 0.0
     quit: bool = False
     reread: bool = False
+    # pass 4: mouse, ribbon, search, popups
+    mouse: bool = True                # u: mouse reporting on (clicks, wheel) / off (the terminal selects text)
+    hover: tuple = None               # the hit target under the pointer (moves while a button is held)
+    hbin: tuple = None                # a clicked histogram bar: (league, bin, nb, member ids, k = the one selected)
+    cell: tuple = None                # a clicked chart cell: (slug, moveset, kind, row, col, spread indices)
+    zoom: tuple = None                # the chart's x zoom: (slug, moveset, kind, rank lo, rank hi)
+    drag: tuple = None                # a drag on the plot: ((slug, moveset, kind), start col, current col)
+    flash: tuple = None               # a legend marker flashing: (key, until time.time())
+    popup: tuple = None               # the comparison popup: (slug, moveset, spread index, vs index, scroll)
+    search: str = None                # "/": the prompt's text while it is open
+    search_from: str = None           # the selection before "/" (Esc restores it)
+    query: str = None                 # the last accepted search (n / N)
+    swap: bool = False                # i: the histograms in the chart's place (short screens)
+    burn: bool = False                # e (focus view): the burn-down chart forced on
+    log_step: str = None              # a clicked chain step: the log panel shows its lines
+    sort_rev: bool = False            # a second click on a table header reverses the order
+    help_page: int = 0                # the help overlay's page when it is paginated (space / down: next)
+    # pass B
+    anim: bool = True                 # a: animation on / off (also --no-anim, BAKE_DASHBOARD_NO_ANIM=1)
+    gains: str = None                 # +: the details column lists what the best-avg ("best") / most-won ("most")
+                                      #    spread gains and loses against SP rank 1; None: off
+    fin_up: bool = False              # the finish banner is over the screen (--watch sets it once; any key: off)
+    # encore 2
+    prev: str = None                  # Tab's target: the selection before the last jump (STEP_KEYS / the wheel
+                                      #    do not count as jumps, so a nudge after a jump keeps it)
 
 
 LOG_MODES = ("small", "large", "off")
@@ -5271,21 +7700,21 @@ CHART_H = 20                          # the selected-dive block's height before 
 
 def _lv(prev=None, **kw):
     out = dict(prev or dict(log=LOG_SMALL, legend=True, footer=True, thr="full", vslast=True, screen=True,
-                            now="full", steps="full", hist=6, fold=False, chart=CHART_H))
+                            now="full", steps="full", hist=6, fold=False, chart=CHART_H, ribbon=True, board=True))
     out.update(kw)
     return out
 
 
-# Compaction levels, mildest first; each sheds one more thing: the log, the hints (legend, footer
+# Compaction levels, mildest first; each sheds one more thing: the SP gap board, the log, the hints (legend, footer
 # keys), the throughput details, the throughput (and the vs-last panel), the now panel's Phase 1
 # column, the now panel to its key rows and the chain steps to one line, the histograms (smaller,
 # then gone), finished league rows fold to a meter, the chain steps, the now panel; then the chart
 # (the selected-dive block) shrinks, to the smallest plot (CHART_MIN), and last to 8 rows. In the
 # large log mode the log is not shed (the user asked for it).
 LEVELS = [_lv()]
-for _kw in (dict(log=0), dict(legend=False, footer=False), dict(thr="brief"), dict(thr=None, vslast=False),
+for _kw in (dict(board=False), dict(log=0), dict(legend=False, footer=False), dict(thr="brief"), dict(thr=None, vslast=False),
             dict(screen=False), dict(now="brief", steps="compact"), dict(hist=3), dict(hist=0), dict(fold=True),
-            dict(steps=None), dict(now=None), dict(chart=16), dict(chart=CHART_MIN[1] + 3), dict(chart=8)):
+            dict(steps=None), dict(now=None), dict(chart=16), dict(ribbon=False), dict(chart=CHART_MIN[1] + 3), dict(chart=8)):
     LEVELS.append(_lv(LEVELS[-1], **_kw))
 _LAYOUT = {}
 
@@ -5302,6 +7731,161 @@ class Crop:
         for line in console.render_lines(self.r, options.update(height=None), pad=False)[:self.h]:
             yield from line
             yield Segment.line()
+
+
+# ---- the hit map: what each screen cell is, read off the frame as drawn ---------------------------
+# A clickable piece carries its target in its Style's meta ({"hit": target}: hot() below), so the
+# hit map is read off the very segments the frame draws (frame()), never from a second layout that
+# could drift from the first. Targets (a tuple, its kind first):
+#   ("led", id) an LED cell (a dive slug or "ml:i")     ("rib", slug) a ribbon name
+#   ("board", slug) an SP gap board row                 ("ms", i) a moveset in the identity card's gap strip
+#   ("row", slug) a dive table / browse row             ("sort", key) a table header (SORT_COLS)
+#   ("bin", league, i, nb) a histogram bar's column     ("item", slug) a name in a bin's list
+#   ("cell", scatter id, row, col) a chart plot cell    ("legend", key) a chart legend entry
+#   ("spread", index) a spread in a clicked cell's list ("zoomnote",) the chart's zoom note
+#   ("charttitle", slug) the chart's title              ("key", key) a footer key hint
+#   ("step", label) a chain step                        ("chip", text) an attention chip
+#   ("panel", title) a panel's title badge              ("pop", ...) the comparison popup's own
+# _FRAME: the side tables a frame's targets point into (each bin's members, each plot's geometry),
+# rebuilt by every frame (render() only adds to them).
+_FRAME = {"bins": {}, "scatter": {}, "prev_scatter": {}, "popup": None}
+_SID = itertools.count()                             # plot ids: never reused, so a cached block's ids stay valid
+_META = {}                                           # a style's marshalled meta -> its hit target (cache)
+
+
+def hot(style, *target):
+    """style (a style string, a Style or None) carrying a hit target."""
+    if _FX:                                          # click feedback: the clicked thing flashes (motion)
+        f = fx("click")
+        if f is not None and f[1] == target:
+            st = Style.parse(style) if isinstance(style, str) else (style or Style())
+            return st + Style(bgcolor=mix(ACC_BRIGHT, BG, ease_out(f[0]))) + Style(meta={"hit": target})
+    k = (style, target)
+    try:
+        return _HOT[k]
+    except (KeyError, TypeError):                    # (a Style is hashable too; anything else: built each time)
+        pass
+    st = Style.parse(style) if isinstance(style, str) else (style or Style())
+    st = st + Style(meta={"hit": target})
+    try:
+        if len(_HOT) > 20000:
+            _HOT.clear()
+        _HOT[k] = st
+    except TypeError:
+        pass
+    return st
+
+
+_HOT = {}                                            # (style, target) -> the Style hot() made (thousands a frame)
+
+
+def tag(text, *target):
+    """text (a Text) with a hit target over all of it; returns it."""
+    text.stylize(Style(meta={"hit": target}))
+    return text
+
+
+def hit_map(lines):
+    """{row: [(x0, x1, target)]} of rendered lines (lists of Segments): runs of cells whose style
+    carries a hit target, adjacent runs of one target merged."""
+    out = {}
+    for y, line in enumerate(lines):
+        x, spans = 0, []
+        for seg in line:
+            n = seg.cell_length
+            st = seg.style
+            m = st._meta if st is not None else None
+            if m and n:
+                t = _META.get(m)
+                if t is None:
+                    t = _META[m] = tuple((st.meta or {}).get("hit") or ())
+                if t:
+                    if spans and spans[-1][1] == x and spans[-1][2] == t:
+                        spans[-1][1] = x + n
+                    else:
+                        spans.append([x, x + n, t])
+            x += n
+        if spans:
+            out[y] = [tuple(sp) for sp in spans]
+    return out
+
+
+def hit_at(hits, x, y):
+    """The target at cell (x, y) of a hit map, or None."""
+    for x0, x1, t in (hits or {}).get(y, ()):
+        if x0 <= x < x1:
+            return t
+    return None
+
+
+def hit_cells(hits, target):
+    """[(x, y)] of every cell a target covers (tests, the LED check)."""
+    return [(x, y) for y, spans in (hits or {}).items() for x0, x1, t in spans if t == target for x in range(x0, x1)]
+
+
+class Lines:
+    """Pre-rendered lines (frame()) as a renderable: Live draws them as they are."""
+
+    def __init__(self, lines):
+        self.lines = lines
+
+    def __rich_console__(self, console, options):
+        from rich.segment import Segment
+        for i, line in enumerate(self.lines):
+            yield from line
+            if i < len(self.lines) - 1:
+                yield Segment.line()
+
+
+def overlay(base, top, x0, y0):
+    """base lines with the lines of `top` laid over them from cell (x0, y0) (the popup)."""
+    from rich.segment import Segment
+    out = list(base)
+    for i, row in enumerate(top):
+        y = y0 + i
+        if not 0 <= y < len(out):
+            continue
+        w = Segment.get_line_length(row)
+        line = list(out[y])
+        n = Segment.get_line_length(line)
+        if n < x0 + w:
+            line.append(Segment(" " * (x0 + w - n)))
+            n = x0 + w
+        left, _, right = Segment.divide(line, [x0, x0 + w, n])
+        out[y] = list(left) + list(row) + list(right)
+    return out
+
+
+_PERF = deque(maxlen=60)                             # (render ms, event -> frame ms or None) of the last frames
+
+
+def frame(s, console, ui, refresh_in=None, shimmer=False, fit=None):
+    """(lines, hit map) of one --watch frame: the page (render) rendered to at most console.height
+    screen lines, the comparison popup laid over it (it has its own hit targets, and a click outside
+    it closes it), and the hit map read off those lines."""
+    _FRAME["bins"], _FRAME["popup"] = {}, None
+    _FRAME["prev_scatter"], _FRAME["scatter"] = _FRAME["scatter"], {}   # (the hover's geometry: the frame it was on)
+    ui = ui or UI()
+    r = render(s, console, ui, refresh_in, shimmer, fit)
+    lines = console.render_lines(r, console.options.update(height=None))[:console.height]
+    if ui.popup:
+        pop = popup_render(s, console, ui)
+        if pop is not None:
+            top, x0, y0 = pop
+            lines = overlay(lines, top, x0, y0)
+            _FRAME["popup"] = (x0, y0, max((sum(g.cell_length for g in ln) for ln in top), default=0), len(top))
+    if finish_up(s, ui):                             # the finish banner over the screen until a key, under the
+        top, x0, y0 = finish_render(s, console, ui)  # LED strip (its sweep plays there), over whole panels:
+        strip = [y for y, sp in hit_map(lines).items() if any(x[2][:1] in (("led",), ("rib",)) for x in sp)]
+        text = ["".join(g.text for g in ln).lstrip() for ln in lines]
+        tops = [y for y, t in enumerate(text) if t[:1] in ("╭", "┌", "+")]      # each panel's top border row
+        y0 = next((y for y in tops if y > max(strip)), max(strip) + 2) if strip else y0
+        y0 = min(y0, max(0, len(lines) - len(top)))
+        end = next((y for y in tops if y >= y0 + len(top)), len(lines))   # down to the next panel's top
+        if end - y0 > len(top):
+            top = finish_render(s, console, ui, end - y0)[0]
+        lines = overlay(lines, top, x0, y0)
+    return lines, hit_map(lines)
 
 
 def _pair(console, left, right, right_w):
@@ -5335,6 +7919,144 @@ def _memo(key, build):
             r.height = h0
         return r
     return b
+
+
+# --watch, across frames: the final page's blocks as rendered lines, kept while nothing they draw
+# can have changed (_XC["base"]: the snapshot, the second on the clock, the screen, the layout, the
+# UI minus the pointer, _GEN). A pointer move then re-renders only the block that draws it
+# (HOVER_KINDS): an LED hover redraws the strip, a plot hover the chart, nothing else. A running
+# effect redraws only the block it is in (fx_draws), so animation does not switch the cache off.
+# Measured event -> frame on screen at 190x88 on the December bake (148 dives, 87 with summaries;
+# load 23-30 on 18 cores; events every 60 ms on a real-time model of this loop, so the figures
+# include waiting for an effect frame or deferred work already in flight), median / max ms:
+#   anim ON,  default view: LED hover 16/53, plot hover 29/35, LED click 41/88, arrow 43/72, wheel 42/75
+#   anim ON,  dive table:   LED hover 29/57, LED click 52/85, arrow 56/79, sort click 48/110
+#   anim OFF, dive table:   LED hover 14/46, LED click 54/90, arrow 51/103, sort click 43/67
+# (at a human pace, 200 ms apart, default view, anim on: every event under 70 ms). A selection
+# change keeps the previous layout; the exact one is computed once input pauses (IDLE_WORK_S).
+_XC = {"base": None, "blocks": {}, "cbase": None, "common": {}}   # common: the blocks that do not read the UI
+_GEN = [0]                                           # bumped when something off-screen changes a block (a sprite decoded)
+HOVER_KINDS = {"leds": ("led", "rib", "item", "board", "alt"), "sel": ("plot",), "bottom": ("bin", "sort", "row"), "foot": ("key",)}
+
+
+class Pre:
+    """Lines rendered earlier (a cached block) as a renderable of known height; .height (as on a
+    Panel: _columns pads a column with it) adds blank lines of the lines' width."""
+
+    def __init__(self, lines, width=None, grow=None):
+        self.lines = lines
+        self._h = len(lines)
+        self.width = width
+        self.height = None
+        self.grow = grow                             # grow(height): the lines drawn that tall (a panel: its border moves)
+
+    def __rich_console__(self, console, options):
+        from rich.segment import Segment
+        lines = self.lines
+        if self.height and self.height > len(lines) and self.grow is not None:
+            lines = self.grow(self.height)
+        for line in lines:
+            yield from line
+            yield Segment.line()
+        for _ in range((self.height or 0) - len(lines)):
+            yield Segment(" " * (self.width or options.max_width))
+            yield Segment.line()
+
+
+def _xpanel(xc, console, key, build):
+    """build(w, e) for _columns, its panel rendered once per (key, w, e) and kept in the cross-frame
+    cache's UI-free part (a panel that reads no UI field); without the cache, build itself."""
+    if xc is None:
+        return build
+
+    def b(w, e):
+        def lines(h=None):
+            k = ("panel",) + key + (w, e, h)
+            got = xc["common"].get(k)
+            if got is None or fx_draws("panel", got[1]):
+                r = build(w, e)
+                if h is not None:
+                    r.height = h
+                ls = console.render_lines(r, console.options.update(width=w, height=None))
+                got = (ls, {t for sp in hit_map(ls).values() for _, _, t in sp})
+                if not fx_draws("panel", got[1]):
+                    xc["common"][k] = got
+            return got[0]
+        return Pre(lines(), w, grow=lines)
+    return b
+
+
+def _xblock(xc, console, name, ui, build, deps=None, width=None):
+    """build() (a renderable), or with the cross-frame cache on (xc) its lines, rendered once per
+    (name, the pointer as far as this block draws it). deps (a tuple): the block reads no UI field
+    but these, so it is kept across UI changes too (a new selection does not redraw the log). The
+    geometry a block adds to _FRAME (plots, bins) is kept with it and put back on a hit, so the hit
+    map's ids stay the same. width: the block's (default the console's; name it in deps or name)."""
+    if xc is None:
+        return build()
+    if deps is not None:
+        store, k = xc["common"], (name, deps)
+    else:
+        kinds = HOVER_KINDS.get(name.split(":")[0], ())
+        store, k = xc["blocks"], (name, ui.hover if ui.hover and ui.hover[0] in kinds else None)
+    hit = store.get(k)
+    if hit is not None and not fx_draws(name, hit[3]):
+        lines, sc, bins, _ = hit
+        _FRAME["scatter"].update(sc)
+        _FRAME["bins"].update(bins)
+        return Pre(lines)
+    r = build()
+    lines = console.render_lines(r, console.options.update(height=None) if width is None else
+                                 console.options.update(width=width, height=None))
+    sc, bins, tset = {}, {}, set()
+    for spans in hit_map(lines).values():            # the geometry its targets point into (built now or earlier)
+        for _, _, t in spans:
+            tset.add(t)
+            if t[0] == "plot" and t[1] in _FRAME["scatter"]:
+                sc[t[1]] = _FRAME["scatter"][t[1]]
+            elif t[0] == "bin" and t[1:] in _FRAME["bins"]:
+                bins[t[1:]] = _FRAME["bins"][t[1:]]
+    if not fx_draws(name, tset):                     # a frame of an effect is never kept (it would outlive it)
+        store[k] = (lines, sc, bins, tset)
+    return Pre(lines)
+
+
+FX_BLOCKS = {"ripple": ("leds",), "glide": ("leds",), "finish": ("leds",), "draw": ("sel",)}
+
+
+def fx_draws(name, targets):
+    """A running effect draws in this block, so it is drawn afresh (and not kept): the strip's ripple,
+    glide and finish sweep in 'leds', the chart's draw-in in 'sel', the click flash in whichever
+    block holds the clicked target. Every other block stays cached while an effect runs."""
+    if not _FX:
+        return False
+    base = name.split(":")[0]
+    for e, blocks in FX_BLOCKS.items():
+        if base in blocks and fx(e) is not None:
+            return True
+    f = fx("click")
+    return f is not None and f[1] in targets
+
+
+def _xdrop(name):
+    """Forget the cached lines of one block (a sprite it drew as a placeholder has been decoded)."""
+    _XC["blocks"] = {k: v for k, v in _XC["blocks"].items() if k[0] != name}
+
+
+def _xcache(s, console, ui, refresh_in, shimmer, choice, bonus):
+    """The cross-frame block cache for the final page of a --watch frame (or None: not watching).
+    It stays on while an effect runs: fx_draws() redraws only the block the effect is in."""
+    if refresh_in is None or not _XC.get("on"):
+        return None
+    cbase = (s["at"], id(s["dives"]), console.width, console.height, console.color_system, ASCII, MONO,
+             int(time.time()), max(0, int(refresh_in)), shimmer, choice, bonus, _GEN[0])
+    base = cbase + (bool(ui.msg and time.time() - ui.msg_at < MSG_S), bool(ui.flash and ui.flash[1] > time.time()),
+                    dataclasses.replace(ui, hover=None))
+    if _XC["cbase"] != cbase:
+        _XC.update(cbase=cbase, common={})
+    if _XC["base"] != base:
+        _XC.update(base=base, blocks={})
+    return _XC
 
 
 def _height(console, r, w):
@@ -5432,51 +8154,87 @@ def selected_block(s, W, height, ui):
     if ui.sel and ui.sel.startswith("ml:"):
         r = guide_slot(s, int(ui.sel[3:]), W, height)
     else:
-        r = dive_chart_slot(s, block_pick(s, ui.sel), W, height, ui.chart, ui.ms)
+        r = dive_chart_slot(s, block_pick(s, ui.sel), W, height, ui.chart, ui.ms, ui)
     r._h = height
     return r
 
 
-def page(s, console, lv, ui, shimmer, watch, refresh_in, bonus=(0, 0, 0, False)):
+def page(s, console, lv, ui, shimmer, watch, refresh_in, bonus=(0, 0, 0, False), xc=None):
     """The blocks of the main page at one compaction level; bonus = (extra chart rows, extra
-    histogram rows, extra log lines, footer) from the lines left over."""
+    histogram rows, extra log lines, footer) from the lines left over. xc: the cross-frame block
+    cache (_xblock; the final page of a --watch frame only)."""
     W, H = console.width, console.height
     chart_x, hist_x, log_x, foot_b = bonus
     msg = ui.msg if watch and ui.msg and time.time() - ui.msg_at < MSG_S else None
-    footer = watch and (lv["footer"] or foot_b or bool(msg))
+    footer = watch and (lv["footer"] or foot_b or bool(msg) or ui.search is not None)
     # the blocks that do not change between two levels are built once per render (_memo)
     hint = watch and not footer
-    head = _memo(("head", hint), lambda w, e: header(s, w, refresh_in, hint=hint))(W, 0)
-    blocks = [_memo(("leds", lv["fold"], lv["legend"], shimmer),
-                    lambda w, e: leds_panel(s, w, ui.sel, shimmer, fold=lv["fold"], legend=lv["legend"],
-                                            strip=ui.strip, marks=ui.marks))(W, 0)]
+    big = H >= HERO_H                                # a tall screen: the ETA in big digits (header)
+    sts = bool(lv["steps"])
+    head = _memo(("head", hint, big, sts), lambda w, e: header(s, w, refresh_in, hint=hint, big=big, steps_shown=sts))(W, 0)
+    if big and (hist_x or log_x):                    # the hero's extra header rows: from the histograms (then the
+        flat = _memo(("head", hint, False, sts), lambda w, e: header(s, w, refresh_in, hint=hint, steps_shown=sts))(W, 0)   # log), never the chart
+        extra = sum(getattr(x, "_rows", 1) for x in head) - len(flat)
+        take = min(max(0, extra), hist_x)
+        hist_x, log_x = hist_x - take, max(0, log_x - (extra - take))
+    lit = lit_ids(s, ui)
+
+    def leds(w, e):
+        rib = ribbon(s, w - 4, ui.sel, lit, ui.hover, ui.prev) if lv["ribbon"] else None
+        cap = led_caption(s, ui)
+        if cap is None:                              # the strip's bottom border says what was shed elsewhere: the
+            cap = Text()                             # live dive's name (no now panel), the mouse off (no footer)
+            if not lv["now"] and s.get("live"):
+                d = s["live"]
+                cap.append(f" {LIVE_G} {short_slug(d.slug)} ", f"bold {RUN_BRIGHT}")
+                if d.start:
+                    cap.append(f"{fmt_dur((s['now'] - d.start).total_seconds())} ", DIM)
+            if watch and not footer and not ui.mouse:
+                cap.append(" mouse off (u) ", f"bold {WARN}")
+            cap = cap if cap.plain else None
+        return leds_panel(s, w, ui.sel, shimmer, fold=lv["fold"], legend=lv["legend"], strip=ui.strip, marks=ui.marks,
+                          lit=lit, rib=rib, caption=cap, prev=ui.prev)
+    blocks = [_xblock(xc, console, "leds", ui, lambda: _memo(("leds", lv["fold"], lv["legend"], lv["ribbon"], shimmer, lv["now"], footer),
+                                                             leds)(W, 0))]
+    if not watch and s["chain"]["result"] in ("success", "failed"):     # print once / --html: the finish banner on top
+        blocks.insert(0, _memo(("finish",), lambda w, e: finish_panel(s, w))(W, 0))
     if lv["now"] and lv["steps"] == "full" and W >= 110:
-        blocks.append(_memo(("pair", lv["now"], lv["screen"], shimmer), lambda w, e: now_steps(console, s, w, lv, shimmer))(W, 0))
+        blocks.append(_xblock(xc, console, "pair", ui, lambda: _memo(("pair", lv["now"], lv["screen"], shimmer),
+                                                                     lambda w, e: now_steps(console, s, w, lv, shimmer))(W, 0), ()))
     else:
         if lv["now"]:
-            blocks.append(now_panel(s, W, lv["now"] == "brief", shimmer, lv["screen"]))
+            blocks.append(_xblock(xc, console, "now", ui, lambda: now_panel(s, W, lv["now"] == "brief", shimmer, lv["screen"]), ()))
         if lv["steps"]:
-            blocks.append(steps_panel(s, compact=True, width=W))
+            blocks.append(_xblock(xc, console, "steps", ui, lambda: steps_panel(s, compact=True, width=W), ()))
     if s["dives"] or (ui.sel or "").startswith("ml:"):
         base = lv["chart"]
         if not has_plot(s, ui):                      # a text block: its own height (no blank rows)
             base = _memo(("slot_h", base), lambda w, e: text_slot_h(s, console, w, lv["chart"], ui))(W, 0)
         ch = base + chart_x
-        blocks.append(_memo(("sel", ch), lambda w, e: selected_block(s, w, ch, ui))(W, 0))
-    hist_h = lv["hist"] + hist_x if lv["hist"] else 0
+        if ui.swap and ch >= 10:                     # i: the histograms in the chart's place (short screens)
+            def swapped():
+                sw = hist_panel(s, W, ch - 7, ui.sel, ui.hist_log, ui)
+                sw.height = ch
+                sw._h = ch
+                return sw
+            blocks.append(_xblock(xc, console, "bottom:swap", ui, swapped))
+        else:
+            blocks.append(_xblock(xc, console, "sel", ui, lambda: _memo(("sel", ch), lambda w, e: selected_block(s, w, ch, ui))(W, 0)))
+    hist_h = lv["hist"] + hist_x if lv["hist"] and not ui.swap else 0
     if ui.table and s["dives"]:                      # d: the dive table takes the bottom row's place (asked
         n_t = hist_h + 3 if hist_h else 3            # for: 3 rows after the row is shed)
         tw = table_width(s)
         if ui.show_thr and lv["thr"] and W - tw >= 56:     # the throughput beside it, not blank columns
-            tb = (lambda w, e: dive_table(s, w, n_t + e, ui.sel, ui.sort, ui.marks), True)
+            tb = (lambda w, e: dive_table(s, w, n_t + e, ui.sel, ui.sort, ui.marks, ui.sort_rev, ui.hover), True)
             th = (lambda w, e: throughput_panel(s, w, lv["thr"] == "brief", e), True)
-            blocks.append(_columns(console, [[tb], [th]], [tw, W - tw], W))
+            blocks.append(_xblock(xc, console, "bottom:table", ui, lambda: _columns(console, [[tb], [th]], [tw, W - tw], W)))
         else:
-            blocks.append(dive_table(s, W, n_t, ui.sel, ui.sort, ui.marks))
+            blocks.append(_xblock(xc, console, "bottom:table", ui,
+                                  lambda: dive_table(s, W, n_t, ui.sel, ui.sort, ui.marks, ui.sort_rev, ui.hover)))
     else:
         P = {}
         if hist_h:
-            P["hist"] = (lambda w, e: hist_panel(s, w, hist_h + e, ui.sel, ui.hist_log), True)
+            P["hist"] = (lambda w, e: hist_panel(s, w, hist_h + e, ui.sel, ui.hist_log, ui), True)
         # the vs-last panel only when unusual, and (on one row with the others) only when it gets
         # VS_MIN_W columns with >= 100 left for the histograms and the throughput; else its one line
         # in the throughput panel
@@ -5485,14 +8243,26 @@ def page(s, console, lv, ui, shimmer, watch, refresh_in, bonus=(0, 0, 0, False))
             P["thr"] = (lambda w, e: throughput_panel(s, w, lv["thr"] == "brief", e, vs_line=not show_vs), True)
         if show_vs:
             P["vs"] = (lambda w, e: vslast_panel(s, w, 6 + e), True)
+        # the SP gap board: the third column (under the vs-last panel, at its natural height), wide screens only
+        # (and only once a dive has a chart summary: an empty board would take the histograms' width for nothing)
+        board = lv.get("board") and W >= BOARD_MIN_W and W - max(VS_MIN_W, W * 7 // 29) >= 100 and \
+            any(d.state == "done" and dive_gap(s, d) is not None for d in s["dives"])
         P = {k: (_memo((k, lv["thr"], lv["vslast"], hist_h, show_vs), b), f) for k, (b, f) in P.items()}
+        for k in ("thr", "vs"):                      # (they read no UI: drawn once a second, not per selection)
+            if k in P:
+                P[k] = (_xpanel(xc, console, (k, lv["thr"], show_vs), P[k][0]), k != "vs" or not board)
+        if board:                                    # (kept across hovers: rebuilt for a new selection, strip mode
+            bsel = getattr(block_pick(s, ui.sel), "slug", None)     # or summary count only)
+            nsum = sum(1 for d in s["dives"] if d.state == "done" and dive_gap(s, d) is not None)
+            bb = _memo(("board", bsel, ui.strip, nsum), lambda w, e: gap_board(s, w, 2 + e, ui.sel, ui.strip))
+            P["board"] = (_xpanel(xc, console, ("board", bsel, ui.strip, nsum), bb), True)
         weights = {"hist": 12, "thr": 9, "vs": 7}
         if W >= 150:
             spec = [list(P)]
-            if "vs" in P:                            # exact widths: the vs panel's floor, 12:9 for the rest
+            if "vs" in P or "board" in P:            # exact widths: the third column's floor, 12:9 for the rest
                 vw = max(VS_MIN_W, W * 7 // 29)
                 rest = W - vw
-                weights = {"hist": rest * 12 // 21, "thr": rest - rest * 12 // 21, "vs": vw}
+                weights = {"hist": rest * 12 // 21, "thr": rest - rest * 12 // 21, "vs": vw, "board": vw}
                 if "hist" not in P:
                     weights["thr"] = rest
                 if "thr" not in P:
@@ -5502,9 +8272,17 @@ def page(s, console, lv, ui, shimmer, watch, refresh_in, bonus=(0, 0, 0, False))
             spec = [ks[:2], ks[2:]]
         else:
             spec = [[k] for k in P]
-        for ks in spec:
+        for j, ks in enumerate(spec):
             if ks:
-                blocks.append(_columns(console, [[P[k]] for k in ks], [weights[k] for k in ks], W))
+                cols = [[P[k]] for k in ks if k != "board"]
+                if "board" in ks:                    # under the vs-last panel, or a column of its own
+                    if "vs" in ks:
+                        cols[ks.index("vs")].append(P["board"])
+                    else:
+                        cols.append([P["board"]])
+                blocks.append(_xblock(xc, console, f"bottom:{j}", ui,
+                                      lambda ks=ks, cols=cols: _columns(console, cols, [weights[k] for k in ks if k != "board" or
+                                                                                         "vs" not in ks], W)))
     if ui.log_mode == "off":
         n_log = 0
     elif ui.log_mode == "large":
@@ -5512,8 +8290,11 @@ def page(s, console, lv, ui, shimmer, watch, refresh_in, bonus=(0, 0, 0, False))
     else:
         n_log = lv["log"] + log_x if lv["log"] else 0
     if n_log:
-        blocks.append(log_panel(s, n_log, W))
-    foot = [footer_row(refresh_in, W, log_shown=bool(n_log), msg=msg, table=ui.table)] if footer else []
+        blocks.append(_xblock(xc, console, "log", ui, lambda: log_panel(s, n_log, W, ui.log_step), (n_log, ui.log_step)))
+    foot = [_xblock(xc, console, "foot", ui, lambda: _memo(("foot", bool(n_log), msg), lambda w, e: footer_row(
+        refresh_in, w, log_shown=bool(n_log), msg=msg, table=ui.table, ui=ui, s=s))(W, 0))] if footer else []
+    if xc is not None:
+        head = [_xblock(xc, console, "head", ui, lambda: Group(*head), (hint, big, sts))]
     return head, blocks, foot
 
 
@@ -5524,6 +8305,11 @@ def _fits(console, renderable, H):
 def render_focus(s, console, ui, refresh_in, watch, fit, H):
     """The focus view (_render_focus), with the bake's burn-down chart under it when the rows
     are there (it left the main page; it is shed here first)."""
+    if ui.burn and s["dives"]:                       # e: the burn-down forced on, its rows taken from the details
+        bh = max(9, min(15, H // 5))                 # (the panel: plot rows + 5)
+        g = _render_focus(s, console, ui, refresh_in, watch, fit, H - bh) if fit else \
+            _render_focus(s, console, ui, refresh_in, watch, fit, H)
+        return Group(g, burndown_panel(s, console.width, bh - 5))
     g = _render_focus(s, console, ui, refresh_in, watch, fit, H)
     if not s["dives"] or isinstance(g, Crop):
         return g
@@ -5532,6 +8318,9 @@ def render_focus(s, console, ui, refresh_in, watch, fit, H):
     if room >= 4:
         return Group(g, burndown_panel(s, console.width, min(10, room)))
     return g
+
+
+_FOCUS_SHED = {}                 # (snapshot, size, selection, chart, ...) -> the focus view's shed count
 
 
 def _render_focus(s, console, ui, refresh_in, watch, fit, H):
@@ -5548,17 +8337,22 @@ def _render_focus(s, console, ui, refresh_in, watch, fit, H):
         return len(console.render_lines(Group(*parts), console.options.update(height=None)))
 
     def chart(h):
-        return [chart_panel(s, d, W, h, ui.chart, ui.ms)] if has and h else []
+        return [chart_panel(s, d, W, h, ui.chart, ui.ms, ui=ui)] if has and h else []
     if not fit:
-        return Group(*head, *chart(28), focus_panel(s, ui.sel, W))
+        return Group(*head, *chart(28), focus_panel(s, ui.sel, W, ui=ui))
     avail = H - lines(*head)
     want = max(min_ch, min(40, avail * 45 // 100)) if has else 0
+    # the shed count found for this frame's inputs (a hover redraws with the same): one render, not up to 6
+    sk = (s["at"], id(s["dives"]), W, H, ui.sel, ui.chart, ui.ms, ui.gains, watch, has, ASCII, MONO, _GEN[0])
     if has and avail >= min_ch:
-        shed = 0
+        shed = _FOCUS_SHED.get(sk, 0)
         for _ in range(6):                           # the full details under a 45 % chart
-            g = Group(*head, *chart(want), focus_panel(s, ui.sel, W, shed))
+            g = Group(*head, *chart(want), focus_panel(s, ui.sel, W, shed, ui=ui))
             over = lines(g) - H
             if over <= 0:
+                if len(_FOCUS_SHED) > 64:
+                    _FOCUS_SHED.clear()
+                _FOCUS_SHED[sk] = shed
                 return g
             shed += over
         brief = focus_panel(s, ui.sel, W, brief=True)
@@ -5569,7 +8363,7 @@ def _render_focus(s, console, ui, refresh_in, watch, fit, H):
     note = f"needs >= {min_ch} rows; {max(0, avail)} here" if has else None
     shed = 0
     for _ in range(6):
-        g = Group(*head, focus_panel(s, ui.sel, W, shed, note=note))
+        g = Group(*head, focus_panel(s, ui.sel, W, shed, note=note, ui=ui))
         over = lines(g) - H
         if over <= 0:
             return g
@@ -5626,6 +8420,7 @@ def _render(s, console, ui=None, refresh_in=None, shimmer=False, fit=None):
 
 
 def _render1(s, console, ui=None, refresh_in=None, shimmer=False, fit=None):
+    SCREEN["w"], SCREEN["tc"] = console.width, console.color_system == "truecolor"
     if s.get("browse"):
         return render_browse(s, console, ui or UI(sort="avg"), refresh_in, fit)
     return _render_bake(s, console, ui, refresh_in, shimmer, fit)
@@ -5647,11 +8442,21 @@ def _render_bake(s, console, ui=None, refresh_in=None, shimmer=False, fit=None):
     H = console.height
     if ui.helping:
         head = header(s, console.width, refresh_in, hint=False)
-        for level in range(4):
+        for level in range(3):
             g = Group(*head, help_panel(ui, s, console.width, level))
             if not fit or _fits(console, g, H):
                 return g
-        return Crop(g, H)
+        per = 1
+        for n in range(min(len(KEYS), max(1, H - 6)), 0, -1):    # the most keys a page that every page fits
+            if all(_fits(console, Group(*head, help_panel(ui, s, console.width, 2, page=(f, n))), H)
+                   for f in range(0, len(KEYS), n)):
+                per = n
+                break
+        n_pages = -(-len(KEYS) // per) + 1
+        first = (ui.help_page % n_pages) * per       # the last page: the legend and the mouse
+        _LAYOUT["help_paged"] = True
+        g = Group(*head, help_panel(ui, s, console.width, 2, page=(first, per)))
+        return g if _fits(console, g, H) else Crop(g, H)
     if ui.focus and ui.sel:
         return render_focus(s, console, ui, refresh_in, watch, fit, H)
 
@@ -5668,17 +8473,37 @@ def _render_bake(s, console, ui=None, refresh_in=None, shimmer=False, fit=None):
         return Group(*head, *blocks, *foot)
     p = s["parser"]
     shape = (console.width, H, ui.log_mode, ui.show_thr, ui.table, s["log"], watch, ASCII,
-             bool(watch and ui.msg and time.time() - ui.msg_at < MSG_S), has_plot(s, ui))   # (a chart or a text block)
+             bool(watch and ui.msg and time.time() - ui.msg_at < MSG_S), has_plot(s, ui),   # (a chart or a text block)
+             ui.search is not None, ui.swap)
     key = shape + (ui.sel, s["at"], p.offset if p else None, s["n_done"], len(s["alerts"]))
-    prev = _LAYOUT.get("last")
-    if key not in _LAYOUT and prev and prev[0] == shape:
+    shapes = _LAYOUT.get("shapes") or {}             # the last layout of each screen shape seen (a chart dive and a
+    prev = _LAYOUT.get("last")                       # text-only one alternate: neither re-runs the search)
+    if prev and prev[0] != shape and shape in shapes:
+        prev = (shape,) + shapes[shape]
+    # --watch, on input, a screen shape not seen yet (the first d of a session: the search for the
+    # table's layout is ~6 page renders, 120-170 ms at 190x88): the last layout drawn as an
+    # approximation too, never kept; the search runs once input pauses
+    unseen = bool(refresh_in is not None and _XC.get("on") and not _XC.get("exact"))
+    if key not in _LAYOUT and prev and (prev[0] == shape or unseen):
         # new data or a new selection, same screen: the last layout usually still fills it exactly
-        # (one render instead of a search; the search runs again when it does not)
-        if n_lines(page(s, console, LEVELS[prev[1]], ui, False, watch, refresh_in, prev[2])) == H:
+        # (one render instead of a search; the search runs again when it does not). Its blocks are
+        # rendered into the cross-frame cache, so when it holds the page below is not drawn twice.
+        xc0 = _xcache(s, console, ui, refresh_in, shimmer, prev[1], prev[2])
+        n0 = n_lines(page(s, console, LEVELS[prev[1]], ui, shimmer, watch, refresh_in, prev[2], xc=xc0))
+        if n0 == H and prev[0] == shape:
             _LAYOUT.clear()
-            _LAYOUT[key], _LAYOUT["last"] = prev[1:], prev
+            _LAYOUT[key], _LAYOUT["last"], _LAYOUT["shapes"] = prev[1:], prev, shapes
+        elif xc0 is not None and not _XC.get("exact"):
+            # --watch, on input: this frame keeps the last layout (a few rows short or cut at the
+            # bottom: the search costs several page renders); the loop draws the exact one as soon
+            # as no input is waiting (_XC["approx"])
+            _XC["approx"] = True
+            head, blocks, foot = page(s, console, LEVELS[prev[1]], ui, shimmer, watch, refresh_in, prev[2], xc=xc0)
+            g = Group(*head, *blocks, *foot)
+            return g if n0 <= H else Crop(g, H)
     if key not in _LAYOUT:
         _LAYOUT.clear()
+        _LAYOUT["shapes"] = shapes
         size = {}
 
         def fits(i):
@@ -5751,8 +8576,12 @@ def _render_bake(s, console, ui=None, refresh_in=None, shimmer=False, fit=None):
             bonus = (cx, hx - 1, lg, foot) if hx > 0 else (cx - 1, hx, lg, foot)
         _LAYOUT[key] = (choice, bonus)
         _LAYOUT["last"] = (shape, choice, bonus)
+        shapes[shape] = (choice, bonus)
+        while len(shapes) > 8:
+            shapes.pop(next(iter(shapes)))
     choice, bonus = _LAYOUT[key]
-    head, blocks, foot = page(s, console, LEVELS[choice], ui, shimmer, watch, refresh_in, bonus)
+    xc = _xcache(s, console, ui, refresh_in, shimmer, choice, bonus)   # --watch: blocks the pointer does not touch are reused
+    head, blocks, foot = page(s, console, LEVELS[choice], ui, shimmer, watch, refresh_in, bonus, xc=xc)
     g = Group(*head, *blocks, *foot)
     return g if choice < len(LEVELS) - 1 or n_lines((head, blocks, foot)) <= H else Crop(g, H)
 
@@ -5784,7 +8613,7 @@ def oneline(s):
         parts.append(f"{fmt_rate(t['sims_s'])} sims/s")
     red = [a for sev, a in s["alerts"] if sev == "red"]
     yel = [a for sev, a in s["alerts"] if sev == "yellow"]
-    parts.append(f"!! {red[0]}" if red else f"! {yel[0][:40]}" if yel else "ok")
+    parts.append(f"!! {red[0]}" if red else f"! {fit_units(yel[0], 48)}" if yel else "ok")   # (cut between phrases)
     return " | ".join(parts)
 
 
@@ -5883,18 +8712,40 @@ def collect_browse(root=ROOT, replay_dir=None, now=None, probes=True):
             "chain": {"result": "browse"}, "bake_start": bake_start}
 
 
+# --watch, browse: each row's flag and gap, once per (snapshot, tick). The sort, the table, the header
+# and the key handler each read all ~150 of them, and page_path resolves and stats a path per row:
+# without this a j / k frame spent ~25 ms of its ~80 there (190x88, load ~20). Only while _STAT is
+# on (inside a --watch frame or tick_sorted), so a one-shot render or a test reads afresh.
+_BMEMO = {"k": None, "flag": {}, "gap": {}}
+
+
+def _bmemo(s):
+    if not _STAT["on"] or not s.get("browse"):
+        return None
+    k = (id(s["dives"]), s.get("at"), _STAT["gen"])
+    if _BMEMO["k"] != k:
+        _BMEMO.update(k=k, flag={}, gap={})
+    return _BMEMO
+
+
 def browse_flag(s, d):
     """'no page' (the site has no page for this blob's slug: retired, or a slug the file name does
     not give before the summary is built), 'old' (the blob predates the newest bake: an older
     engine's numbers, as on the page it published then), else None."""
+    m = _bmemo(s)
+    if m is not None and d.slug in m["flag"]:
+        return m["flag"][d.slug]
+    f = None
     if page_path(s, d.slug)[0] is None:
-        return "no page"
-    if s.get("bake_start") and d.end and d.end < s["bake_start"]:
-        return "old"
-    return None
+        f = "no page"
+    elif s.get("bake_start") and d.end and d.end < s["bake_start"]:
+        f = "old"
+    if m is not None:
+        m["flag"][d.slug] = f
+    return f
 
 
-BROWSE_FIXED = [("", 3, "left"), ("lg", 2, "left"), None, ("avg+", 6, "right"), ("won+", 4, "right"),
+BROWSE_FIXED = [("", 3, "left"), ("lg", 2, "left"), None, ("avg+", 6, "right"), ("won+", 4, "right"), ("fit", 4, "right"),
                 ("best avg IVs", 13, "left"), ("SP#", 4, "right"), ("SP1 IVs", 13, "left"), ("blob", 5, "left")]
 NAME_MIN = 18                                        # the browse table's dive names are cut to this before a column drops
 
@@ -5906,10 +8757,11 @@ def browse_table_width(s):
     return sum(c[1] for c in BROWSE_FIXED if c) + name_w + len(BROWSE_FIXED) - 1 + 4
 
 
-def browse_table(s, width, n_rows, sel, order, marks=frozenset(), window=True):
+def browse_table(s, width, n_rows, sel, order, marks=frozenset(), window=True, hover=None):
     """The browse table: one row per dive in `order`, the window around the selection (window=
     False: every row, print-once, with a moveset column; full screen the chart's title names the
-    moveset). When narrow the dive names are cut (to NAME_MIN), then columns drop from the right."""
+    moveset). When narrow the dive names are cut (to NAME_MIN), then columns drop from the right.
+    Rows are hit targets ('row', slug), the hovered one banded."""
     dives = sort_dives(s, order)
     if not dives:
         return panel("dives", Text(f"no replay blobs under {s['replay_dir']}", FAINT))
@@ -5925,6 +8777,15 @@ def browse_table(s, width, n_rows, sel, order, marks=frozenset(), window=True):
     # from an older bake's engine
     cols = [c or ("dive", name_w, "left") for c in BROWSE_FIXED]
     room = width - 4 - sum(c[1] for c in cols) - len(cols)        # left for the moveset
+    bar = room >= 12 + 7                                          # spare width: a 6-cell avg-gap bar after avg+
+    if bar:
+        cols.insert(4, ("", 6, "left"))
+        room -= 7
+    alt_w = max([len(fmt_alt(g)) for g in gaps.values() if g] + [0])
+    best_set = alt_w and room >= 9 + (12 if not window else 0)      # spare width only (the chart keeps its share)
+    if best_set:
+        cols.append(("best set", 8, "left"))
+        room -= 9
     if room >= 12 and not window:
         cols.append(("moveset (primary)", min(ms_w, 40, room), "left"))
     over = sum(c[1] for c in cols) + len(cols) - 1 + 4 - width
@@ -5935,6 +8796,7 @@ def browse_table(s, width, n_rows, sel, order, marks=frozenset(), window=True):
     tb = Table(box=None, padding=(0, 1, 0, 0), show_edge=False, pad_edge=False, header_style=f"bold {FAINT}")
     for name, w, just in cols:
         tb.add_column(name, width=w, justify=just, no_wrap=True, overflow=ELLIP)
+    sc_a, sc_w, sc_r, sc_f = gap_scale(s, "avg"), gap_scale(s, "wins"), gap_scale(s, "rank"), gap_scale(s, "fit")
     for d in shown:
         g = gaps[d.slug]
         me = d.slug == sel
@@ -5946,21 +8808,32 @@ def browse_table(s, width, n_rows, sel, order, marks=frozenset(), window=True):
                               (fg[0], f"bold {fg[1]}")),
                 Text(d.league[:1], f"bold {INK if me else league_text(d.league)}"),   # (INK: the teal row)
                 Text(short_slug(d.slug), f"bold {INK}" if me else VALUE),
-                Text(fmt_gap(g, "avg"), num or (f"bold {ACC_BRIGHT}" if g else FAINT)),
-                Text(fmt_gap(g, "wins"), num or (VALUE if g else FAINT)),
+                Text(fmt_gap(g, "avg"), num or gap_tint(g and g["avg_gap"], sc_a)).append_text(alt_mark(g, "avg", d.slug, "row")),
+                Text(fmt_gap(g, "wins"), num or gap_tint(g and g["wins_gap"], sc_w)).append_text(alt_mark(g, "wins", d.slug, "row")),
+                Text(fmt_gap(g, "fit"), num or gap_tint(gap_val(g, "fit"), sc_f, floor=0.05)),   # (fit >= 0.95: faint)
                 Text(r["best"][0] if r else NO_GAP, num or (VALUE if r else FAINT)),
-                Text(str(r["best"][1]) if r else NO_GAP, num or (DIM if r else FAINT)),
+                Text(str(r["best"][1]) if r else NO_GAP, num or (gap_tint(r["best"][1], sc_r, floor=100) if r and r["best"][1] > 100
+                                                                 else DIM if r else FAINT)),
                 Text(r["sp1"][0] if r else NO_GAP, num or (DIM if r else FAINT)),
-                Text(f"{d.end:%m-%d}" if d.end else "?", WARN if fl == "old" else FAINT),   # when the blob was written
-                Text(g["moveset"] if g else NO_GAP, DIM if g else FAINT)]
+                Text(f"{d.end:%m-%d}" if d.end else "?", WARN if fl == "old" else FAINT)]   # when the blob was written
+        if best_set:                                 # the starred later moveset and its avg gap
+            vals.append(Text(fmt_alt(g), f"bold {ACC_BRIGHT}"))
+        vals.append(Text(g["moveset"] if g else NO_GAP, DIM if g else FAINT))
+        if bar:                                      # (the number still carries the value: the bar is a glance)
+            vals.insert(4, gap_bar(g["avg_gap"], sc_a[2], 6, d.league) if g and sc_a else Text(""))
         style = (Style(reverse=True) if MONO else Style(bgcolor=SEL_ROW_BG)) if me else None
-        tb.add_row(*vals[:len(cols)], style=style)
+        if not me and hover == ("row", d.slug) and not MONO:
+            style = Style(bgcolor=BAND)
+        tb.add_row(*vals[:len(cols)], style=hot(style, "row", d.slug))   # a click selects, a double-click focuses
     built = sum(1 for g in gaps.values() if g)
     rng = f"{start + 1}-{start + len(shown)} of {len(dives)}"
     todo = f", {len(dives) - built} summaries to build" if built < len(dives) else ""
     notes = [f"{rng}, sorted by {SORT_NAMES[order]}{todo}", f"{rng}, by {SORT_NAMES[order]}{todo}",
              f"{rng}, by {SORT_NAMES[order]}", rng]
-    note = next((x for x in notes if len(" dives ") + len(x) + 8 <= width), rng)  # whole pieces drop, never cut
+    # whole pieces drop, never cut; the star's key (when a shown row has one) outranks the longer notes
+    star = "   * a later moveset gaps more" if any(alt_of(gaps[d.slug], k) for d in shown for k in ("avg", "wins")) else ""
+    note = next((x + star for x in notes if star and len(" dives ") + len(x + star) + 8 <= width), None) or \
+        next((x for x in notes if len(" dives ") + len(x) + 8 <= width), rng)
     return panel("dives", tb, note=note)
 
 
@@ -5977,7 +8850,10 @@ def browse_header(s, width, ui, refresh_in=None):
     fl = [browse_flag(s, d) for d in s["dives"]]
     n_old, n_np = fl.count("old"), fl.count("no page")
     # the rest in whole pieces, as many as fit (never cut inside one)
-    for txt, st in ((f"  {G_WARN} {n_old} from older bakes" if n_old else "", WARN),
+    stubs = (s.get("probes") or {}).get("sprite_stubs") or ()
+    for txt, st in ((f"  {G_WARN} sprite cache: {len(stubs)} stub file{'s' if len(stubs) != 1 else ''} "
+                     f"({', '.join(Path(x).name for x in stubs[:2])}{', ...' if len(stubs) > 2 else ''})" if stubs else "", WARN),
+                    (f"  {G_WARN} {n_old} from older bakes" if n_old else "", WARN),
                     (f"  {G_BAD} {n_np} with no page (last in the gap order)" if n_np else "", RED),
                     (f"  summaries {built}/{len(s['dives'])}", DIM), (f"  sorted by {SORT_NAMES[ui.sort]}", DIM),
                     (f"  {G_MARK} {len(ui.marks)} marked" if ui.marks else "", f"bold {ACC_BRIGHT}"),
@@ -5994,32 +8870,21 @@ BROWSE_KEYS = [("↑ ↓", "up dn", "move", "previous / next dive in the list (�
                ("enter", "enter", "focus", "the chart full screen"),
                ("c", "c", "chart", "chart: avg battle score / matchups won; now {chart}"),
                ("m M", "m M", "moveset", "the chart's next / previous moveset (the gap columns stay on moveset 1)"),
-               ("s", "s", "sort", "order: avg gap, wins gap, species; now {sort}"),
+               ("s", "s", "sort", "order: avg gap, wins gap, SP fit, species; now {sort}"),
                ("o", "o", "open", "open the dive's local page (macOS open)"),
                ("x", "x", "mark", "mark / unmark the selected dive; {marks} marked"),
                ("w", "w", "write", "write the marked dives to userdata/dashboard/marks_<stamp>.md"),
                ("g G", "g G", "ends", "first / last row"),
+               ("tab", "tab", "flip", "back to the dive you jumped from; again: forth"),
                ("?", "?", "help", "this help (h too); any key closes it"),
                ("q", "q", "quit", "quit (in the focus view: back); esc: back")]
 
 
 def browse_footer(width, ui, refresh_in):
+    """--browse's footer: footer_row's grammar (tight caps, families, hover, the mouse state and the
+    refresh countdown on the right) over BROWSE_KEYS."""
     msg = ui.msg if ui.msg and time.time() - ui.msg_at < MSG_S else None
-    if msg:
-        return band(Text(" " + msg, f"bold {ACC_BRIGHT}", no_wrap=True, overflow=ELLIP))
-    pieces = [Text.assemble(keycap(asc if ASCII else uni, solid=False), " ", (f"{label}  ", DIM))
-              for uni, asc, label, _ in BROWSE_KEYS]
-    keep = pieces[-2:]                               # ? help and q quit: at every width
-    room = width - 2 - sum(len(p.plain) for p in keep)
-    left = Text(" ")
-    for p in pieces[:-2]:
-        if len(p.plain) > room:
-            break
-        left.append_text(p)
-        room -= len(p.plain)
-    for p in keep:
-        left.append_text(p)
-    return band(left)
+    return footer_row(refresh_in, width, msg=msg, ui=ui, keys=BROWSE_KEYS, browse=True)
 
 
 def browse_help(ui, width):
@@ -6030,7 +8895,8 @@ def browse_help(ui, width):
     for uni, asc, _, what in BROWSE_KEYS:
         g.add_row(Text(" ").join(keycap(x) for x in (asc if ASCII else uni).split()), Text(what.format(**now), DIM))
     notes = Text("avg+ = best average battle score minus SP rank 1's; won+ = most matchups won minus SP rank 1's; "
-                 "SP = stat product; moveset 1 (primary) only; a dot = summary not built yet. "
+                 "SP = stat product; moveset 1 (primary) only; '-' = summary not built yet; "
+                 "fit = SP fit (rank correlation of SP order with avg); * = a later moveset gaps more. "
                  "--browse alone prints the sorted table once; --select SLUG adds one chart.", f"italic {FAINT}")
     return panel("keys (browse)", Group(g, Text(""), notes), solid=True, note="any key to go back")
 
@@ -6061,36 +8927,50 @@ def render_browse(s, console, ui, refresh_in=None, fit=None):
             parts += gap_rows(s, d, W)
         return Group(*parts)
     body_h = max(8, H - 1 - len(foot))
+    # --watch: the table and the chart are kept as rendered lines across frames (_xblock): a row
+    # hover redraws the table only, a plot hover the chart only, a tick-less frame neither. Measured
+    # at 190x88 on 151 blobs, load 15-18, key + frame, median ms: j 28 (was ~80), unchanged frame 7
+    # (was 67), plot hover 21, row hover 26.
+    xc = _xcache(s, console, ui, refresh_in, False, "browse", None)
     if ui.focus and d is not None:
-        cp = chart_panel(s, d, W, body_h, ui.chart, ui.ms, times=False)
-        return Group(head, cp or Text(""), *foot)
+        cp = _xblock(xc, console, "sel:browse", ui, lambda: chart_panel(s, d, W, body_h, ui.chart, ui.ms, times=False, ui=ui)
+                     or Text(""))
+        return Group(head, cp, *foot)
     # the table at its width (no moveset column: the chart's title has it), the chart the rest and
     # at least half the screen
     tw = min(browse_table_width(s), W - max(CHART_MIN[0] + 4, W // 2)) if W >= 110 else W
-    det = gap_rows(s, d, tw - 4) if d is not None else []
-    det_h = len(det) + 2 if det else 0
-    tbl = browse_table(s, tw, max(1, body_h - 3 - det_h), sel, ui.sort, ui.marks)
-    left = Group(tbl, panel("selected", Group(*det), height=det_h)) if det else tbl
+    row_hover = ui.hover if ui.hover and ui.hover[0] == "row" else None
+
+    def build_left():
+        det = gap_rows(s, d, tw - 4) if d is not None else []
+        det_h = len(det) + 2 if det else 0
+        tbl = browse_table(s, tw, max(1, body_h - 3 - det_h), sel, ui.sort, ui.marks, hover=row_hover)
+        return Group(tbl, panel("selected", Group(*det), height=det_h)) if det else tbl
+    left = _xblock(xc, console, "browse:table", ui, build_left, (sel, ui.sort, ui.marks, tw, body_h, row_hover), width=tw)
+
+    def n_left():
+        return left._h if isinstance(left, Pre) else len(console.render_lines(left, console.options.update(width=tw, height=None)))
     if tw == W:                                      # narrow: the table, then the chart under it if rows are left
         rows = [left]
-        used = len(console.render_lines(left, console.options.update(width=W, height=None)))
+        used = n_left()
         if d is not None and body_h - used >= CHART_MIN[1] + 3:
-            rows.append(chart_panel(s, d, W, body_h - used, ui.chart, ui.ms, times=False) or Text(""))
+            rows.append(_xblock(xc, console, "sel:browse", ui, lambda: chart_panel(s, d, W, body_h - used, ui.chart, ui.ms,
+                                                                                    times=False) or Text("")))
         return Group(head, *rows, *foot)
-    cp = chart_panel(s, d, W - tw, body_h, ui.chart, ui.ms, times=False) if d is not None else None
+    cp = _xblock(xc, console, "sel:browse", ui, lambda: chart_panel(s, d, W - tw, body_h, ui.chart, ui.ms, times=False, ui=ui)
+                 or Text(""), width=W - tw) if d is not None else Text("")
     g = Table.grid(expand=True, padding=0)
     g.add_column(width=tw)
     g.add_column(width=W - tw)
-    lh = len(console.render_lines(left, console.options.update(width=tw, height=None)))
-    pad = [Text("")] * max(0, body_h - lh)
-    g.add_row(Group(left, *pad), cp or Text(""))
+    pad = [Text("")] * max(0, body_h - n_left())
+    g.add_row(Group(left, *pad), cp)
     return Group(head, Crop(g, body_h), *foot)
 
 
 def browse_key(ui, key, s):
     """handle_key for browse mode (pure): a plain list in the current sort order."""
     rep = dataclasses.replace
-    order = [d.slug for d in sort_dives(s, ui.sort)]
+    order = [d.slug for d in tick_sorted(s, ui.sort)]
     if key in ("up", "down", "left", "right", "j", "k", "g", "G") and order:
         if key == "g":
             return rep(ui, sel=order[0], ms=0)
@@ -6109,6 +8989,319 @@ def browse_key(ui, key, s):
     if key in ("x", "o") and order and ui.sel not in order:   # act on the row the screen shows
         return mark_or_open(rep(ui, sel=order[0]), key, s)
     return None                                      # the shared keys (handle_key)
+
+
+# ---- search ("/"), lit LEDs, the hover caption ------------------------------------------------
+def search_text(slug):
+    """What "/" searches in: the slug without '-league', dashes as spaces ('shadow annihilape great')."""
+    return slug.removesuffix("-league").replace("-", " ")
+
+
+def search_match(q, slug):
+    """The search rule: case-insensitive; the query's words must each appear, in order and not
+    overlapping, as substrings of search_text(slug). So 'ape', 'shadow ape' and 's ape' all find
+    shadow-annihilape ('s' in 'shadow', then 'ape' after it); an empty query matches nothing."""
+    toks = q.lower().split()
+    if not toks:
+        return False
+    text, pos = search_text(slug), 0
+    for t in toks:
+        i = text.find(t, pos)
+        if i < 0:
+            return False
+        pos = i + len(t)
+    return True
+
+
+def search_hits(s, q):
+    """The dives a query matches, in bake order."""
+    return [d.slug for d in s["dives"] if q and search_match(q, d.slug)]
+
+
+def lit_ids(s, ui):
+    """The LEDs (and ribbon names) lit up: the search's matches (the open prompt's, else the last
+    accepted query's) and a clicked histogram bar's dives."""
+    q = ui.search if ui.search is not None else ui.query
+    out = set(search_hits(s, q)) if q else set()
+    if ui.hbin:
+        out |= set(ui.hbin[3])
+    return frozenset(out)
+
+
+def dive_secs(d):
+    """A finished dive's duration in seconds: the ONE figure every panel prints for it (its "Done in
+    X min" line), or None."""
+    return d.minutes * 60 if d is not None and d.minutes is not None else None
+
+
+def led_caption(s, ui):
+    """The LED strip's bottom-border caption: the hovered LED's name, state and time (it previews,
+    the selection does not move); else the search prompt's match count; else None."""
+    t = ui.hover
+    if t and t[0] in ("led", "rib", "item", "board", "alt"):
+        x = t[1]
+        if x.startswith("ml:"):
+            pool, i = (s.get("ml") or {}).get("pool") or [], int(x[3:])
+            return Text(f" Master guide {i}" + (f": {pool[i - 1]} " if 0 < i <= len(pool) else " "), f"bold {league_text('Master')}")
+        d = next((y for y in s["dives"] if y.slug == x), None)
+        if d is None:
+            return None
+        cap = Text(f" {short_slug(d.slug)} ", f"bold {league_text(d.league)}")
+        for ty in species_types(dive_species(d)[0]):
+            cap.append_text(type_chip(ty)).append(" ")
+        cap.append_text(dive_state_text(d, s))
+        if d.state == "done" and d.minutes is not None:
+            cap.append(f"  {fmt_secs(dive_secs(d))}", VALUE)
+            hit = _SUMS.get(str(summary_path(dive_blob(s, d)))) if d.replay else None   # (in memory only: no file read)
+            if hit and hit[1].get("movesets"):
+                cap.append("  ").append_text(moves_text(hit[1]["movesets"][0].get("pretty") or ""))
+            g = gap_cached(s, d)
+            if g is not None:                        # the SP gap figures, moveset 1 (in memory only, as above)
+                cap.append(f"  avg {fmt_gap(g, 'avg')}  won {fmt_gap(g, 'wins')}", VALUE)
+                if g.get("top_n") is not None:
+                    cap.append(f"  SP top{g['top_n']} holds {g['top_hit']}", VALUE)
+                if g.get("fit") is not None:
+                    cap.append(f"  SP fit {g['fit']:.2f}", VALUE)
+                if alt_of(g, "avg"):
+                    a = alt_of(g, "avg")
+                    cap.append(f"  moveset {a[0] + 1}: +{a[1]:.1f}", f"bold {ACC_BRIGHT}")
+        elif d.state == "waiting":
+            pm = (s["thr"].get("pred") or {}).get(d.slug, (None, None))[0]
+            if pm:
+                cap.append(f"  ~{fmt_dur(pm * 60)} predicted", f"italic {DIM}")
+        return cap.append(" ")
+    q = ui.search if ui.search is not None else ui.query
+    if q:
+        n = len(search_hits(s, q))
+        return Text(f" /{q}: {n} match{'es' if n != 1 else ''}" + ("  n / N: next / previous " if ui.search is None and n else " "),
+                    f"bold {ACC_BRIGHT}")
+    return None
+
+
+# ---- the comparison popup: one spread against SP rank 1 -----------------------------------------
+HL_KEYS = [k for k, _ in HL]                         # the order of the summary's hl / hlw rows
+
+
+def popup_dive(s, ui):
+    """(dive, summary) the popup is about, or (None, None)."""
+    if not ui.popup:
+        return None, None
+    d = next((x for x in s["dives"] if x.slug == ui.popup[0]), None)
+    st, sm = chart_state(s, d) if d is not None else ("none", None)
+    return (d, sm) if st == "ok" else (d, None)
+
+
+SAME_MSG = "SP rank 1 is also the best average and wins the most: nothing to compare"
+
+
+def popup_cands(ms):
+    """The spreads p compares against SP rank 1, in p's order: best avg, then most won, each only
+    when it is not SP rank 1 itself (and most won only when it is not also the best avg)."""
+    out = []
+    for k in ("best", "most"):
+        if ms[k] != ms["sp1"] and ms[k] not in out:
+            out.append(ms[k])
+    return out
+
+
+def popup_cycle(ui, s):
+    """p: open the popup on the shown dive's best-avg spread against SP rank 1; again (on the same
+    dive): the most-won spread; again: best avg. A spread that IS SP rank 1 is skipped (never a
+    spread against itself): with one candidate a second p closes; with none, a footer message."""
+    rep = dataclasses.replace
+    d = browse_shown(s, ui) if s.get("browse") else block_pick(s, ui.sel)
+    st, sm = chart_state(s, d) if d is not None else ("none", None)
+    if st != "ok":
+        return rep(ui, popup=None, msg="no chart summary for this dive yet: nothing to compare", msg_at=time.time())
+    mi = ui.ms % len(sm["movesets"])
+    ms = sm["movesets"][mi]
+    cands = popup_cands(ms)
+    if not cands:
+        return rep(ui, popup=None, msg=SAME_MSG, msg_at=time.time())
+    cur = ui.popup
+    if cur and cur[0] == d.slug and cur[1] == mi and cur[3] == ms["sp1"] and cur[2] in cands:
+        i = cands.index(cur[2]) + 1
+        if len(cands) == 1:                          # the only candidate: p again closes
+            return rep(ui, popup=None)
+        nxt = cands[i % len(cands)]
+    else:
+        nxt = cands[0]
+    return rep(ui, popup=(d.slug, mi, nxt, ms["sp1"], 0))
+
+
+def open_popup(ui, s, d, mi, idx):
+    """The popup for spread idx of dive d's moveset mi against SP rank 1 (SP rank 1 itself: against
+    the best-avg spread, the other way round). Asks the helper for a summary with the comparison
+    data when this one predates it."""
+    sm = chart_state(s, d)[1]
+    ms = sm["movesets"][mi]
+    vs = ms["sp1"]
+    if idx == ms["sp1"]:                             # SP rank 1 itself: against the first spread that is not it
+        cands = popup_cands(ms)
+        if not cands:
+            return dataclasses.replace(ui, popup=None, msg=SAME_MSG, msg_at=time.time())
+        vs = cands[0]
+    if f"hl{mi}" not in sm.get("arrays", {}) and dive_blob(s, d) is not None:
+        _JOBS.setdefault("upgrade", set()).add(str(dive_blob(s, d)))
+    return dataclasses.replace(ui, popup=(d.slug, mi, int(idx), int(vs), 0))
+
+
+def _signed(v, fmt="{:+.1f}", good_up=True):
+    """A signed delta as Text, coloured by meaning (OK better, RED worse, FAINT none)."""
+    txt = fmt.format(v)
+    if txt.lstrip("+-").rstrip("%").strip("0.") == "":          # (as printed: "+0.00%" is a zero too)
+        return Text(fmt.format(0).replace("-", "+"), FAINT)
+    better = (v > 0) == good_up
+    return Text(txt + (" ▴" if v > 0 else " ▾") if not ASCII else txt, f"bold {OK}" if better else f"bold {RED}")
+
+
+def compare_lists(sm, mi, a, b):
+    """The per-matchup comparison of spread a against b, when the summary holds both spreads' scores
+    (the three highlights): {gains, losses: [(opponent, scenario, b score, a score)], per_scen: [net],
+    swings: [...], mode} or None. A gain: a matchup a wins (score > 500, the wins mode) and b does not."""
+    import numpy as np
+    A = sm.get("arrays", {})
+    ms = sm["movesets"][mi]
+    if f"hl{mi}" not in A:
+        return None
+    ids = [ms[k] for k in HL_KEYS]
+    if a not in ids or b not in ids:
+        return None
+    n_s, n_o = sm["n_scen"], sm["n_opp"]
+    hl = A[f"hl{mi}"].astype(int)
+    hw = A.get(f"hlw{mi}")
+    hw = hl if hw is None else hw.astype(int)
+    ra, rb = ids.index(a), ids.index(b)
+    wa, wb = hw[ra] > 500, hw[rb] > 500
+    opp = sm.get("opp_names") or [f"opp {i + 1}" for i in range(n_o)]
+    scen = sm.get("scen") or [str(i) for i in range(n_s)]
+
+    def row(k):
+        return (opp[k % n_o], scen[k // n_o], int(hw[rb][k]), int(hw[ra][k]))
+    gains = sorted((row(k) for k in np.nonzero(wa & ~wb)[0]), key=lambda r: -(r[3] - r[2]))
+    losses = sorted((row(k) for k in np.nonzero(wb & ~wa)[0]), key=lambda r: r[3] - r[2])
+    per = [int(wa[i * n_o:(i + 1) * n_o].sum()) - int(wb[i * n_o:(i + 1) * n_o].sum()) for i in range(n_s)]
+    d = hl[ra] - hl[rb]
+    order = np.argsort(-np.abs(d), kind="stable")[:6]
+    swings = [(opp[k % n_o], scen[k // n_o], int(hl[rb][k]), int(hl[ra][k])) for k in order if d[k]]
+    return {"gains": gains, "losses": losses, "per_scen": per, "scen": scen, "swings": swings,
+            "mode": ms.get("mode_wins"), "mode_avg": ms.get("mode_avg")}
+
+
+def popup_panel(s, ui, width, height):
+    """The comparison popup's panel: spread a (ui.popup) against b side by side (IVs, level, CP,
+    Atk / Def / HP, stat product and its rank, average score, matchups won, deltas signed and
+    coloured), then what it gains and loses against b, matchup by matchup (when the summary keeps
+    both spreads' scores), the per-scenario net wins and the biggest single swings; scrolled by
+    ui.popup[4]. Every row is a hit target ('pop', ...)."""
+    d, sm = popup_dive(s, ui)
+    slug, mi, a, b, scroll = ui.popup
+    if sm is None:
+        body = [Text("no chart summary for this dive", FAINT)]
+        return Panel(Group(*body), title=badge("compare", solid=True), title_align="left", box=BOX, border_style=ACCENT,
+                     style=hot(None if MONO else f"on {BAND}", "pop"), width=width, padding=(0, 1))
+    mi %= len(sm["movesets"])
+    ms, A = sm["movesets"][mi], sm["arrays"]
+    names = {ms["sp1"]: "SP rank 1", ms["best"]: "best avg", ms["most"]: "most won"}
+    na, nb = names.get(a, f"SP rank {int(A[f'rank{mi}'][a])}"), names.get(b, f"SP rank {int(A[f'rank{mi}'][b])}")
+    ivs = A.get(f"ivs{mi}")
+    tot = sm["n_scen"] * sm["n_opp"]
+    g = Table.grid(padding=(0, 2))
+    g.add_column(justify="right", style=FAINT, no_wrap=True)
+    g.add_column(justify="right", no_wrap=True)
+    g.add_column(justify="right", no_wrap=True)
+    g.add_column(justify="left", no_wrap=True)
+    g.add_row("", Text(na, f"bold {ACC_BRIGHT}"), Text(nb, f"bold {VALUE}"), Text("delta", FAINT))
+
+    def lab(i):
+        return iv_label(ivs[i]) if ivs is not None else ms["labels"].get(str(i), "?")
+    g.add_row("IVs @ level", Text(lab(a), f"bold {INK}"), Text(lab(b), VALUE), "")
+    if ivs is not None:
+        for name, col, fmt, up in (("CP", 4, "{:+.0f}", True), ("Atk", 5, "{:+.2f}", True), ("Def", 6, "{:+.2f}", True),
+                                   ("HP", 7, "{:+.0f}", True)):
+            va, vb = float(ivs[a][col]), float(ivs[b][col])
+            f1 = "{:.0f}" if col in (4, 7) else "{:.2f}"
+            pa, pb = f1.format(va), f1.format(vb)             # the delta from the printed values: they agree
+            g.add_row(name, Text(pa, INK), Text(pb, VALUE), _signed(float(pa) - float(pb), fmt, up))
+        spa = float(ivs[a][5]) * float(ivs[a][6]) * float(ivs[a][7])
+        spb = float(ivs[b][5]) * float(ivs[b][6]) * float(ivs[b][7])
+        g.add_row("stat product", Text(f"{spa:,.0f}", INK), Text(f"{spb:,.0f}", VALUE),
+                  _signed(100 * (spa - spb) / spb if spb else 0.0, "{:+.2f}%"))
+    else:
+        g.add_row("CP, stats", Text("not in this summary", FAINT), "", Text("(rebuilding it in the background)", f"italic {FAINT}"))
+    ra, rb_ = int(A[f"rank{mi}"][a]), int(A[f"rank{mi}"][b])
+    g.add_row("SP rank", Text(str(ra), INK), Text(str(rb_), VALUE), _signed(ra - rb_, "{:+d}", False) if ra != rb_ else Text("+0", FAINT))
+    pa, pb = f"{float(A[f'avg{mi}'][a]):.1f}", f"{float(A[f'avg{mi}'][b]):.1f}"
+    g.add_row("avg score", Text(pa, f"bold {INK}"), Text(pb, VALUE), _signed(float(pa) - float(pb)))
+    wa_, wb_ = int(A[f"wins{mi}"][a]), int(A[f"wins{mi}"][b])
+    g.add_row("matchups won", Text(f"{wa_}/{tot}", f"bold {INK}"), Text(f"{wb_}/{tot}", VALUE), _signed(wa_ - wb_, "{:+d}"))
+    rows = [Text.assemble((f"{short_slug(slug)}", f"bold {INK}"), (f"  moveset {mi + 1}/{len(sm['movesets'])} ", ACC_BRIGHT),
+                          (ms.get("pretty") or "", DIM), no_wrap=True, overflow=ELLIP)]
+    for x in (na, nb):                               # the highlight is the lowest index of a tie: said so
+        t = tie_note(ms, {"best avg": "best", "most won": "most"}.get(x, ""))
+        if t:
+            rows.append(Text(f"{x} {t}", WARN))
+    rows.append(g)
+    cl = compare_lists(sm, mi, a, b)
+    lst = []
+    if cl is None:
+        why = ("the per-matchup lists come with a newer summary: rebuilding it in the background (this popup fills in)"
+               if f"hl{mi}" not in A else
+               "per-matchup lists: only between the three highlighted spreads (SP rank 1, best avg, most won), "
+               "whose scores the summary keeps; not for other spreads")
+        lst.append(Text(why, f"italic {FAINT}"))
+    else:
+        ng, nl = len(cl["gains"]), len(cl["losses"])
+        head = Text.assemble((f"gains {ng}", f"bold {OK}"), ("  ", ""), (f"losses {nl}", f"bold {RED}"), ("  net ", FAINT))
+        head.append_text(_signed(ng - nl, "{:+d}"))
+        head.append(f"   matchups won (> 500, {MODE_TEXT.get(cl['mode'], cl['mode'])}) vs {nb}", FAINT)
+        lst.append(head)
+        strip = Text("by shields  ", FAINT)
+        top = max([abs(x) for x in cl["per_scen"]] + [1])
+        for lab_, v in zip(cl["scen"], cl["per_scen"]):
+            bar = EIGHTHS[max(1, round(abs(v) / top * 8))] if v and not ASCII else ("+" if v > 0 else "-" if v < 0 else ".")
+            strip.append(f"{lab_} ", FAINT).append(bar, OK if v > 0 else RED if v < 0 else FAINT)
+            strip.append(f"{v:+d}  " if v else "0  ", OK if v > 0 else RED if v < 0 else FAINT)
+        lst.append(strip)
+        for title, items, col in (("gains", cl["gains"], OK), ("losses", cl["losses"], RED)):
+            if items:
+                lst.append(Text(f"{title}  ", f"bold {col}").append(f"opponent, shields: {nb} {ARROW} {na}", FAINT))
+            for o, sc, x, y in items:
+                lst.append(tag(Text.assemble((f"  {o[:28]:<28} ", VALUE), (f"{sc:>4}  ", FAINT), (f"{x:>4} ", DIM),
+                                             (f"{ARROW} ", FAINT), (f"{y:>4}", f"bold {col}"), (f"  {y - x:+d}", col)),
+                               "pop", "row", o, sc))
+        if cl["swings"]:
+            lst.append(Text("biggest single swings (avg-mode score)", f"bold {ACCENT}"))
+            for o, sc, x, y in cl["swings"]:
+                lst.append(tag(Text.assemble((f"  {o[:28]:<28} ", VALUE), (f"{sc:>4}  ", FAINT), (f"{x:>4} ", DIM),
+                                             (f"{ARROW} ", FAINT), (f"{y:>4}", f"bold {OK if y > x else RED}"), (f"  {y - x:+d}", FAINT)),
+                               "pop", "row", o, sc))
+    fixed = 1 + 2 + 9 + 1                            # the title row, borders, the stats grid, a blank
+    room = max(3, height - fixed)
+    scroll = max(0, min(scroll, max(0, len(lst) - room)))
+    shown = lst[scroll:scroll + room]
+    more = len(lst) - scroll - len(shown)
+    if scroll or more:
+        shown = shown[:-1] + [Text(f"{'↑' if not ASCII else '^'} {scroll} above   {'↓' if not ASCII else 'v'} {more + 1} below   "
+                                   f"(arrows / wheel)", f"italic {FAINT}")]
+    for r in shown:
+        r.no_wrap, r.overflow = True, ELLIP
+    note = Text(" esc ", f"bold {BAR_BG} on {ACCENT}")
+    title = badge(f"compare  {na}  vs  {nb}", solid=True)
+    return Panel(Group(*rows, Text(""), *shown), title=title, title_align="left", subtitle=tag(note, "pop", "close"),
+                 subtitle_align="right", box=BOX, border_style=ACCENT,
+                 style=hot(None if MONO else f"on {BAND}", "pop"), width=width, padding=(0, 1))
+
+
+def popup_render(s, console, ui):
+    """(lines, x0, y0) of the popup centred on the screen, or None."""
+    W, H = console.width, console.height
+    pw = min(W - 2, 100)
+    ph = max(8, min(H - 2, 36))
+    p = popup_panel(s, ui, pw, ph)
+    r = Asciify(p) if ASCII else p
+    lines = console.render_lines(r, console.options.update(width=pw, height=None))[:ph]
+    return lines, (W - pw) // 2, max(0, (H - len(lines)) // 2)
 
 
 # ---- live loop ------------------------------------------------------------------------
@@ -6159,7 +9352,291 @@ def mark_or_open(ui, key, s):
     d = (next((x for x in s["dives"] if x.slug == ui.sel), None) if s.get("browse") else block_pick(s, ui.sel))
     if d is None:
         return ui
+    if d.state != "done" and d.slug not in ui.marks:  # a mark is for its numbers: an unfinished dive has none
+        return rep(ui, msg=f"{short_slug(d.slug)} is not finished: nothing to mark yet", msg_at=time.time())
     return rep(ui, sel=d.slug, marks=ui.marks ^ {d.slug})
+
+
+def hit_span(hits, x, y):
+    """(x0, x1, target) of the hit-map run at cell (x, y), or None."""
+    for sp in (hits or {}).get(y, ()):
+        if sp[0] <= x < sp[1]:
+            return sp
+    return None
+
+
+STEP_KEYS = ("left", "right", "up", "down", "j", "k")   # adjacent steps: they never set Tab's target (ui.prev)
+
+
+def handle_event(ui, ev, s, hits=None, width=None, fold=False, now=None):
+    """One input event -> new UI: a key (handle_key) or a MouseEv (handle_mouse, against the hit
+    map of the frame on screen). Pure: the clock comes in as `now`. A selection change by a JUMP
+    (anything but STEP_KEYS and the wheel; Tab sets it itself) remembers the old selection in
+    ui.prev for Tab; while "/" is typing the selection follows the prompt, and accepting it
+    remembers where the search started."""
+    if isinstance(ev, MouseEv):
+        if ui.fin_up:                                # the finish banner: a click / press / wheel dismisses it,
+            if ev.kind in ("click", "double", "press", "wheel"):     # and nothing reaches the page under it
+                return dataclasses.replace(ui, fin_up=False, drag=None)
+            return ui
+        new = handle_mouse(ui, ev, s, hits, width, fold, now)
+        sp = hit_span(hits, ev.x, ev.y)              # (a click on an arrow's footer cap is a step too)
+        step = ev.kind == "wheel" or bool(sp and sp[2][0] == "key" and sp[2][1] in STEP_KEYS)
+    else:
+        new = handle_key(ui, ev, s, width, fold)
+        step = ev in STEP_KEYS or ev == "\t"
+    if ui.search is not None:                        # "/": typing moves the selection; accepting is the jump
+        if new.search is None and ui.search_from and new.sel != ui.search_from:
+            new = dataclasses.replace(new, prev=ui.search_from)
+        return new
+    if not step and new.sel != ui.sel and ui.sel is not None and new.search is None:
+        new = dataclasses.replace(new, prev=ui.sel)
+    return new
+
+
+def tab_flip(ui, s):
+    """Tab: swap the selection and ui.prev (the dive jumped from); a message when there is none (or
+    it is no longer in this snapshot: a new bake log)."""
+    ids = nav_ids(s)
+    if not ui.prev or ui.prev not in ids:
+        return dataclasses.replace(ui, prev=None, msg="tab: no earlier dive to flip to", msg_at=time.time())
+    return dataclasses.replace(ui, sel=ui.prev, prev=ui.sel, ms=0, cell=None, zoom=None, col=None)
+
+
+def _step_sel(ui, s, delta, table=False):
+    """The selection moved `delta` dives: through the dive table's order (table) or the bake's."""
+    ids = [d.slug for d in tick_sorted(s, ui.sort, ui.sort_rev)] if table else nav_ids(s)
+    if not ids:
+        return ui
+    if ui.sel in ids:
+        i = max(0, min(len(ids) - 1, ids.index(ui.sel) + delta))
+    elif s.get("browse"):                            # browse shows row 0 when nothing is selected (browse_shown)
+        i = max(0, min(len(ids) - 1, delta))
+    else:
+        live = s["live"].slug if s.get("live") else None
+        i = ids.index(live) if live in ids else 0
+    return dataclasses.replace(ui, sel=ids[i], ms=0 if ids[i] != ui.sel else ui.ms, cell=None, zoom=None)
+
+
+def board_step(ui, s, delta):
+    """[ / ] and the wheel over the SP gap board: the selection moves `delta` rows in the board's
+    order (board_order for the strip mode), clamped at the ends; from the top when the selection is
+    not on the board."""
+    ids = [d.slug for d in board_order(s, board_kind(ui.strip))]
+    if not ids:
+        return dataclasses.replace(ui, msg="[ ]: no chart summary yet (the SP gap board is empty)", msg_at=time.time())
+    i = max(0, min(len(ids) - 1, ids.index(ui.sel) + delta)) if ui.sel in ids else 0
+    return dataclasses.replace(ui, sel=ids[i], ms=0 if ids[i] != ui.sel else ui.ms, cell=None, zoom=None)
+
+
+def zoom_from(geo, c0, c1):
+    """The SP-rank span (lo, hi) the plot columns c0..c1 cover (geometry from scatter_rows). A rank
+    is drawn in pixel rint((rhi - rank) / span * (PX - 1)), so pixel p holds the ranks within half
+    a pixel of its centre: the edges widen by that half pixel (else the outermost columns' spreads
+    fall outside the zoom), clamped to the plot's own span."""
+    a, b = min(c0, c1) * geo["sx"], max(c0, c1) * geo["sx"] + geo["sx"] - 1
+    span = max(1.0, geo["rhi"] - geo["rlo"])
+    hi = min(geo["rhi"], geo["rhi"] - (a - 0.5) / max(1, geo["PX"] - 1) * span)
+    lo = max(geo["rlo"], geo["rhi"] - (b + 0.5) / max(1, geo["PX"] - 1) * span)
+    lo_i = max(1, int(math.ceil(lo - 1e-9)))         # (whole ranks inside the widened span)
+    return lo_i, max(int(math.floor(hi + 1e-9)), lo_i + 1)
+
+
+def geo_key(sid):
+    """(slug, moveset, chart kind) of a plot id's geometry, or None: what a drag is keyed on. A plot
+    gets a new id each time its block is redrawn (a hover redraws it), so a drag spanning several
+    frames must not be keyed on the id."""
+    g = _FRAME["scatter"].get(sid) or _FRAME["prev_scatter"].get(sid)
+    return (g["slug"], g["mi"], g["kind"]) if g and g.get("slug") else None
+
+
+def geo_find(key):
+    """The current frame's geometry of the plot geo_key() named (the previous frame's if gone), or None."""
+    for tab in (_FRAME["scatter"], _FRAME["prev_scatter"]):
+        for g in reversed(list(tab.values())):
+            if g.get("slug") and (g["slug"], g["mi"], g["kind"]) == key:
+                return g
+    return None
+
+
+def handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None):
+    """A mouse event against the frame's hit map (what each cell is) -> new UI. See the MOUSE_HELP
+    table: click selects, double-click opens, the wheel steps, a drag on the plot zooms. Pure.
+    With the "/" prompt open, a mouse action that moves the selection or opens the focus view
+    accepts the search first (as Enter would): the prompt never stays open behind it, and a later
+    Esc does not undo the click."""
+    new = _handle_mouse(ui, ev, s, hits, width, fold, now)
+    if ui.search is not None and new.search is not None and (new.sel != ui.sel or new.focus != ui.focus):
+        new = dataclasses.replace(new, search=None, search_from=None, query=ui.search or None)
+    return new
+
+
+def _handle_mouse(ui, ev, s, hits, width=None, fold=False, now=None):
+    rep = dataclasses.replace
+    now = time.time() if now is None else now
+    if not ui.mouse:
+        return ui
+    sp = hit_span(hits, ev.x, ev.y)
+    t = sp[2] if sp else None
+    if ev.tgt is not None:                           # a double-click: the target its FIRST click hit (the
+        t, sp = ev.tgt, None                         # first click may have moved the page under the pointer)
+    if t and t[0] == "plot":                         # (plot, scatter id, row) + the column
+        t = t + (ev.x - sp[0],)
+    k = ev.kind
+    if k in ("move", "drag"):
+        new = rep(ui, hover=t) if t != ui.hover else ui
+        if k == "drag" and ui.drag and t and t[0] == "plot" and geo_key(t[1]) == ui.drag[0]:
+            new = rep(new, drag=(ui.drag[0], ui.drag[1], t[3]))
+        return new
+    if ui.helping:                                   # a click closes the help, like a key
+        return rep(ui, helping=False, help_page=0) if k in ("click", "double") else ui
+    if k == "press":
+        if t and t[0] == "plot" and not ui.popup and geo_key(t[1]):    # may start a zoom drag
+            return rep(ui, drag=(geo_key(t[1]), t[3], t[3]), hover=t)
+        return ui
+    if k == "release":
+        d = ui.drag
+        if d is None:
+            return ui
+        new = rep(ui, drag=None)
+        g = geo_find(d[0])
+        if abs(d[2] - d[1]) >= 2 and g is not None:
+            lo, hi = zoom_from(g, d[1], d[2])
+            new = rep(new, zoom=(g["slug"], g["mi"], g["kind"], lo, hi), cell=None, drag=None, hover=None)
+        return new
+    if k == "wheel":
+        if ui.popup:
+            p = ui.popup
+            return rep(ui, popup=p[:4] + (max(0, p[4] + ev.btn),))
+        kind = t[0] if t else None
+        if kind in ("row", "sort") or (kind == "panel" and str(t[1]).startswith("dive table")) or \
+                (s.get("browse") and kind == "panel" and str(t[1]).startswith("dives")):   # (browse: its table order)
+            return _step_sel(ui, s, ev.btn, table=True)
+        if kind == "board" or (kind == "alt" and t[3] == "board") or (kind == "panel" and str(t[1]).startswith("SP gap board")):
+            return board_step(ui, s, ev.btn)
+        if kind == "alt":                            # (a table's star: the table's order)
+            return _step_sel(ui, s, ev.btn, table=True)
+        if kind in ("led", "rib", "plot", "charttitle", "legend", "zoomnote", "item", "spread", "ms") or \
+                (kind == "panel" and str(t[1]).startswith(("dives", "chart", "details", "selected", "live"))):
+            return _step_sel(ui, s, ev.btn)
+        return ui
+    if k not in ("click", "double"):
+        return ui
+    dbl = k == "double"
+    kind = t[0] if t else None
+    if ui.popup:                                     # the popup: its own targets; a click outside closes it
+        box = _FRAME.get("popup")                    # (x0, y0, w, h) as drawn: its title / border are inside too
+        inside = kind == "pop" or (box is not None and box[0] <= ev.x < box[0] + box[2] and box[1] <= ev.y < box[1] + box[3])
+        if dbl and not inside:                       # (the second half of the double-click that opened it, as a rule)
+            return ui
+        if inside:
+            if kind == "pop" and t[1:2] == ("close",):
+                return rep(ui, popup=None)
+            return ui                                # (an opponent row: registered for a later "open that matchup")
+        return rep(ui, popup=None)
+    if kind in ("led", "rib", "item", "row", "board"):
+        x = t[1]
+        new = rep(ui, sel=x, ms=0 if x != ui.sel else ui.ms, cell=None if x != ui.sel else ui.cell,
+                  zoom=None if x != ui.sel else ui.zoom)
+        if kind == "item" and ui.hbin and x in ui.hbin[3]:
+            new = rep(new, hbin=ui.hbin[:4] + (ui.hbin[3].index(x),) + ui.hbin[5:])
+        if dbl and not x.startswith("ml:"):
+            new = rep(new, focus=True)
+        return new
+    if kind == "sort":
+        key = t[1]
+        return rep(ui, sort=key, sort_rev=not ui.sort_rev if ui.sort == key else False)
+    if kind == "bin":
+        info = _FRAME["bins"].get(t[1:])
+        if not info:
+            return ui
+        ids = tuple(x for x, _ in info[2]) + tuple(x for x, _ in info[3])
+        if not ids:
+            return rep(ui, hbin=None)
+        same = ui.hbin is not None and ui.hbin[:3] == t[1:]
+        j = (ui.hbin[4] + 1) % len(ids) if same else 0
+        return rep(ui, hbin=(t[1], t[2], t[3], ids, j, info[0], info[1]), sel=ids[j], ms=0 if ids[j] != ui.sel else ui.ms,
+                   cell=None)
+    if kind == "plot":
+        geos = _FRAME["scatter"]
+        if not geos.get(t[1], {}).get("slug"):
+            return ui
+        g = geos[t[1]]
+        r, c = t[2], t[3]
+        d = next((x for x in s["dives"] if x.slug == g["slug"]), None)
+        if d is None:
+            return ui
+        if (r, c) in g["placed"]:                    # a highlight marker: the comparison popup
+            return open_popup(ui, s, d, g["mi"], g["placed"][(r, c)])
+        import numpy as np
+        idx = tuple(int(i) for i in g["sub"][np.nonzero((g["r"] == r) & (g["c"] == c))[0]])
+        if not idx:                                  # empty space: clears the list
+            return rep(ui, cell=None)
+        return rep(ui, cell=(g["slug"], g["mi"], g["kind"], r, c, idx))
+    if kind == "spread":
+        d = block_pick(s, ui.sel) if not s.get("browse") else browse_shown(s, ui)
+        if d is None or not ui.cell:
+            return ui
+        return open_popup(ui, s, d, ui.cell[1], t[1])
+    if kind == "legend":
+        if dbl:
+            d = block_pick(s, ui.sel) if not s.get("browse") else browse_shown(s, ui)
+            st, sm = chart_state(s, d) if d is not None else ("none", None)
+            if st == "ok":
+                mi = ui.ms % len(sm["movesets"])
+                return open_popup(rep(ui, flash=None), s, d, mi, sm["movesets"][mi][t[1]])
+            return ui
+        return rep(ui, flash=(t[1], now + FLASH_S))
+    if kind == "ms":                                 # the identity card's gap strip: show that moveset
+        return rep(ui, ms=t[1], cell=None, zoom=None)
+    if kind == "alt":                                # a star: that dive, showing the moveset that gaps more
+        new = rep(ui, sel=t[1], ms=t[2], cell=None, zoom=None)
+        return rep(new, focus=True) if dbl else new
+    if kind == "zoomnote":
+        return rep(ui, zoom=None)
+    if kind == "charttitle":
+        return rep(ui, action="open") if dbl else ui
+    if kind == "key":
+        key = t[1]
+        if key == "\r" and ui.focus:
+            return ui
+        if ui.search is not None:                    # a toolbar click while "/" is open: the prompt is accepted
+            ui = rep(ui, search=None, search_from=None, query=ui.search or None)    # first, the key then acts
+        return handle_key(ui, key, s, width, fold)
+    if kind == "step":
+        if ui.log_step == t[1]:
+            return rep(ui, log_step=None)
+        return rep(ui, log_step=t[1], log_mode="small" if ui.log_mode == "off" else ui.log_mode)
+    if kind == "chip":
+        msg = t[1]
+        hit = next((d.slug for d in s["dives"] if d.slug in msg), None) or \
+            next((d.slug for d in s["dives"] if short_slug(d.slug) in msg), None)
+        if hit is None and "warning" in msg:
+            hit = next((d.slug for d in s["dives"] if real_warnings(d)), None)
+        if hit is None and "FAILED" in msg:
+            hit = next((d.slug for d in s["dives"] if d.state == "failed"), None)
+        return rep(ui, sel=hit, ms=0) if hit else ui
+    if kind == "panel":
+        title = str(t[1])
+        if title.startswith("log"):
+            return rep(ui, log_step=None) if ui.log_step else handle_key(ui, "l", s, width, fold)
+        if title == "dive durations":
+            return handle_key(ui, "b", s, width, fold)
+        return ui
+    return rep(ui, cell=None, hbin=None) if (ui.cell or ui.hbin) and kind is None else ui
+
+
+FLASH_S = 1.0                    # a clicked legend entry's marker flashes this long
+
+
+def key_flash(key, now, last):
+    """The footer cap a pressed key flashes, ('key', key), or None: not a footer key, or under
+    FAST_S after the last key (a held arrow never animates). Enter arrives as \\n in cbreak mode."""
+    if not isinstance(key, str) or not key or now - last < FAST_S:
+        return None
+    k = "\r" if key == "\n" else key
+    caps = {KEY_OF.get(x, x) for uni, asc, *_ in KEYS for x in (uni.split() + asc.split())}
+    return ("key", k) if k in caps else None
 
 
 def handle_key(ui, key, s, width=None, fold=False):
@@ -6180,8 +9657,33 @@ def _handle_key(ui, key, s, width=None, fold=False):
     ui = rep(ui, reread=False)
     if not key:
         return ui
+    if ui.fin_up:                                    # the finish banner: any key dismisses it, and only that
+        return rep(ui, fin_up=False)
     if ui.helping:                                   # any key closes the help and does nothing else
-        return rep(ui, helping=False)
+        if key in (" ", "down") and _LAYOUT.get("help_paged"):     # (paginated: space / down turn the page)
+            return rep(ui, help_page=ui.help_page + 1)
+        return rep(ui, helping=False, help_page=0)
+    if ui.search is not None:                        # "/" prompt: letters go to it, not to commands
+        if key == "\x1b":
+            return rep(ui, search=None, sel=ui.search_from, search_from=None)
+        if key in ("\r", "\n"):
+            return rep(ui, search=None, search_from=None, query=ui.search or None)
+        if key in ("\x7f", "\x08"):
+            q = ui.search[:-1]
+        elif len(key) == 1 and key.isprintable():
+            q = ui.search + key
+        else:
+            return ui                                # arrows etc. do nothing while typing
+        hits = search_hits(s, q)
+        return rep(ui, search=q, sel=hits[0] if hits else ui.search_from, ms=0)
+    if ui.popup is not None:                         # the comparison popup: its keys, any other closes it
+        if key in ("\x1b", "q"):
+            return rep(ui, popup=None)
+        if key in ("up", "down", "k", "j"):
+            return rep(ui, popup=ui.popup[:4] + (max(0, ui.popup[4] + (1 if key in ("down", "j") else -1)),))
+        if key == "p":
+            return popup_cycle(ui, s)
+        ui = rep(ui, popup=None)
     if s.get("browse"):
         r = browse_key(ui, key, s)
         if r is not None:
@@ -6189,11 +9691,41 @@ def _handle_key(ui, key, s, width=None, fold=False):
         if key in ("left", "right", "up", "down", "j", "k", "g", "G", "f", "b", "d", "t", "l", "v"):
             return ui                                # bake-view keys mean nothing here
     if key in ("h", "?"):
-        return rep(ui, helping=True)
+        return rep(ui, helping=True, help_page=0)
+    if key == "\t":
+        return tab_flip(ui, s)
     if key == "q":
         return rep(ui, focus=False) if ui.focus else rep(ui, quit=True)
-    if key == "\x1b":
+    if key == "\x1b":                                # back out one thing at a time
+        if ui.cell or ui.hbin or ui.log_step or ui.query:
+            return rep(ui, cell=None, hbin=None, log_step=None, query=None)
+        if ui.zoom:
+            return rep(ui, zoom=None)
         return rep(ui, focus=False) if ui.focus else rep(ui, sel=None)
+    if key == "/":
+        if ui.focus:                                 # the focus view draws no prompt: typing into it would be blind
+            return rep(ui, msg="/: search from the bake view (esc first)", msg_at=time.time())
+        return rep(ui, search="", search_from=ui.sel)
+    if key in ("n", "N"):
+        hits = search_hits(s, ui.query) if ui.query else []
+        if not hits:
+            return rep(ui, msg="no search to repeat: / searches" if not ui.query else f"/{ui.query}: no match", msg_at=time.time())
+        i = hits.index(ui.sel) if ui.sel in hits else (-1 if key == "n" else 0)
+        return rep(ui, sel=hits[(i + (1 if key == "n" else -1)) % len(hits)], ms=0)
+    if key == "u":
+        return rep(ui, mouse=not ui.mouse, hover=None, drag=None)
+    if key == "a":
+        return rep(ui, anim=not ui.anim)
+    if key == "+":
+        return gains_cycle(ui, s)
+    if key == "p":
+        return popup_cycle(ui, s)
+    if key == "i":
+        return rep(ui, swap=not ui.swap)
+    if key == "e":
+        if not ui.focus:
+            return rep(ui, msg="e: the burn-down chart, in the focus view (enter)", msg_at=time.time())
+        return rep(ui, burn=not ui.burn)
     if key == "r":
         return rep(ui, reread=True)
     if key == "l":
@@ -6209,19 +9741,21 @@ def _handle_key(ui, key, s, width=None, fold=False):
     if key == "d":
         return rep(ui, table=not ui.table)
     if key == "s":
-        return rep(ui, sort=SORTS[(SORTS.index(ui.sort) + 1) % len(SORTS)] if ui.sort in SORTS else SORTS[0])
+        return rep(ui, sort=SORTS[(SORTS.index(ui.sort) + 1) % len(SORTS)] if ui.sort in SORTS else SORTS[0], sort_rev=False)
     if key == "v":
         return rep(ui, strip=STRIPS[(STRIPS.index(ui.strip) + 1) % len(STRIPS)])
     if key in ("x", "o", "w"):
         return mark_or_open(ui, key, s)
+    if key in ("[", "]"):                            # hunt: step through the SP gap board's order
+        return board_step(ui, s, 1 if key == "]" else -1)
     ids = nav_ids(s)
     slugs = [d.slug for d in s["dives"]]
     if not ids:
         return ui
     live = s["live"].slug if s["live"] else None
     start = live if live in ids else None
-    if key in ("j", "k") and ui.table and ui.sort != "bake":
-        ids = [d.slug for d in sort_dives(s, ui.sort)]          # the dive table is on and sorted: follow it
+    if key in ("j", "k") and ui.table and (ui.sort != "bake" or ui.sort_rev):
+        ids = [d.slug for d in sort_dives(s, ui.sort, ui.sort_rev)]   # the dive table is on and sorted: follow it
     if key in ("j", "k"):
         if ui.sel in ids:
             i = (ids.index(ui.sel) + (1 if key == "j" else -1)) % len(ids)
@@ -6251,18 +9785,135 @@ def _handle_key(ui, key, s, width=None, fold=False):
 
 
 ESC_SEQ = {"[A": "up", "[B": "down", "[C": "right", "[D": "left", "OA": "up", "OB": "down", "OC": "right", "OD": "left"}
+CASE_KEYS = "gGmMnN"             # keys whose case is kept (the rest are lower-cased)
+
+
+# ---- mouse (Terminal.app) ---------------------------------------------------------------------
+# Modes: 1000 (press / release, and the wheel as buttons 64 / 65), 1002 (motion while a button is
+# held: drags) and 1006 (SGR encoding: ESC [ < Cb ; Cx ; Cy M|m, decimal, no 223-column cap, and a
+# release that keeps its button). 1003 (motion with no button: hover) is asked for too; Terminal.app
+# is believed NOT to report it (unverified here: no terminal in the sandbox), so hover is an extra
+# that degrades to nothing: a drag still moves the hover (and the chart crosshair). 1006 is sent
+# before 1000; should an X10 report (ESC [ M + three raw bytes) still come (1006 not honoured, a mode
+# left over), parse_keys decodes it (x10_event) instead of reading its bytes as keys ("q" = quit).
+# The disable string turns off every mode either encoding could have left on, in reverse order.
+MOUSE_ON = "\x1b[?1006h\x1b[?1000h\x1b[?1002h\x1b[?1003h"     # 1006 first: no report in the X10 form
+MOUSE_OFF = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1015l"
+SGR_RE = re.compile(r"\[<(\d+);(\d+);(\d+)([Mm])$")
+DOUBLE_S = 0.4                   # two clicks on the same target within this many s: a double-click
+WHEEL_MAX = 3                    # a wheel burst in one read moves at most this many dives
+
+
+@dataclasses.dataclass(frozen=True)
+class MouseEv:
+    """One mouse event, 0-based cell coordinates. kind: press | release | drag | move | wheel |
+    click | double; btn: 0 left, 1 middle, 2 right (wheel: the signed step, -1 up / +1 down, summed
+    over a burst); mods: the Shift 4 / Meta 8 / Ctrl 16 bits (unreliable in Terminal.app)."""
+    kind: str
+    x: int
+    y: int
+    btn: int = 0
+    mods: int = 0
+    tgt: tuple = None                # a double-click: its first click's hit target (Clicker), used instead of the cell's
+
+
+def sgr_event(params, final):
+    """The MouseEv of one SGR report ('<Cb;Cx;Cy' and 'M' / 'm'), or None if it is not one."""
+    m = SGR_RE.match("[" + params + final)
+    if not m:
+        return None
+    cb, x, y = int(m[1]), int(m[2]) - 1, int(m[3]) - 1
+    mods = cb & 28
+    if cb & 64:                                      # wheel: 64 up / 66 left: back, 65 down / 67 right: on (no release)
+        return MouseEv("wheel", x, y, -1 if cb & 3 in (0, 2) else 1, mods)
+    btn = cb & 3
+    if cb & 32:                                      # motion: with a button held (1002) a drag, else (1003) a move
+        return MouseEv("move" if btn == 3 else "drag", x, y, btn, mods)
+    return MouseEv("release" if final == "m" else "press", x, y, btn, mods)
+
+
+def x10_event(raw):
+    """The MouseEv of a normal (X10-encoded) report's three bytes Cb Cx Cy (each value + 32; read
+    with errors='surrogateescape', so a byte >= 128 arrives as U+DC80..U+DCFF), or None."""
+    v = [ord(c) - 0xDC00 if 0xDC80 <= ord(c) <= 0xDCFF else ord(c) for c in raw]
+    if len(v) != 3 or any(not 32 <= b <= 255 for b in v):
+        return None
+    cb, x, y = v[0] - 32, v[1] - 32, v[2] - 32
+    if x < 1 or y < 1:
+        return None
+    rel = cb & 3 == 3 and not cb & 96                # X10: a release is button 3 (which button is not said)
+    return sgr_event(f"<{cb};{x};{y}", "m" if rel else "M")
+
+
+def coalesce(events):
+    """One read's events with the floods folded: a run of moves (or of drags) keeps its last one,
+    a run of wheel steps becomes one net step (summed, THEN clamped to WHEEL_MAX each way, so 40 up
+    and 40 down is no step; a burst netting 0 is dropped); keys and presses / releases stay as they
+    are, in order."""
+    out = []
+    for e in events:
+        p = out[-1] if out else None
+        if isinstance(e, MouseEv) and isinstance(p, MouseEv):
+            if e.kind in ("move", "drag") and p.kind == e.kind:
+                out[-1] = e
+                continue
+            if e.kind == "wheel" and p.kind == "wheel":
+                out[-1] = dataclasses.replace(e, btn=p.btn + e.btn)
+                continue
+        out.append(e)
+    return [dataclasses.replace(e, btn=max(-WHEEL_MAX, min(WHEEL_MAX, e.btn))) if isinstance(e, MouseEv) and e.kind == "wheel" else e
+            for e in out if not (isinstance(e, MouseEv) and e.kind == "wheel" and e.btn == 0)]
+
+
+class Clicker:
+    """Turns press / release pairs into clicks: a release on the press's cell (or a press with no
+    release seen) is a click; a second click within DOUBLE_S s on the same target (hit_at's
+    meta, else the same cell) OR on the same cell (+-1 column) is a double-click, and it carries
+    the FIRST click's target (MouseEv.tgt): the first click can move what is under the pointer
+    (the ribbon re-centres on the new selection, the dive table moves when the selected block
+    changes height), and a double-click means the thing first clicked. A press then a release
+    elsewhere is a drag's end (kind 'release' passes through). clock: injectable (tests)."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock, self.down, self.last = clock, None, None
+
+    def feed(self, ev, target=None):
+        """The events one raw event turns into (a list): the press itself, then on its release
+        'click' or 'double'; everything else as it came."""
+        if not isinstance(ev, MouseEv):
+            return [ev]
+        if ev.kind == "press":
+            self.down = (ev, target)
+            return [ev]
+        if ev.kind == "release":
+            down, self.down = self.down, None
+            if down is None or abs(down[0].x - ev.x) > 1 or down[0].y != ev.y:
+                return [ev]
+            t = self.clock()
+            key = target if target is not None else (ev.x, ev.y)
+            p = down[0]
+            if self.last and t - self.last[0] <= DOUBLE_S and \
+                    (self.last[1] == key or (abs(self.last[2] - p.x) <= 1 and self.last[3] == p.y)):
+                first = self.last[1]
+                self.last = None
+                tg = first if isinstance(first, tuple) and first and isinstance(first[0], str) and first[0] != "plot" else None
+                return [ev, dataclasses.replace(p, kind="double", tgt=tg)]
+            self.last = (t, key, p.x, p.y)
+            return [ev, dataclasses.replace(p, kind="click")]
+        return [ev]
 
 
 def parse_keys(data):
     """(key events, unfinished tail) of one read's text: arrows (ESC [ A..D, ESC O A..D) become
-    'up' / 'down' / 'right' / 'left', other escape sequences are dropped, an ESC followed by
-    anything else is a lone ESC; case is kept for g / G and m / M, the rest lower-cased. A
-    trailing ESC, or a sequence cut short, is returned as the tail (the rest may still come)."""
+    'up' / 'down' / 'right' / 'left', an SGR mouse report (ESC [ < b ; x ; y M|m) a MouseEv, other
+    escape sequences are dropped, an ESC followed by anything else is a lone ESC; case is kept for
+    CASE_KEYS (g G, m M, n N), the rest lower-cased. A trailing ESC, or a sequence cut short, is
+    returned as the tail (the rest may still come)."""
     out, i = [], 0
     while i < len(data):
         ch = data[i]
         if ch != "\x1b":
-            out.append(ch if ch in "gGmM" else ch.lower())
+            out.append(ch if ch in CASE_KEYS else ch.lower())
             i += 1
             continue
         if i + 1 >= len(data):
@@ -6274,11 +9925,23 @@ def parse_keys(data):
             i += 3
         elif data[i + 1] == "[":
             j = i + 2
-            while j < len(data) and not "@" <= data[j] <= "~":    # CSI parameters up to the final byte
+            while j < len(data) and not "@" <= data[j] <= "~" and data[j] != "\x1b":   # CSI parameters up to the final byte
                 j += 1
             if j >= len(data):
                 return out, data[i:]
-            out.append(ESC_SEQ.get("[" + data[i + 2:j + 1], ""))
+            if data[j] == "\x1b":                     # a sequence cut short by a new one: dropped, never read as keys
+                i = j
+                continue
+            if j == i + 2 and data[j] == "M":           # a normal / X10 mouse report: ESC [ M + three raw bytes
+                if i + 6 > len(data):                # (mode 1006 not honoured, or a report from before it took):
+                    return out, data[i:]             # decoded, its bytes never read as keys ("q" = quit)
+                out.append(x10_event(data[i + 3:i + 6]) or "")
+                i += 6
+                continue
+            if data[i + 2:i + 3] == "<":
+                out.append(sgr_event(data[i + 2:j], data[j]) or "")
+            else:
+                out.append(ESC_SEQ.get("[" + data[i + 2:j + 1], ""))
             i = j + 1
         else:
             out.append("\x1b")
@@ -6286,15 +9949,29 @@ def parse_keys(data):
     return [k for k in out if k], ""
 
 
-def read_keys(fd, wait=0.05):
+_TAIL = ["", 0.0]                # an escape sequence cut short by a read that timed out (kept for the next read),
+                                 # and when a lone ESC was last read by timing out
+
+
+def read_keys(fd, wait=0.015):
     """Every key event waiting on fd, as a list (a held arrow key coalesces several sequences into
-    one read: all of them count). A trailing ESC waits `wait` s for the rest of a sequence; if
-    nothing comes it is a lone ESC."""
-    keys, rest = parse_keys(os.read(fd, 64).decode(errors="ignore"))
-    while rest:
-        if not select.select([fd], [], [], wait)[0]:
-            return keys + (["\x1b"] if rest == "\x1b" else [])
-        more = os.read(fd, 64).decode(errors="ignore")
+    one read: all of them count). A trailing ESC waits `wait` s for the rest of a sequence (Terminal.app
+    writes a sequence whole, so this is short: Esc is the common dismiss); if nothing comes it is a
+    lone ESC. A longer sequence still cut short is kept (_TAIL) and finished by the next read, never
+    read as keys (an 'M' of a mouse report would be 'previous moveset')."""
+    data = os.read(fd, 4096).decode(errors="surrogateescape")   # (an X10 report's bytes >= 128 survive)
+    if _TAIL[1] and time.monotonic() - _TAIL[1] < 0.3 and data[:1] in ("[", "O") and len(data) > 1:
+        data = "\x1b" + data                         # the rest of a sequence whose ESC was read as Esc: not keys
+    keys, rest = parse_keys(_TAIL[0] + data)
+    _TAIL[0], _TAIL[1] = "", 0.0
+    while rest or select.select([fd], [], [], 0)[0]:          # a flood (wheel, drag): all of it now
+        if rest and not select.select([fd], [], [], wait)[0]:
+            if rest == "\x1b":
+                _TAIL[1] = time.monotonic()
+                return keys + ["\x1b"]
+            _TAIL[0] = rest
+            return keys
+        more = os.read(fd, 4096).decode(errors="surrogateescape")
         if not more:
             break
         k2, rest = parse_keys(rest + more)
@@ -6302,22 +9979,102 @@ def read_keys(fd, wait=0.05):
     return keys
 
 
-def watch(console, every=5, snap_now=None, key_source=None, charts=True, ui=None):
-    """The live screen. Keys come from the terminal in cbreak mode (Ctrl-C still raises
-    KeyboardInterrupt; termios is restored on the way out), or from key_source(), a callable
-    returning the next key or '' (tests: no terminal, no sleeping). The clock and the pulse
-    redraw every second; the data is re-read every `every` s or on r. charts: run the chart
-    helper (jobs_tick) for the selected dive, else pre-compute the finished ones, newest first."""
+def _write_seq(out, seq):
+    """A terminal control sequence straight to the terminal (Rich's Live wraps sys.stdout in a proxy
+    that would print it as text); never raises."""
+    if out is None:
+        return
+    try:
+        out.write(seq)
+        out.flush()
+    except Exception:
+        pass
+
+
+IDLE_S = 1.0                     # the idle frame interval: the clock, the live LED's breathing
+IDLE_WORK_S = 0.04               # an event frame's deferred work (exact layout, a sprite) runs once input pauses this long
+
+
+def prefetch(s, ui, pending=lambda: False, n=3):
+    """--watch, on an idle tick: the summaries and sprites of the dives within n of the selection
+    (bake order), then its neighbours on the SP gap board (the [ / ] keys' order; the board's top
+    when the selection is not on it), read into memory so stepping onto them reads no file; one at a
+    time, stopping as soon as input is waiting. Never raises."""
+    ids = [d for d in s["dives"] if d.state == "done"]
+    k = next((i for i, d in enumerate(ids) if d.slug == ui.sel), None)
+    near = sorted(ids[max(0, k - n):k + n + 1], key=lambda d: abs(ids.index(d) - k)) if k is not None else []
+    try:
+        bo = board_order(s, board_kind(ui.strip))
+    except Exception:
+        bo = []
+    j = next((i for i, d in enumerate(bo) if d.slug == ui.sel), None)
+    near += [d for d in (bo[max(0, j - 1):j + 2] if j is not None else bo[:1]) if d not in near]
+    if not near:
+        return
+    lazy, SPRITE_LAZY[0] = SPRITE_LAZY[0], False
+    try:
+        for d in near:
+            if pending():
+                return
+            try:
+                b = dive_blob(s, d)
+                if b is not None and str(summary_path(b)) not in _SUMS:
+                    load_summary(b)
+                nm, sh_ = dive_species(d)
+                if nm and SPR_LAST[0]:
+                    sprite_rows(nm, *SPR_LAST[0][:2], sh_, SPR_LAST[0][2])
+            except Exception:
+                pass
+    finally:
+        SPRITE_LAZY[0] = lazy
+
+
+def watch(console, every=5, snap_now=None, key_source=None, charts=True, ui=None, event_source=None,
+          clock=time.monotonic, mouse_out=None, notify_on=True, bell=False, notify_run=None):
+    """The live screen, event-driven: it wakes at once on input (keys and, in a real terminal,
+    the mouse: MOUSE_ON after entering the alternate screen, MOUSE_OFF on every way out: the
+    finally, Ctrl-C, SIGTERM / SIGHUP) and otherwise ticks once a second for the clock (IDLE_S).
+    One read's events are all applied (a wheel / drag flood coalesced) before ONE frame is drawn;
+    a frame is drawn only when the UI changed or on a tick; no file or subprocess work runs on an
+    input event (the chart helper and the data re-read run on ticks; r re-reads at once). Each frame
+    is rendered to lines once (frame()): Live draws them and the hit map for the next click is read
+    off them. Keys come from the terminal in cbreak mode (termios restored on the way out), or from
+    key_source() / event_source(), a callable returning the next event (a key, a MouseEv) or a list
+    of them or '' (tests: no terminal, no sleeping; every call is a tick). clock: the Clicker's
+    (double-click) clock. mouse_out: where the mouse mode sequences go (default: the terminal when
+    there is one; tests pass a stream to check them). Motion (pass B): effects start on a selection
+    change, a click, a dive finishing and the chain ending; while one runs frames come at most FX_FPS
+    a second on `clock` (also the effects' clock); the a key / --no-anim turn them off. Sprites are
+    decoded after a frame is on screen (sprite_work), never inside it. The chain ending while this
+    runs: the finish banner (any key dismisses it) and, once, a notification (notify_on; bell: the
+    terminal bell too; notify_run: the Popen, tests)."""
     from rich.live import Live
+    source = event_source or key_source
     snap_now = snap_now or collect
     snap = snap_now()
-    keys = key_source is None and sys.stdin.isatty()
+    keys = source is None and sys.stdin.isatty()
     saved = None
     if keys:
         import termios
         import tty
         saved = termios.tcgetattr(sys.stdin)
     ui = ui or UI()
+    out = mouse_out if mouse_out is not None else (console.file if keys else None)
+    clicker = Clicker(clock)
+    mouse_on = False
+    anim0 = ANIM["on"]
+    ANIM.update(watch=True, clock=clock)
+    ui = dataclasses.replace(ui, anim=ui.anim and anim0)
+    ANIM["on"] = ui.anim
+    SPRITE_LAZY[0] = True
+    _XC.update(on=True, base=None, blocks={})
+    gm_index()                                       # the gamemaster: read once, before the first frame
+    registry_species()                               # (and the dive registry: an LED hover reads it)
+    last_sel, last_key, result, notified = -1e9, -1e9, snap["chain"]["result"], False
+    done0 = {d.slug for d in snap["dives"] if d.state == "done"}
+    if result in ("success", "failed"):              # started on a finished chain: its banner first
+        ui = dataclasses.replace(ui, fin_up=True)
+        fx_start("finish")
 
     def _stop(signum, frame):                        # kill / tmux kill-pane: leave like Ctrl-C does
         raise KeyboardInterrupt
@@ -6327,48 +10084,195 @@ def watch(console, every=5, snap_now=None, key_source=None, charts=True, ui=None
             old_handlers[sig] = signal.signal(sig, _stop)
         except (ValueError, OSError):                # not the main thread
             pass
+    def draw(ui_, refresh):
+        _STAT["on"] = True                           # the render reads this tick's stat results, not the disk
+        try:
+            return frame(snap, console, ui_, refresh, shimmer=True)
+        finally:
+            _STAT["on"] = False
+
+    def pending():                                   # input is waiting: never block it on optional work
+        return keys and bool(select.select([sys.stdin], [], [], 0)[0])
+
+    def refresh():                                   # the footer's countdown on the WALL second, so it and the
+        return every - (int(time.time()) - int(snap["at"]))   # header clock roll over together: one rebuild a second
+
+    def next_second():                               # the idle tick lands just after the wall second rolls over
+        return time.monotonic() + (1.0 - time.time() % 1.0) + 0.002
+
+    def later(lines, hits):                          # deferred work after an event's frame: the exact layout (the
+        if _XC.get("approx") and not pending():      # frame kept the last one), then a sprite asked for; each
+            _XC.update(approx=False, exact=True)     # redrawn, each skipped while input waits
+            try:
+                lines, hits = draw(ui, refresh())
+            finally:
+                _XC["exact"] = False
+            lv.update(Lines(lines), refresh=True)
+        if _SPR_TODO:                                # the frame asked for its sprite: decoded now and drawn,
+            if pending():                            # unless input waits (the next frame asks again)
+                _SPR_TODO.clear()
+            elif sprite_work(2):
+                _xdrop("sel")                        # (only the block that draws the sprite is redrawn)
+                lines, hits = draw(ui, refresh())
+                lv.update(Lines(lines), refresh=True)
+        return lines, hits
+
     try:
         if keys:
             tty.setcbreak(sys.stdin.fileno())
-        with Live(render(snap, console, ui, every, shimmer=True), console=console, screen=True,
-                  auto_refresh=False, vertical_overflow="crop") as lv:
+        t0 = time.perf_counter()
+        lines, hits = draw(ui, every)
+        _PERF.append(((time.perf_counter() - t0) * 1000, None))
+        with Live(Lines(lines), console=console, screen=True, auto_refresh=False, vertical_overflow="crop") as lv:
+            if out is not None and ui.mouse:
+                _write_seq(out, MOUSE_ON)
+                mouse_on = True
+            next_tick = next_second()
+            idle_at, fx_gap = None, 1.0 / FX_FPS
             while True:
-                got = []
-                if key_source is not None:
-                    k = key_source()
+                got, t_in = [], None
+                if source is not None:
+                    k = source()
                     got = list(k) if isinstance(k, list) else [k] if k else []
-                elif keys and select.select([sys.stdin], [], [], 1)[0]:
-                    got = read_keys(sys.stdin.fileno())
-                elif not keys:
-                    time.sleep(1)
+                else:
+                    wait = max(0.0, next_tick - time.monotonic())
+                    if ui.flash:                     # wake when a flashing marker is due to stop
+                        wait = min(wait, max(0.0, ui.flash[1] - time.time()))
+                    if fx_active():                  # an effect runs: the next frame in fx_gap s
+                        wait = min(wait, fx_gap)
+                    if idle_at is not None:          # deferred work (later()) once input pauses
+                        wait = min(wait, max(0.0, idle_at - time.monotonic()))
+                    if keys:
+                        if select.select([sys.stdin], [], [], wait)[0]:
+                            got = read_keys(sys.stdin.fileno())
+                            t_in = time.perf_counter()
+                    else:
+                        time.sleep(wait)
+                    if not got and idle_at is not None and time.monotonic() >= idle_at:
+                        idle_at = None               # input paused: the deferred work, then wait again
+                        lines, hits = later(lines, hits)
+                        if time.monotonic() < next_tick and not fx_active():
+                            continue
+                tick = source is not None or time.monotonic() >= next_tick
+                if tick:
+                    next_tick = next_second() if source is None else time.monotonic() + IDLE_S
+                    _STAT["t"].clear()                   # a tick: the render stats the files afresh
+                    _STAT["gen"] += 1
+                before = ui
                 reread = False
                 last = _LAYOUT.get("last")               # the arrows follow the strip as drawn (folded?)
                 fold = bool(last) and LEVELS[last[1]]["fold"]
-                for key in got or [""]:                  # every key of the read, then one frame
-                    ui = do_action(handle_key(ui, key, snap, console.width, fold), snap)
-                    reread = reread or ui.reread
+                for ev in coalesce(got) or [""]:         # every event of the read, then one frame
+                    if isinstance(ev, MouseEv):
+                        tg = hit_at(hits, ev.x, ev.y)
+                        tg = (ev.x, ev.y) if tg is None or tg[0] == "plot" else tg
+                        evs = clicker.feed(ev, tg)
+                    else:
+                        evs = [ev]
+                    for e in evs:
+                        if isinstance(e, MouseEv) and e.kind in ("click", "double") and tg and isinstance(tg[0], str):
+                            fx_start("click", tg)     # click feedback: the clicked thing flashes
+                        elif not isinstance(e, MouseEv) and e and ui.search is None and not ui.helping:
+                            tk = clock()             # key feedback: its footer cap flashes (not a held key)
+                            kf = key_flash(e, tk, last_key)
+                            last_key = tk
+                            if kf is not None:
+                                fx_start("click", kf)
+                        ui = do_action(handle_event(ui, e, snap, hits, console.width, fold), snap)
+                        reread = reread or ui.reread
+                        if ui.quit:
+                            break
                     if ui.quit:
                         break
                 if ui.quit:
                     break
                 ui = dataclasses.replace(ui, reread=reread)
-                if charts:                           # the chart helper wants the dive on screen first
+                ANIM["on"] = ui.anim
+                if not ui.anim:
+                    _FX.clear()
+                if ui.sel != before.sel:             # motion: the chart draws in, a long jump glides
+                    tnow = clock()
+                    if tnow - last_sel >= FAST_S:
+                        fx_start("draw", ui.sel, tnow)
+                        ids = nav_ids(snap)
+                        if before.sel in ids and ui.sel in ids and abs(ids.index(ui.sel) - ids.index(before.sel)) >= GLIDE_MIN:
+                            fx_start("glide", (before.sel, ui.sel), tnow)
+                    else:                            # moving fast (a held arrow): instant, no effect
+                        _FX.pop("draw", None)
+                        _FX.pop("glide", None)
+                    last_sel = tnow
+                if out is not None and ui.mouse != mouse_on:   # u: mouse reporting on / off
+                    _write_seq(out, MOUSE_ON if ui.mouse else MOUSE_OFF)
+                    mouse_on = ui.mouse
+                if ui.flash and ui.flash[1] <= time.time():
+                    ui = dataclasses.replace(ui, flash=None)
+                if tick and charts:                  # the chart helper wants the dive on screen first
                     want, explicit = tick_want(snap, ui)
                     jobs_tick(snap, want, explicit=explicit)
-                if ui.reread or time.time() - snap["at"] >= every:
+                if ui.reread or (tick and time.time() - snap["at"] >= every):
                     try:
                         snap = snap_now()
                     except Exception as e:           # a half-written file mid-read: keep the last snapshot
                         snap = dict(snap, at=time.time(), collect_error=f"{type(e).__name__}: {e}")
-                lv.update(render(snap, console, ui, every - (time.time() - snap["at"]), shimmer=True), refresh=True)
+                    tick = True
+                    done1 = {d.slug for d in snap["dives"] if d.state == "done"}
+                    new = [d for d in snap["dives"] if d.slug in done1 - done0]
+                    if new and done0:                # motion: a dive finished: its LED fades in, a ripple runs
+                        fx_start("ripple", max(new, key=lambda d: d.idx or 0).slug)
+                    done0 = done1
+                    res = snap["chain"]["result"]
+                    if res in ("success", "failed") and result in ("running", "stalled"):
+                        ui = dataclasses.replace(ui, fin_up=True)   # the chain ended while we watched
+                        fx_start("finish")
+                        if notify_on and not notified:
+                            notify(outcome_line(snap), out if bell else None, notify_run)
+                            notified = True
+                    result = res
+                anim_frame = fx_active()
+                if not tick and ui == before and not anim_frame:   # nothing to show (a release, a hover on nothing)
+                    continue
+                t0 = time.perf_counter()
+                lines, hits = draw(ui, refresh())
+                t1 = time.perf_counter()
+                lv.update(Lines(lines), refresh=True)
+                t2 = time.perf_counter()
+                _PERF.append(((t1 - t0) * 1000, (t2 - t_in) * 1000 if t_in is not None else None))
+                # effects: at most FX_FPS, and a frame interval at least 2.5x the last frame's cost, so the
+                # loop is idle (reading input) most of the time even while something animates
+                fx_gap = max(1.0 / FX_FPS, 2.5 * (t2 - t0))
+                if _XC.get("approx") or _SPR_TODO:   # the exact layout / a sprite: deferred, not in front of input
+                    if source is not None:           # (tests: at once)
+                        lines, hits = later(lines, hits)
+                    else:
+                        idle_at = time.monotonic() + IDLE_WORK_S
+                if tick and not pending():           # idle: the selection's neighbours read ahead (their summaries,
+                    prefetch(snap, ui, pending)      # their sprites), never redrawn for, stopped by any input
     except KeyboardInterrupt:
         pass
     finally:
-        jobs_stop()
-        if saved:
-            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, saved)
+        if mouse_on or (out is not None and keys):
+            _write_seq(out, MOUSE_OFF)
+        # the terminal and the signal handlers first: jobs_stop() can wait ~2 s for a helper, and a
+        # second Ctrl-C / kill in that window must not leave the shell in cbreak / no-echo mode
+        if saved:                                    # TCSAFLUSH: mouse reports still queued (moves while q was
+            try:                                     # pressed) are discarded, not typed into the shell; never
+                termios.tcsetattr(sys.stdin, termios.TCSAFLUSH, saved)   # raises (EIO on a closed window), so
+            except Exception:                        # the rest of this block always runs
+                pass
         for sig, h in old_handlers.items():
-            signal.signal(sig, h)
+            try:
+                signal.signal(sig, h)
+            except Exception:
+                pass
+        ANIM.update(on=anim0, watch=False, clock=time.monotonic)
+        _FX.clear()
+        SPRITE_LAZY[0] = False
+        _XC.update(on=False, base=None, blocks={})
+        _STAT.update(on=False, t={})
+        try:
+            jobs_stop()
+        except BaseException:                        # (an impatient second Ctrl-C: the terminal is already back)
+            pass
     return ui
 
 
@@ -6411,7 +10315,8 @@ def browse_main(args):
             print(why, file=sys.stderr)
             return 2
         d = next(x for x in s["dives"] if x.slug == sel)
-        if args.chart and chart_state(s, d)[0] == "missing":
+        st, sm = chart_state(s, d)
+        if args.chart and (st == "missing" or (st == "ok" and summary_old(sm))):    # (an older one: rebuilt too)
             err = build_summary(dive_blob(s, d))
             if err:
                 _JOBS["failed"][_blob_key(dive_blob(s, d))] = err
@@ -6443,6 +10348,11 @@ def main(argv=None):
                     help="browse the finished dives' replay blobs by stat-product gap (no chain log needed); "
                          "print once, or full screen with --watch")
     ap.add_argument("--replay-dir", default=None, metavar="DIR", help="--browse: the replay blobs (default userdata/replay)")
+    ap.add_argument("--no-anim", action="store_true",
+                    help="--watch: no motion (also BAKE_DASHBOARD_NO_ANIM=1, or the a key)")
+    ap.add_argument("--no-notify", action="store_true",
+                    help="--watch: no macOS notification when the chain finishes or fails")
+    ap.add_argument("--bell", action="store_true", help="--watch: ring the terminal bell with that notification")
     ap.add_argument("--_summarize", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--_cache", default=None, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -6458,6 +10368,7 @@ def main(argv=None):
             return RC_CACHE if Path(args._summarize).exists() else 1
         return 0
     configure(args.ascii)
+    ANIM["on"] = not (args.no_anim or os.environ.get("BAKE_DASHBOARD_NO_ANIM", "") not in ("", "0"))
     if args.oneline:
         print(oneline(collect(args.root, args.log)))
         return 0
@@ -6465,7 +10376,7 @@ def main(argv=None):
         return browse_main(args)
     if args.watch is not None and args.html is None:
         console = Console(**{k: v for k, v in (("width", args.width), ("height", args.height)) if v})
-        watch(console, max(1, args.watch), lambda: collect(args.root, args.log))
+        watch(console, max(1, args.watch), lambda: collect(args.root, args.log), notify_on=not args.no_notify, bell=args.bell)
         return 0
     sel = args.focus or args.select
     s = collect(args.root, args.log)
@@ -6477,8 +10388,8 @@ def main(argv=None):
     ui = UI(sel=sel, focus=bool(args.focus), chart=args.chart or 1, ms=max(0, args.moveset - 1))
     if args.chart and sel:
         d = next((x for x in s["dives"] if x.slug == sel), None)
-        st = chart_state(s, d)[0] if d else "none"
-        if st == "missing":
+        st, sm = chart_state(s, d) if d else ("none", None)
+        if st == "missing" or (st == "ok" and summary_old(sm)):        # (an older one: rebuilt too)
             err = build_summary(dive_blob(s, d))
             if err:
                 _JOBS["failed"][_blob_key(dive_blob(s, d))] = err
