@@ -312,6 +312,8 @@ time only modules above it.
   dispatch    Events to UI state: handle_event (keys, mouse against the hit map). Pure; side effects are actions.
   app         The live loop (watch), idle prefetch / prewarm, and the command line (main).
 """
+import copy
+
 from . import (  # noqa: F401  (import-time order)
     config, textfmt, keymap, input, logparse, machine, theme, motion,
     hitmap, widgets, frames, snapshot, uistate, pokedata, summary, spgap,
@@ -319,3 +321,34 @@ from . import (  # noqa: F401  (import-time order)
     details, divetable, histograms, focusview, help, finish, actions, layout,
     browser, dispatch, app,
 )
+
+# Every in-memory cache and piece of live state, by the module that owns it: what differs between a
+# fresh process and one that has drawn frames. reset_state() puts each back to its import-time value
+# IN PLACE (the tests' isolation; a new cache belongs here, and a test checks none is missing).
+STATE = (
+    (logparse, "_PARSERS"), (logparse, "_HISTORY"), (machine, "_PROBES"), (motion, "ANIM"), (motion, "_FX"),
+    (hitmap, "_FRAME"), (hitmap, "_META"), (hitmap, "_HOT"), (hitmap, "_PERF"), (hitmap, "_GEN"),
+    (input, "_TAIL"), (snapshot, "_DRIFT"),
+    (pokedata, "_GM"), (pokedata, "_REG"), (pokedata, "_SPR"), (pokedata, "_SPR_FILE"), (pokedata, "_SPR_TODO"),
+    (pokedata, "SPRITE_LAZY"), (pokedata, "SPR_LAST"),
+    (summary, "_SUMS"), (summary, "_JOBS"), (summary, "_STAT"), (summary, "_SPREADS"),
+    (spgap, "_GAPS"), (spgap, "_BMEMO"),
+    (details, "_OLDER"), (details, "_MSGAPS"), (details, "SCREEN"), (divetable, "_TABLE_WIN"), (focusview, "_FOCUS_R"),
+    (finish, "_FIN"), (actions, "_OPENED"),
+    (layout, "_LAYOUT"), (layout, "_MEMO"), (layout, "_XC"), (layout, "_FOCUS_SHED"),
+)
+_INITIAL = [copy.deepcopy(getattr(m, n)) for m, n in STATE]
+
+
+def reset_state():
+    """Every cache and live-state container of STATE back to its import-time value, in place."""
+    for (m, n), v in zip(STATE, _INITIAL):
+        cur, v = getattr(m, n), copy.deepcopy(v)
+        if cur is None or type(cur) is not type(v):          # (rebound to something else: replaced)
+            setattr(m, n, v)
+        elif isinstance(cur, dict):
+            cur.clear()
+            cur.update(v)
+        else:                                                # list, deque
+            cur.clear()
+            cur.extend(v)

@@ -41,9 +41,7 @@ import bake_dashboard_lib as bd  # noqa: E402  (names live in its modules: bd.la
 def _isolated():
     """Each test starts with empty module caches (the layout cache is keyed partly on the
     snapshot time, which every fake shares) and the default glyph set."""
-    for cache in (bd.layout._LAYOUT, bd.logparse._PARSERS, bd.logparse._HISTORY, bd.snapshot._DRIFT, bd.divetable._TABLE_WIN):
-        cache.clear()
-    bd.machine._PROBES[:] = [0.0, None]
+    bd.reset_state()                                 # every in-memory cache: as a fresh process has them
     bd.theme.configure(False)
     yield
     bd.theme.configure(False)
@@ -1763,7 +1761,7 @@ def blob_file(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def _chart_cache(tmp_path, monkeypatch):
+def _chart_cache(_isolated, tmp_path, monkeypatch):
     """Never the real ~/.cache: every test gets its own summary cache and an idle helper queue."""
     monkeypatch.setattr(bd.config, "CHART_CACHE", tmp_path / "chart-cache")
     monkeypatch.setattr(bd.summary, "BLOB_SETTLE_S", 0)          # test blobs are written just now; B6's settle has its own test
@@ -3436,6 +3434,43 @@ def test_hit_map_led_cells_hold_their_glyph_and_click_selects(tmp_path, size):
         assert s["live"].slug.removesuffix("-league") in "\n".join(text)
 
 
+def _containers():
+    """Every module-level dict / list / set / deque of the package, by (module, name), deep-copied."""
+    import collections
+    import copy
+    out = {}
+    for mname, mod in sorted(vars(bd).items()):
+        if isinstance(mod, types.ModuleType) and mod.__name__.startswith(bd.__name__ + "."):
+            for n, v in vars(mod).items():
+                if isinstance(v, (dict, list, set, collections.deque)) and not n.startswith("__"):
+                    out[(mname, n)] = copy.deepcopy(v)
+    return out
+
+
+def test_reset_state_restores_every_container_a_session_touches(tmp_path, blob_file):
+    """bd.STATE lists the in-memory state; reset_state() puts it back. A session (frames in several
+    views with a chart summary, clicks, browse mode) must leave no other module-level container
+    changed: a cache added without registering it fails here."""
+    assert len(bd.STATE) >= 30 and all(hasattr(m, n) for m, n in bd.STATE)
+    before = _containers()
+    assert len(before) >= 60                                                  # (the scan sees the package's modules)
+    s, d = _gap_bake(tmp_path, blob_file)
+    for ui in (bd.uistate.UI(), bd.uistate.UI(sel=d.slug, table=True, strip="avg"), bd.uistate.UI(sel=d.slug, focus=True),
+               bd.uistate.UI(helping=True), bd.uistate.UI(sel=d.slug, gains="best"), bd.uistate.UI(sel="ml:0")):
+        con = Console(file=io.StringIO(), width=190, height=88, force_terminal=True, color_system="truecolor")
+        _, hits, tables = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
+        for y in range(0, 88, 7):
+            for x in range(3, 190, 23):
+                bd.dispatch.handle_event(ui, bd.input.MouseEv("click", x, y), s, hits, 190, tables=tables)
+    dirty = {k for k, v in _containers().items() if repr(v) != repr(before[k])}
+    assert {("layout", "_LAYOUT"), ("spgap", "_GAPS"), ("hitmap", "_HOT")} <= dirty    # (the session did touch state)
+    bd.reset_state()
+    bd.pokedata._REG["x"] = {}                                                # (as the _pass_b fixture left it: no registry)
+    after = _containers()
+    left = sorted(k for k in after if repr(after[k]) != repr(before[k]))
+    assert left == [], f"module-level state reset_state() does not restore: {left}"
+
+
 def test_frame_returns_its_own_tables_and_a_click_uses_the_ones_it_is_given(tmp_path):
     """frame() -> (lines, hit map, tables): the tables are that frame's own (a later frame does not
     change them), and handle_event resolves a click against the tables it is given, not against
@@ -3764,7 +3799,7 @@ def test_fmt_dur_rounds_to_the_printed_unit():
 
 # ---- pass B: sprites, type colours, the big ETA, the finish screen, motion, gains / losses, notify --
 @pytest.fixture(autouse=True)
-def _pass_b(tmp_path, monkeypatch):
+def _pass_b(_isolated, tmp_path, monkeypatch):
     """Hermetic pass-B state: no real gamemaster or sprites (tmp_path), no registry, no running
     effect, animation off outside watch(); each test that wants them writes its own."""
     monkeypatch.setattr(bd.config, "GAMEMASTER", tmp_path / "gm" / "gamemaster.json")
