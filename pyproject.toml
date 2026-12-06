@@ -28,8 +28,14 @@ dev = [
 # numba 0.62.1 / llvmlite 0.45.1, so newer versions would try to build llvmlite
 # from source (needs cmake + a matching LLVM). Every other platform (Linux,
 # Apple-Silicon macOS) stays on the newest numba, which still ships wheels.
+# The floor on that line is what keeps the two lines apart in uv.lock: with
+# no floor a full `uv lock --upgrade` settles on ONE numba for every
+# platform, the Intel-Mac 0.62.1. Raise it when moving to a newer numba,
+# and upgrade by package (`uv lock --upgrade-package numba --upgrade-package
+# llvmlite`): a full --upgrade also drags numpy to whatever the Intel-Mac
+# numba allows.
 perf = [
-    "numba; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "numba>=0.68; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "numba<0.63; sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]
 # Rich and Pillow, for scripts/bake_dashboard.py (the live bake dashboard) only. Nothing
@@ -39,6 +45,20 @@ dash = [
     "rich>=13",
     "pillow>=10",   # decodes the cached sprites for the dashboard's pixel art
 ]
+
+# What a bare `uv sync` installs, so that syncing never strips the working
+# environment: uv syncs "exactly", removing anything the lock does not ask
+# for, and extras are not asked for by default. Without these groups a bare
+# `uv sync` uninstalled numba (dives several x slower), pytest, the
+# dashboard's rich/pillow and the notebook stack. `uv pip install -e
+# ".[dev,perf]"` keeps working; the extras above stay the single list.
+[dependency-groups]
+dev = ["gopvpsim[dev,perf,dash]"]
+# JupyterLab + plotly: the auto-optimize searches' dashboard.ipynb.
+notebook = ["jupyterlab", "plotly"]
+
+[tool.uv]
+default-groups = ["dev", "notebook"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/gopvpsim"]

@@ -26,8 +26,9 @@ detail lives in the sections below.
   `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
   2026-12-06, "don't delete the snapshot yet".
 - Optimization post-mortem done 2026-12-06 (CHANGELOG; report
-  `~/coding/reports/gopvpsim-optimization-postmortem-2026-12-06.html`): no
-  third search; open decisions in "OPEN: Bake speed".
+  `~/coding/reports/gopvpsim-optimization-postmortem-2026-12-06.html`).
+  Michael's call: next search targets WARM bakes, just before the next warm
+  bake ("OPEN: Bake speed", NEXT SEARCH). numba is now 0.68.1 via `uv sync`.
 - Next session: Reddit Post B (`docs/reddit/post_b/notes.md`; sort dives by
   SP gap in `bake_dashboard.py --browse`).
 - Dashboard refactored into `scripts/bake_dashboard_lib/` (CHANGELOG
@@ -119,10 +120,15 @@ engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
   1.9-2.0x cold, rank-1 only 1.55x (shares from Tinkaton GL only).
 - Pool-edit re-bakes: pass the league filter to `run_website_dives.py`
   instead of the whole chain (12-06 Wartortle run: 4,334 s vs 11,166 s).
-- `scripts/bake_timing_report.py` misreads the 12-05 chain (gate output in
-  the chain log fakes a `Log file:` line and rolls the date; opening-line
-  classification counts pool-busy time as serial: 24% vs a true 10.9%).
-- numba: venv 0.66.0 vs `uv.lock` 0.65.1; all December timings are 0.66.0.
+- NEXT SEARCH (Michael 2026-12-06): a third auto-optimize session aimed at
+  WARM bakes, run right before the next warm bake is needed. Unit = a warm
+  mini-bake in production configuration (cache on and warm, 18 workers,
+  about 6 dives incl. 3 Ultra best-buddy + Cramorant), paired timing as the
+  keep rule, a "fires in production" check per kept change. Known targets:
+  about 2.3 s of cache read + merge per served sweep (3,730 s drain + 1,096 s
+  L51 of the 10,920 s warm step), the uncached L51 slayer cohort (about
+  400 s), page writes on the 41 best-buddy dives (about 1,250 s). `--jobs N`
+  is a design task beside it, not search material. Post-mortem report s4.
 - Untested 1.1-1.3x: L51 sweeps on the batched/twin path (no Ultra
   best-buddy dive was in either search's benchmark).
 

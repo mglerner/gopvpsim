@@ -303,13 +303,22 @@ you enter the directory.
 Script shebangs all use `#!/usr/bin/env python`, which lands on
 `.venv/bin/python` whenever the venv is on PATH.
 
-**Install / fresh-machine setup:** `uv venv` → `uv pip install -e
-".[dev,perf]"` → `direnv allow` → `git config core.hooksPath .githooks`
+**Install / fresh-machine setup:** `uv sync` (creates `.venv/` and
+installs the locked versions of everything below; `uv venv` → `uv pip
+install -e ".[dev,perf]"` also works but ignores the lock) → `direnv allow` → `git config core.hooksPath .githooks`
 (activates the pre-commit gates). Runtime deps are declared in
 `pyproject.toml` (currently `certifi`, `markdown`, `numpy`); `[dev]`
 adds `pytest`; `[perf]` adds `numba`. **Do not skip `[perf]`:**
 `_dp_jit.py` falls back to a pure-Python inner loop without numba, and
 deep dives run several × slower.
+
+A bare `uv sync` is safe and is the way to get onto the locked versions:
+the `dev` and `notebook` dependency groups in `pyproject.toml` are uv
+default groups, so it keeps numba, pytest, the dashboard's rich/pillow and
+JupyterLab. To move numba: `uv lock --upgrade-package numba
+--upgrade-package llvmlite`, raise the floor on the non-Intel numba line,
+`uv sync`, then the benchmark in DEVELOPER_NOTES "Performance baseline".
+Not a full `uv lock --upgrade` (the comment at the perf extra says why).
 
 ## Testing
 

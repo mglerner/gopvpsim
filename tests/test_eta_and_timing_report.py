@@ -334,3 +334,84 @@ def test_chain_log_intervals_survive_midnight(tmp_path):
         '[00:00:10] Done.\n')
     (b,) = btr.classify(log).values()
     assert b['serial'] == pytest.approx(20)
+
+
+# --- the two faults the 2026-12-05 cold bake exposed (post-mortem) ---------
+
+_NEW_LAYOUT = [
+    # Since the auto-optimize merges the Phase-2 sweeps run in the background
+    # BESIDE the mirror slayer, so the pool is busy from the slayer line to
+    # "N rounds in", whatever lines are logged in between.
+    ('06:00:00', _CLI),
+    ('06:00:00', '  Phase 1: Screening 30 movesets (rank-1 IVs, 20 opponents)...'),
+    ('06:00:10', '  Screened in 10.0s. Top movesets:'),
+    ('06:00:10', '  Phase 2 [1/5]: Hex / Ice Beam, Shadow Ball'),
+    ('06:00:10', '  Mirror slayer iteration (metric=all, max_rounds=4):'),
+    ('06:00:10', '    Round 0: 1 opponents (1 need sim), 3340 unique focal profiles'),
+    ('06:00:20', '      sim done in 10.0s (28,331 sims/s)'),
+    ('06:00:30', '      sweep cache: 0/76 opponent columns hit'),
+    ('06:01:50', '    1,393,110 sims in 0.0s (730,390,855,680 sims/s)'),
+    ('06:02:00', '    1 rounds in 110.0s (converged)'),
+    ('06:02:10', '  Best-buddy pass: focal at L51 (everything-toggles)'),
+    ('06:02:20', '      sweep cache: 0/76 opponent columns hit'),
+    ('06:03:00', '    L51 1,453,932 sims in 14.2s'),
+    ('06:03:10', '  Mirror slayer re-convergence at L51 (best-buddy cohort)...'),
+    ('06:03:20', '    L51 cohort in 10.0s'),
+    ('06:04:00', '  Mirror population: 28 members, 218 column-sweeps over 5 '
+                 'moveset(s) in 30.0s (selection 5.0s)'),
+    ('06:04:10', '  Replay state: userdata/replay/x.replay.pkl.gz'),
+    ('06:04:20', '  Split mode: emitting 5 per-moveset HTML files'),
+    ('06:04:30', 'Done.'),
+]
+
+
+def test_background_sweeps_beside_the_slayer_are_parallel(tmp_path):
+    """Stage brackets, not opening-line markers, once sweeps run beside the
+    slayer. Pre-fix this log read parallel 20 s / serial 250 s: the 90 s
+    after 'sim done in' and 'sweep cache:', the L51 sweeps and the
+    population sweeps were all filed as serial. Truth: screening 10 +
+    slayer-to-rounds 110 + L51 sweeps 50 + L51 cohort 10 + population
+    sweeps 25 = 205 parallel; 65 serial."""
+    log = _dive_log(tmp_path / 'd.log', _NEW_LAYOUT)
+    stats = {}
+    (b,) = btr.classify_dive_logs([log], sleeps=[], stats=stats).values()
+    assert b['parallel'] == pytest.approx(205)
+    assert b['serial'] == pytest.approx(65)
+    assert stats == {'staged': 1, 'markers': 0}
+
+
+def test_a_log_without_the_stage_anchors_keeps_the_marker_classifier(tmp_path):
+    """Positive control for the fallback: drop the population line and the
+    same log goes back to opening-line markers (and says so)."""
+    rows = [r for r in _NEW_LAYOUT if 'Mirror population' not in r[1]]
+    log = _dive_log(tmp_path / 'd.log', rows)
+    stats = {}
+    (b,) = btr.classify_dive_logs([log], sleeps=[], stats=stats).values()
+    assert stats == {'staged': 0, 'markers': 1}
+    assert b['parallel'] == pytest.approx(20)
+
+
+def test_output_after_the_dive_step_is_not_read_as_dives(tmp_path, capsys):
+    """The ship gates print test failures into the chain log, and those can
+    quote '[14:00:00] Log file: /x/...' lines. Pre-fix that fake path made
+    every per-dive log look 'missing' (chain-log fallback) and its stamp
+    charged 28,780 s to the last dive here (13.5 h on the real 2026-12-05
+    chain log, where it also rolled the date)."""
+    d1 = _dive_log(tmp_path / '20260921_060000_jellicent_ultra.log', [
+        ('06:00:00', _CLI), ('06:00:10', 'Writing HTML...'),
+        ('06:00:20', 'Done.')])
+    chain = tmp_path / 'overnight_20260921_055900.log'
+    chain.write_text(
+        '2026-09-21 06:00:00 [STEP] Running website dives via run_website_dives.py\n'
+        f'[06:00:00] Log file: {d1}\n'
+        f'[06:00:00] {_CLI}\n'
+        '[06:00:10] Writing HTML...\n'
+        '[06:00:20] Done.\n'
+        '2026-09-21 06:00:20 [DONE] Running website dives via run_website_dives.py (20s)\n'
+        '2026-09-21 06:00:20 [STEP] Running ship gates\n'
+        '    "[14:00:00] Log file: /x/userdata/logs/20260921_140000_corsola_great.log",\n')
+    assert btr.dive_logs(chain) == ([d1], [])
+    (b,) = btr.classify(chain).values()
+    assert sum(b.values()) == pytest.approx(20)
+    btr.main([str(chain), '--no-pmset'])
+    assert 'source: 1 per-dive logs' in capsys.readouterr().out

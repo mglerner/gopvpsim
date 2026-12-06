@@ -2,6 +2,34 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-06 -- bake_timing_report fixed; numba 0.68.1; bare `uv sync` is safe
+
+**Timing report.** `scripts/bake_timing_report.py` read the 2026-12-05 cold
+bake as 67% serial (true single-process share 10.9%). Two causes: (1) it
+read the whole chain log, and the ship gates' test-failure output quoted a
+fake `Log file:` line and a `[14:00:00]` stamp, so every per-dive log
+looked missing and 13.5 h landed on the last dive; now only the dive step
+is read. (2) It classified each interval by its opening line, which fails
+once Phase-2 sweeps run in the background beside the slayer; per-dive logs
+with that layout are now classified by stage brackets (older logs keep the
+markers, and the source line says which). Cold bake now reads 8.70 h
+parallel / 1.01 h serial, matching the post-mortem's independent table
+within 15 s. Three tests in `tests/test_eta_and_timing_report.py` (pre-fix
+values recorded). Limits are in the docstring and printed with the result.
+
+**numba / uv.** The venv had numba 0.66.0 while `uv.lock` pinned 0.65.1,
+and a bare `uv sync` would have uninstalled numba, pytest, rich/pillow and
+JupyterLab (extras are not synced by default; uv removes what the lock does
+not ask for). Now: `[dependency-groups]` `dev` (= the dev, perf and dash
+extras) and `notebook` (JupyterLab + plotly, the auto-optimize dashboard)
+are uv default groups, so `uv sync` reproduces the working environment;
+numba 0.68.1 / llvmlite 0.50.0 locked and installed (numpy unchanged,
+2.4.6). The non-Intel numba line carries a `>=0.68` floor because a full
+`uv lock --upgrade` otherwise locks every platform to the Intel-Mac 0.62.1.
+Fast tier green on 0.68.1 (3,630 passed; the one sandbox-only failure);
+canonical benchmark 9,950 sims/s at load about 5.6 (baseline 10,200 on a
+quieter machine, 0.66.0), inside the 10% gate, not re-baselined.
+
 ## 2026-12-06 -- Optimization post-mortem: 4.2x at the bake level; no third search
 
 Post-mortem of the two auto-optimize searches against the 2026-12-05 cold

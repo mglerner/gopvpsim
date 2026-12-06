@@ -44,7 +44,7 @@ the CURRENT pin; move the previous one to CHANGELOG when you do.
 
 ## Current status
 
-<!-- sync:test_count -->3817<!-- /sync --> tests collected (canonical bump: `scripts/verify_dev_counts.py
+<!-- sync:test_count -->3820<!-- /sync --> tests collected (canonical bump: `scripts/verify_dev_counts.py
 --update` rewrites the derivable sentinels in place -- do not hand-edit
 this number). The oracle audit (`scripts/audit_oracle_harness.py`, GL + UL)
 verifies the simulator against PvPoke's live engine for
@@ -140,7 +140,9 @@ python scripts/profile_slayer.py --n-focal 60 --n-opp 20
 **Current baseline: 10,200 sims/s** (two runs: 10,230 and 10,144; 9,700 one
 commit earlier) at engine `88dc5358afe2`, new turn system, the December-move-update
 gamemaster (pvpoke `25cfce538`), warm JIT cache (the first run after an
-engine edit pays ~1-2 s compile). It follows the Minior / class A, Mega
+engine edit pays ~1-2 s compile), numba 0.66.0. On numba 0.68.1 (the locked
+version now) three runs read 9,916-9,984 at load ~5.6: inside the gate, not
+a re-baseline. It follows the Minior / class A, Mega
 Level 4 and `a8d512b52` engine edits and both auto-optimize merges. The
 earlier rows (5,800 at `2932e8d` and older, in CHANGELOG) are NOT
 comparable: gamemaster data changes

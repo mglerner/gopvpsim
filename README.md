@@ -51,8 +51,7 @@ Claude carry a `Co-Authored-By` trailer.
 Requires Python 3.13+. The environment is `uv`-managed:
 
 ```
-uv venv
-uv pip install -e ".[dev,perf]"
+uv sync
 direnv allow
 ```
 
