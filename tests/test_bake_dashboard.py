@@ -1,4 +1,4 @@
-"""Tests for scripts/bake_dashboard.py against a fake bake written to tmp_path.
+"""Tests for scripts/bake_dashboard.py (the package scripts/bake_dashboard_lib/) against a fake bake written to tmp_path.
 
 make_bake() writes a status file and a wrapper log in the real formats of
 scripts/overnight_redive.sh / run_website_dives.py / deep_dive.py (dives done
@@ -33,36 +33,29 @@ from rich.text import Text  # noqa: E402
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "bake_dashboard.py"
 
 
-def _load():
-    spec = importlib.util.spec_from_file_location("bake_dashboard", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["bake_dashboard"] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-bd = _load()
+sys.path.insert(0, str(SCRIPT.parent))
+import bake_dashboard_lib as bd  # noqa: E402  (names live in its modules: bd.layout.frame, bd.theme.INK, ...)
 
 
 @pytest.fixture(autouse=True)
 def _isolated():
     """Each test starts with empty module caches (the layout cache is keyed partly on the
     snapshot time, which every fake shares) and the default glyph set."""
-    for cache in (bd._LAYOUT, bd._PARSERS, bd._HISTORY, bd._DRIFT, bd._TABLE_WIN):
+    for cache in (bd.layout._LAYOUT, bd.logparse._PARSERS, bd.logparse._HISTORY, bd.snapshot._DRIFT, bd.divetable._TABLE_WIN):
         cache.clear()
-    bd._PROBES[:] = [0.0, None]
-    bd.configure(False)
+    bd.machine._PROBES[:] = [0.0, None]
+    bd.theme.configure(False)
     yield
-    bd.configure(False)
+    bd.theme.configure(False)
 
 @pytest.fixture(autouse=True)
 def _no_machine_probes(tmp_path, monkeypatch):
     """No test runs a machine probe: every command (pmset, ioreg, memory_pressure, ps, pgrep) reads
     as blocked, and the data-cache age looks in tmp_path, not ~/Documents. A test of the probe
     mapping stubs _sh itself."""
-    monkeypatch.setattr(bd, "_sh", lambda cmd, timeout=3: (None, ""))
-    real = bd.run_probes
-    monkeypatch.setattr(bd, "run_probes", lambda root, cache_dir=None: real(root, cache_dir=cache_dir or tmp_path))
+    monkeypatch.setattr(bd.machine, "_sh", lambda cmd, timeout=3: (None, ""))
+    real = bd.machine.run_probes
+    monkeypatch.setattr(bd.machine, "run_probes", lambda root, cache_dir=None: real(root, cache_dir=cache_dir or tmp_path))
 
 
 
@@ -71,14 +64,14 @@ def _no_real_notification_or_open(monkeypatch):
     """No test shows a real notification or opens a real app: a Popen of osascript or open (the
     notify default, the o key) is recorded and fails the test at teardown, even where the caller
     swallows the error (notify never raises). Tests that pass their own run / Popen are unaffected."""
-    real, hits = bd.subprocess.Popen, []
+    real, hits = bd.actions.subprocess.Popen, []
 
     def guard(argv, *a, **k):
         if argv and Path(str(argv[0])).name in ("osascript", "open"):
             hits.append(list(argv))
             raise AssertionError(f"a test ran {argv[0]}")
         return real(argv, *a, **k)
-    monkeypatch.setattr(bd.subprocess, "Popen", guard)
+    monkeypatch.setattr(bd.actions.subprocess, "Popen", guard)
     yield
     assert not hits, f"real notification / open attempted: {hits}"
 
@@ -221,7 +214,7 @@ def make_bake(root, now=NOW, done=4, durations=None, running=True, fail_at=None,
 
 
 def state(root, now=NOW, probes=None, **kw):
-    return bd.collect(root, now=now, probes=probes if probes is not None else {"ac": True, "lid_closed": False}, **kw)
+    return bd.snapshot.collect(root, now=now, probes=probes if probes is not None else {"ac": True, "lid_closed": False}, **kw)
 
 
 def chips(s, sev=None):
@@ -359,8 +352,8 @@ def test_finished_chain_success(tmp_path):
     make_bake(tmp_path, finished=True, log_age=3600)
     s = state(tmp_path)
     assert s["chain"]["result"] == "success"
-    assert all(st.state == "done" for st in s["steps"][:len(bd.STEPS)])
-    assert [st.secs for st in s["steps"][1:len(bd.STEPS)]] == [x[1] for x in TAIL]
+    assert all(st.state == "done" for st in s["steps"][:len(bd.config.STEPS)])
+    assert [st.secs for st in s["steps"][1:len(bd.config.STEPS)]] == [x[1] for x in TAIL]
     assert s["thr"]["eta_s"] is None and s["live"] is None
     assert chips(s, "red") == []                                         # an old log is not "dead" once SUCCESS
     assert s["parser"].ml["ok"] == 3
@@ -389,8 +382,8 @@ def test_status_file_shapes(tmp_path):
                       ("2026-12-05 14:43:35 [WARN] ML guides had failures after 200s", "WARN"),
                       ("2026-12-05 14:43:35 SUCCESS overnight chain complete", "SUCCESS")]:
         p.write_text(raw + "\n")
-        assert bd.read_status(p)["kind"] == kind
-    assert bd.read_status(tmp_path / "missing")["kind"] == ""
+        assert bd.logparse.read_status(p)["kind"] == kind
+    assert bd.logparse.read_status(tmp_path / "missing")["kind"] == ""
 
 
 def test_incremental_parse_and_partial_line(tmp_path):
@@ -432,13 +425,13 @@ SCENARIOS = {"mid": {}, "fail": {"fail_at": 3, "done": 5}, "success": {"finished
 
 
 def render_text(s, w, h, ui=None, ascii_=False, watch=False):
-    bd.configure(ascii_)
+    bd.theme.configure(ascii_)
     try:
         con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system=None)
-        con.print(bd.render(s, con, ui, refresh_in=3 if watch else None, fit=True))
+        con.print(bd.layout.render(s, con, ui, refresh_in=3 if watch else None, fit=True))
         return con.file.getvalue()
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 @pytest.mark.parametrize("size", SIZES)
@@ -470,16 +463,16 @@ def test_render_sizes(tmp_path, scenario, size):
 def test_led_count_equals_dive_count(tmp_path, w, ascii_):
     make_bake(tmp_path, done=5, fail_at=4, warnings=True)
     s = state(tmp_path)
-    bd.configure(ascii_)
+    bd.theme.configure(ascii_)
     try:
         con = Console(file=io.StringIO(), width=w, height=100, force_terminal=True, color_system=None)
-        bd.MONO = True
-        con.print(bd.leds_panel(s, w, legend=False))
+        bd.theme.MONO = True
+        con.print(bd.ledstrip.leds_panel(s, w, legend=False))
         rows = con.file.getvalue().split("\n")[1:-2]                    # inside the frame
-        glyphs = set(bd.LED + bd.LIVE_G + bd.SOCKET + bd.G_NEXT + bd.G_WARN + bd.G_BAD)
+        glyphs = set(bd.theme.LED + bd.theme.LIVE_G + bd.theme.SOCKET + bd.theme.G_NEXT + bd.theme.G_WARN + bd.theme.G_BAD)
         n = sum(ch in glyphs for r in rows for ch in r[1:-1].split(" ", 1)[-1] if r.strip())
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
     assert n == len(s["dives"]) == len(slugs())
 
 
@@ -503,21 +496,21 @@ def test_ascii_has_no_unicode(tmp_path):
 def test_watch_mode_fits_with_footer_and_selection(tmp_path):
     make_bake(tmp_path)
     s = state(tmp_path)
-    ui = bd.UI(sel=slugs()[1])
+    ui = bd.uistate.UI(sel=slugs()[1])
     for w, h in SIZES.values():
         out = render_text(s, w, h, ui=ui, watch=True)
         assert len(out.rstrip("\n").split("\n")) <= h
     out = render_text(s, 200, 60, ui=ui, watch=True)
-    assert "quit" in out and bd.short_slug(slugs()[1]) in out
+    assert "quit" in out and bd.textfmt.short_slug(slugs()[1]) in out
 
 
 def test_focus_and_help_views(tmp_path):
     make_bake(tmp_path, done=3, warnings=True)
     s = state(tmp_path)
-    out = render_text(s, 120, 45, ui=bd.UI(sel=slugs()[1], focus=True))
+    out = render_text(s, 120, 45, ui=bd.uistate.UI(sel=slugs()[1], focus=True))
     assert "milestones" in out and "Phase 2 5/5" in out and "replay" in out and "sprite for" in out
     assert "cache" in out and "sims/s" in out and "pages written: 1" in out
-    out = render_text(s, 80, 24, ui=bd.UI(sel=s["live"].slug, focus=True))
+    out = render_text(s, 80, 24, ui=bd.uistate.UI(sel=s["live"].slug, focus=True))
     assert len(out.rstrip("\n").split("\n")) <= 24 and "Phase 2 2/5" in out
     out = help_text(s, 100, 30)                     # (paginated there: every page, each within the screen)
     assert "first failed" in out and "any other key closes" in out
@@ -529,56 +522,56 @@ def test_nothing_moves_without_shimmer(tmp_path, monkeypatch):
 
     def boom(*a):
         raise AssertionError("breathe() called outside watch mode")
-    monkeypatch.setattr(bd, "breathe", boom)
+    monkeypatch.setattr(bd.theme, "breathe", boom)
     render_text(s, 200, 60)
-    render_text(s, 80, 24, ui=bd.UI(sel=s["live"].slug, focus=True))
+    render_text(s, 80, 24, ui=bd.uistate.UI(sel=s["live"].slug, focus=True))
 
 
 def test_256_colours_keep_dark_tints_dark():
     """The background tints stay dark in a 256-colour terminal (the DNA dashboard's CIELAB patch)."""
-    for c in (bd.BG, bd.BAR_BG, bd.BAND, bd.LANE, bd.TROUGH):
+    for c in (bd.theme.BG, bd.theme.BAR_BG, bd.theme.BAND, bd.theme.LANE, bd.theme.TROUGH):
         trip = Color.parse(c).downgrade(ColorSystem.EIGHT_BIT).get_truecolor()
         assert max(trip) <= 0x50, (c, trip)
     # positive control: Rich's own downgrade turns the band mid-grey, which is what the patch fixes
-    raw = bd._rich_downgrade(Color.parse(bd.BAND), ColorSystem.EIGHT_BIT).get_truecolor()
+    raw = bd.theme._rich_downgrade(Color.parse(bd.theme.BAND), ColorSystem.EIGHT_BIT).get_truecolor()
     assert max(raw) > 0x50
 
 
 # ---- oneline / html / main --------------------------------------------------------------
 def test_oneline(tmp_path):
     make_bake(tmp_path, done=4)
-    line = bd.oneline(state(tmp_path))
+    line = bd.panels.oneline(state(tmp_path))
     assert line.startswith(f"bake 4/{len(slugs())}") and "\n" not in line
     assert slugs()[4] in line and "P2 2/5" in line and "ETA" in line and line.endswith("ok")
     make_bake(tmp_path / "f", done=5, fail_at=3)
-    line = bd.oneline(state(tmp_path / "f"))
+    line = bd.panels.oneline(state(tmp_path / "f"))
     assert "FAILED" in line and "!!" in line
 
 
 def test_oneline_alert_keeps_the_actionable_half():
     msg = ("sprite cache: 2 stub files (malamar.png, mimikyu.png, mr.-unknown-odd-form.png, ...): "
            "delete before a dive embeds them")
-    out = bd.oneline_alert(msg)
+    out = bd.panels.oneline_alert(msg)
     assert out == "sprite cache: 2 stub files: delete before a dive embeds them"   # pre-fix: cut after "(malamar.png,"
-    assert bd.oneline_alert("data cache 21 h old: TTL 24 h, keeper stopped?") == "data cache 21 h old: TTL 24 h, keeper stopped?"
-    assert len(bd.oneline_alert("x " * 80)) <= bd.ONELINE_ALERT
+    assert bd.panels.oneline_alert("data cache 21 h old: TTL 24 h, keeper stopped?") == "data cache 21 h old: TTL 24 h, keeper stopped?"
+    assert len(bd.panels.oneline_alert("x " * 80)) <= bd.panels.ONELINE_ALERT
 
 
 def test_main_oneline_and_html(tmp_path, monkeypatch, capsys):
     # main() reads the real clock: the fake bake is written against it, so the chain is "running"
     real_now = datetime.now().replace(microsecond=0)
     make_bake(tmp_path, done=4, now=real_now)
-    monkeypatch.setattr(bd, "run_probes", lambda root, cache_dir=None: {"ac": True})
-    assert bd.main(["--root", str(tmp_path), "--oneline"]) == 0
+    monkeypatch.setattr(bd.machine, "run_probes", lambda root, cache_dir=None: {"ac": True})
+    assert bd.app.main(["--root", str(tmp_path), "--oneline"]) == 0
     line = capsys.readouterr().out
     assert line.startswith("bake 4/") and line.rstrip().endswith("ok"), line
     out = tmp_path / "page.html"
-    assert bd.main(["--root", str(tmp_path), "--html", str(out)]) == 0
+    assert bd.app.main(["--root", str(tmp_path), "--html", str(out)]) == 0
     assert capsys.readouterr().out.strip() == str(out)
     html = out.read_text()
     assert "<html" in html.lower() and slugs()[4] in html and "throughput" in html
     assert len(html) > 5000
-    assert bd.main(["--root", str(tmp_path), "--width", "100", "--height", "30", "--ascii"]) == 0
+    assert bd.app.main(["--root", str(tmp_path), "--width", "100", "--height", "30", "--ascii"]) == 0
     printed = capsys.readouterr().out
     assert "gopvpsim bake" in printed and len(printed.rstrip("\n").split("\n")) <= 30
     assert printed.isascii()
@@ -589,8 +582,8 @@ def test_handle_key(tmp_path):
     make_bake(tmp_path, done=5, fail_at=4)
     s = state(tmp_path)
     sl = [d.slug for d in s["dives"]]
-    k = bd.handle_key
-    ui = bd.UI()
+    k = bd.dispatch.handle_key
+    ui = bd.uistate.UI()
     assert k(ui, "j", s).sel == sl[0]                                    # no live dive (failed chain): first
     assert k(k(ui, "g", s), "k", s).sel == sl[-1]                        # wraps
     assert k(ui, "G", s).sel == sl[-1]
@@ -607,9 +600,9 @@ def test_handle_key(tmp_path):
     assert k(ui, "r", s).reread and not k(k(ui, "r", s), "", s).reread
     make_bake(tmp_path / "m", done=2)
     s2 = state(tmp_path / "m")
-    u = k(bd.UI(), "\n", s2)
+    u = k(bd.uistate.UI(), "\n", s2)
     assert u.focus and u.sel == s2["live"].slug                          # enter with no selection: the live dive
-    assert k(bd.UI(), "j", s2).sel == s2["live"].slug
+    assert k(bd.uistate.UI(), "j", s2).sel == s2["live"].slug
 
 
 def _keys(raw, later=None, delay=0.005, reads=1):
@@ -618,16 +611,16 @@ def _keys(raw, later=None, delay=0.005, reads=1):
     import threading
     r, w = os.pipe()
     os.write(w, raw)
-    bd._TAIL[:] = ["", 0.0]
+    bd.input._TAIL[:] = ["", 0.0]
     t = threading.Timer(delay, lambda: os.write(w, later)) if later else None
     try:
         if t:
             t.start()
-        out = bd.read_keys(r)
+        out = bd.input.read_keys(r)
         for _ in range(reads - 1):
             if t:
                 t.join()
-            out += bd.read_keys(r)
+            out += bd.input.read_keys(r)
         return out
     finally:
         if t:
@@ -646,7 +639,7 @@ def test_read_keys_through_a_pipe():
         assert _keys(raw) == want, raw
     assert _keys(b"\x1b[", later=b"B") == ["down"]                                     # split across two reads
     assert _keys(b"x\x1b", later=b"[A") == ["x", "up"]
-    assert bd.parse_keys("\x1b[1;5") == ([], "\x1b[1;5")                                 # unfinished: kept for the next read
+    assert bd.input.parse_keys("\x1b[1;5") == ([], "\x1b[1;5")                                 # unfinished: kept for the next read
 
 
 def test_split_mouse_report_never_leaks_keys():
@@ -654,16 +647,16 @@ def test_split_mouse_report_never_leaks_keys():
     for the next read (before: dropped, and the rest read as keys, its 'M' = previous moveset).
     A report cut short by a new one is dropped (before: the second leaked as keys)."""
     got = _keys(b"\x1b[<0;12", later=b";7Mj", delay=0.12, reads=2)
-    assert got == [bd.MouseEv("press", 11, 6), "j"]
-    assert bd.parse_keys("\x1b[<0;3;4\x1b[<0;5;6M") == ([bd.MouseEv("press", 4, 5)], "")
+    assert got == [bd.input.MouseEv("press", 11, 6), "j"]
+    assert bd.input.parse_keys("\x1b[<0;3;4\x1b[<0;5;6M") == ([bd.input.MouseEv("press", 4, 5)], "")
     assert _keys(b"x\x1b", later=b"[A", delay=0.12, reads=2) == ["x", "\x1b", "up"]   # not "[", "a" (= animation off)
-    assert bd.read_keys.__defaults__[0] <= 0.02                                         # a lone Esc costs <= 20 ms
+    assert bd.input.read_keys.__defaults__[0] <= 0.02                                         # a lone Esc costs <= 20 ms
 
 
 def test_horizontal_wheel_steps_both_ways():
     """Buttons 66 / 67 (sideways scroll) step back / on; before, both stepped on."""
-    assert bd.parse_keys("\x1b[<66;3;3M")[0][0].btn == -1
-    assert bd.parse_keys("\x1b[<67;3;3M")[0][0].btn == 1
+    assert bd.input.parse_keys("\x1b[<66;3;3M")[0][0].btn == -1
+    assert bd.input.parse_keys("\x1b[<67;3;3M")[0][0].btn == 1
 
 
 def test_watch_loop_runs_keys_and_quits(tmp_path, blob_file, monkeypatch):
@@ -678,7 +671,7 @@ def test_watch_loop_runs_keys_and_quits(tmp_path, blob_file, monkeypatch):
 
     keys = iter(["j", "\r", "\x1b", "?", "z", "l", "t", "r", "", "q", "q"])
     con = Console(file=io.StringIO(), width=120, height=40, force_terminal=True, color_system="truecolor")
-    ui = bd.watch(con, every=3600, snap_now=snap, key_source=lambda: next(keys))
+    ui = bd.app.watch(con, every=3600, snap_now=snap, key_source=lambda: next(keys))
     assert ui.quit and not ui.focus and not ui.helping
     assert ui.sel == state(tmp_path)["live"].slug
     assert ui.log_mode == "large" and ui.show_thr is False
@@ -688,15 +681,15 @@ def test_watch_loop_runs_keys_and_quits(tmp_path, blob_file, monkeypatch):
     assert "milestones" in out and ("any key to go back" in out or "any other key closes" in out) and "\x1b[?1049h" in out
     # one read can hold several keys (a held arrow): every one of them applies before the next frame
     frames = []
-    real = bd.render
+    real = bd.layout.render
     seq = iter([["j", "j", "j"], ["q"]])
     s0 = state(tmp_path)
     try:
-        bd.render = lambda s, c, ui=None, *a, **k: (frames.append(ui.sel if ui else None), real(s, c, ui, *a, **k))[1]
-        ui = bd.watch(con, every=3600, snap_now=snap, key_source=lambda: next(seq), charts=False)
+        bd.layout.render = lambda s, c, ui=None, *a, **k: (frames.append(ui.sel if ui else None), real(s, c, ui, *a, **k))[1]
+        ui = bd.app.watch(con, every=3600, snap_now=snap, key_source=lambda: next(seq), charts=False)
     finally:
-        bd.render = real
-    ids = bd.nav_ids(s0)
+        bd.layout.render = real
+    ids = bd.snapshot.nav_ids(s0)
     live_i = ids.index(s0["live"].slug)
     assert frames[1] == ids[live_i + 2], frames                         # 3 x j in one tick: 3 moves, one frame
     # (the first use of a layout one key away: searched ahead on idle ticks; run here so the
@@ -753,13 +746,13 @@ def test_mirror_dive_stages_and_batched_phase2(tmp_path):
     assert d.mirror and d.p2_lo == 2 and d.phase == "best-buddy pass (L51)"
     assert d.rates[-2:] == [78000, 100000]                              # sims / seconds of each L51 batch
     assert d.last_sim == datetime(2026, 12, 5, 14, 1, 38)
-    sims = bd.sims_text(d, now, 80).plain
+    sims = bd.panels.sims_text(d, now, 80).plain
     assert sims.startswith("last sim batch 2s ago"), sims               # pre-fix: "round finished 1m37s ago"
-    strip = bd.p2_strip(d).plain
+    strip = bd.panels.p2_strip(d).plain
     assert "through" in strip and "2-5 batched" in strip
-    line = bd.oneline(s)
+    line = bd.panels.oneline(s)
     assert "P2 5/5" not in line and "best-buddy" in line
-    out = render_text(s, 120, 40, ui=bd.UI(sel=d.slug, focus=True))
+    out = render_text(s, 120, 40, ui=bd.uistate.UI(sel=d.slug, focus=True))
     assert "Phase 2 2-5/5: batched" in out and "Phase 2 3/5" not in out
 
 
@@ -767,7 +760,7 @@ def test_mirror_dive_live_phase2_one_of_n(tmp_path):
     now = datetime(2026, 12, 5, 14, 0, 30)
     write_log(tmp_path, MIRROR_DIVE[:12], now=now)
     d = state(tmp_path, now=now)["live"]
-    strip = bd.p2_strip(d).plain
+    strip = bd.panels.p2_strip(d).plain
     assert "1/5 Astonish / Night Shade, Power Gem" in strip and "with the mirror pass" in strip
     assert "through" not in strip
 
@@ -777,7 +770,7 @@ def test_eta_waits_for_the_dive_list(tmp_path):
     s = state(tmp_path)
     assert s["chain"]["result"] == "running"
     assert s["thr"]["eta_s"] is None and s["thr"]["waiting_list"]       # pre-fix: the tail alone (9 min)
-    assert "waiting for the dive list" in bd.oneline(s)
+    assert "waiting for the dive list" in bd.panels.oneline(s)
     assert "waiting for the dive list" in render_text(s, 120, 40)
 
 
@@ -801,9 +794,9 @@ def test_log_file_stamp_redates_a_dive_after_a_long_silence(tmp_path):
 
 
 def test_clock_line_buffered_from_before_midnight(tmp_path):
-    p = bd.LogParser(tmp_path / "overnight_20261205_000000.log")
+    p = bd.logparse.LogParser(tmp_path / "overnight_20261205_000000.log")
     p.feed("2026-12-05 00:00:30 [WARN] something")
-    p.cur = bd.Dive("x-great-league", "Great", state="running")
+    p.cur = bd.logparse.Dive("x-great-league", "Great", state="running")
     p.feed("[23:59:50] Phase 1: Screening 3 movesets")
     assert p.cur.start == datetime(2026, 12, 4, 23, 59, 50)              # not 2026-12-05 23:59:50
 
@@ -813,7 +806,7 @@ def test_no_log_is_not_all_clear(tmp_path):
     assert s["chain"]["result"] == "none"
     red = chips(s, "red")
     assert red and "no wrapper log found" in red[0]
-    assert bd.oneline(s).endswith("!! nothing to watch: no wrapper log found")
+    assert bd.panels.oneline(s).endswith("!! nothing to watch: no wrapper log found")
     out = render_text(s, 80, 24)
     assert "all clear" not in out and "no wrapper log found" in out
     s = state(tmp_path, log_path=tmp_path / "typo.log")
@@ -834,7 +827,7 @@ def test_status_file_failure_only_for_the_newest_chain(tmp_path):
     s = state(tmp_path)
     assert s["log"] == str(new) and s["chain"]["result"] == "failed" and s["chain"]["from_status"]
     assert any(x.startswith("chain FAILED at dives") for x in chips(s, "red"))   # pre-fix: no red chip
-    assert "!! chain FAILED" in bd.oneline(s)
+    assert "!! chain FAILED" in bd.panels.oneline(s)
     assert "FAILED at dives" in render_text(s, 120, 40).split("\n")[0]
     s = state(tmp_path, log_path=old)                                    # --log on the old chain
     assert s["chain"]["result"] == "dead" and not s["chain"]["from_status"]  # pre-fix: "failed"
@@ -842,14 +835,14 @@ def test_status_file_failure_only_for_the_newest_chain(tmp_path):
     assert any(x.startswith("status file: FAIL at dives") for x in chips(s, "yellow"))
     # the newest log, but its last line is a day before the status FAIL: not this chain's either
     shutil.rmtree(tmp_path / "userdata" / "logs" / "2026-12")
-    bd._PARSERS.clear()
+    bd.logparse._PARSERS.clear()
     s = state(tmp_path)
     assert s["log"] == str(old) and s["chain"]["result"] == "dead"
     # a status line older than the newest chain's start is another chain's
     write_log(tmp_path, ["2026-12-05 14:00:00 === overnight chain start ===",
                          f"2026-12-05 14:00:00 [STEP] {DIVE_STEP}"],
               status=f"2026-12-05 13:00:00 [FAIL] {DIVE_STEP} after 2400s", age=5)
-    bd._PARSERS.clear()
+    bd.logparse._PARSERS.clear()
     s = state(tmp_path)
     assert s["chain"]["result"] == "running"
 
@@ -886,11 +879,11 @@ def test_clock_skew_is_flagged_not_hidden(tmp_path):
     assert s["chain"]["result"] == "running"                             # judged by the log's own last line
     out = render_text(s, 120, 40)
     assert "all clear" not in out and "-3" not in out
-    bd._PARSERS.clear()
+    bd.logparse._PARSERS.clear()
     s = state(tmp_path, now=NOW - timedelta(hours=2))                    # this clock behind the log
-    line = bd.oneline(s)
+    line = bd.panels.oneline(s)
     assert "clock skew" in " ".join(chips(s)) and " -" not in line.split("|")[1], line
-    assert bd.fmt_dur(-6964) == "?" and bd.fmt_dur(-0.4) == "0s"
+    assert bd.textfmt.fmt_dur(-6964) == "?" and bd.textfmt.fmt_dur(-0.4) == "0s"
 
 
 def test_eta_counts_the_live_remainder_and_the_tail(tmp_path):
@@ -965,9 +958,9 @@ def test_failed_dive_focus_shows_its_traceback(tmp_path):
     s = state(tmp_path)
     d = s["dives"][2]
     assert d.traceback == ["Traceback (most recent call last):", "RuntimeError: boom"]
-    out = render_text(s, 120, 40, ui=bd.UI(sel=d.slug, focus=True))
+    out = render_text(s, 120, 40, ui=bd.uistate.UI(sel=d.slug, focus=True))
     assert "traceback" in out and "RuntimeError: boom" in out
-    out = render_text(s, 80, 24, ui=bd.UI(sel=d.slug, focus=True))
+    out = render_text(s, 80, 24, ui=bd.uistate.UI(sel=d.slug, focus=True))
     assert "RuntimeError: boom" in out and len(out.rstrip("\n").split("\n")) <= 24
 
 
@@ -976,11 +969,11 @@ def test_focus_at_80x24_keeps_the_long_milestones(tmp_path):
     s = state(tmp_path)
     d = s["dives"][1]
     d.cmd = "/x/.venv/bin/python /x/scripts/deep_dive.py X " + "--flag value " * 40
-    out = render_text(s, 80, 24, ui=bd.UI(sel=d.slug, focus=True))
+    out = render_text(s, 80, 24, ui=bd.uistate.UI(sel=d.slug, focus=True))
     assert len(out.rstrip("\n").split("\n")) <= 24
     assert out.count("--flag") <= 6                                     # the command is cropped first
     assert "milestones" in out and "short milestones left out" in out
-    longest = max(bd.milestone_rows(d, s["now"])[:-1], key=lambda r: r[1] or 0)
+    longest = max(bd.panels.milestone_rows(d, s["now"])[:-1], key=lambda r: r[1] or 0)
     assert longest[2] in out
 
 
@@ -988,7 +981,7 @@ def help_text(s, w, h, pages=6):
     """The help overlay's pages 0..pages-1 rendered at w x h (each must fit), joined."""
     outs = []
     for pg in range(pages):
-        out = render_text(s, w, h, ui=bd.UI(helping=True, help_page=pg), watch=True)
+        out = render_text(s, w, h, ui=bd.uistate.UI(helping=True, help_page=pg), watch=True)
         assert len(out.rstrip("\n").split("\n")) <= h, (w, h, pg)
         outs.append(out)
     return "\n".join(outs)
@@ -1002,11 +995,11 @@ def test_help_overlay_fits_80x24_with_the_legend(tmp_path):
     for w, h in ((80, 24), (100, 30)):
         out = help_text(s, w, h)
         assert "ctrl-c" in out and "done fast" in out and "failed" in out and "double-click" in out
-        for uni, _, _, what in bd.KEYS:                                  # o s v x w were nowhere at 80x24 before
+        for uni, _, _, what in bd.keymap.KEYS:                                  # o s v x w were nowhere at 80x24 before
             assert re.split(r"[;({]", what)[0].strip()[:18] in out, (w, uni)
-    k = bd.handle_key
-    bd._LAYOUT["help_paged"] = True
-    u = k(bd.UI(helping=True), " ", None)
+    k = bd.dispatch.handle_key
+    bd.layout._LAYOUT["help_paged"] = True
+    u = k(bd.uistate.UI(helping=True), " ", None)
     assert u.helping and u.help_page == 1 and not k(u, "z", None).helping
 
 
@@ -1016,13 +1009,13 @@ def test_attention_line_never_folds_inside_a_chip(tmp_path):
     reds = [m for sev, m in s["alerts"] if sev == "red"]
     assert len(reds) >= 3
     for w in (200, 120, 80):
-        lines, clear = bd.attention_line(s, w)
+        lines, clear = bd.panels.attention_line(s, w)
         plain = [x.plain for x in lines]
         assert not clear and all(len(x) <= w or x.endswith("…") for x in plain)
         for m in reds:                                                   # each red chip whole on one line
             head = m.partition(": ")[0]
             assert any(head in x for x in plain), (m, plain)
-    lines, _ = bd.attention_line(s, 80)
+    lines, _ = bd.panels.attention_line(s, 80)
     assert len(lines) == len(reds) + 1                                   # a line per red, yellows share one
     assert "last" not in lines[-1].plain                                 # yellow detail dropped first
 
@@ -1032,21 +1025,21 @@ def test_compaction_order_log_throughput_now_histograms_chart_last(tmp_path):
     (then the hints), the throughput, the now panel shrinks, the histograms, and the chart (the
     selected-dive block) LAST: it shrinks only after everything else, and to the smallest plot
     before the now panel goes."""
-    changed = [next(k for k in lv if lv[k] != prev[k]) for prev, lv in zip(bd.LEVELS, bd.LEVELS[1:])]
-    assert changed[:2] == ["board", "log"] and bd.LEVELS[0]["log"] == bd.LOG_SMALL == 3
+    changed = [next(k for k in lv if lv[k] != prev[k]) for prev, lv in zip(bd.layout.LEVELS, bd.layout.LEVELS[1:])]
+    assert changed[:2] == ["board", "log"] and bd.layout.LEVELS[0]["log"] == bd.uistate.LOG_SMALL == 3
     first = {k: changed.index(k) for k in ("thr", "now", "hist", "chart")}
     assert first["thr"] < first["now"] < first["hist"] < first["chart"], changed
     assert max(i for i, c in enumerate(changed) if c != "chart") < len(changed) - 1          # the plot goes last
-    small = next(i for i, lv in enumerate(bd.LEVELS) if lv["chart"] == bd.CHART_MIN[1] + 3)
-    assert not bd.LEVELS[small]["now"]                                      # the now panel went before the chart shrank
-    assert all(lv["now"] for lv in bd.LEVELS if lv["chart"] == bd.CHART_H and not lv["fold"])
+    small = next(i for i, lv in enumerate(bd.layout.LEVELS) if lv["chart"] == bd.summary.CHART_MIN[1] + 3)
+    assert not bd.layout.LEVELS[small]["now"]                                      # the now panel went before the chart shrank
+    assert all(lv["now"] for lv in bd.layout.LEVELS if lv["chart"] == bd.layout.CHART_H and not lv["fold"])
     make_bake(tmp_path, done=8, warnings=True)
     s = state(tmp_path)
     out = render_text(s, 200, 60)
     assert len(out.rstrip("\n").split("\n")) >= 59                       # spare lines filled
     out = render_text(s, 190, 88)
     assert "╭─  log " in out and "dive durations" in out and "throughput" in out
-    choice, bonus = bd._LAYOUT["last"][1:]
+    choice, bonus = bd.layout._LAYOUT["last"][1:]
     assert choice == 0 and sum(bonus[:3]) > 0                             # spare rows went to the chart / histograms / log
 
 
@@ -1069,10 +1062,10 @@ def test_led_fold_and_wrap_on_a_full_size_bake(tmp_path):
     assert sum(1 for d in s["dives"] if d.league == "Great" and d.warnings) >= 10
     for w in (80, 100, 200):
         for fold in (False, True):
-            bd.configure(True)
-            bd.MONO = True
+            bd.theme.configure(True)
+            bd.theme.MONO = True
             con = Console(file=io.StringIO(), width=w, height=100, force_terminal=True, color_system=None)
-            con.print(bd.leds_panel(s, w, fold=fold, legend=False))
+            con.print(bd.ledstrip.leds_panel(s, w, fold=fold, legend=False))
             rows = con.file.getvalue().split("\n")[1:-2]
             assert all(len(r) <= w for r in rows)
             body = [r[1:-1][14:] for r in rows]           # past the padding and the 13-wide label
@@ -1085,22 +1078,22 @@ def test_led_fold_and_wrap_on_a_full_size_bake(tmp_path):
                 assert count(body) == 148, (w, count(body))
             if w == 80 and not fold:
                 assert any(re.search(r"^[#!x@:.]{10} [#!x@:.]{10} ", r) for r in body)   # a gap every 10
-    bd.configure(False)
+    bd.theme.configure(False)
 
 
 def test_led_glyph_per_state_ascii(tmp_path):
     make_bake(tmp_path, done=5, fail_at=4, warnings=True)
     s = state(tmp_path)
-    bd.configure(True)
-    bd.MONO = True
+    bd.theme.configure(True)
+    bd.theme.MONO = True
     con = Console(file=io.StringIO(), width=100, height=50, force_terminal=True, color_system=None)
-    con.print(bd.leds_panel(s, 100, legend=False))
+    con.print(bd.ledstrip.leds_panel(s, 100, legend=False))
     great = next(r for r in con.file.getvalue().split("\n") if r.startswith("| Great"))
     assert "#!!x...." in great.replace(" ", "")                          # done, warned x2, failed, waiting (2 cells each)
     make_bake(tmp_path / "m", done=2)
     s = state(tmp_path / "m")
     con = Console(file=io.StringIO(), width=100, height=50, force_terminal=True, color_system=None)
-    con.print(bd.leds_panel(s, 100, legend=False))
+    con.print(bd.ledstrip.leds_panel(s, 100, legend=False))
     great = next(r for r in con.file.getvalue().split("\n") if r.startswith("| Great"))
     assert "##@:" in great.replace(" ", "")                              # done, live, next
 
@@ -1108,23 +1101,23 @@ def test_led_glyph_per_state_ascii(tmp_path):
 def test_live_led_has_its_own_glyph_in_colour(tmp_path):
     make_bake(tmp_path)
     s = state(tmp_path)
-    bd.MONO = False
-    ch, _ = bd.led_cell(s["live"], "running", False, False, {}, False)
-    assert ch == bd.LIVE_G != bd.LED
+    bd.theme.MONO = False
+    ch, _ = bd.ledstrip.led_cell(s["live"], "running", False, False, {}, False)
+    assert ch == bd.theme.LIVE_G != bd.theme.LED
 
 
 def test_keys_h_and_arrows(tmp_path):
     make_bake(tmp_path, done=2)
     s = state(tmp_path)
-    assert bd.handle_key(bd.UI(), "h", s).helping
+    assert bd.dispatch.handle_key(bd.uistate.UI(), "h", s).helping
     for raw, want in [(b"\x1b[C", ["right"]), (b"\x1b[D", ["left"]), (b"\x1bOA", ["up"]), (b"\x1b[5~", [])]:
         assert _keys(raw) == want
 
 
 @pytest.mark.parametrize("rc, out, want", [(0, "123\n", True), (1, "", False), (3, "", None), (None, "", None)])
 def test_pgrep_mapping(tmp_path, monkeypatch, rc, out, want):
-    monkeypatch.setattr(bd, "_sh", lambda cmd, timeout=3: (rc, out) if cmd[0] == "pgrep" else (None, ""))
-    pr = bd.run_probes(tmp_path, cache_dir=tmp_path)
+    monkeypatch.setattr(bd.machine, "_sh", lambda cmd, timeout=3: (rc, out) if cmd[0] == "pgrep" else (None, ""))
+    pr = bd.machine.run_probes(tmp_path, cache_dir=tmp_path)
     assert pr["chain_proc"] is want and pr["ac"] is None                 # a blocked probe is unknown
 
 
@@ -1139,7 +1132,7 @@ def test_watch_exits_cleanly_on_sigterm(tmp_path):
             os.kill(os.getpid(), signal.SIGTERM)
         return ""
     con = Console(file=io.StringIO(), width=100, height=30, force_terminal=True, color_system="truecolor")
-    ui = bd.watch(con, every=3600, snap_now=lambda: dict(state(tmp_path), at=time.time()), key_source=keys)
+    ui = bd.app.watch(con, every=3600, snap_now=lambda: dict(state(tmp_path), at=time.time()), key_source=keys)
     assert not ui.quit and len(n) >= 2                                   # left through the KeyboardInterrupt path
     assert signal.getsignal(signal.SIGTERM) is before
     assert "\x1b[?1049l" in con.file.getvalue()                          # the alternate screen was left
@@ -1167,7 +1160,7 @@ def write_history(root, stamp, minutes, warm=False, slept=(), extra=(), gap=()):
 
 
 def write_pool(root, names):
-    pool = Path(root) / bd.ML_POOL
+    pool = Path(root) / bd.config.ML_POOL
     pool.parent.mkdir(parents=True, exist_ok=True)
     pool.write_text("# a comment\n\n" + "\n".join(f"{n}   # why" if i % 2 else f"{n} | fast=X" for i, n in enumerate(names)) + "\n")
     return pool
@@ -1197,7 +1190,7 @@ def test_hit_ratio_matches_overnight_eta(tmp_path):
                       "[1] signature dedup: 5 profiles x 2 opponents -> 9 pairs (1.2x)"]) + "\n"
     p = tmp_path / "overnight_20260101_000000.log"
     p.write_text(text)
-    assert bd._scan_history(p)["ratio"] == pytest.approx(oe._agg_hit_ratio(text)) == pytest.approx(13 / 26)
+    assert bd.logparse._scan_history(p)["ratio"] == pytest.approx(oe._agg_hit_ratio(text)) == pytest.approx(13 / 26)
 
 
 def test_eta_model_scales_last_cold_times(tmp_path):
@@ -1229,10 +1222,10 @@ def test_eta_model_scales_last_cold_times(tmp_path):
     assert "pooled)" not in out                     # A9: the model row (it repeated the league row) is gone when calibrated
     # the ratio rests on Great dives only: the Ultra predictions are said to be extrapolated
     assert t["lg_ratio"] == {"Great": (pytest.approx(r, rel=0.02), 4)}
-    m = bd.model_text(s).plain
+    m = bd.panels.model_text(s).plain
     assert "Great 0.29 (n=4, +5 pooled)" in m and "Ultra 0.29 (n=4: 4 Great) extrapolated" in m and "extrapolated" in out
-    assert bd.k_eff(58) == 0 and "(n=58, its own)" in bd.model_text(dict(s, thr=dict(t, lg_ratio={"Great": (0.18, 58)}))).plain
-    assert bd.league_basis("33 by last cold bake, 18 by this bake's mean (n=26, its own)", 51) == \
+    assert bd.snapshot.k_eff(58) == 0 and "(n=58, its own)" in bd.panels.model_text(dict(s, thr=dict(t, lg_ratio={"Great": (0.18, 58)}))).plain
+    assert bd.panels.league_basis("33 by last cold bake, 18 by this bake's mean (n=26, its own)", 51) == \
         "18 with no history: league estimate"
 
 
@@ -1246,7 +1239,7 @@ def test_eta_model_shrinks_a_league_ratio_toward_the_pooled_one(tmp_path):
         root = tmp_path / str(done)
         write_history(root, "20260920_164044", {x: 10.0 for x in sl})
         make_bake(root, done=done, durations=[2.0] * 8 + [5.0, 5.0], live_frac=0.5 / 7)
-        bd._DRIFT.clear()
+        bd.snapshot._DRIFT.clear()
         t = state(root)["thr"]
         preds.append(t["pred"][sl[11]][0])
     pooled = 26 / 100
@@ -1254,7 +1247,7 @@ def test_eta_model_shrinks_a_league_ratio_toward_the_pooled_one(tmp_path):
     assert t["lg_ratio"]["Ultra"] == (pytest.approx((2 * 0.5 + 5 * pooled) / 7, rel=0.03), 2)
     assert preds[1] == pytest.approx(10 * (2 * 0.5 + 5 * pooled) / 7, rel=0.03)
     assert 1.0 < preds[1] / preds[0] < 1.25                                     # no jump at the 2nd Ultra dive (was 2.1x)
-    m = bd.model_text(state(root)).plain
+    m = bd.panels.model_text(state(root)).plain
     assert "Ultra 0.33 (n=2, +5 pooled)" in m and "extrapolated" not in m
 
 
@@ -1266,7 +1259,7 @@ def test_no_history_league_estimate_shrinks_toward_the_pooled_one(tmp_path):
     for done in (8, 9):
         root = tmp_path / str(done)
         make_bake(root, done=done, durations=[2.0] * 8 + [5.0], live_frac=0.5 / 7)
-        bd._DRIFT.clear()
+        bd.snapshot._DRIFT.clear()
         t = state(root)["thr"]
         preds.append(t["pred"][slugs()[11]])
     assert preds[0][0] == pytest.approx(2.0, rel=0.02) and preds[0][1].startswith("assumed")
@@ -1301,12 +1294,12 @@ def test_warm_bake_is_flagged(tmp_path):
     assert s["thr"]["warm"] is None                                              # 8/136 hits: cold
     for d in s["dives"]:
         d.cache_hit = d.cache_tot = 50
-    s["thr"] = bd.throughput(s, s["dives"], s["history"], s["now"])
+    s["thr"] = bd.snapshot.throughput(s, s["dives"], s["history"], s["now"])
     assert s["thr"]["warm"] == 1.0
-    assert "WARM (100% cache hits)" in bd.model_text(s).plain
-    bd.MONO = True
+    assert "WARM (100% cache hits)" in bd.panels.model_text(s).plain
+    bd.theme.MONO = True
     con = Console(file=io.StringIO(), width=160, color_system=None)
-    con.print(bd.vslast_panel(s, 160, 8))
+    con.print(bd.panels.vslast_panel(s, 160, 8))
     assert "WARM bake (100% cache hits)" in con.file.getvalue()
 
 
@@ -1339,8 +1332,8 @@ def test_eta_drift_memo_keys_on_the_history_times(tmp_path):
         root = tmp_path / str(k)
         write_history(root, "20260920_164044", {x: old for x in slugs()})
         make_bake(root, done=2, durations=[2.0, 2.0])
-        bd._PARSERS.clear()
-        bd._HISTORY.clear()
+        bd.logparse._PARSERS.clear()
+        bd.logparse._HISTORY.clear()
         dr = state(root)["thr"]["drift"]
         ends.append((dr[0][1] - dr[0][0]).total_seconds() / 60)
     assert ends[0] == pytest.approx((len(slugs()) - 1) * 10.0) and ends[1] == pytest.approx((len(slugs()) - 1) * 30.0)
@@ -1350,21 +1343,21 @@ def test_vs_last_overall_and_per_dive(tmp_path):
     write_history(tmp_path, "20260920_164044", {slugs()[0]: 10.0, slugs()[1]: 6.0})
     make_bake(tmp_path, done=3, durations=[2.0, 3.0, 2.0])
     s = state(tmp_path)
-    assert bd.speedup(s["dives"][0], s)[3] == pytest.approx(0.2, rel=0.03)
-    bd.configure(False)
-    bd.MONO = True
+    assert bd.snapshot.speedup(s["dives"][0], s)[3] == pytest.approx(0.2, rel=0.03)
+    bd.theme.configure(False)
+    bd.theme.MONO = True
     txt = Console(file=io.StringIO(), width=80, color_system=None)
-    txt.print(bd.vslast_panel(s, 80, 8))
+    txt.print(bd.panels.vslast_panel(s, 80, 8))
     out = txt.file.getvalue()
     assert "3.2x overall" in out and "saved 11m" in out and "n=2" in out    # 16 min then, 5 now
     assert "1 new or warm-only: no history" in out
-    assert "5.0x" not in out and bd.short_slug(slugs()[2]) not in out       # headline only (A9): no per-dive rows
+    assert "5.0x" not in out and bd.textfmt.short_slug(slugs()[2]) not in out       # headline only (A9): no per-dive rows
 
 
 def test_master_row_from_pool_and_ml_eta_honesty(tmp_path):
     names = [f"Mon{i}" for i in range(12)]
     write_pool(tmp_path, names)
-    assert bd.read_pool(tmp_path / bd.ML_POOL) == names
+    assert bd.logparse.read_pool(tmp_path / bd.config.ML_POOL) == names
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     ml = s["ml"]
@@ -1381,9 +1374,9 @@ def test_master_row_from_pool_and_ml_eta_honesty(tmp_path):
     assert out.count("unmeasured") == 1 and "Master 12 guides unmeasured" not in out   # the steps' "?" note only
     row = next(r for r in out.split("\n") if r.startswith("| Master"))
     assert row.count(".") >= 12 and "0/12" in row
-    assert "Master 12 guides unmeasured" in bd.ml_eta_text(s).plain and "EXCLUDES a cold Master bake" in out
+    assert "Master 12 guides unmeasured" in bd.panels.ml_eta_text(s).plain and "EXCLUDES a cold Master bake" in out
     assert "Master step" in out and "(12 guides, unmeasured)" not in out         # said once, on the league row
-    bd._PARSERS.clear()
+    bd.logparse._PARSERS.clear()
     make_bake(tmp_path / "nopool", done=2)
     s = state(tmp_path / "nopool")
     assert s["ml"]["n"] is None and "0/? ML guides" in render_text(s, 190, 88).split("\n")[0]
@@ -1400,19 +1393,19 @@ def test_ml_step_extrapolates_after_three_guides(tmp_path):
     write_log(tmp_path, base, now=now)
     s = state(tmp_path, now=now)
     assert s["ml"]["mean_s"] is None and s["thr"]["eta_excl_ml"]
-    assert "unmeasured (3m24s last warm run)" in bd.ml_eta_text(s).plain
+    assert "unmeasured (3m24s last warm run)" in bd.panels.ml_eta_text(s).plain
     write_log(tmp_path, base + ["[3/10] FAIL C (0.1 min) c-ml-iv-guide"], now=now)
-    bd._PARSERS.clear()
+    bd.logparse._PARSERS.clear()
     s = state(tmp_path, now=now)
     # no timing lines: the finished guides' own 0.1-min figures (6, 0, 6 s), said so; the running
     # guide (30 s into the step - 12 s finished = 18 s in, more than the mean) has used its share
     assert s["ml"]["mean_s"] == pytest.approx(4.0) and s["ml"]["remaining_s"] == pytest.approx(7 * 4.0 - 4.0)
     assert not s["thr"]["eta_excl_ml"]
-    assert "Master 7 x 4s = 24s (mean of 3 finished guides, 0.1-min resolution)" in bd.ml_eta_text(s).plain
-    bd.configure(True)
-    bd.MONO = True
+    assert "Master 7 x 4s = 24s (mean of 3 finished guides, 0.1-min resolution)" in bd.panels.ml_eta_text(s).plain
+    bd.theme.configure(True)
+    bd.theme.MONO = True
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.leds_panel(s, 120, legend=False))
+    con.print(bd.ledstrip.leds_panel(s, 120, legend=False))
     row = next(r for r in con.file.getvalue().split("\n") if r.startswith("| Master"))
     assert "##x@......" in row.replace(" ", "")                                 # ok, ok, failed, running, waiting (2 cells each)
     # with timing lines: their mean, not (now - step start) / done, which would charge the running
@@ -1422,11 +1415,11 @@ def test_ml_step_extrapolates_after_three_guides(tmp_path):
                         "[3/10] OK   Ho-Oh (Shadow) (0.2 min) c-ml-iv-guide", "    timing: Ho-Oh (Shadow) 12.0s, sweep cache 0/9 columns hit"]
     now = datetime(2026, 12, 5, 14, 0, 36)
     write_log(tmp_path, timed, now=now)
-    bd._PARSERS.clear()
-    bd.MONO = False
+    bd.logparse._PARSERS.clear()
+    bd.theme.MONO = False
     s = state(tmp_path, now=now)
     assert s["ml"]["mean_s"] == pytest.approx(10.0) and s["ml"]["remaining_s"] == pytest.approx(7 * 10.0 - 5.0)
-    assert "0.1-min" not in bd.ml_eta_text(s).plain
+    assert "0.1-min" not in bd.panels.ml_eta_text(s).plain
 
 SCREEN_DIVE = MIRROR_DIVE[:7] + [
     "[14:00:01]   Screened in 0.6s. Top movesets:",
@@ -1457,7 +1450,7 @@ def test_screening_result_parsed_and_shown(tmp_path):
     assert p1[-1].endswith("(plain form union)") and len(set(p1)) == len(p1)
     two = SCREEN_DIVE[:7] + ["[14:00:00]   Phase 1: Screening 135 movesets (rank-1 IVs, 20 opponents, 9 scenario(s))..."] + SCREEN_DIVE[7:]
     write_log(tmp_path, two, now=now)
-    bd._PARSERS.clear()
+    bd.logparse._PARSERS.clear()
     p1 = [x for _, x in state(tmp_path, now=now)["live"].milestones if x.startswith("Phase 1")]
     assert p1 == ["Phase 1: screening 135 movesets (base form)", "Phase 1: screening 135 movesets (plain form union)"]
 
@@ -1481,22 +1474,22 @@ def test_stage_breakdown_from_timestamps(tmp_path):
     s = state(tmp_path, now=now)
     d = s["dives"][0]
     # the mirror pass is its own bucket now (it ran 59 of Phase 2's 60 s); Phase 2 [1/2]'s own second stays p2
-    assert bd.breakdown(d, now) == {"other": 2, "screen": 3, "p2": 1, "mirror": 59, "scen": 10, "l51": 20, "pop": 10, "html": 15}
-    tot, n, slept = bd.bake_breakdown(s)
+    assert bd.snapshot.breakdown(d, now) == {"other": 2, "screen": 3, "p2": 1, "mirror": 59, "scen": 10, "l51": 20, "pop": 10, "html": 15}
+    tot, n, slept = bd.snapshot.bake_breakdown(s)
     assert n == 1 and sum(tot.values()) == 120
-    bar = bd.stack_bar(bd.breakdown(d, now), 24)
-    bd.configure(True)
+    bar = bd.panels.stack_bar(bd.snapshot.breakdown(d, now), 24)
+    bd.theme.configure(True)
     assert len(bar.plain) == 24
-    out = render_text(s, 190, 60, ui=bd.UI(sel=d.slug), ascii_=True)
+    out = render_text(s, 190, 60, ui=bd.uistate.UI(sel=d.slug), ascii_=True)
     assert re.search(r"\| time -{20}", out) and "mirror slayer + P2 1 49%" in out    # (the section rule)
 
 
 def test_breakdown_accumulates_a_repeated_stage():
     t0 = datetime(2026, 12, 5, 14, 0, 0)
-    d = bd.Dive("x-great-league", "Great", state="done")
+    d = bd.logparse.Dive("x-great-league", "Great", state="done")
     d.stages = [(t0, "p2"), (t0 + timedelta(seconds=10), "scen"), (t0 + timedelta(seconds=15), "p2"), (t0 + timedelta(seconds=45), "end")]
     d.end = t0 + timedelta(seconds=45)
-    assert bd.breakdown(d, t0) == {"p2": 40.0, "scen": 5.0}
+    assert bd.snapshot.breakdown(d, t0) == {"p2": 40.0, "scen": 5.0}
 
 
 def test_screening_shows_the_top_five(tmp_path):
@@ -1505,7 +1498,7 @@ def test_screening_shows_the_top_five(tmp_path):
     now = datetime(2026, 12, 5, 14, 1, 40)
     write_log(tmp_path, lines, now=now)
     d = state(tmp_path, now=now)["live"]
-    txt = "\n".join(t.plain for t in bd.screening_rows(d, 120))
+    txt = "\n".join(t.plain for t in bd.panels.screening_rows(d, 120))
     assert "Fast / Charge5" in txt and "Fast / Charge6" not in txt and "595" in txt
 
 
@@ -1520,18 +1513,18 @@ def test_heavy_master_start_and_burn_down_projection(tmp_path):
     # heavy = at least 2x its LEAGUE's median: no Ultra dive has finished, so the median of the Ultra
     # predictions (4.0, 3.8, 2, 2, 2 -> 2.0): sl[8] at 20 x 0.2 = 4.0 is heavy, sl[9] at 3.8 is not
     ds = {d.slug: d for d in s["dives"]}
-    assert bd.league_ref(s)["Ultra"] == pytest.approx(2.0, rel=0.03)
-    assert bd.heavy_x(ds[sl[8]], s) == pytest.approx(2.0, rel=0.03) and bd.heavy_x(ds[sl[9]], s) is None
-    bd.configure(True)
-    bd.MONO = True
+    assert bd.ledstrip.league_ref(s)["Ultra"] == pytest.approx(2.0, rel=0.03)
+    assert bd.ledstrip.heavy_x(ds[sl[8]], s) == pytest.approx(2.0, rel=0.03) and bd.ledstrip.heavy_x(ds[sl[9]], s) is None
+    bd.theme.configure(True)
+    bd.theme.MONO = True
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.leds_panel(s, 120, legend=False))
+    con.print(bd.ledstrip.leds_panel(s, 120, legend=False))
     ultra = next(r for r in con.file.getvalue().split("\n") if r.startswith("| Ultra"))
     glyphs = "".join(ultra.split()[3:])                                         # (2-cell LEDs: a glyph and a space each)
     assert glyphs.startswith("o.") and "o" not in glyphs[1:]                  # the heavy waiting dive's glyph
     # the Master step starts after the dive block plus the tail steps before it (1 + 1 + 8 + 5 s)
     assert (t["master_start"] - t["dives_end"]).total_seconds() == pytest.approx(15)
-    st0, actual, proj = bd.burn_points(s)
+    st0, actual, proj = bd.histograms.burn_points(s)
     assert proj[0] == (s["now"], len(sl) - 4) and proj[-1][1] == 0
     assert abs((proj[-1][0] - t["dives_end"]).total_seconds()) < 1e-3
     assert [p[1] for p in proj] == list(range(len(sl) - 4, -1, -1))
@@ -1578,8 +1571,8 @@ def test_worker_mem_from_ps_tree():
     ps = "\n".join(["  1     0   1000 /sbin/launchd", " 10     1   2048 bash scripts/overnight_redive.sh",
                     " 11    10   4096 python scripts/run_website_dives.py", " 12    11 102400 python scripts/deep_dive.py X",
                     " 13    12 204800 python -c from multiprocessing.spawn import spawn_main", " 14     1   9999 emacs"])
-    assert bd.worker_mem_mb(ps) == pytest.approx((4096 + 102400 + 204800) / 1024)
-    assert bd.worker_mem_mb("  1 0 10 /sbin/launchd") is None
+    assert bd.machine.worker_mem_mb(ps) == pytest.approx((4096 + 102400 + 204800) / 1024)
+    assert bd.machine.worker_mem_mb("  1 0 10 /sbin/launchd") is None
 
 
 def test_machine_folds_into_the_attention_line(tmp_path):
@@ -1588,10 +1581,10 @@ def test_machine_folds_into_the_attention_line(tmp_path):
     make_bake(tmp_path)
     s = state(tmp_path, probes={"ac": True, "lid_closed": False, "load": (20.5, 19.0, 18.2), "cores": 18,
                                 "mem_free_pct": 60, "disk_free_gb": 900.0})
-    lines, clear = bd.attention_line(s, 190)
+    lines, clear = bd.panels.attention_line(s, 190)
     assert clear and "machine: load 20.5 on 18 cores, memory 60% free, disk 900 GB free" in lines[0].plain
-    assert "machine" not in bd.attention_line(s, 60)[0][0].plain                     # no room: left out, not cut
-    assert bd.machine_segment(state(tmp_path)).plain == ""                           # nothing known: nothing shown
+    assert "machine" not in bd.panels.attention_line(s, 60)[0][0].plain                     # no room: left out, not cut
+    assert bd.panels.machine_segment(state(tmp_path)).plain == ""                           # nothing known: nothing shown
     s = state(tmp_path, probes={"ac": True, "lid_closed": False, "mem_free_pct": 5, "disk_free_gb": 12.0})
     assert any("memory: 5% free" in m for m in chips(s, "yellow")) and any("disk" in m for m in chips(s, "red"))
     assert "machine panel" not in render_text(s, 190, 88) and "╭─  machine" not in render_text(s, 190, 88)
@@ -1602,18 +1595,18 @@ def test_dive_table_follows_the_selection(tmp_path):
     make_bake(tmp_path, done=5, sl=sl)
     s = state(tmp_path)
     for sel, want in ((None, s["live"].slug), (sl[33], sl[33]), (sl[0], sl[0])):
-        bd.configure(True)
-        bd.MONO = True
+        bd.theme.configure(True)
+        bd.theme.MONO = True
         con = Console(file=io.StringIO(), width=120, color_system=None)
-        con.print(bd.dive_table(s, 120, 8, sel))
+        con.print(bd.divetable.dive_table(s, 120, 8, sel))
         out = con.file.getvalue()
-        assert bd.short_slug(want) in out and out.count("\n") == 8 + 3      # 8 rows, header, 2 borders
+        assert bd.textfmt.short_slug(want) in out and out.count("\n") == 8 + 3      # 8 rows, header, 2 borders
         if sel:
             assert f">{sl.index(sel) + 1} " in out                          # the selection marker survives no-colour
-    bd.configure(False)
+    bd.theme.configure(False)
     # j / k move the selection the LED strip and the table share
-    ui = bd.handle_key(bd.UI(), "j", s)
-    assert ui.sel == s["live"].slug and bd.handle_key(ui, "j", s).sel == sl[6]
+    ui = bd.dispatch.handle_key(bd.uistate.UI(), "j", s)
+    assert ui.sel == s["live"].slug and bd.dispatch.handle_key(ui, "j", s).sel == sl[6]
 
 
 def test_chart_slot_contract(tmp_path):
@@ -1621,7 +1614,7 @@ def test_chart_slot_contract(tmp_path):
     s = state(tmp_path)
     for d, w, h in ((s["live"], 90, 14), (s["dives"][1], 60, 9), (None, 50, 5)):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.dive_chart_slot(s, d, w, h))
+        con.print(bd.details.dive_chart_slot(s, d, w, h))
         lines = con.file.getvalue().rstrip("\n").split("\n")
         assert len(lines) == h and all(len(x) == w for x in lines)
 
@@ -1639,7 +1632,7 @@ def test_footer_and_help_show_the_arrow_keys(tmp_path):
     foot = render_text(s, 190, 90, watch=True).rstrip("\n").split("\n")[-1].replace("│", " ")   # the owner's 190
     assert all(f" {k} " in foot for k in ("dive", "row", "bins", "open", "sort", "strip", "mark", "write", "quit",
                                           "read", "thru", "ends", "fail", "set")), foot
-    out = render_text(s, 100, 40, ui=bd.UI(helping=True), ascii_=True)
+    out = render_text(s, 100, 40, ui=bd.uistate.UI(helping=True), ascii_=True)
     assert "left   right" in out and "up   dn" in out and "log panel: 3 lines, large, hidden" in out
 
 
@@ -1667,7 +1660,7 @@ def test_full_bake_renders_at_every_size(tmp_path):
     # of blank rows; nowhere is a number cut mid-unit ("6m5…"); the vs-last panel says its count
     sels = {"fin": slugs()[1], "wait": slugs()[9], "live": s["live"].slug, "ml": "ml:3"}
     for name, sel in sels.items():
-        out = render_text(s, 190, 88, ui=bd.UI(sel=sel), watch=True)
+        out = render_text(s, 190, 88, ui=bd.uistate.UI(sel=sel), watch=True)
         lines = out.rstrip("\n").split("\n")
         assert len(lines) == 88, (name, len(lines))
         assert not re.search(r"\d…", out), (name, re.findall(r".{20}\d…", out))
@@ -1677,7 +1670,7 @@ def test_full_bake_renders_at_every_size(tmp_path):
             blank = [not lines[i].strip("│ ") for i in range(top + 1, end)]
             assert not any(blank[i] and blank[i + 1] and blank[i + 2] for i in range(len(blank) - 2)), name
     assert "with no history" in out and "throughput  last" not in out              # (sims/s: the header has it)
-    out = render_text(s, 160, 50, ui=bd.UI(sel=slugs()[1]), watch=True)
+    out = render_text(s, 160, 50, ui=bd.uistate.UI(sel=slugs()[1]), watch=True)
     assert not re.search(r"\d…", out), re.findall(r".{20}\d…", out)
 
 
@@ -1690,7 +1683,7 @@ def test_known_block_heights_match_the_render(tmp_path):
     n = 0
     for w, h, lv in ((190, 88, 0), (200, 60, 3), (120, 40, 9), (100, 30, 12)):
         con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system=None)
-        for b in bd.page(s, con, bd.LEVELS[lv], bd.UI(sel=slugs()[1]), False, False, None)[1]:
+        for b in bd.layout.page(s, con, bd.layout.LEVELS[lv], bd.uistate.UI(sel=slugs()[1]), False, False, None)[1]:
             if hasattr(b, "_h"):
                 n += 1
                 assert b._h == len(con.render_lines(b, con.options.update(height=None))), (w, h, type(b))
@@ -1705,12 +1698,12 @@ def test_a_slept_old_time_is_not_a_baseline(tmp_path):
     t = s["thr"]
     assert t["ratio_n"] == 2 and t["ratio"] == pytest.approx(0.2, rel=0.02)     # c left out of the calibration
     assert t["pred"][slugs()[5]][1] == "this bake's mean"                         # not 80 x 0.2
-    bd.MONO = True
+    bd.theme.MONO = True
     con = Console(file=io.StringIO(), width=80, color_system=None)
-    con.print(bd.vslast_panel(s, 80, 8))
+    con.print(bd.panels.vslast_panel(s, 80, 8))
     out = con.file.getvalue()
     assert "n=2" in out and "1 whose last cold run slept, left out" in out   # (pre-fix: "1 slept", read as THIS bake)
-    assert bd.short_slug(a) not in out                                          # headline only: no per-dive list
+    assert bd.textfmt.short_slug(a) not in out                                          # headline only: no per-dive list
 
 
 def test_slept_left_out_counts_this_bake_and_the_last_cold_run_apart():
@@ -1719,7 +1712,7 @@ def test_slept_left_out_counts_this_bake_and_the_last_cold_run_apart():
     D = lambda slept: types.SimpleNamespace(slept=slept)
     pairs = [(D(True), (10.0, 0, False, 0.5)), (D(False), (10.0, 0, True, 0.5)), (D(False), (9.0, 0, True, 0.4)),
              (D(False), (10.0, 0, False, 0.5)), (D(False), None)]
-    assert bd.slept_out(pairs) == ["1 that slept this bake, left out", "2 whose last cold run slept, left out"]
+    assert bd.panels.slept_out(pairs) == ["1 that slept this bake, left out", "2 whose last cold run slept, left out"]
 
 
 # ---- pass B: the dive charts (replay-blob summaries, braille scatter, keys, helper queue) ------
@@ -1772,26 +1765,26 @@ def blob_file(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def _chart_cache(tmp_path, monkeypatch):
     """Never the real ~/.cache: every test gets its own summary cache and an idle helper queue."""
-    monkeypatch.setattr(bd, "CHART_CACHE", tmp_path / "chart-cache")
-    monkeypatch.setattr(bd, "BLOB_SETTLE_S", 0)          # test blobs are written just now; B6's settle has its own test
-    bd._SUMS.clear()
-    bd._HISTORY.clear()
-    bd._lock(False)
-    bd._JOBS.update(on=False, proc=None, cur=None, failed={}, started=None, left=0, known={}, paused=None, halt=None,
+    monkeypatch.setattr(bd.config, "CHART_CACHE", tmp_path / "chart-cache")
+    monkeypatch.setattr(bd.summary, "BLOB_SETTLE_S", 0)          # test blobs are written just now; B6's settle has its own test
+    bd.summary._SUMS.clear()
+    bd.logparse._HISTORY.clear()
+    bd.summary._lock(False)
+    bd.summary._JOBS.update(on=False, proc=None, cur=None, failed={}, started=None, left=0, known={}, paused=None, halt=None,
                     other=False, retry={}, cur_key=None, cmpq=[], cur_cmp=None, cmp_failed={})
-    bd._SPREADS.clear()
+    bd.summary._SPREADS.clear()
     yield
-    bd._lock(False)
-    bd._JOBS.update(on=False, proc=None, cur=None, failed={}, halt=None, other=False)
+    bd.summary._lock(False)
+    bd.summary._JOBS.update(on=False, proc=None, cur=None, failed={}, halt=None, other=False)
 
 
 def test_summary_numbers_match_the_page_definitions(tmp_path, blob_file):
     import shutil as sh
     b = tmp_path / blob_file.name
     sh.copy(blob_file, b)
-    out = bd.summarize(b)
+    out = bd.summary.summarize(b)
     assert out == tmp_path / "chart-cache" / (b.name + ".npz") and out.stat().st_size < 60_000
-    sm = bd.load_summary(b)
+    sm = bd.summary.load_summary(b)
     assert sm and not sm.get("error") and (sm["n_scen"], sm["n_opp"]) == (NS, NO)
     A, m0, m1 = sm["arrays"], sm["movesets"][0], sm["movesets"][1]
     assert A["avg0"][100] == 700.0 and A["avg0"][0] == 480.0 and A["avg0"][300] == 500.0   # mode opp_iv_modes[0], not :nobait
@@ -1813,63 +1806,63 @@ def test_summary_numbers_match_the_page_definitions(tmp_path, blob_file):
     # every spread ties on the average: the best-avg highlight is the tied spread with the best SP rank
     # (tie_safe; summary_arrays' np.argmax picked index 0, and the hl rows stay that spread's: hl_ids)
     assert (m1["best"], m1["best_tied"], m1["most"], m1["most_wins"]) == (6, 4095, 0, 18)
-    assert bd.hl_ids(m1)[1] == 0 and bd.sp_gap(sm, 1)["rows"]["best"][1] == 1
+    assert bd.summary.hl_ids(m1)[1] == 0 and bd.spgap.sp_gap(sm, 1)["rows"]["best"][1] == 1
 
 
 def test_chart_one_follows_the_first_opp_iv_mode_chart_two_stays_pvpoke(tmp_path):
     b = _write_blob(tmp_path / "x_rank1.replay.pkl.gz", _blob_state(first_mode="rank1"))
-    sm = bd.load_summary(bd.summarize(b) and b)
+    sm = bd.summary.load_summary(bd.summary.summarize(b) and b)
     assert sm["arrays"]["avg0"][100] == 490.0 and sm["arrays"]["wins0"][100] == 9
     assert sm["movesets"][0]["mode_avg"] == "rank1" and sm["movesets"][0]["mode_wins"] == "pvpoke"
-    assert "rank-1 opp IVs" in bd.chart_subtitle(sm, 0, 1).plain and "PvPoke opp IVs" in bd.chart_subtitle(sm, 0, 2).plain
+    assert "rank-1 opp IVs" in bd.plots.chart_subtitle(sm, 0, 1).plain and "PvPoke opp IVs" in bd.plots.chart_subtitle(sm, 0, 2).plain
 
 
 def test_summary_cache_key_follows_the_blob(tmp_path, blob_file):
     import shutil as sh
     b = tmp_path / blob_file.name
     sh.copy(blob_file, b)
-    assert bd.load_summary(b) is None
-    bd.summarize(b)
-    assert bd.load_summary(b) is not None
+    assert bd.summary.load_summary(b) is None
+    bd.summary.summarize(b)
+    assert bd.summary.load_summary(b) is not None
     st = b.stat()
     os.utime(b, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))               # a re-baked blob: stale summary
-    assert bd.load_summary(b) is None
-    bd.summarize(b)
-    assert bd.load_summary(b) is not None
+    assert bd.summary.load_summary(b) is None
+    bd.summary.summarize(b)
+    assert bd.summary.load_summary(b) is not None
     b.unlink()                                                             # blob gone (GC): the summary still serves
-    assert bd.load_summary(b) is not None
+    assert bd.summary.load_summary(b) is not None
 
 
 def test_corrupt_and_missing_blobs(tmp_path):
     bad = tmp_path / "bad.replay.pkl.gz"
     bad.write_bytes(b"not a gzip file")
-    bd.summarize(bad)
-    sm = bd.load_summary(bad)
+    bd.summary.summarize(bad)
+    sm = bd.summary.load_summary(bad)
     assert sm["error"].startswith("BadGzipFile") or "gzip" in sm["error"].lower()
     (tmp_path / "chart-cache" / "junk.replay.pkl.gz.npz").write_bytes(b"\0\1")
-    assert bd.load_summary(tmp_path / "junk.replay.pkl.gz") is None          # unreadable summary: rebuilt like a missing one
+    assert bd.summary.load_summary(tmp_path / "junk.replay.pkl.gz") is None          # unreadable summary: rebuilt like a missing one
     make_bake(tmp_path / "b", done=3)
     s = state(tmp_path / "b")
     d = s["dives"][0]
-    assert bd.chart_state(s, d) == ("none", f"replay blob gone: {Path(d.replay).name}")
-    assert bd.chart_state(s, s["live"])[0] == "none"
-    p = bd.dive_blob(s, d)
+    assert bd.summary.chart_state(s, d) == ("none", f"replay blob gone: {Path(d.replay).name}")
+    assert bd.summary.chart_state(s, s["live"])[0] == "none"
+    p = bd.summary.dive_blob(s, d)
     p.parent.mkdir(parents=True)
     p.write_bytes(b"garbage")
-    assert bd.chart_state(s, d)[0] == "missing"                            # print-once: --chart builds it
-    bd._JOBS["on"] = True
-    assert bd.chart_state(s, d)[0] == "loading"
-    bd.summarize(p)
-    stt, msg = bd.chart_state(s, d)
+    assert bd.summary.chart_state(s, d)[0] == "missing"                            # print-once: --chart builds it
+    bd.summary._JOBS["on"] = True
+    assert bd.summary.chart_state(s, d)[0] == "loading"
+    bd.summary.summarize(p)
+    stt, msg = bd.summary.chart_state(s, d)
     assert stt == "error" and "BadGzipFile" in msg or "gzip" in msg.lower()
     con = Console(file=io.StringIO(), width=90, color_system=None)
-    con.print(bd.dive_chart_slot(s, d, 90, 12))
+    con.print(bd.details.dive_chart_slot(s, d, 90, 12))
     lines = con.file.getvalue().rstrip("\n").split("\n")
     assert len(lines) == 12 and all(len(x) == 90 for x in lines) and "re-bake" in con.file.getvalue()
     # a garbage .npz in place of the summary: --chart / the queue treat it as missing, not as a final error
-    bd.summary_path(p).write_bytes(b"Bad")
-    bd._JOBS["on"] = False
-    assert bd.chart_state(s, d)[0] == "missing"
+    bd.summary.summary_path(p).write_bytes(b"Bad")
+    bd.summary._JOBS["on"] = False
+    assert bd.summary.chart_state(s, d)[0] == "missing"
 
 
 def test_summarize_checks_the_cache_before_loading_the_blob(tmp_path, blob_file, monkeypatch):
@@ -1879,21 +1872,21 @@ def test_summarize_checks_the_cache_before_loading_the_blob(tmp_path, blob_file,
     monkeypatch.setattr(pickle, "load", lambda f: loads.append(1) or real(f))
     (tmp_path / "file").write_text("x")
     with pytest.raises(OSError):
-        bd.summarize(blob_file, cache_dir=tmp_path / "file" / "cache")      # cannot mkdir under a file
+        bd.summary.summarize(blob_file, cache_dir=tmp_path / "file" / "cache")      # cannot mkdir under a file
     assert loads == []
-    bd.summarize(blob_file, cache_dir=tmp_path / "ok")
+    bd.summary.summarize(blob_file, cache_dir=tmp_path / "ok")
     assert loads == [1] and not list((tmp_path / "ok").glob("*.probe*"))
     nice = []
-    monkeypatch.setattr(bd.os, "nice", lambda n: nice.append(n))            # not the test process
-    monkeypatch.setattr(bd, "_repo_pretty", lambda: bd._title_moveset)     # no repo import
-    assert bd.main(["--_summarize", str(blob_file), "--_cache", str(tmp_path / "file" / "c")]) == bd.RC_CACHE
+    monkeypatch.setattr(bd.app.os, "nice", lambda n: nice.append(n))            # not the test process
+    monkeypatch.setattr(bd.summary, "_repo_pretty", lambda: bd.summary._title_moveset)     # no repo import
+    assert bd.app.main(["--_summarize", str(blob_file), "--_cache", str(tmp_path / "file" / "c")]) == bd.summary.RC_CACHE
     assert nice == [10]
 
 
 def test_helper_failures_worded_by_cause():
-    assert "re-bake" not in bd.helper_failure(-9) and "out of memory?" in bd.helper_failure(-9)
-    assert "not writable" in bd.helper_failure(bd.RC_CACHE, b"PermissionError: denied\n") and "restart" in bd.helper_failure(bd.RC_CACHE)
-    m = bd.helper_failure(1, b"Traceback\n  ...\nMemoryError: x\n")
+    assert "re-bake" not in bd.summary.helper_failure(-9) and "out of memory?" in bd.summary.helper_failure(-9)
+    assert "not writable" in bd.summary.helper_failure(bd.summary.RC_CACHE, b"PermissionError: denied\n") and "restart" in bd.summary.helper_failure(bd.summary.RC_CACHE)
+    m = bd.summary.helper_failure(1, b"Traceback\n  ...\nMemoryError: x\n")
     assert m.startswith("chart helper exited rc=1 without a summary: MemoryError: x") and "re-bake" not in m
 
 
@@ -1901,15 +1894,15 @@ def _summary(tmp_path, blob_file):
     import shutil as sh
     b = tmp_path / blob_file.name
     sh.copy(blob_file, b)
-    bd.summarize(b)
-    return bd.load_summary(b)
+    bd.summary.summarize(b)
+    return bd.summary.load_summary(b)
 
 
 def test_braille_canvas_places_points(tmp_path, blob_file):
     sm = _summary(tmp_path, blob_file)
-    bd.MONO = False
+    bd.theme.MONO = False
     w, h = 60, 14
-    rows, nudged = bd.scatter_rows(sm, 0, 1, w, h)
+    rows, nudged = bd.plots.scatter_rows(sm, 0, 1, w, h)
     assert len(rows) == h and all(r.cell_len <= w for r in rows)
     plot = [r.plain for r in rows[:-1]]
     lab_w = next(plot[0].index(ch) for ch in "│┤┃┫" if ch in plot[0])     # (┃ ┫: the gap ruler's span)
@@ -1924,30 +1917,30 @@ def test_braille_canvas_places_points(tmp_path, blob_file):
     dots = sum(1 for r in plot for ch in r[lab_w + 1:] if 0x2801 <= ord(ch) <= 0x28ff)
     # without colour there are no gridlines (a lone gridline dot would read as a spread): every
     # braille cell there is data, so this counts data dots only
-    bd.MONO = True
-    mono = [r.plain for r in bd.scatter_rows(sm, 0, 1, w, h)[0][:-1]]
-    bd.MONO = False
+    bd.theme.MONO = True
+    mono = [r.plain for r in bd.plots.scatter_rows(sm, 0, 1, w, h)[0][:-1]]
+    bd.theme.MONO = False
     data = sum(1 for r in mono for ch in r[lab_w + 1:] if 0x2801 <= ord(ch) <= 0x28ff)
     assert data >= 40 and dots == data                                      # a real cloud; gridlines are not braille
-    assert sum(r[lab_w + 1:].count(bd.G_GRID) for r in plot) > 0 and not any(bd.G_GRID in r for r in mono)
+    assert sum(r[lab_w + 1:].count(bd.theme.G_GRID) for r in plot) > 0 and not any(bd.theme.G_GRID in r for r in mono)
     # density -> colour: several ramp steps are used, the most crowded cells get a top one (each side
     # of SP rank 1's value has its half of the accent ramp)
-    ramp = bd._ramp(False) + bd._ramp(True)
+    ramp = bd.plots._ramp(False) + bd.plots._ramp(True)
     used = {sp.style for r in rows for sp in r.spans}
-    assert sum(c in used for c in ramp) >= 2 and (bd._ramp(False)[-1] in used or bd._ramp(True)[-1] in used)
+    assert sum(c in used for c in ramp) >= 2 and (bd.plots._ramp(False)[-1] in used or bd.plots._ramp(True)[-1] in used)
     assert rows[-1].plain.rstrip().endswith("1") and "4000" in rows[-1].plain
     # most won (idx 200, rank ~?) and best avg are distinct glyphs; the legend names each IV
-    leg = "\n".join(t.plain for t in bd.chart_legend(sm, 0, w))
+    leg = "\n".join(t.plain for t in bd.plots.chart_legend(sm, 0, w))
     assert "0/0/6@20" in leg and "0/6/4@20" in leg and "0/12/8@20" in leg and "+1 tied" in leg
     assert "slayer IVs: 2 spreads (Anchors-First 2, CMP-First 1)" in leg and "Empty" not in leg
-    body = bd.chart_body(sm, 0, 2, w, h)
+    body = bd.plots.chart_body(sm, 0, 2, w, h)
     assert len(body) == h and all(r.cell_len <= w for r in body)
-    small = bd.chart_body(sm, 0, 1, 40, 8)                                  # below CHART_MIN: the numbers only
+    small = bd.plots.chart_body(sm, 0, 1, 40, 8)                                  # below CHART_MIN: the numbers only
     txt = [t.plain for t in small]
     assert len(small) == 8 and not any("┤" in t for t in txt) and all(len(t) <= 40 for t in txt)
     assert "◆ SP1 0/0/6@20 r1 480.0 0w +1 tied" in txt and "● avg 0/6/4@20 r3844 700.0 9w" in txt   # whole, not cut
-    assert len(bd.chart_body(sm, 0, 1, 50, bd.CHART_MIN[1])) == bd.CHART_MIN[1]
-    assert any("┤" in t.plain or "┫" in t.plain for t in bd.chart_body(sm, 0, 1, 50, bd.CHART_MIN[1]))   # the minimum still plots
+    assert len(bd.plots.chart_body(sm, 0, 1, 50, bd.summary.CHART_MIN[1])) == bd.summary.CHART_MIN[1]
+    assert any("┤" in t.plain or "┫" in t.plain for t in bd.plots.chart_body(sm, 0, 1, 50, bd.summary.CHART_MIN[1]))   # the minimum still plots
 
 
 def test_chart_y_axis_has_two_labels_and_sparse_slayer_keeps_density(tmp_path, blob_file):
@@ -1955,29 +1948,29 @@ def test_chart_y_axis_has_two_labels_and_sparse_slayer_keeps_density(tmp_path, b
     sm = _summary(tmp_path, blob_file)
     A = dict(sm["arrays"], avg0=(466 + (np.arange(4096) % 68) / 2).astype(np.float32))   # 466 .. 499.5
     sm2 = dict(sm, arrays=A)
-    for h in (bd.CHART_MIN[1], 12, 14):
-        rows = bd.chart_body(sm2, 0, 1, 50, h)
+    for h in (bd.summary.CHART_MIN[1], 12, 14):
+        rows = bd.plots.chart_body(sm2, 0, 1, 50, h)
         assert sum("┤" in r.plain or "┫" in r.plain for r in rows) >= 2, h    # a scale (┫: a tick on the gap ruler)
-    bd.configure(True)
+    bd.theme.configure(True)
     try:
-        rows = [r.plain for r in bd.scatter_rows(sm, 0, 1, 90, 20)[0][:-1]]
+        rows = [r.plain for r in bd.plots.scatter_rows(sm, 0, 1, 90, 20)[0][:-1]]
         assert not any("s" in r for r in rows)                              # 2 slayer spreads in crowded cells: density kept
         half = np.nonzero(sm["arrays"]["rank0"] > 2048)[0].astype(np.uint16)  # the low-SP half is all slayer
         sm3 = dict(sm, arrays=dict(sm["arrays"], slayer0=half))
-        rows = [r.plain for r in bd.scatter_rows(sm3, 0, 1, 90, 20)[0][:-1]]
+        rows = [r.plain for r in bd.plots.scatter_rows(sm3, 0, 1, 90, 20)[0][:-1]]
         lab_w = rows[0].index("+") if "+" in rows[0] else rows[0].index("|")
         cols = {c for r in rows for c, ch in enumerate(r) if ch == "s"}
         assert cols and max(cols) - lab_w - 1 < (90 - lab_w - 1) // 2 + 1  # 's' only where rank > 2048 (left half)
         assert any(ch in ".:+*#" for r in rows for ch in r[lab_w + 1 + (90 - lab_w) // 2:])
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 def test_coinciding_and_crowded_highlights(tmp_path, blob_file):
     sm = _summary(tmp_path, blob_file)
-    leg = [t.plain for t in bd.chart_legend(sm, 1, 80)]                     # moveset 1: every average ties, so
+    leg = [t.plain for t in bd.plots.chart_legend(sm, 1, 80)]                     # moveset 1: every average ties, so
     assert any("SP rank 1 = best avg" in x and "0/0/6@20" in x for x in leg)  # the best avg is SP rank 1 (tie_safe)
-    rows, nudged = bd.scatter_rows(sm, 0, 1, 50, 10)
+    rows, nudged = bd.plots.scatter_rows(sm, 0, 1, 50, 10)
     assert nudged == set()
     # best avg moved onto idx 5 (rank 2, just beside SP1's y): the two share a cell, so best avg is
     # drawn one cell aside and the legend says so
@@ -1985,60 +1978,60 @@ def test_coinciding_and_crowded_highlights(tmp_path, blob_file):
     A["avg0"][5] = A["avg0"][6] + 0.01
     ms0 = dict(sm["movesets"][0], best=5, labels=dict(sm["movesets"][0]["labels"], **{"5": "0/0/5@20"}))
     sm2 = dict(sm, arrays=A, movesets=[ms0] + sm["movesets"][1:])
-    rows, nudged = bd.scatter_rows(sm2, 0, 1, 50, 10)
+    rows, nudged = bd.plots.scatter_rows(sm2, 0, 1, 50, 10)
     assert nudged == {"best"} and sum(r.plain.count("●") + r.plain.count("◆") for r in rows) == 2
-    assert "nudged 1 cell" in "".join(t.plain for t in bd.chart_legend(sm2, 0, 120, nudged=nudged))
+    assert "nudged 1 cell" in "".join(t.plain for t in bd.plots.chart_legend(sm2, 0, 120, nudged=nudged))
 
 
 def test_ascii_chart_fallback(tmp_path, blob_file):
     sm = _summary(tmp_path, blob_file)
-    bd.configure(True)
+    bd.theme.configure(True)
     try:
-        body = bd.chart_body(sm, 0, 1, 90, 20)
+        body = bd.plots.chart_body(sm, 0, 1, 90, 20)
         txt = "\n".join(t.plain for t in body)
         assert txt.isascii() and len(body) == 20 and all(t.cell_len <= 90 for t in body)
         assert "1" in txt and "A" in txt and "W" in txt and "few .:+*# many" in txt
         assert sum(txt.count(c) for c in ".:+*#") >= 30
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 def test_chart_slot_and_focus_with_a_summary(tmp_path, blob_file):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][1]
-    _write_blob(bd.dive_blob(s, d))
-    bd.summarize(bd.dive_blob(s, d))
+    _write_blob(bd.summary.dive_blob(s, d))
+    bd.summary.summarize(bd.summary.dive_blob(s, d))
     for kind, mi, want in ((1, 0, "moveset 1/2"), (2, 3, "moveset 2/2")):  # mi is taken modulo the count
         con = Console(file=io.StringIO(), width=100, color_system=None)
-        con.print(bd.dive_chart_slot(s, d, 100, 22, kind, mi))
+        con.print(bd.details.dive_chart_slot(s, d, 100, 22, kind, mi))
         out = con.file.getvalue()
         lines = out.rstrip("\n").split("\n")
         assert len(lines) == 22 and all(len(x) == 100 for x in lines)
-        assert want in out and bd.CHART_NAMES[kind] in out and "SP rank 1" in out
+        assert want in out and bd.summary.CHART_NAMES[kind] in out and "SP rank 1" in out
     # the live / waiting / failed dives keep their text slot
     con = Console(file=io.StringIO(), width=80, color_system=None)
-    con.print(bd.dive_chart_slot(s, s["live"], 80, 14))
+    con.print(bd.details.dive_chart_slot(s, s["live"], 80, 14))
     assert "live dive" in con.file.getvalue()
     make_bake(tmp_path / "f", done=5, fail_at=3)
     sf = state(tmp_path / "f")
     con = Console(file=io.StringIO(), width=80, color_system=None)
-    con.print(bd.dive_chart_slot(sf, sf["dives"][2], 80, 14))
+    con.print(bd.details.dive_chart_slot(sf, sf["dives"][2], 80, 14))
     assert "exit code 1" in con.file.getvalue() and "RuntimeError: boom" in con.file.getvalue()
     # Enter: the focus view gets a large chart above the dive's details, and still fits
-    out = render_text(s, 150, 60, ui=bd.UI(sel=d.slug, focus=True, chart=2))
+    out = render_text(s, 150, 60, ui=bd.uistate.UI(sel=d.slug, focus=True, chart=2))
     lines = out.rstrip("\n").split("\n")
     assert len(lines) <= 60 and "chart 2/2: matchups won" in out and "milestones" in out
-    out = render_text(s, 200, 60, ui=bd.UI(sel=d.slug))                    # the main page's slot
+    out = render_text(s, 200, 60, ui=bd.uistate.UI(sel=d.slug))                    # the main page's slot
     assert "chart 1/2: avg battle score" in out and len(out.rstrip("\n").split("\n")) <= 60
     assert "┤" in out or "┫" in out                                          # a plot, not the numbers-only fallback
     # Enter on a short screen: the chart first, the details shrink to their key rows; nothing is cut
     for w, h in ((80, 24), (100, 30), (120, 40)):
-        lines = render_text(s, w, h, ui=bd.UI(sel=d.slug, focus=True)).rstrip("\n").split("\n")
+        lines = render_text(s, w, h, ui=bd.uistate.UI(sel=d.slug, focus=True)).rstrip("\n").split("\n")
         assert len(lines) <= h and "chart 1/2" in "\n".join(lines) and lines[-1].startswith("╰"), (w, h)
     # a waiting dive's slot: its place in the queue and predicted start / end
     con = Console(file=io.StringIO(), width=100, color_system=None)
-    con.print(bd.dive_chart_slot(s, s["dives"][7], 100, 14))
+    con.print(bd.details.dive_chart_slot(s, s["dives"][7], 100, 14))
     out = con.file.getvalue()
     assert "3 dives ahead" in out and "starts ~" in out and "ends ~" in out
 
@@ -2046,8 +2039,8 @@ def test_chart_slot_and_focus_with_a_summary(tmp_path, blob_file):
 def test_chart_keys(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
-    k = bd.handle_key
-    ui = bd.UI()
+    k = bd.dispatch.handle_key
+    ui = bd.uistate.UI()
     assert k(ui, "c", s).chart == 2 and k(k(ui, "c", s), "c", s).chart == 1
     assert k(ui, "m", s).ms == 1 and k(ui, "M", s).ms == -1 and k(k(ui, "m", s), "m", s).ms == 2
     u = k(k(ui, "m", s), "j", s)
@@ -2079,38 +2072,38 @@ def test_helper_queue_one_at_a_time_selected_first(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     for d in s["dives"][:4]:
-        _write_blob(bd.dive_blob(s, d))
+        _write_blob(bd.summary.dive_blob(s, d))
     started = []
 
     def launch(cmd):
         assert cmd[2] == "--_summarize" and cmd[-2] == "--_cache"
         started.append(Path(cmd[3]))
         return _FakeProc(cmd)
-    bd.jobs_tick(s, want=None, launch=launch)
-    assert started == [bd.dive_blob(s, s["dives"][3])]                       # pre-compute: newest finished first
-    bd.jobs_tick(s, want=s["dives"][0], launch=launch)
+    bd.summary.jobs_tick(s, want=None, launch=launch)
+    assert started == [bd.summary.dive_blob(s, s["dives"][3])]                       # pre-compute: newest finished first
+    bd.summary.jobs_tick(s, want=s["dives"][0], launch=launch)
     assert len(started) == 1                                                # one at a time
-    assert bd.chart_state(s, s["dives"][0])[0] == "loading"
-    bd.summarize(started[0])                                                # the helper finishes
-    bd._JOBS["proc"].rc = 0
-    bd.jobs_tick(s, want=s["dives"][0], launch=launch)
-    assert started[-1] == bd.dive_blob(s, s["dives"][0])                    # the selected dive jumps the queue
-    bd._JOBS["proc"].rc = 1                                                 # this one dies without a summary
-    bd.jobs_tick(s, want=None, launch=launch)
-    stt, msg = bd.chart_state(s, s["dives"][0])
+    assert bd.summary.chart_state(s, s["dives"][0])[0] == "loading"
+    bd.summary.summarize(started[0])                                                # the helper finishes
+    bd.summary._JOBS["proc"].rc = 0
+    bd.summary.jobs_tick(s, want=s["dives"][0], launch=launch)
+    assert started[-1] == bd.summary.dive_blob(s, s["dives"][0])                    # the selected dive jumps the queue
+    bd.summary._JOBS["proc"].rc = 1                                                 # this one dies without a summary
+    bd.summary.jobs_tick(s, want=None, launch=launch)
+    stt, msg = bd.summary.chart_state(s, s["dives"][0])
     # B6 (c): the first failure is retried after HELPER_RETRY_S; meanwhile the queue moves on
     assert stt == "loading" and "failed once, retrying" in msg and "rc=1" in msg
-    assert started[-1] == bd.dive_blob(s, s["dives"][2])
-    bd.summarize(started[-1])
-    bd._JOBS["proc"].rc = 0
+    assert started[-1] == bd.summary.dive_blob(s, s["dives"][2])
+    bd.summary.summarize(started[-1])
+    bd.summary._JOBS["proc"].rc = 0
     n = len(started)
-    bd.jobs_tick(dict(s, probes={"mem_free_pct": 5}), want=None, launch=launch)
+    bd.summary.jobs_tick(dict(s, probes={"mem_free_pct": 5}), want=None, launch=launch)
     assert len(started) == n                                                # low memory: pre-compute pauses
-    assert "pre-compute paused: memory 5% free" in bd.chart_state(s, s["dives"][1])[1]
-    bd.jobs_tick(dict(s, probes={"mem_free_pct": 5}), want=s["dives"][1], launch=launch)
-    assert started[-1] == bd.dive_blob(s, s["dives"][1])                    # ... but an explicit selection runs
-    bd.jobs_stop()
-    assert bd._JOBS["proc"] is None and not bd._JOBS["on"]
+    assert "pre-compute paused: memory 5% free" in bd.summary.chart_state(s, s["dives"][1])[1]
+    bd.summary.jobs_tick(dict(s, probes={"mem_free_pct": 5}), want=s["dives"][1], launch=launch)
+    assert started[-1] == bd.summary.dive_blob(s, s["dives"][1])                    # ... but an explicit selection runs
+    bd.summary.jobs_stop()
+    assert bd.summary._JOBS["proc"] is None and not bd.summary._JOBS["on"]
 
 
 class _ErrPipe:
@@ -2125,60 +2118,60 @@ def test_helper_queue_recovers_and_halts(tmp_path):
     make_bake(tmp_path, done=2, running=False)
     s = state(tmp_path)
     for d in s["dives"][:2]:
-        _write_blob(bd.dive_blob(s, d))
+        _write_blob(bd.summary.dive_blob(s, d))
     started = []
 
     def launch(cmd):
         started.append(Path(cmd[3]))
         return _FakeProc(cmd)
-    b1, b0 = bd.dive_blob(s, s["dives"][1]), bd.dive_blob(s, s["dives"][0])
-    bd.jobs_tick(s, launch=launch)
-    bd.summarize(b1)
-    bd._JOBS["proc"].rc = 0
-    bd.jobs_tick(s, launch=launch)                                          # b1 known; b0 launched
+    b1, b0 = bd.summary.dive_blob(s, s["dives"][1]), bd.summary.dive_blob(s, s["dives"][0])
+    bd.summary.jobs_tick(s, launch=launch)
+    bd.summary.summarize(b1)
+    bd.summary._JOBS["proc"].rc = 0
+    bd.summary.jobs_tick(s, launch=launch)                                          # b1 known; b0 launched
     assert started == [b1, b0]
     for k in range(2):                                                      # B6 (c): retried once, then it sticks
-        bd._JOBS["proc"].rc = -9
-        bd._JOBS["proc"].stderr = _ErrPipe(b"")
-        bd.jobs_tick(s, launch=launch)
+        bd.summary._JOBS["proc"].rc = -9
+        bd.summary._JOBS["proc"].stderr = _ErrPipe(b"")
+        bd.summary.jobs_tick(s, launch=launch)
         if not k:
-            assert bd.chart_state(s, s["dives"][0])[0] == "loading" and len(started) == 2
-            key = bd._blob_key(b0)
-            bd._JOBS["retry"][key] = (bd._JOBS["retry"][key][0], time.time() - bd.HELPER_RETRY_S - 1)
-            bd.jobs_tick(s, launch=launch)
+            assert bd.summary.chart_state(s, s["dives"][0])[0] == "loading" and len(started) == 2
+            key = bd.summary._blob_key(b0)
+            bd.summary._JOBS["retry"][key] = (bd.summary._JOBS["retry"][key][0], time.time() - bd.summary.HELPER_RETRY_S - 1)
+            bd.summary.jobs_tick(s, launch=launch)
             assert len(started) == 3 and started[-1] == b0
-    assert "signal 9" in bd.chart_state(s, s["dives"][0])[1] and len(started) == 3   # failed twice: not retried ...
+    assert "signal 9" in bd.summary.chart_state(s, s["dives"][0])[1] and len(started) == 3   # failed twice: not retried ...
     st = b0.stat()
     os.utime(b0, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
-    bd.jobs_tick(s, launch=launch)
+    bd.summary.jobs_tick(s, launch=launch)
     assert started[-1] == b0                                                # ... until the blob changes
-    bd.summarize(b0)
-    bd._JOBS["proc"].rc = 0
-    bd.jobs_tick(s, launch=launch)
+    bd.summary.summarize(b0)
+    bd.summary._JOBS["proc"].rc = 0
+    bd.summary.jobs_tick(s, launch=launch)
     n = len(started)
-    real_load = bd.load_summary
-    bd.load_summary = lambda *a, **k: pytest.fail("a known summary is re-read every tick")
+    real_load = bd.summary.load_summary
+    bd.summary.load_summary = lambda *a, **k: pytest.fail("a known summary is re-read every tick")
     try:
-        bd.jobs_tick(s, launch=launch)                                      # both known: a stat each, no npz read
+        bd.summary.jobs_tick(s, launch=launch)                                      # both known: a stat each, no npz read
     finally:
-        bd.load_summary = real_load
+        bd.summary.load_summary = real_load
     assert len(started) == n
-    bd.summary_path(b1).unlink()                                            # a summary deleted under --watch
-    bd.jobs_tick(s, launch=launch)
+    bd.summary.summary_path(b1).unlink()                                            # a summary deleted under --watch
+    bd.summary.jobs_tick(s, launch=launch)
     assert len(started) == n + 1 and started[-1] == b1                      # rebuilt, not "loading" forever
-    bd._JOBS["proc"].rc = bd.RC_CACHE                                       # the cache dir went read-only
-    bd._JOBS["proc"].stderr = _ErrPipe(b"PermissionError: [Errno 13] denied\n")
-    bd.jobs_tick(s, launch=launch)
-    bd.summary_path(b0).unlink()
-    bd.jobs_tick(s, launch=launch)
+    bd.summary._JOBS["proc"].rc = bd.summary.RC_CACHE                                       # the cache dir went read-only
+    bd.summary._JOBS["proc"].stderr = _ErrPipe(b"PermissionError: [Errno 13] denied\n")
+    bd.summary.jobs_tick(s, launch=launch)
+    bd.summary.summary_path(b0).unlink()
+    bd.summary.jobs_tick(s, launch=launch)
     assert len(started) == n + 1                                            # halted: no helper per dive
-    msg = bd.chart_state(s, s["dives"][0])[1]
-    assert msg.startswith(f"chart cache {bd.CHART_CACHE} not writable") and "PermissionError" in msg   # the path first
-    bd._JOBS["halt"] = None
-    bd._JOBS["proc"], bd._JOBS["cur"], bd._JOBS["started"] = _FakeProc([]), b0, time.time() - bd.HELPER_TIMEOUT - 1
-    bd._JOBS["proc"].kill = lambda: None
-    bd.jobs_tick(s, launch=launch)
-    assert "timed out" in bd.chart_state(s, s["dives"][0])[1]
+    msg = bd.summary.chart_state(s, s["dives"][0])[1]
+    assert msg.startswith(f"chart cache {bd.config.CHART_CACHE} not writable") and "PermissionError" in msg   # the path first
+    bd.summary._JOBS["halt"] = None
+    bd.summary._JOBS["proc"], bd.summary._JOBS["cur"], bd.summary._JOBS["started"] = _FakeProc([]), b0, time.time() - bd.summary.HELPER_TIMEOUT - 1
+    bd.summary._JOBS["proc"].kill = lambda: None
+    bd.summary.jobs_tick(s, launch=launch)
+    assert "timed out" in bd.summary.chart_state(s, s["dives"][0])[1]
 
 
 def test_a_summary_that_lands_after_its_helper_exited_is_used(tmp_path):
@@ -2186,40 +2179,40 @@ def test_a_summary_that_lands_after_its_helper_exited_is_used(tmp_path):
     looks for the summary first and uses it (no second helper, no error shown)."""
     make_bake(tmp_path, done=1, running=False)
     s = state(tmp_path)
-    b = bd.dive_blob(s, s["dives"][0])
+    b = bd.summary.dive_blob(s, s["dives"][0])
     _write_blob(b)
     started = []
-    bd.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
-    bd._JOBS["proc"].rc, bd._JOBS["proc"].stderr = 0, _ErrPipe(b"")
-    bd.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
-    assert bd.chart_state(s, s["dives"][0])[0] == "loading" and len(started) == 1   # retry pending, no error
-    bd.summarize(b)                                                          # the summary lands late
-    key = bd._blob_key(b)
-    bd._JOBS["retry"][key] = (bd._JOBS["retry"][key][0], time.time() - bd.HELPER_RETRY_S - 1)
-    bd.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
-    assert len(started) == 1 and bd.chart_state(s, s["dives"][0])[0] == "ok" and key not in bd._JOBS["retry"]
+    bd.summary.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
+    bd.summary._JOBS["proc"].rc, bd.summary._JOBS["proc"].stderr = 0, _ErrPipe(b"")
+    bd.summary.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
+    assert bd.summary.chart_state(s, s["dives"][0])[0] == "loading" and len(started) == 1   # retry pending, no error
+    bd.summary.summarize(b)                                                          # the summary lands late
+    key = bd.summary._blob_key(b)
+    bd.summary._JOBS["retry"][key] = (bd.summary._JOBS["retry"][key][0], time.time() - bd.summary.HELPER_RETRY_S - 1)
+    bd.summary.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
+    assert len(started) == 1 and bd.summary.chart_state(s, s["dives"][0])[0] == "ok" and key not in bd.summary._JOBS["retry"]
 
 
 def test_main_select_and_chart_print_once(tmp_path, monkeypatch, capsys):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][2]
-    _write_blob(bd.dive_blob(s, d))
+    _write_blob(bd.summary.dive_blob(s, d))
     calls = []
-    monkeypatch.setattr(bd, "build_summary", lambda b: calls.append(b) or bd.summarize(b) and None)
-    monkeypatch.setattr(bd, "run_probes", lambda root, cache_dir=None: {"ac": True})
+    monkeypatch.setattr(bd.summary, "build_summary", lambda b: calls.append(b) or bd.summary.summarize(b) and None)
+    monkeypatch.setattr(bd.machine, "run_probes", lambda root, cache_dir=None: {"ac": True})
     args = ["--root", str(tmp_path), "--width", "200", "--height", "60", "--select", d.slug]
-    bd.main(args)
+    bd.app.main(args)
     assert "no chart cached" in capsys.readouterr().out and not calls       # without --chart: only what is cached
-    bd.main(args + ["--chart", "2", "--moveset", "2"])
+    bd.app.main(args + ["--chart", "2", "--moveset", "2"])
     out = capsys.readouterr().out
-    assert calls == [bd.dive_blob(s, d)] and "chart 2/2: matchups won" in out and "moveset 2/2" in out
+    assert calls == [bd.summary.dive_blob(s, d)] and "chart 2/2: matchups won" in out and "moveset 2/2" in out
     # the short name the table shows, or a unique prefix, selects too; an unknown name is an error
-    short = bd.short_slug(d.slug)
+    short = bd.textfmt.short_slug(d.slug)
     for name in (short, short[:5]):
-        assert bd.main(args[:-1] + [name]) == 0 and f"[{d.idx}/{len(slugs())}] {short}" in capsys.readouterr().out
-    assert bd.main(args[:-1] + ["nosuchmon"]) == 2 and "no dive named 'nosuchmon'" in capsys.readouterr().err
-    assert bd.resolve_slug(s["dives"], "m")[0] is None and "matches 3 dives" in bd.resolve_slug(s["dives"], "m")[1]
+        assert bd.app.main(args[:-1] + [name]) == 0 and f"[{d.idx}/{len(slugs())}] {short}" in capsys.readouterr().out
+    assert bd.app.main(args[:-1] + ["nosuchmon"]) == 2 and "no dive named 'nosuchmon'" in capsys.readouterr().err
+    assert bd.app.resolve_slug(s["dives"], "m")[0] is None and "matches 3 dives" in bd.app.resolve_slug(s["dives"], "m")[1]
 
 
 # ---- review fixes (round 2) ----------------------------------------------------------------
@@ -2246,7 +2239,7 @@ def test_warm_ratio_uses_the_history_rule(tmp_path):
     s = state(tmp_path, log_path=log)
     d = s["dives"][0]
     assert (d.cache_hit, d.cache_tot) == (19, 50) and d.dedup == 6.0
-    assert bd._scan_history(log)["ratio"] == pytest.approx(19 / 50)
+    assert bd.logparse._scan_history(log)["ratio"] == pytest.approx(19 / 50)
     assert s["thr"]["warm"] is None and "WARM" not in render_text(s, 190, 88)
 
 
@@ -2268,7 +2261,7 @@ def test_slow_dive_alert_names_its_prediction_and_slowest_skips_slept(tmp_path):
     t = s["thr"]
     assert t["n_slept"] == 1 and t["slowest"][1] == pytest.approx(2.0, abs=0.1)     # was the 32-min slept dive
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.throughput_panel(s, 120, extra=3))                       # the slowest row fills spare rows
+    con.print(bd.panels.throughput_panel(s, 120, extra=3))                       # the slowest row fills spare rows
     row = next(x for x in con.file.getvalue().split("\n") if "slowest" in x)
     assert "1 slept left out" in row and "32" not in row
 
@@ -2281,7 +2274,7 @@ def test_master_not_run_on_a_failed_chain(tmp_path):
     out = render_text(s, 190, 88)
     assert "not run (chain failed before the ML step)" in out and "Master starts" not in out
     assert "waiting for the ML step" not in out and "+ ML not run" in out.split("\n")[0]
-    assert "Master not run" in bd.ml_eta_text(s).plain
+    assert "Master not run" in bd.panels.ml_eta_text(s).plain
 
 
 def test_slept_last_time_is_marked_in_the_table(tmp_path):
@@ -2290,9 +2283,9 @@ def test_slept_last_time_is_marked_in_the_table(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.dive_table(s, 120, 13, None))
+    con.print(bd.divetable.dive_table(s, 120, 13, None))
     rows = {r.split()[3]: r for r in con.file.getvalue().split("\n") if "great" in r and len(r.split()) > 4}
-    assert "▲1h04m" in rows[bd.short_slug(a)] and "▲" not in rows[bd.short_slug(slugs()[7])]   # waiting, unflagged before
+    assert "▲1h04m" in rows[bd.textfmt.short_slug(a)] and "▲" not in rows[bd.textfmt.short_slug(slugs()[7])]   # waiting, unflagged before
 
 
 def test_header_percent_says_dives_only_beside_the_ml_count(tmp_path):
@@ -2310,43 +2303,43 @@ def test_one_line_legend_merges_marks_and_flags_nudge_ties_and_missing_slayer(tm
     assert sm["movesets"][0]["sp1_tied"] == 1 and sm["movesets"][1]["sp1_tied"] == 1   # idx 5 and 6 share the top SP
     # moveset 1 (every cell 520): every spread ties on the average, so the best avg is SP rank 1 itself
     # (tie_safe: the best SP rank of the tie), drawn as one glyph with it: one entry each
-    one = bd.chart_legend(sm, 1, 160, full=False, nudged=bd.Marks())[0].plain
+    one = bd.plots.chart_legend(sm, 1, 160, full=False, nudged=bd.plots.Marks())[0].plain
     assert one.count("0/0/0@20") == 1 and "SP1=avg 0/0/6@20" in one and "won 0/0/0@20" in one and "▲" not in one
     assert "(+1 tied SP1)" in one
-    assert any(t.plain.startswith("◆ SP1=avg 0/0/6@20") and t.plain.endswith("+1/+4095 tied") for t in bd.compact_numbers(sm, 1))                              # the exact stat-product tie is counted
+    assert any(t.plain.startswith("◆ SP1=avg 0/0/6@20") and t.plain.endswith("+1/+4095 tied") for t in bd.plots.compact_numbers(sm, 1))                              # the exact stat-product tie is counted
     # best avg moved beside SP1: the one-line legend says the glyph is drawn a cell off
     A = dict(sm["arrays"], avg0=sm["arrays"]["avg0"].copy())
     A["avg0"][5] = A["avg0"][6] + 0.01
     ms0 = dict(sm["movesets"][0], best=5, labels=dict(sm["movesets"][0]["labels"], **{"5": "0/0/5@20"}))
     sm2 = dict(sm, arrays=A, movesets=[ms0] + sm["movesets"][1:])
-    rows, nudged = bd.scatter_rows(sm2, 0, 1, 50, 10)
-    one = bd.chart_legend(sm2, 0, 200, full=False, nudged=nudged)[0].plain
+    rows, nudged = bd.plots.scatter_rows(sm2, 0, 1, 50, 10)
+    one = bd.plots.chart_legend(sm2, 0, 200, full=False, nudged=nudged)[0].plain
     assert "avg 0/0/5@20 (1 cell off)" in one
     # the default blob's 2 slayer spreads sit in crowded cells: no cell is marked, and the legend says so
-    rows, nudged = bd.scatter_rows(sm, 0, 1, 90, 20)
+    rows, nudged = bd.plots.scatter_rows(sm, 0, 1, 90, 20)
     assert nudged.slayer_cells == 0
-    assert "no slayer cell" in bd.chart_legend(sm, 0, 200, full=False, nudged=nudged)[0].plain
-    assert "none marked" in "\n".join(t.plain for t in bd.chart_legend(sm, 0, 200, nudged=nudged))
+    assert "no slayer cell" in bd.plots.chart_legend(sm, 0, 200, full=False, nudged=nudged)[0].plain
+    assert "none marked" in "\n".join(t.plain for t in bd.plots.chart_legend(sm, 0, 200, nudged=nudged))
     half = np.nonzero(sm["arrays"]["rank0"] > 2048)[0].astype(np.uint16)
     sm3 = dict(sm, arrays=dict(sm["arrays"], slayer0=half))
-    rows, nudged = bd.scatter_rows(sm3, 0, 1, 90, 20)
-    assert nudged.slayer_cells > 0 and "no slayer cell" not in bd.chart_legend(sm3, 0, 200, full=False, nudged=nudged)[0].plain
+    rows, nudged = bd.plots.scatter_rows(sm3, 0, 1, 90, 20)
+    assert nudged.slayer_cells > 0 and "no slayer cell" not in bd.plots.chart_legend(sm3, 0, 200, full=False, nudged=nudged)[0].plain
 
 
 def test_wins_axis_whole_values_no_stripes_and_top_label(tmp_path, blob_file):
     import numpy as np
     sm = _summary(tmp_path, blob_file)
-    assert bd.nice_ticks(0, 1, 4, integer=True) == [0.0, 1.0]
-    assert all(str(x) != "-0.0" for x in bd.nice_ticks(-0.5, 0.5, 4, integer=True))
+    assert bd.plots.nice_ticks(0, 1, 4, integer=True) == [0.0, 1.0]
+    assert all(str(x) != "-0.0" for x in bd.plots.nice_ticks(-0.5, 0.5, 4, integer=True))
     for wins in (np.arange(4096) % 2, np.zeros(4096), 330 + np.arange(4096) % 71):
         A = dict(sm["arrays"], wins0=wins.astype(np.uint16))
-        rows, _ = bd.scatter_rows(dict(sm, arrays=A), 0, 2, 60, 10)
+        rows, _ = bd.plots.scatter_rows(dict(sm, arrays=A), 0, 2, 60, 10)
         labels = [r.plain.split("┤")[0].strip() for r in rows[:-1] if "┤" in r.plain]
         assert all(re.fullmatch(r"\d+", x) for x in labels) and len(set(labels)) == len(labels), labels   # no 0.5 -> "0", no "-0"
     # 71 whole values over 13 x 4 = 52 dot rows: two values per dot row everywhere (before: some rows
     # got 2 values and some 1, which drew false stripes); the top of the cloud carries a label
     A = dict(sm["arrays"], wins0=(330 + np.arange(4096) % 71).astype(np.uint16))
-    rows, _ = bd.scatter_rows(dict(sm, arrays=A), 0, 2, 60, 14)
+    rows, _ = bd.plots.scatter_rows(dict(sm, arrays=A), 0, 2, 60, 14)
     occupied = [r for r in rows[:-1] if any(0x2801 <= ord(c) <= 0x28ff for c in r.plain.split("┤")[-1].split("│")[-1])]
     assert len(occupied) >= 9
     labels = [r.plain.split("┤")[0].strip() for r in rows[:-1] if "┤" in r.plain]
@@ -2360,7 +2353,7 @@ def test_steps_panel_flags_an_unmeasured_master_step(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     con = Console(file=io.StringIO(), width=40, color_system=None)
-    con.print(bd.steps_panel(s))
+    con.print(bd.panels.steps_panel(s))
     out = con.file.getvalue()
     row = next(x for x in out.split("\n") if "ML IV guides" in x)
     assert "3m24s" not in row and "?" in row and "? = unmeasured (3m24s warm)" in out
@@ -2370,31 +2363,31 @@ def test_small_screens_show_the_selection_and_the_table_on_d(tmp_path):
     make_bake(tmp_path, done=8, warnings=True)
     s = state(tmp_path)
     sel = slugs()[3]
-    out = render_text(s, 100, 30, ui=bd.UI(sel=sel))
-    assert "dive table" not in out and f"[4/{len(slugs())}] {bd.short_slug(sel)}" in out
+    out = render_text(s, 100, 30, ui=bd.uistate.UI(sel=sel))
+    assert "dive table" not in out and f"[4/{len(slugs())}] {bd.textfmt.short_slug(sel)}" in out
     assert len(out.rstrip("\n").split("\n")) <= 30
-    out = render_text(s, 100, 30, ui=bd.UI(sel=sel, table=True))                 # d: the table, even when small
-    assert "dive table" in out and f"▶4 G  {bd.short_slug(sel)}" in out and len(out.rstrip("\n").split("\n")) <= 30
+    out = render_text(s, 100, 30, ui=bd.uistate.UI(sel=sel, table=True))                 # d: the table, even when small
+    assert "dive table" in out and f"▶4 G  {bd.textfmt.short_slug(sel)}" in out and len(out.rstrip("\n").split("\n")) <= 30
 
 
 def test_table_key_fits_beside_the_title_and_chart_title_drops_whole_pieces(tmp_path, blob_file):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     con = Console(file=io.StringIO(), width=93, color_system=None)
-    con.print(bd.dive_table(s, 93, 5, None))
+    con.print(bd.divetable.dive_table(s, 93, 5, None))
     assert "x: vs it (/ = slower)" in con.file.getvalue().split("\n")[0] or \
         "times faster" in con.file.getvalue().split("\n")[0]
     d = s["dives"][1]
-    b = bd.dive_blob(s, d)
+    b = bd.summary.dive_blob(s, d)
     _write_blob(b)
-    bd.summarize(b)
+    bd.summary.summarize(b)
     for w in (60, 70, 80, 100):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.chart_panel(s, d, w, 16))
+        con.print(bd.details.chart_panel(s, d, w, 16))
         top = con.file.getvalue().split("\n")[0]
         assert "…" not in top, top                                          # nothing cut mid-token
-        assert bd.short_slug(d.slug) in top
-    sub = [t.plain for t in bd.chart_subtitles(bd.load_summary(b), 0, 1, 45)]
+        assert bd.textfmt.short_slug(d.slug) in top
+    sub = [t.plain for t in bd.plots.chart_subtitles(bd.summary.load_summary(b), 0, 1, 45)]
     assert len(sub) == 2 and all(len(x) <= 45 for x in sub) and "x SP rank (1 best)" in sub[1]
 
 
@@ -2403,9 +2396,9 @@ def test_waiting_slot_shows_its_place_in_the_queue(tmp_path):
     s = state(tmp_path)
     d = s["dives"][8]
     con = Console(file=io.StringIO(), width=90, color_system=None)
-    con.print(bd.dive_chart_slot(s, d, 90, 22))
+    con.print(bd.details.dive_chart_slot(s, d, 90, 22))
     out = con.file.getvalue()
-    assert "queue ───" in out and f"▶   {d.idx} {bd.short_slug(d.slug)}" in out and len(out.rstrip("\n").split("\n")) == 22
+    assert "queue ───" in out and f"▶   {d.idx} {bd.textfmt.short_slug(d.slug)}" in out and len(out.rstrip("\n").split("\n")) == 22
 
 
 def test_footer_keeps_l_while_the_log_is_hidden():
@@ -2415,7 +2408,7 @@ def test_footer_keeps_l_while_the_log_is_hidden():
     same cell missed it; d's cap moved the same way with the table on."""
     def keys(w, shown, table=False):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.footer_row(3, w, log_shown=shown, table=table))
+        con.print(bd.panels.footer_row(3, w, log_shown=shown, table=table))
         return con.file.getvalue()
     for w in range(70, 200, 5):
         on = keys(w, True)
@@ -2428,9 +2421,9 @@ def test_history_scans_are_cached_on_disk(tmp_path, monkeypatch):
     write_history(tmp_path, "20260920_164044", {slugs()[0]: 10.0})
     make_bake(tmp_path, done=4)
     s1 = state(tmp_path)
-    assert list((bd.CHART_CACHE / "history").glob("overnight_20260920_164044.log.json"))
-    bd._HISTORY.clear()
-    monkeypatch.setattr(bd, "_scan_history", lambda p: pytest.fail("rescanned"))
+    assert list((bd.config.CHART_CACHE / "history").glob("overnight_20260920_164044.log.json"))
+    bd.logparse._HISTORY.clear()
+    monkeypatch.setattr(bd.logparse, "_scan_history", lambda p: pytest.fail("rescanned"))
     s2 = state(tmp_path)
     assert s2["history"]["slugs"] == s1["history"]["slugs"] and s2["thr"]["eta_s"] == s1["thr"]["eta_s"]
 
@@ -2450,30 +2443,30 @@ def test_helper_lock_across_dashboards_reap_and_stale_tmp(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     for d in s["dives"][:2]:
-        _write_blob(bd.dive_blob(s, d))
-    bd.CHART_CACHE.mkdir(parents=True, exist_ok=True)
-    other = os.open(bd.CHART_CACHE / "helper.lock", os.O_RDWR | os.O_CREAT)
+        _write_blob(bd.summary.dive_blob(s, d))
+    bd.config.CHART_CACHE.mkdir(parents=True, exist_ok=True)
+    other = os.open(bd.config.CHART_CACHE / "helper.lock", os.O_RDWR | os.O_CREAT)
     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)                        # another --watch holds it
     started = []
-    bd.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
-    assert not started and "another dashboard's chart helper" in bd.chart_state(s, s["dives"][0])[1]
+    bd.summary.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
+    assert not started and "another dashboard's chart helper" in bd.summary.chart_state(s, s["dives"][0])[1]
     fcntl.flock(other, fcntl.LOCK_UN)
     os.close(other)
-    bd.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
-    assert len(started) == 1 and bd._JOBS["lock"] is not None
+    bd.summary.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
+    assert len(started) == 1 and bd.summary._JOBS["lock"] is not None
     waited = []
-    p = bd._JOBS["proc"]
+    p = bd.summary._JOBS["proc"]
     p.kill, p.wait = (lambda: None), (lambda timeout=None: waited.append(timeout))
-    bd._JOBS["started"] = time.time() - bd.HELPER_TIMEOUT - 1
-    bd.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
-    assert waited and bd._JOBS["lock"] is None                              # killed, reaped, lock released
-    stale = bd.CHART_CACHE / "x.npz.tmp999"
+    bd.summary._JOBS["started"] = time.time() - bd.summary.HELPER_TIMEOUT - 1
+    bd.summary.jobs_tick(s, launch=lambda c: started.append(c) or _FakeProc(c))
+    assert waited and bd.summary._JOBS["lock"] is None                              # killed, reaped, lock released
+    stale = bd.config.CHART_CACHE / "x.npz.tmp999"
     stale.write_bytes(b"")
-    old = time.time() - bd.HELPER_TIMEOUT - 5
+    old = time.time() - bd.summary.HELPER_TIMEOUT - 5
     os.utime(stale, (old, old))
-    fresh = bd.CHART_CACHE / "y.npz.tmp998"
+    fresh = bd.config.CHART_CACHE / "y.npz.tmp998"
     fresh.write_bytes(b"")
-    bd.summarize(bd.dive_blob(s, s["dives"][1]))
+    bd.summary.summarize(bd.summary.dive_blob(s, s["dives"][1]))
     assert not stale.exists() and fresh.exists()
 
 
@@ -2481,43 +2474,43 @@ def test_helper_lock_across_dashboards_reap_and_stale_tmp(tmp_path):
 def test_league_text_tints_meet_wcag_aa_and_survive_256_colours():
     """Every league's text tint is >= 4.5:1 on the page; the LEDs go dim -> bright inside the
     hue; the 256-colour downgrade keeps the three leagues (and both LED ends) distinct."""
-    assert bd.LEAGUE_HUE == {"Great": "#1565C0", "Ultra": "#F9A825", "Master": "#6A1B9A"}
-    for lg, c in bd.LEAGUE_TEXT.items():
-        assert bd.contrast(c, bd.BG) >= 4.5, (lg, c)
-    assert bd.LEAGUE_TEXT["Ultra"].lower() == "#f9a825"                  # already readable: the exact hue
-    for lg, (dim, bright) in bd.LEAGUE_LED.items():
-        assert bd.contrast(dim, bd.BG) < bd.contrast(bright, bd.BG), lg
-    assert bd.LEAGUE_LED["Great"][0].lower() == "#1565c0"
+    assert bd.theme.LEAGUE_HUE == {"Great": "#1565C0", "Ultra": "#F9A825", "Master": "#6A1B9A"}
+    for lg, c in bd.theme.LEAGUE_TEXT.items():
+        assert bd.theme.contrast(c, bd.theme.BG) >= 4.5, (lg, c)
+    assert bd.theme.LEAGUE_TEXT["Ultra"].lower() == "#f9a825"                  # already readable: the exact hue
+    for lg, (dim, bright) in bd.theme.LEAGUE_LED.items():
+        assert bd.theme.contrast(dim, bd.theme.BG) < bd.theme.contrast(bright, bd.theme.BG), lg
+    assert bd.theme.LEAGUE_LED["Great"][0].lower() == "#1565c0"
     ansi = lambda h: Color.parse(h).downgrade(ColorSystem.EIGHT_BIT).number
-    assert len({ansi(c) for c in bd.LEAGUE_TEXT.values()}) == 3
-    assert len({ansi(c) for pair in bd.LEAGUE_LED.values() for c in pair}) == 6
-    assert ansi(bd.LEAGUE_LED["Master"][1]) != 189                        # (the old Master bright: Great-ish)
-    assert bd.contrast(bd.RUN_BRIGHT, "#ffffff") < 1.1                    # live is white, not amber
+    assert len({ansi(c) for c in bd.theme.LEAGUE_TEXT.values()}) == 3
+    assert len({ansi(c) for pair in bd.theme.LEAGUE_LED.values() for c in pair}) == 6
+    assert ansi(bd.theme.LEAGUE_LED["Master"][1]) != 189                        # (the old Master bright: Great-ish)
+    assert bd.theme.contrast(bd.theme.RUN_BRIGHT, "#ffffff") < 1.1                    # live is white, not amber
     # ... and still >= 4.5:1 after the 256-colour downgrade (tmux without truecolour: Great's first
     # tint #699cd6 fell to 3.5:1 there), and on the selected table row the tag is INK
-    for lg, c in bd.LEAGUE_TEXT.items():
-        assert bd.contrast(bd.ansi_hex(c), bd.ansi_hex(bd.BG)) >= 4.5, (lg, c, bd.ansi_hex(c))
-    assert bd.contrast(bd.INK, bd.SEL_ROW_BG) >= 4.5
+    for lg, c in bd.theme.LEAGUE_TEXT.items():
+        assert bd.theme.contrast(bd.theme.ansi_hex(c), bd.theme.ansi_hex(bd.theme.BG)) >= 4.5, (lg, c, bd.theme.ansi_hex(c))
+    assert bd.theme.contrast(bd.theme.INK, bd.theme.SEL_ROW_BG) >= 4.5
 
 
 def test_p2_strip_drops_its_note_whole_and_help_lists_browse(tmp_path):
-    d = bd.Dive("a-great-league", "Great", 1, "running", phase="Phase 2 1/5", phase2=(1, 5, "Fairy Wind / Bulldoze"), mirror=True)
-    assert bd.p2_strip(d).plain.endswith("with the mirror pass")
-    t = bd.p2_strip(d, 35)
-    assert "mirror" not in t.plain and t.plain.endswith("Fairy Wind / Bulldoze") and t.overflow == bd.ELLIP
+    d = bd.logparse.Dive("a-great-league", "Great", 1, "running", phase="Phase 2 1/5", phase2=(1, 5, "Fairy Wind / Bulldoze"), mirror=True)
+    assert bd.panels.p2_strip(d).plain.endswith("with the mirror pass")
+    t = bd.panels.p2_strip(d, 35)
+    assert "mirror" not in t.plain and t.plain.endswith("Fairy Wind / Bulldoze") and t.overflow == bd.theme.ELLIP
     make_bake(tmp_path, done=2)
-    assert "--browse [--replay-dir DIR]" in render_text(state(tmp_path), 190, 88, ui=bd.UI(helping=True)).replace("\n│ ", " ")
+    assert "--browse [--replay-dir DIR]" in render_text(state(tmp_path), 190, 88, ui=bd.uistate.UI(helping=True)).replace("\n│ ", " ")
 
 
 def test_marked_led_keeps_a_warned_failed_or_live_glyph():
-    bd.MONO = False
-    warned = bd.Dive("a-great-league", "Great", 1, "done", minutes=2.0, warnings=["w"])
-    ok = bd.Dive("b-great-league", "Great", 2, "done", minutes=2.0)
-    ch, st = bd.led_cell(warned, "done", False, False, {}, False, marked=True)
-    assert ch == bd.G_WARN and st.underline                               # the warning stays, the mark underlines
-    assert bd.led_cell(warned, "failed", False, False, {}, False, marked=True)[0] == bd.G_BAD
-    assert bd.led_cell(warned, "running", False, False, {}, False, marked=True)[0] == bd.LIVE_G
-    assert bd.led_cell(ok, "done", False, False, {}, False, marked=True)[0] == bd.G_MARK
+    bd.theme.MONO = False
+    warned = bd.logparse.Dive("a-great-league", "Great", 1, "done", minutes=2.0, warnings=["w"])
+    ok = bd.logparse.Dive("b-great-league", "Great", 2, "done", minutes=2.0)
+    ch, st = bd.ledstrip.led_cell(warned, "done", False, False, {}, False, marked=True)
+    assert ch == bd.theme.G_WARN and st.underline                               # the warning stays, the mark underlines
+    assert bd.ledstrip.led_cell(warned, "failed", False, False, {}, False, marked=True)[0] == bd.theme.G_BAD
+    assert bd.ledstrip.led_cell(warned, "running", False, False, {}, False, marked=True)[0] == bd.theme.LIVE_G
+    assert bd.ledstrip.led_cell(ok, "done", False, False, {}, False, marked=True)[0] == bd.theme.G_MARK
 
 
 def test_grid_navigation_left_right_clamp_up_down_keep_the_column(tmp_path):
@@ -2525,49 +2518,49 @@ def test_grid_navigation_left_right_clamp_up_down_keep_the_column(tmp_path):
     s = state(tmp_path)
     s["ml"] = dict(s.get("ml") or {}, n=4, not_run=False)
     sl = [d.slug for d in s["dives"]]                                       # 8 Great, then 5 Ultra
-    g = lambda sel, key, w=200: bd.grid_move(s, sel, key, w)[0]
+    g = lambda sel, key, w=200: bd.dispatch.grid_move(s, sel, key, w)[0]
     assert g(sl[0], "left") == sl[0] and g(sl[7], "right") == sl[7]        # clamped inside the league
     assert g(sl[2], "right") == sl[3] and g(sl[3], "left") == sl[2]
     assert g(sl[2], "down") == sl[10] and g(sl[10], "up") == sl[2]         # same column, next league
     assert g(sl[7], "down") == sl[12]                                       # clamped to the shorter row
     assert g(sl[10], "down") == "ml:3" and g("ml:3", "up") == sl[10]       # Master cells are selectable
-    assert "ml:4" in bd.nav_ids(s) and g("ml:4", "right") == "ml:4"
-    lines = bd.led_layout(s, 20)["lines"]                                   # narrow: Great wraps (5 a line)
+    assert "ml:4" in bd.snapshot.nav_ids(s) and g("ml:4", "right") == "ml:4"
+    lines = bd.ledstrip.led_layout(s, 20)["lines"]                                   # narrow: Great wraps (5 a line)
     great = [ids for lg, ids in lines if lg == "Great"]
     assert len(great) == 2 and len(great[0]) == 5, lines
     assert g(great[0][1], "down", 20) == great[1][1]                        # one screen line down, same column
     assert g(great[0][4], "down", 20) == great[1][-1]                       # clamped to the shorter line
     assert g(great[0][-1], "right", 20) == great[1][0]                      # left / right flow across the wrap
-    ui = bd.handle_key(bd.UI(sel=sl[2]), "down", s, 200)
-    assert ui.sel == sl[10] and bd.handle_key(ui, "up", s, 200).sel == sl[2]
-    assert bd.handle_key(bd.UI(sel="ml:2"), "\r", s, 200).focus is False   # no focus view for a guide
+    ui = bd.dispatch.handle_key(bd.uistate.UI(sel=sl[2]), "down", s, 200)
+    assert ui.sel == sl[10] and bd.dispatch.handle_key(ui, "up", s, 200).sel == sl[2]
+    assert bd.dispatch.handle_key(bd.uistate.UI(sel="ml:2"), "\r", s, 200).focus is False   # no focus view for a guide
     # the column survives a trip through a shorter row: Great[7] -> Ultra (5 long: clamped) -> back
-    ui = bd.UI(sel=sl[7])
+    ui = bd.uistate.UI(sel=sl[7])
     for key, want in (("down", sl[12]), ("down", "ml:4"), ("up", sl[12]), ("up", sl[7])):
-        ui = bd.handle_key(ui, key, s, 200)
+        ui = bd.dispatch.handle_key(ui, key, s, 200)
         assert ui.sel == want, (key, ui.sel, want)
-    assert bd.handle_key(ui, "left", s, 200).col is None                   # any other move forgets it
+    assert bd.dispatch.handle_key(ui, "left", s, 200).col is None                   # any other move forgets it
     # folded (finished) leagues are not drawn: up / down skip them
     s["ml"]["state"] = "pending"
     for d in s["dives"][:8]:
         d.state = "done"
-    assert "Great" in bd.finished_leagues(s)
-    assert bd.handle_key(bd.UI(sel=sl[10]), "up", s, 200, fold=True).sel == sl[10]     # Great is a meter line
-    assert bd.handle_key(bd.UI(sel=sl[10]), "up", s, 200, fold=False).sel == sl[2]
+    assert "Great" in bd.ledstrip.finished_leagues(s)
+    assert bd.dispatch.handle_key(bd.uistate.UI(sel=sl[10]), "up", s, 200, fold=True).sel == sl[10]     # Great is a meter line
+    assert bd.dispatch.handle_key(bd.uistate.UI(sel=sl[10]), "up", s, 200, fold=False).sel == sl[2]
 
 
 def test_every_key_in_the_table_is_handled(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
-    ui = bd.UI(sel=slugs()[1])
-    assert bd.handle_key(ui, "b", s).hist_log is False and bd.handle_key(ui, "d", s).table is True
+    ui = bd.uistate.UI(sel=slugs()[1])
+    assert bd.dispatch.handle_key(ui, "b", s).hist_log is False and bd.dispatch.handle_key(ui, "d", s).table is True
     names = {"←": "left", "→": "right", "↑": "up", "↓": "down", "enter": "\r", "tab": "\t"}
-    for uni, _, _, _ in bd.KEYS:
+    for uni, _, _, _ in bd.keymap.KEYS:
         for k in uni.split():
-            new = bd.handle_key(ui, names.get(k, k), s)
+            new = bd.dispatch.handle_key(ui, names.get(k, k), s)
             assert new != ui or k in ("↑", "f"), k                                       # (top row: stays; f: no failed dive)
-    help_ = render_text(s, 140, 60, ui=bd.UI(helping=True))
-    assert "not yet" not in help_ and all(f" {k} " in help_ for k in bd.LATE_KEYS)
+    help_ = render_text(s, 140, 60, ui=bd.uistate.UI(helping=True))
+    assert "not yet" not in help_ and all(f" {k} " in help_ for k in bd.keymap.LATE_KEYS)
     assert "now bake order" in help_ and "now duration" in help_ and "0 marked" in help_
 
 
@@ -2575,17 +2568,17 @@ def test_histograms_log_and_even_bins_selected_and_median(tmp_path):
     make_bake(tmp_path, done=6, durations=[1.0, 2.0, 2.0, 3.0, 5.0, 9.0])
     s = state(tmp_path)
     sel = slugs()[4]
-    bd.MONO = False                                                         # (render() sets it per console)
+    bd.theme.MONO = False                                                         # (render() sets it per console)
     def text(log):
         con = Console(file=io.StringIO(), width=120, color_system=None)
-        con.print(bd.hist_panel(s, 120, 8, sel=sel, log=log))
+        con.print(bd.histograms.hist_panel(s, 120, 8, sel=sel, log=log))
         return con.file.getvalue()
     lg, ev = text(True), text(False)
     assert "dive durations" in lg and "log bins" in lg and "even bins" in ev and lg != ev
     assert "(b)" not in lg and " b  bins " in lg                           # the key: a keycap in the border, not prose
     assert "median 2m30s" in lg and "▲ 5m00s" in lg and "◆" in lg          # league median; the selected dive's time
     assert "Ultra" in lg and "predicted" in lg                              # waiting dives counted (faintly)
-    out = render_text(s, 190, 88, ui=bd.UI(sel=sel, hist_log=False))
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(sel=sel, hist_log=False))
     assert "even bins" in out
 
 
@@ -2594,39 +2587,39 @@ def test_league_hist_bins_markers_predicted_and_slept():
     the median (*) and selected (^) marks on the axis, predicted on top in its own glyph, the
     selected bar in the selection colour, the slept count, a predicted selection's '~' label."""
     fin, pred = [("a", 60), ("b", 120), ("c", 120), ("d", 240)], [("p", 120)]
-    bd.configure(True)
-    bd.MONO = False
-    wide = bd.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 80, 3, "d")[0].plain
+    bd.theme.configure(True)
+    bd.theme.MONO = False
+    wide = bd.histograms.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 80, 3, "d")[0].plain
     assert wide.startswith("Great  4 done + 1 predicted") and "2 slept left out" in wide
-    rows = [r.plain for r in bd.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 12, 3, "d")]
+    rows = [r.plain for r in bd.histograms.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 12, 3, "d")]
     assert rows[1:4] == ["3|    ::    ", " |    ##    ", " |  ####  ##"], rows    # bins 1, 2 (+1 predicted), 4
     assert rows[4] == " +----*---^-", rows[4]           # the axes meet ('+'); median 120 s at col 4; dive d's bin 4
-    info = bd.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 80, 3, "d")[6].plain
+    info = bd.histograms.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 80, 3, "d")[6].plain
     assert "* median 2m00s" in info and "^ 4m00s" in info
     assert rows[6].strip() in ("", "...")                                          # 12 wide: whole pieces drop
-    sel_p = [r.plain for r in bd.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, 80, 3, "p")]
+    sel_p = [r.plain for r in bd.histograms.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, 80, 3, "p")]
     assert "~2m00s predicted" in sel_p[6] and "^" in sel_p[4]
-    est = [r.plain for r in bd.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, 130, 3, "z", 19, 170.0)]
+    est = [r.plain for r in bd.histograms.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, 130, 3, "z", 19, 170.0)]
     assert "selected ~2m50s, league est." in est[6] and "+19 at the league estimate, not drawn" in est[7]
     for w in (24, 36, 40):                       # (was cut to "median 6m24s…" at the owner's 190 x 88)
-        nar = [r.plain for r in bd.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, w, 3, "p", 19)]
+        nar = [r.plain for r in bd.histograms.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, w, 3, "p", 19)]
         assert len(nar) == 3 + 5 and "+19" in nar[7] and "~2m00s" in nar[6] + nar[7], (w, nar[6:])
-    bd.configure(False)
-    rows = bd.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, 12, 3, "d")
+    bd.theme.configure(False)
+    rows = bd.histograms.league_hist("Great", fin, pred, 0, (0.0, 300.0), False, 12, 3, "d")
     assert "▒" in rows[1].plain                                                 # predicted: a shade glyph
     from rich.style import Style
     sty = [(rows[3].plain[sp.start:sp.end], Style.parse(sp.style) if isinstance(sp.style, str) else sp.style)
            for sp in rows[3].spans]
     cols = [st.color.triplet.hex for txt, st in sty if "█" in txt and st.color and st.color.triplet]
-    assert bd.ACC_BRIGHT.lower() in cols and bd.LEAGUE_HUE["Great"].lower() in cols   # the selected bar stands out
+    assert bd.theme.ACC_BRIGHT.lower() in cols and bd.theme.LEAGUE_HUE["Great"].lower() in cols   # the selected bar stands out
     top = [Style.parse(sp.style) if isinstance(sp.style, str) else sp.style for sp in rows[1].spans
            if "▒" in rows[1].plain[sp.start:sp.end]]
-    assert top and all(st.color.triplet.hex != bd.LEAGUE_HUE["Great"].lower() for st in top)   # not the solid hue
+    assert top and all(st.color.triplet.hex != bd.theme.LEAGUE_HUE["Great"].lower() for st in top)   # not the solid hue
     # hist_values: a slept dive is left out (counted); a no-history waiting dive is counted, not drawn
-    D = bd.Dive
+    D = bd.logparse.Dive
     dv = [D("a-great-league", "Great", 1, "done", minutes=2.0), D("b-great-league", "Great", 2, "done", minutes=30.0, slept=True),
           D("c-great-league", "Great", 3, "waiting"), D("e-great-league", "Great", 4, "waiting")]
-    hv = bd.hist_values({"dives": dv, "ml": {}, "thr": {"pred": {"c-great-league": (3.0, "last cold x ratio"),
+    hv = bd.histograms.hist_values({"dives": dv, "ml": {}, "thr": {"pred": {"c-great-league": (3.0, "last cold x ratio"),
                                                                  "e-great-league": (2.5, "this bake's mean")}}})
     assert hv["Great"] == ([("a-great-league", 120.0)], [("c-great-league", 180.0)], 1, 1)
 
@@ -2635,7 +2628,7 @@ def test_vs_last_panel_only_when_unusual(tmp_path):
     write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()})
     make_bake(tmp_path, done=4, durations=[10.0, 10.0, 10.5, 9.5])        # same pace as last time
     s = state(tmp_path)
-    assert not bd.vs_unusual(s)
+    assert not bd.snapshot.vs_unusual(s)
     out = render_text(s, 190, 88)
     assert "─  vs last cold bake" not in out and "vs last" in out          # one throughput line instead
     root2 = tmp_path / "fast"
@@ -2643,7 +2636,7 @@ def test_vs_last_panel_only_when_unusual(tmp_path):
     write_history(root2, "20260920_164044", {x: 10.0 for x in slugs()})
     make_bake(root2, done=4, durations=[2.0] * 4)
     s2 = state(root2)
-    assert bd.vs_unusual(s2)
+    assert bd.snapshot.vs_unusual(s2)
     wide = render_text(s2, 190, 88)                 # 190: folded into the throughput (a 3-line panel beside the
     assert "─  vs last cold bake" not in wide and re.search(r"│ vs last  [\d.]+x", wide)   # histograms was blank rows)
     assert "─  vs last cold bake" in render_text(s2, 120, 60)    # narrower: a panel of its own
@@ -2654,11 +2647,11 @@ def test_finished_dive_prediction_reads_at_todays_ratio(tmp_path):
     make_bake(tmp_path, done=4, durations=[2.0, 3.0, 2.5, 2.0])
     s = state(tmp_path)
     d = next(x for x in s["dives"] if x.state == "done")
-    line = bd.dive_time_line(d, s).plain
+    line = bd.panels.dive_time_line(d, s).plain
     assert "at today's ratio" in line and "predicted" not in line, line
     # the printed product of the printed operands: last cold 10m00s x the ratio as printed
     r = float(re.search(r"last cold x([\d.]+)", line)[1])
-    assert f"~{bd.fmt_secs(600 * r)}" in line, line
+    assert f"~{bd.textfmt.fmt_secs(600 * r)}" in line, line
 
 
 def test_todays_ratio_line_is_the_product_of_its_printed_operands(tmp_path):
@@ -2669,9 +2662,9 @@ def test_todays_ratio_line_is_the_product_of_its_printed_operands(tmp_path):
     d = s["dives"][0]
     s["thr"]["lg_ratio"] = {d.league: (0.338, 4)}
     s["thr"]["pred"][d.slug] = (16.7 * 0.338, "last cold x ratio")
-    line = bd.dive_time_line(d, s).plain
+    line = bd.panels.dive_time_line(d, s).plain
     assert "x0.34" in line and "~5m41s" in line, line
-    assert "16m42s" in bd.vs_last_line(d, s).plain
+    assert "16m42s" in bd.panels.vs_last_line(d, s).plain
 
 
 def test_dive_duration_comes_from_the_log_stamps(tmp_path):
@@ -2680,50 +2673,50 @@ def test_dive_duration_comes_from_the_log_stamps(tmp_path):
     make_bake(tmp_path, done=2, durations=[176 / 60, 2.0])
     s = state(tmp_path)
     d = s["dives"][0]
-    assert d.logged_min == 2.9 and bd.dive_secs(d) == 176
-    assert "took 2m56s" in bd.dive_time_line(d, s).plain
-    assert round(sum(bd.breakdown(d, s["now"]).values())) == 176
+    assert d.logged_min == 2.9 and bd.snapshot.dive_secs(d) == 176
+    assert "took 2m56s" in bd.panels.dive_time_line(d, s).plain
+    assert round(sum(bd.snapshot.breakdown(d, s["now"]).values())) == 176
     assert (d.end - d.start).total_seconds() == 176
     w = next(x for x in s["dives"] if x.state == "waiting")
-    assert "predicted" in bd.dive_time_line(w, s).plain
+    assert "predicted" in bd.panels.dive_time_line(w, s).plain
 
 
 def test_fit_units_never_cuts_inside_a_unit():
     t = "Great 6 x 2m05s = 12m (3 hist, 3 mean), Ultra 78 x 2m45s = 3h34m"
     for w in range(10, len(t)):
-        out = bd.fit_units(t, w)
+        out = bd.widgets.fit_units(t, w)
         assert len(out) <= w and out.endswith("..."), (w, out)
         body = out[:-3]
         assert t.startswith(body) and t[len(body):len(body) + 1] in (",", ";", " ", ""), (w, out)  # cut at a boundary
-    assert bd.fit_units("short", 10) == "short"
+    assert bd.widgets.fit_units("short", 10) == "short"
 
 
 def test_attention_overflow_keeps_whole_chips(tmp_path):
     make_bake(tmp_path, done=8, warnings=True, fail_at=6)
     s = state(tmp_path, probes={"ac": False, "lid_closed": True, "mem_free_pct": 5, "disk_free_gb": 12.0})
     full = [m for sev, m in s["alerts"] if sev == "yellow"]
-    lines, clear = bd.attention_line(s, 34)
+    lines, clear = bd.panels.attention_line(s, 34)
     yel = lines[-1].plain
     assert not clear and "more (? lists them)" in yel, yel
     shown = yel.split("  +")[0]
     k = int(yel.split("  +")[1].split()[0])
-    assert shown.count(bd.G_WARN) == len(full) - k                         # whole chips, the rest counted
-    assert all(len(x.plain) <= 34 for x in lines[:-1] if bd.G_WARN not in x.plain) or True
+    assert shown.count(bd.theme.G_WARN) == len(full) - k                         # whole chips, the rest counted
+    assert all(len(x.plain) <= 34 for x in lines[:-1] if bd.theme.G_WARN not in x.plain) or True
 
 
 def test_mirror_slayer_is_its_own_bucket(tmp_path):
     make_bake(tmp_path, done=2, durations=[2.0, 2.0])
     s = state(tmp_path)
     d = next(x for x in s["dives"] if x.state == "done")
-    b = bd.breakdown(d, NOW)
+    b = bd.snapshot.breakdown(d, NOW)
     assert b.get("mirror", 0) > 0 and b.get("p2", 0) > 0
-    assert any(k == "mirror" and "mirror slayer" in lab for k, lab, *_ in bd.BUCKETS)
+    assert any(k == "mirror" and "mirror slayer" in lab for k, lab, *_ in bd.logparse.BUCKETS)
 
 
 def test_html_without_a_file_goes_to_userdata_dashboard(tmp_path, monkeypatch, capsys):
     make_bake(tmp_path, done=2, now=datetime.now().replace(microsecond=0))
-    monkeypatch.setattr(bd, "run_probes", lambda root, cache_dir=None: {"ac": True})
-    assert bd.main(["--root", str(tmp_path), "--html"]) == 0
+    monkeypatch.setattr(bd.machine, "run_probes", lambda root, cache_dir=None: {"ac": True})
+    assert bd.app.main(["--root", str(tmp_path), "--html"]) == 0
     out = Path(capsys.readouterr().out.strip())
     assert out.parent == tmp_path / "userdata" / "dashboard" and out.exists() and out.name.startswith("bake-dashboard-")
 
@@ -2733,9 +2726,9 @@ def test_finished_dive_draws_its_plot_at_120x40(tmp_path, blob_file):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][1]
-    _write_blob(bd.dive_blob(s, d))
-    bd.summarize(bd.dive_blob(s, d))
-    out = render_text(s, 120, 40, ui=bd.UI(sel=d.slug))
+    _write_blob(bd.summary.dive_blob(s, d))
+    bd.summary.summarize(bd.summary.dive_blob(s, d))
+    out = render_text(s, 120, 40, ui=bd.uistate.UI(sel=d.slug))
     assert "chart 1/2" in out and "details" in out and "SP rank 1" in out, out
     assert len(out.rstrip("\n").split("\n")) <= 40
 
@@ -2743,7 +2736,7 @@ def test_finished_dive_draws_its_plot_at_120x40(tmp_path, blob_file):
 def test_focus_view_has_the_burn_down(tmp_path):
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
-    out = render_text(s, 160, 80, ui=bd.UI(sel=slugs()[2], focus=True))
+    out = render_text(s, 160, 80, ui=bd.uistate.UI(sel=slugs()[2], focus=True))
     assert "burn-down" in out and len(out.rstrip("\n").split("\n")) <= 80
 
 
@@ -2754,22 +2747,22 @@ def _gap_bake(tmp_path, blob_file):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][1]
-    b = bd.dive_blob(s, d)
+    b = bd.summary.dive_blob(s, d)
     b.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(blob_file, b)
-    bd.summarize(b)
+    bd.summary.summarize(b)
     return s, d
 
 
 def test_sp_gap_columns_strip_and_dots(tmp_path, blob_file):
     s, d = _gap_bake(tmp_path, blob_file)
-    g = bd.dive_gap(s, d)
+    g = bd.spgap.dive_gap(s, d)
     assert g["avg_gap"] == pytest.approx(220.0) and g["wins_gap"] == 18
     assert g["rows"]["best"][0] == "0/6/4@20" and g["rows"]["sp1"][0] == "0/0/6@20" and g["rows"]["sp1"][1] == 1
-    assert bd.dive_gap(s, s["dives"][0]) is None and bd.fmt_gap(None, "avg") == "-"          # no summary: a dash, never 0
-    rows = "\n".join(r.plain for r in bd.gap_rows(s, d, 60))
+    assert bd.spgap.dive_gap(s, s["dives"][0]) is None and bd.spgap.fmt_gap(None, "avg") == "-"          # no summary: a dash, never 0
+    rows = "\n".join(r.plain for r in bd.gapviews.gap_rows(s, d, 60))
     assert "moveset 1 (primary)" in rows and "+220.0" in rows and "+18" in rows and "SP rank" in rows
-    out = render_text(s, 190, 88, ui=bd.UI(sel=d.slug, table=True))
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(sel=d.slug, table=True))
     trow = next(x for x in out.split("\n") if re.search(rf"\d G\s+{short(d)}\s", x))
     assert "+220.0" in trow and "+18" in trow
     other = next(x for x in out.split("\n") if re.search(rf"\d G\s+{short(s['dives'][0])}\s", x))
@@ -2777,13 +2770,13 @@ def test_sp_gap_columns_strip_and_dots(tmp_path, blob_file):
     assert "SP gap" in out                                                                     # the details column
     # v: the LED strip by avg gap: the summarized dive lit, the other finished dives a light shade
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.leds_panel(s, 120, strip="avg", marks=frozenset({d.slug})))
+    con.print(bd.ledstrip.leds_panel(s, 120, strip="avg", marks=frozenset({d.slug})))
     led = con.file.getvalue()
     great = next(x for x in led.split("\n") if "Great" in x and "/" in x)
     assert "".join(great.split()[3:])[:4] == "░◆░░" and "largest +220.0 pts" in led and "◆ marked" in led
-    ui = bd.UI()
-    assert [ui := bd.handle_key(ui, "v", s) for _ in range(6)][-1].strip == "time"     # time, avg, wins, rank, miss, fit
-    assert bd.handle_key(bd.UI(), "v", s).strip == "avg"
+    ui = bd.uistate.UI()
+    assert [ui := bd.dispatch.handle_key(ui, "v", s) for _ in range(6)][-1].strip == "time"     # time, avg, wins, rank, miss, fit
+    assert bd.dispatch.handle_key(bd.uistate.UI(), "v", s).strip == "avg"
 
 
 def short(d):
@@ -2797,48 +2790,48 @@ def test_dive_table_narrow_cuts_names_without_crashing(tmp_path):
     s = state(tmp_path)
     for w in (40, 60, 80):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.dive_table(s, w, 10, None))
+        con.print(bd.divetable.dive_table(s, w, 10, None))
         assert "dive table" in con.file.getvalue()
     for w, h in ((80, 24), (60, 24)):
-        out = render_text(s, w, h, ui=bd.UI(sel=s["dives"][0].slug, table=True))
+        out = render_text(s, w, h, ui=bd.uistate.UI(sel=s["dives"][0].slug, table=True))
         assert "dive table" in out and short(s["dives"][0])[:8] in out
 
 
 def test_sort_cycles_keeps_the_selection_and_the_strip_order(tmp_path, blob_file):
     s, d = _gap_bake(tmp_path, blob_file)
-    ui = bd.UI(sel=s["dives"][0].slug, table=True)
+    ui = bd.uistate.UI(sel=s["dives"][0].slug, table=True)
     seen = []
     for _ in range(5):
-        ui = bd.handle_key(ui, "s", s)
+        ui = bd.dispatch.handle_key(ui, "s", s)
         seen.append(ui.sort)
     assert seen == ["time", "avg", "wins", "rank", "bake"] and ui.sel == s["dives"][0].slug
-    by_time = bd.sort_dives(s, "time")
+    by_time = bd.ordering.sort_dives(s, "time")
     done = [x for x in by_time if x.state == "done"]
     assert [x.minutes for x in done] == sorted((x.minutes for x in done), reverse=True)
-    assert bd.sort_dives(s, "avg")[0] is d and bd.sort_dives(s, "bake") == s["dives"]
-    lines = bd.led_layout(s, 120)["lines"]
+    assert bd.ordering.sort_dives(s, "avg")[0] is d and bd.ordering.sort_dives(s, "bake") == s["dives"]
+    lines = bd.ledstrip.led_layout(s, 120)["lines"]
     assert [x for _, ids in lines for x in ids][:len(s["dives"])] == [x.slug for x in s["dives"]]
-    out = render_text(s, 190, 60, ui=bd.UI(sel=d.slug, table=True, sort="avg"))
+    out = render_text(s, 190, 60, ui=bd.uistate.UI(sel=d.slug, table=True, sort="avg"))
     assert "dive table: avg gap" in out
     # the table on and sorted: j / k follow it
-    u = bd.handle_key(bd.UI(sel=d.slug, table=True, sort="avg"), "j", s)
-    assert u.sel == bd.sort_dives(s, "avg")[1].slug
+    u = bd.dispatch.handle_key(bd.uistate.UI(sel=d.slug, table=True, sort="avg"), "j", s)
+    assert u.sel == bd.ordering.sort_dives(s, "avg")[1].slug
 
 
 def test_marks_toggle_write_a_clean_markdown_table(tmp_path, blob_file, monkeypatch):
     s, d = _gap_bake(tmp_path, blob_file)
-    real = bd.gap_for_blob                                                  # a tie on the best-avg spread
-    monkeypatch.setattr(bd, "gap_for_blob", lambda b: (lambda g: g and dict(g, tied=dict(g["tied"], best=2)))(real(b)))
-    ui = bd.handle_key(bd.UI(sel=d.slug), "x", s)
-    ui = bd.handle_key(bd.handle_key(ui, "j", s), "x", s)
+    real = bd.spgap.gap_for_blob                                                  # a tie on the best-avg spread
+    monkeypatch.setattr(bd.spgap, "gap_for_blob", lambda b: (lambda g: g and dict(g, tied=dict(g["tied"], best=2)))(real(b)))
+    ui = bd.dispatch.handle_key(bd.uistate.UI(sel=d.slug), "x", s)
+    ui = bd.dispatch.handle_key(bd.dispatch.handle_key(ui, "j", s), "x", s)
     assert ui.marks == {d.slug, s["dives"][2].slug}
-    assert bd.handle_key(ui, "x", s).marks == {d.slug}                     # x again: unmarked
-    ui = bd.do_action(bd.handle_key(ui, "w", s), s)
+    assert bd.dispatch.handle_key(ui, "x", s).marks == {d.slug}                     # x again: unmarked
+    ui = bd.actions.do_action(bd.dispatch.handle_key(ui, "w", s), s)
     assert ui.action is None and ui.msg.startswith("wrote 2 marked dives to userdata/dashboard/")   # repo-relative:
     path = tmp_path.resolve() / ui.msg.split(" to ", 1)[1]                                        # short at 80 cols
     assert path.is_file() and re.match(r"marks_\d{8}_\d{6}\.md$", path.name)
     text = path.read_text()
-    assert bd.dive_blob(s, d).name in text and "Re-check every number against the published page" in text
+    assert bd.summary.dive_blob(s, d).name in text and "Re-check every number against the published page" in text
     main, _, extra = text.partition("## Gained and lost matchups")
     table = [x for x in main.split("\n") if x.startswith("|")]
     assert len(table) == 2 + 3 + 1                                         # head, rule, 3 spreads, 1 without a summary
@@ -2853,9 +2846,9 @@ def test_marks_toggle_write_a_clean_markdown_table(tmp_path, blob_file, monkeypa
     assert fm.format_text(text) == text                                    # what the repo's formatter writes
     assert all(not x.endswith(" ") for x in text.split("\n"))
     con = Console(file=io.StringIO(), width=200, height=60, force_terminal=True, color_system=None)
-    con.print(bd.render(s, con, ui, refresh_in=3, fit=True))
+    con.print(bd.layout.render(s, con, ui, refresh_in=3, fit=True))
     assert "wrote 2 marked dives" in con.file.getvalue()                    # the footer confirms the path
-    assert bd.write_marks(s, frozenset()).startswith("nothing marked")
+    assert bd.actions.write_marks(s, frozenset()).startswith("nothing marked")
 
 
 class _Popen:
@@ -2871,34 +2864,34 @@ class _Popen:
 def test_open_key_runs_open_with_the_absolute_page_path(tmp_path, blob_file, monkeypatch):
     s, d = _gap_bake(tmp_path, blob_file)
     _Popen.calls = []
-    monkeypatch.setattr(bd.subprocess, "Popen", _Popen)
-    ui = bd.do_action(bd.handle_key(bd.UI(sel=d.slug), "o", s), s)
+    monkeypatch.setattr(bd.actions.subprocess, "Popen", _Popen)
+    ui = bd.actions.do_action(bd.dispatch.handle_key(bd.uistate.UI(sel=d.slug), "o", s), s)
     page = (tmp_path / "userdata" / "website" / d.slug / "index.html").resolve()
     rel = f"userdata/website/{d.slug}/index.html"                         # the footer: repo-relative
     assert ui.msg == f"page not found: {rel}" and not _Popen.calls
     page.parent.mkdir(parents=True)
     page.write_text("<html>")
-    ui = bd.do_action(bd.handle_key(ui, "o", s), s)
+    ui = bd.actions.do_action(bd.dispatch.handle_key(ui, "o", s), s)
     assert _Popen.calls[-1][0] == ["open", str(page)] and _Popen.calls[-1][1]["start_new_session"]
     assert ui.msg == f"opened {rel}"
     n = len(_Popen.calls)
-    assert bd.do_action(bd.UI(sel=s["live"].slug, action="open"), s).msg == "not finished yet"
-    assert bd.do_action(bd.UI(sel=s["dives"][-1].slug, action="open"), s).msg == "not finished yet"
+    assert bd.actions.do_action(bd.uistate.UI(sel=s["live"].slug, action="open"), s).msg == "not finished yet"
+    assert bd.actions.do_action(bd.uistate.UI(sel=s["dives"][-1].slug, action="open"), s).msg == "not finished yet"
     # a Master guide: articles/<article_slug>-ml-iv-guide/index.html, the [floor 10] tag dropped
     sm = dict(s, ml={"items": [(1, 65, True, "Dialga (Origin) [floor 10]", 0.1), (2, 65, False, "Foo", 0.1)]})
     gp = (tmp_path / "userdata" / "website" / "articles" / "dialga-origin-ml-iv-guide" / "index.html").resolve()
-    assert bd.do_action(bd.UI(sel="ml:1", action="open"), sm).msg == f"page not found: {gp.relative_to(tmp_path.resolve())}"
+    assert bd.actions.do_action(bd.uistate.UI(sel="ml:1", action="open"), sm).msg == f"page not found: {gp.relative_to(tmp_path.resolve())}"
     gp.parent.mkdir(parents=True)
     gp.write_text("<html>")
-    assert bd.do_action(bd.UI(sel="ml:1", action="open"), sm).msg == f"opened {gp.relative_to(tmp_path.resolve())}"
+    assert bd.actions.do_action(bd.uistate.UI(sel="ml:1", action="open"), sm).msg == f"opened {gp.relative_to(tmp_path.resolve())}"
     assert _Popen.calls[-1][0] == ["open", str(gp)] and len(_Popen.calls) == n + 1
-    assert "FAILED" in bd.do_action(bd.UI(sel="ml:2", action="open"), sm).msg
-    assert bd.do_action(bd.UI(sel="ml:3", action="open"), sm).msg == "not finished yet"
+    assert "FAILED" in bd.actions.do_action(bd.uistate.UI(sel="ml:2", action="open"), sm).msg
+    assert bd.actions.do_action(bd.uistate.UI(sel="ml:3", action="open"), sm).msg == "not finished yet"
 
     def boom(*a, **k):
         raise OSError("no open here")
-    monkeypatch.setattr(bd.subprocess, "Popen", boom)
-    assert "could not run open" in bd.do_action(bd.UI(sel=d.slug, action="open"), s).msg   # never raises
+    monkeypatch.setattr(bd.actions.subprocess, "Popen", boom)
+    assert "could not run open" in bd.actions.do_action(bd.uistate.UI(sel=d.slug, action="open"), s).msg   # never raises
 
 
 def test_browse_lists_newest_blob_per_key_sorts_by_gap_and_prints(tmp_path, blob_file, capsys, monkeypatch):
@@ -2909,74 +2902,74 @@ def test_browse_lists_newest_blob_per_key_sorts_by_gap_and_prints(tmp_path, blob
         (rd / name).write_bytes(b"x")
     newest = rd / "20261205_100000_Melmetal_great.replay.pkl.gz"
     shutil.copy(blob_file, newest)
-    bd.summarize(newest)
+    bd.summary.summarize(newest)
     for slug in ("melmetal-great-league", "shadow-corviknight-ultra-league"):       # (no page for alolan muk)
         (tmp_path / "userdata" / "website" / slug).mkdir(parents=True)
         (tmp_path / "userdata" / "website" / slug / "index.html").write_text("<html>")
-    s = bd.collect_browse(tmp_path, rd)
+    s = bd.browser.collect_browse(tmp_path, rd)
     assert [d.slug for d in s["dives"]] == ["melmetal-great-league", "alolan-muk-great-league", "shadow-corviknight-ultra-league"]
     # the newest bake starts after the last > 12 h gap between stamps; the rest is flagged
-    assert [bd.browse_flag(s, d) for d in s["dives"]] == [None, "no page", None]
+    assert [bd.sitepages.browse_flag(s, d) for d in s["dives"]] == [None, "no page", None]
     s["dives"][2].end = datetime(2026, 11, 1, 10, 0)                     # an older bake's blob, page still up
-    assert bd.browse_flag(s, s["dives"][2]) == "old"
+    assert bd.sitepages.browse_flag(s, s["dives"][2]) == "old"
     # a chain log says when the newest bake started: a manual run's blob from just before it (inside
     # the 12 h gap rule) is "old" too (was: listed as this bake's material)
     lg = tmp_path / "userdata" / "logs" / "2026-12"
     lg.mkdir(parents=True)
     (lg / "overnight_20261205_095000.log").write_text("")
-    sc = bd.collect_browse(tmp_path, rd, probes=False)
+    sc = bd.browser.collect_browse(tmp_path, rd, probes=False)
     assert sc["bake_start"] == datetime(2026, 12, 5, 9, 50)
-    assert [bd.browse_flag(sc, d) for d in sc["dives"]] == [None, "no page", "old"]
+    assert [bd.sitepages.browse_flag(sc, d) for d in sc["dives"]] == [None, "no page", "old"]
     (lg / "overnight_20261205_095000.log").unlink()
-    assert [d.slug for d in bd.sort_dives(s, "avg")][-1] in ("alolan-muk-great-league",)     # out of the gap order
+    assert [d.slug for d in bd.ordering.sort_dives(s, "avg")][-1] in ("alolan-muk-great-league",)     # out of the gap order
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.browse_header(s, 190, bd.UI(sort="avg")))
-    con.print(bd.browse_table(s, 102, 10, None, "avg"))                  # the owner's 190: the table is ~102 wide
+    con.print(bd.browser.browse_header(s, 190, bd.uistate.UI(sort="avg")))
+    con.print(bd.browser.browse_table(s, 102, 10, None, "avg"))                  # the owner's 190: the table is ~102 wide
     txt = con.file.getvalue()
     assert "1 from older bakes" in txt and "1 with no page" in txt
     assert " blob " in txt and "11-01" in txt and "12-05" in txt          # the date column ranks above the moveset
     s["dives"][2].end = datetime(2026, 12, 5, 9, 0)
     # browse --watch: the helper's memory pause needs the probes (collect_browse runs them)
-    monkeypatch.setattr(bd, "run_probes", lambda root, cache_dir=None: {"mem_free_pct": 5})
-    sb = bd.collect_browse(tmp_path, rd)
+    monkeypatch.setattr(bd.machine, "run_probes", lambda root, cache_dir=None: {"mem_free_pct": 5})
+    sb = bd.browser.collect_browse(tmp_path, rd)
     assert sb["probes"]["mem_free_pct"] == 5
     # what the watch loop passes (tick_want): the shown row, NOT explicit while nothing is selected
-    want, explicit = bd.tick_want(sb, bd.UI(sort="avg"))
+    want, explicit = bd.app.tick_want(sb, bd.uistate.UI(sort="avg"))
     assert want is not None and not explicit                              # (was: want = the top row, run anyway)
-    bd.jobs_tick(sb, want, launch=lambda c: pytest.fail("pre-compute while memory is low"), explicit=explicit)
-    assert bd._JOBS["paused"] == 5
-    want, explicit = bd.tick_want(sb, bd.UI(sort="avg", sel=want.slug))   # selected: explicit, runs through
-    assert explicit and want.slug == bd.UI(sel=want.slug).sel
+    bd.summary.jobs_tick(sb, want, launch=lambda c: pytest.fail("pre-compute while memory is low"), explicit=explicit)
+    assert bd.summary._JOBS["paused"] == 5
+    want, explicit = bd.app.tick_want(sb, bd.uistate.UI(sort="avg", sel=want.slug))   # selected: explicit, runs through
+    assert explicit and want.slug == bd.uistate.UI(sel=want.slug).sel
     # the helper wants the dive the screen shows: with nothing selected, the first row in table order
-    assert bd.browse_shown(sb, bd.UI(sort="name")).slug == bd.sort_dives(sb, "name")[0].slug
+    assert bd.ordering.browse_shown(sb, bd.uistate.UI(sort="name")).slug == bd.ordering.sort_dives(sb, "name")[0].slug
     assert s["skipped"] == 1 and Path(s["dives"][0].replay) == newest.resolve()
-    assert bd.page_slug(s, s["dives"][0]) == "melmetal-great-league"     # from the summary's species (dive_registry)
-    ui = bd.UI(sort="avg")
-    order = [d.slug for d in bd.sort_dives(s, "avg")]
+    assert bd.sitepages.page_slug(s, s["dives"][0]) == "melmetal-great-league"     # from the summary's species (dive_registry)
+    ui = bd.uistate.UI(sort="avg")
+    order = [d.slug for d in bd.ordering.sort_dives(s, "avg")]
     assert order[0] == "melmetal-great-league"
-    assert bd.handle_key(ui, "down", s).sel == order[1]                  # row 0 is already on screen
-    assert bd.handle_key(ui, "up", s).sel == order[0]
-    ui = bd.handle_key(ui, "g", s)
-    assert ui.sel == order[0] and bd.handle_key(ui, "j", s).sel == order[1]
-    assert [ui := bd.handle_key(ui, "s", s) for _ in range(5)][-1].sort == "avg" and bd.handle_key(ui, "s", s).sort == "wins"
-    assert bd.handle_key(ui, "x", s).marks == {order[0]}
-    assert bd.main(["--browse", "--root", str(tmp_path), "--replay-dir", str(rd), "--width", "170"]) == 0
+    assert bd.dispatch.handle_key(ui, "down", s).sel == order[1]                  # row 0 is already on screen
+    assert bd.dispatch.handle_key(ui, "up", s).sel == order[0]
+    ui = bd.dispatch.handle_key(ui, "g", s)
+    assert ui.sel == order[0] and bd.dispatch.handle_key(ui, "j", s).sel == order[1]
+    assert [ui := bd.dispatch.handle_key(ui, "s", s) for _ in range(5)][-1].sort == "avg" and bd.dispatch.handle_key(ui, "s", s).sort == "wins"
+    assert bd.dispatch.handle_key(ui, "x", s).marks == {order[0]}
+    assert bd.app.main(["--browse", "--root", str(tmp_path), "--replay-dir", str(rd), "--width", "170"]) == 0
     out = capsys.readouterr().out
     assert "Great + Ultra only" in out and "sorted by avg gap" in out and "2 summaries to build" in out
     rows = [x for x in out.split("\n") if "-great " in x or "-ultra " in x]
     assert "melmetal-great" in rows[0] and "+220.0" in rows[0] and "+18" in rows[0] and "0/6/4@20" in rows[0]
     assert re.search(r"alolan-muk-great\s+not built\s", out) and not re.search(r"alolan-muk-great\s+-\s+-", out)   # one word, not dashes
-    assert bd.main(["--browse", "--root", str(tmp_path), "--replay-dir", str(rd), "--width", "170",
+    assert bd.app.main(["--browse", "--root", str(tmp_path), "--replay-dir", str(rd), "--width", "170",
                     "--select", "melmetal-great"]) == 0
     out = capsys.readouterr().out
     assert "chart 1/2: avg battle score" in out and "SP gap" in out
     assert re.search(r"╭─  melmetal-great .*compare", out)            # the gap lines in a frame, not bare
     # the full-screen view: the table, the chart beside it, no timing panels
     for w, h in ((190, 50), (100, 30)):
-        txt = render_text(s, w, h, ui=bd.UI(sel=order[0], sort="avg"), watch=True)
+        txt = render_text(s, w, h, ui=bd.uistate.UI(sel=order[0], sort="avg"), watch=True)
         lines = txt.rstrip("\n").split("\n")
         assert len(lines) <= h and "chart 1/2" in txt and "throughput" not in txt and "ETA" not in txt, (w, h)
-    assert "keys (browse)" in render_text(s, 120, 40, ui=bd.UI(helping=True, sort="avg"))
+    assert "keys (browse)" in render_text(s, 120, 40, ui=bd.uistate.UI(helping=True, sort="avg"))
 
 
 def _browse_state(tmp_path, monkeypatch, n=6):
@@ -2988,10 +2981,10 @@ def _browse_state(tmp_path, monkeypatch, n=6):
         (rd / f"20261205_1{i}0000_{x.title()}_great.replay.pkl.gz").write_bytes(b"x")
         (tmp_path / "userdata" / "website" / f"{x}-great-league").mkdir(parents=True)
         (tmp_path / "userdata" / "website" / f"{x}-great-league" / "index.html").write_text("<html>")
-    s = bd.collect_browse(tmp_path, rd, probes=False)
+    s = bd.browser.collect_browse(tmp_path, rd, probes=False)
     G = _fake_gaps(s, {d.slug: (float(i), i) for i, d in enumerate(s["dives"])})
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug))
-    monkeypatch.setattr(bd, "gap_rows", lambda s_, d, w: [Text(f"SP gap {d.slug}")] if d is not None else [])
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug))
+    monkeypatch.setattr(bd.gapviews, "gap_rows", lambda s_, d, w: [Text(f"SP gap {d.slug}")] if d is not None else [])
     return s
 
 
@@ -3004,27 +2997,27 @@ def test_browse_rows_and_footer_keys_take_the_mouse(tmp_path, monkeypatch):
     the footer keycaps act like their keys (was: no row or key targets at all; only the chart side
     took the mouse)."""
     s = _browse_state(tmp_path, monkeypatch)
-    order = [d.slug for d in bd.sort_dives(s, "avg")]
+    order = [d.slug for d in bd.ordering.sort_dives(s, "avg")]
     con = Console(file=io.StringIO(), width=190, height=40, force_terminal=True, color_system="truecolor")
-    ui = bd.UI(sort="avg")
-    _, hits = bd.frame(s, con, ui, refresh_in=3, fit=True)
+    ui = bd.uistate.UI(sort="avg")
+    _, hits = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
     rows = {t[1]: (x, y) for x, y, t in _spans(hits, "row")}
     assert set(rows) == set(order)
     x, y = rows[order[2]]
-    u = bd._handle_mouse(ui, bd.MouseEv("click", x, y), s, hits)
+    u = bd.dispatch._handle_mouse(ui, bd.input.MouseEv("click", x, y), s, hits)
     assert u.sel == order[2] and not u.focus
-    assert bd._handle_mouse(ui, bd.MouseEv("double", x, y), s, hits).focus
-    assert bd._handle_mouse(u, bd.MouseEv("wheel", x, y, btn=1), s, hits).sel == order[3]
-    assert bd._handle_mouse(ui, bd.MouseEv("wheel", x, y, btn=1), s, hits).sel == order[1]   # nothing selected: row 0 shown
+    assert bd.dispatch._handle_mouse(ui, bd.input.MouseEv("double", x, y), s, hits).focus
+    assert bd.dispatch._handle_mouse(u, bd.input.MouseEv("wheel", x, y, btn=1), s, hits).sel == order[3]
+    assert bd.dispatch._handle_mouse(ui, bd.input.MouseEv("wheel", x, y, btn=1), s, hits).sel == order[1]   # nothing selected: row 0 shown
     # a hovered row is banded (and its hit target kept)
-    _, h2 = bd.frame(s, con, bd.dataclasses.replace(u, hover=("row", order[4])), refresh_in=3, fit=True)
+    _, h2 = bd.layout.frame(s, con, bd.actions.dataclasses.replace(u, hover=("row", order[4])), refresh_in=3, fit=True)
     assert {t[1] for _, _, t in _spans(h2, "row")} == set(order)
     keys = {t[1]: (x, y) for x, y, t in _spans(hits, "key")}
     assert {"down", "up", "s", "\r", "?", "q"} <= set(keys)
     x, y = keys["s"]
-    assert bd._handle_mouse(ui, bd.MouseEv("click", x, y), s, hits).sort == "wins"
+    assert bd.dispatch._handle_mouse(ui, bd.input.MouseEv("click", x, y), s, hits).sort == "wins"
     x, y = keys["down"]
-    assert bd._handle_mouse(u, bd.MouseEv("click", x, y), s, hits).sel == order[3]
+    assert bd.dispatch._handle_mouse(u, bd.input.MouseEv("click", x, y), s, hits).sel == order[3]
 
 
 def test_browse_watch_frames_are_cached_and_match_a_cold_render(tmp_path, monkeypatch):
@@ -3035,27 +3028,27 @@ def test_browse_watch_frames_are_cached_and_match_a_cold_render(tmp_path, monkey
     t0 = time.time()
     monkeypatch.setattr(time, "time", lambda: t0)                          # one second on the clock throughout
     s = _browse_state(tmp_path, monkeypatch, n=8)
-    order = [d.slug for d in bd.sort_dives(s, "avg")]
+    order = [d.slug for d in bd.ordering.sort_dives(s, "avg")]
     con = Console(file=io.StringIO(), width=190, height=40, force_terminal=True, color_system="truecolor")
     calls = {"chart": 0, "page": 0}
-    real_chart, real_page = bd.chart_panel, bd.page_path
-    monkeypatch.setattr(bd, "chart_panel", lambda *a, **k: (calls.__setitem__("chart", calls["chart"] + 1), real_chart(*a, **k))[1])
-    monkeypatch.setattr(bd, "page_path", lambda *a, **k: (calls.__setitem__("page", calls["page"] + 1), real_page(*a, **k))[1])
+    real_chart, real_page = bd.details.chart_panel, bd.sitepages.page_path
+    monkeypatch.setattr(bd.details, "chart_panel", lambda *a, **k: (calls.__setitem__("chart", calls["chart"] + 1), real_chart(*a, **k))[1])
+    monkeypatch.setattr(bd.sitepages, "page_path", lambda *a, **k: (calls.__setitem__("page", calls["page"] + 1), real_page(*a, **k))[1])
 
     def text(lines):
         return ["".join(seg.text for seg in ln) for ln in lines]
 
     def draw(u, on):
-        bd._XC["on"] = on
-        bd._STAT["on"] = True
+        bd.layout._XC["on"] = on
+        bd.summary._STAT["on"] = True
         try:
-            return bd.frame(s, con, u, refresh_in=3, fit=True)
+            return bd.layout.frame(s, con, u, refresh_in=3, fit=True)
         finally:
-            bd._STAT["on"] = False
-    bd._XC.update(base=None, blocks={}, cbase=None, common={})
+            bd.summary._STAT["on"] = False
+    bd.layout._XC.update(base=None, blocks={}, cbase=None, common={})
     try:
-        uis = [bd.UI(sort="avg"), bd.UI(sort="avg", sel=order[3]), bd.UI(sort="avg", sel=order[3], hover=("row", order[5])),
-               bd.UI(sort="avg", sel=order[3]), bd.UI(sort="wins", sel=order[3]), bd.UI(sort="avg", sel=order[3], focus=True)]
+        uis = [bd.uistate.UI(sort="avg"), bd.uistate.UI(sort="avg", sel=order[3]), bd.uistate.UI(sort="avg", sel=order[3], hover=("row", order[5])),
+               bd.uistate.UI(sort="avg", sel=order[3]), bd.uistate.UI(sort="wins", sel=order[3]), bd.uistate.UI(sort="avg", sel=order[3], focus=True)]
         for u in uis:
             warm = text(draw(u, True)[0])
             cold = text(draw(u, False)[0])
@@ -3066,20 +3059,20 @@ def test_browse_watch_frames_are_cached_and_match_a_cold_render(tmp_path, monkey
         assert calls == {"chart": 0, "page": 0}
         draw(uis[2], True)                                                 # a row hover: the table only
         assert calls["chart"] == 0
-        bd._STAT["gen"] += 1                                               # a new tick: each row's page once
+        bd.summary._STAT["gen"] += 1                                               # a new tick: each row's page once
         calls.update(page=0)
-        bd._XC.update(base=None, blocks={}, cbase=None, common={})
+        bd.layout._XC.update(base=None, blocks={}, cbase=None, common={})
         draw(uis[4], True)
         assert 0 < calls["page"] <= len(order)
     finally:
-        bd._XC["on"] = False
-        bd._XC.update(base=None, blocks={}, cbase=None, common={})
+        bd.layout._XC["on"] = False
+        bd.layout._XC.update(base=None, blocks={}, cbase=None, common={})
 
 
 def test_helper_waits_for_the_blob_to_settle_and_spots_a_newer_script(tmp_path, blob_file, monkeypatch):
     s, _ = _gap_bake(tmp_path, blob_file)
     d = s["dives"][2]
-    b = bd.dive_blob(s, d)
+    b = bd.summary.dive_blob(s, d)
     shutil.copy(blob_file, b)
     started = []
 
@@ -3087,38 +3080,38 @@ def test_helper_waits_for_the_blob_to_settle_and_spots_a_newer_script(tmp_path, 
         started.append(Path(cmd[3]))
         return _FakeProc(cmd)
     # (a) a blob written just now is still being written: no helper yet, and the slot says why
-    monkeypatch.setattr(bd, "BLOB_SETTLE_S", 5)
+    monkeypatch.setattr(bd.summary, "BLOB_SETTLE_S", 5)
     os.utime(b, None)
-    bd.jobs_tick(s, want=d, launch=launch)
-    assert not started and "finish writing" in bd.chart_state(s, d)[1]
+    bd.summary.jobs_tick(s, want=d, launch=launch)
+    assert not started and "finish writing" in bd.summary.chart_state(s, d)[1]
     old = time.time() - 10
     os.utime(b, (old, old))
-    bd.jobs_tick(s, want=d, launch=launch)
+    bd.summary.jobs_tick(s, want=d, launch=launch)
     assert started == [b]
     # (b) the blob changed under the helper (it was still being written): not a failure, re-queued
     os.utime(b, (old + 1, old + 1))
-    bd._JOBS["proc"].rc = 0
-    bd.jobs_tick(s, want=d, launch=launch)
-    assert not bd._JOBS["failed"] and not bd._JOBS["retry"] and started == [b, b]
+    bd.summary._JOBS["proc"].rc = 0
+    bd.summary.jobs_tick(s, want=d, launch=launch)
+    assert not bd.summary._JOBS["failed"] and not bd.summary._JOBS["retry"] and started == [b, b]
     # (d) a helper from a newer script wrote another summary format: say restart, not "failed"
-    monkeypatch.setattr(bd, "SUMMARY_V", 99)
-    bd.summarize(b)
-    monkeypatch.setattr(bd, "SUMMARY_V", 2)
-    bd._JOBS["proc"].rc = 0
-    bd.jobs_tick(s, want=d, launch=launch)
-    stt, msg = bd.chart_state(s, d)
-    assert stt == "error" and bd.RESTART_MSG in msg and "v99" in msg and len(started) == 2
+    monkeypatch.setattr(bd.summary, "SUMMARY_V", 99)
+    bd.summary.summarize(b)
+    monkeypatch.setattr(bd.summary, "SUMMARY_V", 2)
+    bd.summary._JOBS["proc"].rc = 0
+    bd.summary.jobs_tick(s, want=d, launch=launch)
+    stt, msg = bd.summary.chart_state(s, d)
+    assert stt == "error" and bd.summary.RESTART_MSG in msg and "v99" in msg and len(started) == 2
     # (e) an OLDER summary left from before a SUMMARY_V bump, and a helper that dies (an OOM kill,
     # -9) without writing: the normal retry path, not "restart the dashboard" (was a false halt)
-    bd._JOBS["halt"] = None
-    monkeypatch.setattr(bd, "SUMMARY_V", 1)
-    bd.summarize(b)
-    monkeypatch.setattr(bd, "SUMMARY_V", 2)
-    bd.jobs_tick(s, want=d, launch=launch)
+    bd.summary._JOBS["halt"] = None
+    monkeypatch.setattr(bd.summary, "SUMMARY_V", 1)
+    bd.summary.summarize(b)
+    monkeypatch.setattr(bd.summary, "SUMMARY_V", 2)
+    bd.summary.jobs_tick(s, want=d, launch=launch)
     assert len(started) == 3
-    bd._JOBS["proc"].rc = -9
-    bd.jobs_tick(s, want=d, launch=launch)
-    assert bd._JOBS["halt"] is None and bd._blob_key(b) in bd._JOBS["retry"]
+    bd.summary._JOBS["proc"].rc = -9
+    bd.summary.jobs_tick(s, want=d, launch=launch)
+    assert bd.summary._JOBS["halt"] is None and bd.summary._blob_key(b) in bd.summary._JOBS["retry"]
 
 
 def test_ml_timing_lines_cache_rate_and_history(tmp_path):
@@ -3133,24 +3126,24 @@ def test_ml_timing_lines_cache_rate_and_history(tmp_path):
     write_log(tmp_path, base, now=now)
     s = state(tmp_path, now=now)
     assert s["ml"]["hist_s"] == pytest.approx(204.0)                      # (whole seconds, as its [DONE] line)
-    assert "unmeasured (3m24s last run, 77% cache hits)" in bd.ml_eta_text(s).plain   # warm vs cold is visible
+    assert "unmeasured (3m24s last run, 77% cache hits)" in bd.panels.ml_eta_text(s).plain   # warm vs cold is visible
     assert s["ml"]["cold_s"] is None                                        # (a warm run measures no cold step)
     timed = base[:5] + ["[1/10] OK   A (0.1 min) a-ml-iv-guide", "    timing: A 3.2s, sweep cache 188/240 columns hit",
                         "[2/10] OK   B (0.0 min) b-ml-iv-guide", "    timing: B 2.8s, sweep cache no cache lines",
                         "[3/10] OK   C (0.1 min) c-ml-iv-guide", "    timing: C 6.0s, sweep cache 12/60 columns hit"]
     write_log(tmp_path, timed, now=now)
-    bd._PARSERS.clear()
+    bd.logparse._PARSERS.clear()
     s = state(tmp_path, now=now)
     assert s["ml"]["mean_s"] == pytest.approx(4.0) and s["ml"]["cache"] == (200, 300)
-    assert "cache 200/300 columns hit (67%)" in bd.ml_eta_text(s).plain
-    assert bd.guide_secs(s["ml"])[2] == (2.8, True)                       # exact seconds, not the 0.0-min row
+    assert "cache 200/300 columns hit (67%)" in bd.panels.ml_eta_text(s).plain
+    assert bd.snapshot.guide_secs(s["ml"])[2] == (2.8, True)                       # exact seconds, not the 0.0-min row
     done = timed + ["", "Done in 0.2 min: 10 ok, 0 failed.", "ML timing: 12.0s for 10 guides, sweep cache 200/300 columns hit (67%)"]
     write_log(tmp_path, done, now=now)
-    bd._PARSERS.clear()
+    bd.logparse._PARSERS.clear()
     s = state(tmp_path, now=now)
     assert s["ml"]["total"] == (12.0, 10, 200, 300)
     con = Console(file=io.StringIO(), width=100, color_system=None)
-    con.print(bd.guide_slot(s, 1, 100, 10))
+    con.print(bd.details.guide_slot(s, 1, 100, 10))
     assert "ML timing: 12s for 10 guides, 200/300 columns hit (67%)" in con.file.getvalue()
 
 
@@ -3170,7 +3163,7 @@ def test_review3_layout_labels_and_navigation(tmp_path):
     assert "likely low: Ultra runs 0.50 vs 0.27 used (n=2)" in out and "low?" in out.split("\n")[0]
     # the bake view has no burn-down whatever is selected (it is in the focus view)
     for sel in (sl[0], sl[10], sl[11], "ml:3"):
-        out = render_text(s, 190, 88, ui=bd.UI(sel=sel), watch=True)
+        out = render_text(s, 190, 88, ui=bd.uistate.UI(sel=sel), watch=True)
         assert "burn-down" not in out, sel
     # the now panel carries no milestone lines of its own (the live dive's are in the selected block)
     top = out.split("\n")
@@ -3180,29 +3173,29 @@ def test_review3_layout_labels_and_navigation(tmp_path):
     now_lines = now_lines[:next(j for j, x in enumerate(now_lines) if x.startswith("╰")) + 1]
     assert not any("opponents, ~" in x or re.search(r"│ \d\d:\d\d:\d\d ", x) for x in now_lines), now_lines
     # d: the throughput beside the dive table on a wide screen; d stays in the footer while it is on
-    out = render_text(s, 190, 88, ui=bd.UI(table=True), watch=True)
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(table=True), watch=True)
     assert any("dive table" in x and "throughput" in x for x in out.split("\n"))
     def foot(**kw):
         con = Console(file=io.StringIO(), width=75, color_system=None)
-        con.print(bd.footer_row(3, 75, **kw))
+        con.print(bd.panels.footer_row(3, 75, **kw))
         return con.file.getvalue()
     assert " table " in foot(table=True) and foot(table=True) == foot()     # (d's cap never moves on its own click)
     # navigation: a j / k move forgets the column Up / Down kept (was: up returned to the old column)
-    ui = bd.handle_key(bd.UI(sel=sl[2]), "down", s, 200)
-    ui = bd.handle_key(ui, "j", s, 200)
-    assert ui.sel == sl[11] and bd.handle_key(ui, "up", s, 200).sel == sl[3]
+    ui = bd.dispatch.handle_key(bd.uistate.UI(sel=sl[2]), "down", s, 200)
+    ui = bd.dispatch.handle_key(ui, "j", s, 200)
+    assert ui.sel == sl[11] and bd.dispatch.handle_key(ui, "up", s, 200).sel == sl[3]
     # focus on an Ultra dive, Down onto a Master guide: back to the main page (was "no such dive")
-    ui = bd.handle_key(bd.UI(sel=sl[11], focus=True), "down", s, 200)
+    ui = bd.dispatch.handle_key(bd.uistate.UI(sel=sl[11], focus=True), "down", s, 200)
     assert ui.sel.startswith("ml:") and not ui.focus
     assert "no such dive" not in render_text(s, 190, 88, ui=ui, watch=True)
     # free-text milestone labels are cut inside, not dropped ("17:28:20     0s…" said nothing)
     row = Text.assemble(("17:28:20 ", "dim"), ("    0s  ", "dim"), ("population done (60 members, 522 sweeps)", "white"))
-    cut = bd.fit_spans(row, 30, free_tail=True).plain
+    cut = bd.widgets.fit_spans(row, 30, free_tail=True).plain
     assert cut.startswith("17:28:20") and "popul" in cut and cut.endswith("…") and len(cut) <= 30
     # the Phase 2 strip ends in an ellipsis inside its width (a grid crop lost it)
     d = s["live"]
     d.phase2, d.p2_lo = (1, 5, "Thunder Shock / Double Iron Bash, Dynamic Punch"), None
-    p2 = bd.p2_strip(d, 30).plain
+    p2 = bd.panels.p2_strip(d, 30).plain
     assert len(p2) <= 30 and p2.endswith("…")
 
 
@@ -3210,11 +3203,11 @@ def test_review3_fold_keeps_the_selected_league_and_finished_dive_labels(tmp_pat
     make_bake(tmp_path, finished=True, log_age=600)
     s = state(tmp_path)
     con = Console(file=io.StringIO(), width=80, color_system=None)
-    con.print(bd.leds_panel(s, 80, sel=slugs()[2], fold=True))
+    con.print(bd.ledstrip.leds_panel(s, 80, sel=slugs()[2], fold=True))
     great = next(x for x in con.file.getvalue().split("\n") if "│ Great" in x)
     assert "all done" not in great                                          # its cell stays on the strip
     con = Console(file=io.StringIO(), width=80, color_system=None)
-    con.print(bd.leds_panel(s, 80, sel=slugs()[9], fold=True))
+    con.print(bd.ledstrip.leds_panel(s, 80, sel=slugs()[9], fold=True))
     assert "all done" in next(x for x in con.file.getvalue().split("\n") if "│ Great" in x)
 
 
@@ -3229,45 +3222,45 @@ def test_review3_old_log_master_is_not_drawn_from_rounded_figures(tmp_path):
     now = datetime(2026, 12, 5, 14, 0, 31)
     write_log(tmp_path, base, now=now)
     s = state(tmp_path, now=now)
-    assert "Master" not in bd.hist_values(s)                                # (was: 0, 0, 6, 0 s drawn as exact)
+    assert "Master" not in bd.histograms.hist_values(s)                                # (was: 0, 0, 6, 0 s drawn as exact)
     con = Console(file=io.StringIO(), width=130, color_system=None)
-    con.print(bd.hist_panel(s, 130, 6, sel="ml:1"))
+    con.print(bd.histograms.hist_panel(s, 130, 6, sel="ml:1"))
     txt = con.file.getvalue()
     assert "only 0.1-min figures" in txt and "median 0s" not in txt
     con = Console(file=io.StringIO(), width=100, color_system=None)
-    con.print(bd.guide_slot(s, 1, 100, 10))
+    con.print(bd.details.guide_slot(s, 1, 100, 10))
     assert "done in under 3s" in con.file.getvalue() and "done in 0s" not in con.file.getvalue()
     ml = s["ml"]
     assert ml["mean_src"].startswith("step time") and ml["mean_s"] == pytest.approx(30 / 4)   # (was 1.5 s, low)
-    assert "an upper bound" in bd.ml_eta_text(s).plain
+    assert "an upper bound" in bd.panels.ml_eta_text(s).plain
     # the tail label says which part is this bake's measured Master remainder
     s2 = dict(s, thr=dict(s["thr"], eta_s=900.0, tail_known=True, tail_s=838.0, tail_ml_s=492.0, dives_end=now))
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.throughput_panel(s2, 120))
+    con.print(bd.panels.throughput_panel(s2, 120))
     assert "Master ~8m12s measured, rest history" in con.file.getvalue()
 
 
 def test_review3_histogram_bins_ticks_and_predicted_cells():
     # log bins: the geometric middle of 60..900 s is the middle of the axis; even: linear
-    pos = bd.hist_scale(60, 900, True)
+    pos = bd.histograms.hist_scale(60, 900, True)
     assert pos(60) == 0 and pos(900) == pytest.approx(1) and pos(math.sqrt(60 * 900)) == pytest.approx(0.5)
-    assert bd.hist_scale(0, 300, False)(150) == pytest.approx(0.5)
-    ticks = bd.hist_ticks(60, 900, True, 40)
+    assert bd.histograms.hist_scale(0, 300, False)(150) == pytest.approx(0.5)
+    ticks = bd.histograms.hist_ticks(60, 900, True, 40)
     labs = [x for _, x in ticks]
     assert {"1m", "2m", "5m"} <= set(labs) and labs[-1] == "15m", ticks
     assert all(a + len(x) < b for (a, x), (b, _) in zip(ticks, ticks[1:]))        # never overlapping
-    assert [x for _, x in bd.hist_ticks(0, 300, False, 40)] == ["0s", "1m", "2m", "3m", "4m", "5m"]
+    assert [x for _, x in bd.histograms.hist_ticks(0, 300, False, 40)] == ["0s", "1m", "2m", "3m", "4m", "5m"]
     # predicted cells: always the shade glyph (partial ones too: never the colour alone), and darker
     # than the finished fill in truecolour AND 256 colours; Master's fill readable as a cell
-    bd.configure(False)
+    bd.theme.configure(False)
     for lg in ("Great", "Ultra", "Master"):
-        fill, pc = bd.hist_colors(lg)
-        ah = lambda c: bd.ansi_hex(c)                                        # noqa: E731
-        assert bd.contrast(pc, bd.BG) < bd.contrast(fill, bd.BG), lg
-        assert bd.contrast(ah(pc), ah(bd.BG)) < bd.contrast(ah(fill), ah(bd.BG)), lg
-        assert bd.contrast(fill, bd.BG) >= 2.0 and bd.contrast(ah(fill), ah(bd.BG)) >= 2.0, lg   # (Master was 1.39 / 1.15)
-    fill, pc = bd.hist_colors("Great")
-    rows = bd.league_hist("Great", [("a", 60), ("b", 60), ("c", 60), ("d", 60), ("e", 180)], [("p", 240)],
+        fill, pc = bd.histograms.hist_colors(lg)
+        ah = lambda c: bd.theme.ansi_hex(c)                                        # noqa: E731
+        assert bd.theme.contrast(pc, bd.theme.BG) < bd.theme.contrast(fill, bd.theme.BG), lg
+        assert bd.theme.contrast(ah(pc), ah(bd.theme.BG)) < bd.theme.contrast(ah(fill), ah(bd.theme.BG)), lg
+        assert bd.theme.contrast(fill, bd.theme.BG) >= 2.0 and bd.theme.contrast(ah(fill), ah(bd.theme.BG)) >= 2.0, lg   # (Master was 1.39 / 1.15)
+    fill, pc = bd.histograms.hist_colors("Great")
+    rows = bd.histograms.league_hist("Great", [("a", 60), ("b", 60), ("c", 60), ("d", 60), ("e", 180)], [("p", 240)],
                           0, (0, 300), False, 12, 2, None)
     for r in rows[1:3]:
         for sp in r.spans:
@@ -3280,21 +3273,21 @@ def test_review3_small_contracts(tmp_path, monkeypatch):
     make_bake(tmp_path, done=6, durations=[1.0, 2.0, 3.0, 4.0, 5.0, 8.0])
     s = state(tmp_path)
     # LEDs: within a league, dim (fast) -> bright (slow)
-    sh = bd._done_shade(s)
+    sh = bd.ledstrip._done_shade(s)
     fast, slow = s["dives"][0].slug, s["dives"][5].slug
-    c = lambda slug: bd.led_cell(s["dives"][0], "done", None, False, {slug: sh[slug]}, False, league="Great")[1].color  # noqa: E731
-    lum = lambda col: bd.contrast(f"#{col.triplet.hex.lstrip('#')}", bd.BG)   # noqa: E731
+    c = lambda slug: bd.ledstrip.led_cell(s["dives"][0], "done", None, False, {slug: sh[slug]}, False, league="Great")[1].color  # noqa: E731
+    lum = lambda col: bd.theme.contrast(f"#{col.triplet.hex.lstrip('#')}", bd.theme.BG)   # noqa: E731
     assert sh[fast] == 0 and sh[slow] == 1 and lum(c(fast)) < lum(c(slow))
     # v: the largest gap is the brightest
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: {"avg_gap": float(d.idx), "wins_gap": d.idx} if d.state == "done" else None)
-    shade, top = bd.gap_shade(s, "avg")
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: {"avg_gap": float(d.idx), "wins_gap": d.idx} if d.state == "done" else None)
+    shade, top = bd.spgap.gap_shade(s, "avg")
     assert top == 6 and shade[slow] == 1.0 and shade[fast] == pytest.approx(1 / 6)
     # the vs-last panel's 25 % line
     for r, want in ((1.3, True), (1.2, False), (0.7, True), (0.85, False)):
-        monkeypatch.setattr(bd, "vs_last", lambda s_, r=r: (r, 5, 10.0, 10.0 * r))
-        assert bd.vs_unusual(s) is want, r
+        monkeypatch.setattr(bd.snapshot, "vs_last", lambda s_, r=r: (r, 5, 10.0, 10.0 * r))
+        assert bd.snapshot.vs_unusual(s) is want, r
     # exceptions only in the help / focus list; the header's sims/s says how old it is
-    assert all(k in ("fail", "warn", "sleep") for _, k, *_ in bd.recent_exceptions(s, 50))
+    assert all(k in ("fail", "warn", "sleep") for _, k, *_ in bd.help.recent_exceptions(s, 50))
     head = render_text(s, 200, 60).split("\n")[0]
     assert re.search(r" last [\d.,]+k? sims/s", head) and " now " not in head
     # totals: the sims/s range is over the whole bake (the first dive's rates are in it)
@@ -3304,35 +3297,35 @@ def test_review3_small_contracts(tmp_path, monkeypatch):
     ro = tmp_path / "ro"
     ro.mkdir()
     (ro / "userdata").write_text("a file where the directory should be")
-    real = bd.gap_for_blob
-    bd.gap_for_blob = lambda b: {"x": 1}                                  # (a summary exists: there is something to write)
+    real = bd.spgap.gap_for_blob
+    bd.spgap.gap_for_blob = lambda b: {"x": 1}                                  # (a summary exists: there is something to write)
     try:
-        msg = bd.write_marks(dict(s, root=str(ro)), {s["dives"][0].slug})
+        msg = bd.actions.write_marks(dict(s, root=str(ro)), {s["dives"][0].slug})
     finally:
-        bd.gap_for_blob = real
+        bd.spgap.gap_for_blob = real
     assert msg.startswith("could not write")
 
 
 # ---- fourth pass: mouse, hit map, ribbon, search, event loop, benign warnings, ETA k_eff -------
 def test_sgr_parsing_large_coords_floods_split_reads_and_keys():
-    ks, tail = bd.parse_keys("j\x1b[<0;250;140M\x1b[<0;250;140mk")
-    assert ks == ["j", bd.MouseEv("press", 249, 139), bd.MouseEv("release", 249, 139), "k"] and tail == ""
-    ks, tail = bd.parse_keys("\x1b[<64;3;4M\x1b[<65;3;4M\x1b[<35;9;9M\x1b[<32;10;9M\x1b[<2;1;1M")
-    assert ks == [bd.MouseEv("wheel", 2, 3, -1), bd.MouseEv("wheel", 2, 3, 1), bd.MouseEv("move", 8, 8, 3),
-                  bd.MouseEv("drag", 9, 8, 0), bd.MouseEv("press", 0, 0, 2)]
-    ks, tail = bd.parse_keys("q\x1b[<0;12")                       # a report cut by the read: kept as the tail
+    ks, tail = bd.input.parse_keys("j\x1b[<0;250;140M\x1b[<0;250;140mk")
+    assert ks == ["j", bd.input.MouseEv("press", 249, 139), bd.input.MouseEv("release", 249, 139), "k"] and tail == ""
+    ks, tail = bd.input.parse_keys("\x1b[<64;3;4M\x1b[<65;3;4M\x1b[<35;9;9M\x1b[<32;10;9M\x1b[<2;1;1M")
+    assert ks == [bd.input.MouseEv("wheel", 2, 3, -1), bd.input.MouseEv("wheel", 2, 3, 1), bd.input.MouseEv("move", 8, 8, 3),
+                  bd.input.MouseEv("drag", 9, 8, 0), bd.input.MouseEv("press", 0, 0, 2)]
+    ks, tail = bd.input.parse_keys("q\x1b[<0;12")                       # a report cut by the read: kept as the tail
     assert ks == ["q"] and tail == "\x1b[<0;12"
-    ks, _ = bd.parse_keys(tail + ";7M")
-    assert ks == [bd.MouseEv("press", 11, 6)]
-    flood = [bd.MouseEv("move", i, 1, 3) for i in range(500)] + [bd.MouseEv("wheel", 0, 0, 1)] * 9 + ["j"]
-    assert bd.coalesce(flood) == [bd.MouseEv("move", 499, 1, 3), bd.MouseEv("wheel", 0, 0, bd.WHEEL_MAX), "j"]
-    assert bd.coalesce(["j", "j"]) == ["j", "j"]                  # keys are never folded
+    ks, _ = bd.input.parse_keys(tail + ";7M")
+    assert ks == [bd.input.MouseEv("press", 11, 6)]
+    flood = [bd.input.MouseEv("move", i, 1, 3) for i in range(500)] + [bd.input.MouseEv("wheel", 0, 0, 1)] * 9 + ["j"]
+    assert bd.input.coalesce(flood) == [bd.input.MouseEv("move", 499, 1, 3), bd.input.MouseEv("wheel", 0, 0, bd.input.WHEEL_MAX), "j"]
+    assert bd.input.coalesce(["j", "j"]) == ["j", "j"]                  # keys are never folded
 
 
 def test_clicker_double_click_timing_with_injected_clock():
     t = [0.0]
-    c = bd.Clicker(lambda: t[0])
-    p, r = bd.MouseEv("press", 5, 2), bd.MouseEv("release", 5, 2)
+    c = bd.input.Clicker(lambda: t[0])
+    p, r = bd.input.MouseEv("press", 5, 2), bd.input.MouseEv("release", 5, 2)
 
     def click(target=("led", "a")):
         c.feed(p, target)
@@ -3345,11 +3338,11 @@ def test_clicker_double_click_timing_with_injected_clock():
     t[0] = 1.0                                                   # 0.5 s later: too slow for a double
     assert click() == ["release", "click"]
     t[0] = 1.1
-    p2, r2 = bd.MouseEv("press", 40, 9), bd.MouseEv("release", 40, 9)
+    p2, r2 = bd.input.MouseEv("press", 40, 9), bd.input.MouseEv("release", 40, 9)
     c.feed(p2, ("led", "b"))
     assert [e.kind for e in c.feed(r2, ("led", "b"))] == ["release", "click"]   # another target elsewhere: not a double
     c.feed(p)                                                    # a drag: the release elsewhere is no click
-    assert [e.kind for e in c.feed(bd.MouseEv("release", 30, 2))] == ["release"]
+    assert [e.kind for e in c.feed(bd.input.MouseEv("release", 30, 2))] == ["release"]
     # the first click moved the page (the ribbon re-centred): the second click, on the same cell, now
     # hits another name. Still a double, and it carries the FIRST click's target (pre-fix: a click on
     # the other name, so a ribbon double-click never opened anything)
@@ -3376,49 +3369,49 @@ def test_mouse_dispatch_synthetic_hit_map(tmp_path):
                  (6, 0, 40, ("row", sl[3])), (7, 0, 3, ("key", "l")), (8, 0, 9, ("charttitle", sl[1])),
                  (9, 0, 30, ("step", "dives")), (10, 0, 30, ("chip", f"warning in {sl[2]}")),
                  (11, 0, 8, ("legend", "best")), (12, 0, 9, ("zoomnote",)))
-    ui = bd.UI()
-    ev = lambda k, x, y, b=0: bd.MouseEv(k, x, y, b)                                      # noqa: E731
-    ui1 = bd.handle_event(ui, ev("click", 10, 3), s, hits)
+    ui = bd.uistate.UI()
+    ev = lambda k, x, y, b=0: bd.input.MouseEv(k, x, y, b)                                      # noqa: E731
+    ui1 = bd.dispatch.handle_event(ui, ev("click", 10, 3), s, hits)
     assert ui1.sel == sl[1] and not ui1.focus
-    assert bd.handle_event(ui, ev("double", 10, 3), s, hits).focus
-    assert bd.handle_event(ui, ev("click", 5, 4), s, hits).sel == sl[2]
-    a = bd.handle_event(ui, ev("click", 1, 5), s, hits)
+    assert bd.dispatch.handle_event(ui, ev("double", 10, 3), s, hits).focus
+    assert bd.dispatch.handle_event(ui, ev("click", 5, 4), s, hits).sel == sl[2]
+    a = bd.dispatch.handle_event(ui, ev("click", 1, 5), s, hits)
     assert a.sort == "time" and not a.sort_rev
-    assert bd.handle_event(a, ev("click", 1, 5), s, hits).sort_rev                       # again: reversed
-    assert bd.handle_event(ui, ev("double", 3, 6), s, hits).focus
-    assert bd.handle_event(ui, ev("click", 1, 7), s, hits).log_mode != ui.log_mode     # a footer cap = its key
-    assert bd.handle_event(ui, ev("click", 1, 8), s, hits).action is None
-    assert bd.handle_event(ui, ev("double", 1, 8), s, hits).action == "open"
-    st = bd.handle_event(ui, ev("click", 1, 9), s, hits)
+    assert bd.dispatch.handle_event(a, ev("click", 1, 5), s, hits).sort_rev                       # again: reversed
+    assert bd.dispatch.handle_event(ui, ev("double", 3, 6), s, hits).focus
+    assert bd.dispatch.handle_event(ui, ev("click", 1, 7), s, hits).log_mode != ui.log_mode     # a footer cap = its key
+    assert bd.dispatch.handle_event(ui, ev("click", 1, 8), s, hits).action is None
+    assert bd.dispatch.handle_event(ui, ev("double", 1, 8), s, hits).action == "open"
+    st = bd.dispatch.handle_event(ui, ev("click", 1, 9), s, hits)
     assert st.log_step == "dives" and st.log_mode != "off"
-    assert bd.handle_event(st, ev("click", 1, 9), s, hits).log_step is None
-    assert bd.handle_event(ui, ev("click", 1, 10), s, hits).sel == sl[2]                 # a chip jumps to its dive
-    fl = bd.handle_event(ui, ev("click", 1, 11), s, hits, now=100.0)
-    assert fl.flash == ("best", 100.0 + bd.FLASH_S)
+    assert bd.dispatch.handle_event(st, ev("click", 1, 9), s, hits).log_step is None
+    assert bd.dispatch.handle_event(ui, ev("click", 1, 10), s, hits).sel == sl[2]                 # a chip jumps to its dive
+    fl = bd.dispatch.handle_event(ui, ev("click", 1, 11), s, hits, now=100.0)
+    assert fl.flash == ("best", 100.0 + bd.dispatch.FLASH_S)
     z = dataclasses.replace(ui, zoom=(sl[1], 0, "avg", 10, 50))
-    assert bd.handle_event(z, ev("click", 1, 12), s, hits).zoom is None
-    w = bd.handle_event(ui1, ev("wheel", 10, 3, 1), s, hits)                              # wheel over the strip: next dive
-    ids = bd.nav_ids(s)
+    assert bd.dispatch.handle_event(z, ev("click", 1, 12), s, hits).zoom is None
+    w = bd.dispatch.handle_event(ui1, ev("wheel", 10, 3, 1), s, hits)                              # wheel over the strip: next dive
+    ids = bd.snapshot.nav_ids(s)
     assert w.sel == ids[ids.index(sl[1]) + 1]
-    assert bd.handle_event(w, ev("wheel", 10, 3, -1), s, hits).sel == sl[1]
-    hv = bd.handle_event(ui, ev("move", 10, 3, 3), s, hits)
+    assert bd.dispatch.handle_event(w, ev("wheel", 10, 3, -1), s, hits).sel == sl[1]
+    hv = bd.dispatch.handle_event(ui, ev("move", 10, 3, 3), s, hits)
     assert hv.hover == ("led", sl[1])
-    assert bd.handle_event(dataclasses.replace(ui, mouse=False), ev("click", 10, 3), s, hits) == \
+    assert bd.dispatch.handle_event(dataclasses.replace(ui, mouse=False), ev("click", 10, 3), s, hits) == \
         dataclasses.replace(ui, mouse=False)                                              # u: mouse off ignores it
     pop = dataclasses.replace(ui1, popup=(sl[1], 0, 3, "sp1", 0))
-    assert bd.handle_event(pop, ev("wheel", 0, 0, 2), s, hits).popup[4] == 2              # the wheel scrolls it
-    assert bd.handle_event(pop, ev("click", 10, 3), s, hits).popup is None                # a click outside closes it
-    assert bd.handle_event(pop, ev("click", 10, 3), s, hits).sel == sl[1]
+    assert bd.dispatch.handle_event(pop, ev("wheel", 0, 0, 2), s, hits).popup[4] == 2              # the wheel scrolls it
+    assert bd.dispatch.handle_event(pop, ev("click", 10, 3), s, hits).popup is None                # a click outside closes it
+    assert bd.dispatch.handle_event(pop, ev("click", 10, 3), s, hits).sel == sl[1]
 
 
 def _frame(s, w, h, ui=None, ascii_=False):
-    bd.configure(ascii_)
+    bd.theme.configure(ascii_)
     try:
         con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system=None)
-        lines, hits = bd.frame(s, con, ui or bd.UI(), refresh_in=3, fit=True)
+        lines, hits = bd.layout.frame(s, con, ui or bd.uistate.UI(), refresh_in=3, fit=True)
         return ["".join(seg.text for seg in ln) for ln in lines], hits
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 @pytest.mark.parametrize("size", [(80, 24), (130, 50), (190, 88)])
@@ -3428,11 +3421,11 @@ def test_hit_map_led_cells_hold_their_glyph_and_click_selects(tmp_path, size):
     text, hits = _frame(s, *size)
     leds = [(y, x0, x1, t) for y, row in hits.items() for x0, x1, t in row if t[0] == "led"]
     assert len(leds) >= len(s["dives"]) // 2, size
-    cw = bd.led_layout(s, size[0])["cw"]                                         # (2 cells a dive when every league fits)
+    cw = bd.ledstrip.led_layout(s, size[0])["cw"]                                         # (2 cells a dive when every league fits)
     for y, x0, x1, t in leds:
         assert x1 - x0 == cw and text[y][x0] not in " ", (size, t, text[y])
     y, x0, _, t = next(l for l in leds if l[3][1] == s["dives"][2].slug)
-    ui = bd.handle_event(bd.UI(), bd.MouseEv("click", x0, y), s, hits)
+    ui = bd.dispatch.handle_event(bd.uistate.UI(), bd.input.MouseEv("click", x0, y), s, hits)
     assert ui.sel == s["dives"][2].slug
     # the same frame's sort headers, ribbon names and footer caps are targets too
     kinds = {t[0] for row in hits.values() for _, _, t in row}
@@ -3446,31 +3439,31 @@ def test_hit_map_led_cells_hold_their_glyph_and_click_selects(tmp_path, size):
 def test_real_frame_table_header_sort_and_bin_click(tmp_path):
     make_bake(tmp_path, done=8, durations=[1.0, 2.0, 3.0, 2.0, 5.0, 1.5, 2.5, 3.0])
     s = state(tmp_path)
-    _, hits = _frame(s, 190, 88, bd.UI(table=True))
+    _, hits = _frame(s, 190, 88, bd.uistate.UI(table=True))
     hdr = [(y, x0, t) for y, row in hits.items() for x0, x1, t in row if t[0] == "sort"]
     _, bhits = _frame(s, 190, 88)
     assert hdr
     y, x0, t = hdr[0]
-    ui = bd.handle_event(bd.UI(table=True), bd.MouseEv("click", x0, y), s, hits)
+    ui = bd.dispatch.handle_event(bd.uistate.UI(table=True), bd.input.MouseEv("click", x0, y), s, hits)
     assert ui.sort == t[1]
     bins = [(y, x0, t) for y, row in bhits.items() for x0, x1, t in row if t[0] == "bin"
-            and bd._FRAME["bins"].get(t[1:]) and (bd._FRAME["bins"][t[1:]][2] or bd._FRAME["bins"][t[1:]][3])]
+            and bd.hitmap._FRAME["bins"].get(t[1:]) and (bd.hitmap._FRAME["bins"][t[1:]][2] or bd.hitmap._FRAME["bins"][t[1:]][3])]
     def n_in(t):
-        b = bd._FRAME["bins"][t[1:]]
+        b = bd.hitmap._FRAME["bins"][t[1:]]
         return len(b[2]) + len(b[3])
     multi = [b for b in bins if n_in(b[2]) >= 2]
     assert multi                                                                           # (else cycling is untested)
     y, x0, t = multi[0]
-    u1 = bd.handle_event(bd.UI(), bd.MouseEv("click", x0, y), s, bhits)
+    u1 = bd.dispatch.handle_event(bd.uistate.UI(), bd.input.MouseEv("click", x0, y), s, bhits)
     ids = u1.hbin[3]
     assert len(ids) >= 2 and u1.sel == ids[0] and u1.hbin[4] == 0
-    u2 = bd.handle_event(u1, bd.MouseEv("click", x0, y), s, bhits)
+    u2 = bd.dispatch.handle_event(u1, bd.input.MouseEv("click", x0, y), s, bhits)
     assert u2.sel == ids[1] and u2.hbin[4] == 1                                            # again: the next one
     u3 = u2
     for _ in range(len(ids) - 1):
-        u3 = bd.handle_event(u3, bd.MouseEv("click", x0, y), s, bhits)
+        u3 = bd.dispatch.handle_event(u3, bd.input.MouseEv("click", x0, y), s, bhits)
     assert u3.sel == ids[0] and u3.hbin[4] == 0                                            # and round again
-    assert bd.handle_key(u2, "\x1b", s).hbin is None                                       # Esc clears
+    assert bd.dispatch.handle_key(u2, "\x1b", s).hbin is None                                       # Esc clears
     text, _ = _frame(s, 190, 88, u1)
     assert any(f"{len(ids)} dive" in x for x in text)
 
@@ -3483,25 +3476,25 @@ def test_real_frame_bin_reclick_cycles(tmp_path, lg):
     make_bake(tmp_path, done=13, durations=[2.0, 2.05, 2.1, 5.0, 9.0, 2.0, 3.0, 4.0, 2.0, 2.02, 2.04, 6.0, 8.0],
               running=False)
     s = state(tmp_path)
-    ui = bd.UI()
+    ui = bd.uistate.UI()
     _, hits = _frame(s, 190, 88, ui)
     cells = [(y, x0, t) for y, row in hits.items() for x0, x1, t in row if t[0] == "bin" and t[1] == lg
-             and len(bd._FRAME["bins"][t[1:]][2] + bd._FRAME["bins"][t[1:]][3]) >= 2]
+             and len(bd.hitmap._FRAME["bins"][t[1:]][2] + bd.hitmap._FRAME["bins"][t[1:]][3]) >= 2]
     assert cells, lg
     y, x0, t = max(cells, key=lambda c: c[0])                # the bar's bottom cell
-    u1 = bd.handle_event(ui, bd.MouseEv("click", x0, y), s, hits)
+    u1 = bd.dispatch.handle_event(ui, bd.input.MouseEv("click", x0, y), s, hits)
     ids = u1.hbin[3]
     assert len(ids) >= 2 and u1.sel == ids[0]
     _, hits2 = _frame(s, 190, 88, u1)                         # the list is open now
-    u2 = bd.handle_event(u1, bd.MouseEv("click", x0, y), s, hits2)
+    u2 = bd.dispatch.handle_event(u1, bd.input.MouseEv("click", x0, y), s, hits2)
     assert u2.hbin is not None and u2.hbin[3] == ids and u2.sel == ids[1], (u2.hbin, ids)
     _, hits3 = _frame(s, 190, 88, u2)
-    u3 = bd.handle_event(u2, bd.MouseEv("click", x0, y), s, hits3)
+    u3 = bd.dispatch.handle_event(u2, bd.input.MouseEv("click", x0, y), s, hits3)
     assert u3.sel == ids[2 % len(ids)]
     # the hover readout: the bar's range and count in its league's title row; the clicked bar's too
-    lo, hi = bd._FRAME["bins"][t[1:]][:2]
-    want = f"{bd.fmt_tick(lo)}-{bd.fmt_tick(hi)}  {len(ids)} dives"
-    hv = bd.handle_event(ui, bd.MouseEv("move", x0, y), s, hits)
+    lo, hi = bd.hitmap._FRAME["bins"][t[1:]][:2]
+    want = f"{bd.textfmt.fmt_tick(lo)}-{bd.textfmt.fmt_tick(hi)}  {len(ids)} dives"
+    hv = bd.dispatch.handle_event(ui, bd.input.MouseEv("move", x0, y), s, hits)
     assert hv.hover == t
     text, _ = _frame(s, 190, 88, hv)
     assert any(want in x for x in text)
@@ -3518,25 +3511,25 @@ def test_real_frame_bin_reclick_one_league(tmp_path):
     make_bake(tmp_path, done=8, durations=[2.0, 2.05, 2.1, 5.0, 9.0, 2.0, 3.0, 4.0], running=False, sl=sl)
     s = state(tmp_path)
     for pick in (min, max):                                  # a bar on the left, then on the right
-        ui = bd.UI()
+        ui = bd.uistate.UI()
         _, hits = _frame(s, 190, 88, ui)
         cells = [(y, x0, t) for y, row in hits.items() for x0, x1, t in row if t[0] == "bin"
-                 and len(bd._FRAME["bins"][t[1:]][2] + bd._FRAME["bins"][t[1:]][3]) >= 2]
+                 and len(bd.hitmap._FRAME["bins"][t[1:]][2] + bd.hitmap._FRAME["bins"][t[1:]][3]) >= 2]
         y, x0, t = pick(cells, key=lambda c: (c[1], c[0]))
-        u1 = bd.handle_event(ui, bd.MouseEv("click", x0, y), s, hits)
+        u1 = bd.dispatch.handle_event(ui, bd.input.MouseEv("click", x0, y), s, hits)
         ids = u1.hbin[3]
         _, hits2 = _frame(s, 190, 88, u1)
-        u2 = bd.handle_event(u1, bd.MouseEv("click", x0, y), s, hits2)
+        u2 = bd.dispatch.handle_event(u1, bd.input.MouseEv("click", x0, y), s, hits2)
         assert u2.hbin is not None and u2.sel == ids[1], pick
 
 
 def test_zoom_maths():
     geo = {"sx": 1, "PX": 101, "rlo": 1, "rhi": 101}
-    lo, hi = bd.zoom_from(geo, 0, 50)                     # x is reversed: column 0 is the worst rank
+    lo, hi = bd.dispatch.zoom_from(geo, 0, 50)                     # x is reversed: column 0 is the worst rank
     assert (lo, hi) == (51, 101)
-    lo, hi = bd.zoom_from(geo, 80, 60)
+    lo, hi = bd.dispatch.zoom_from(geo, 80, 60)
     assert (lo, hi) == (21, 41)
-    assert bd.zoom_from(geo, 10, 10)[1] > bd.zoom_from(geo, 10, 10)[0]     # never an empty span
+    assert bd.dispatch.zoom_from(geo, 10, 10)[1] > bd.dispatch.zoom_from(geo, 10, 10)[0]     # never an empty span
     # braille (sx = 2) and 3.7 ranks a pixel: the zoom holds exactly the ranks drawn in the dragged
     # columns (scatter_rows' rint mapping). Pre-fix the outermost columns' edge ranks fell outside.
     import numpy as np
@@ -3545,7 +3538,7 @@ def test_zoom_maths():
     span = geo["rhi"] - geo["rlo"]
     col = np.rint((geo["rhi"] - rank) / span * (geo["PX"] - 1)).astype(int) // geo["sx"]
     for c0, c1 in ((10, 30), (50, 52), (0, 69), (33, 33)):
-        lo, hi = bd.zoom_from(geo, c0, c1)
+        lo, hi = bd.dispatch.zoom_from(geo, c0, c1)
         want = rank[(col >= c0) & (col <= c1)]
         got = rank[(rank >= lo) & (rank <= hi)]
         assert set(want) <= set(got) and len(got) - len(want) <= 1, (c0, c1, lo, hi)
@@ -3557,44 +3550,44 @@ def test_ribbon_widths_and_league_boundary(tmp_path):
     sl = [d.slug for d in s["dives"]]
     edge = next(i for i, d in enumerate(s["dives"]) if d.league == "Ultra")
     for w in (40, 80, 130, 186):
-        r = bd.ribbon(s, w, sel=sl[edge])
-        assert bd.cell_len(r.plain) <= w, w
-        assert bd.rib_name(s["dives"][edge]) in r.plain
-    r = bd.ribbon(s, 186, sel=sl[edge])
-    assert bd.VBAR in r.plain                                # the Great | Ultra divider
-    assert bd.ribbon(s, 10) is None
-    bd.configure(True)                                       # --ascii: its "... " edges (4 cells) fit too
+        r = bd.ledstrip.ribbon(s, w, sel=sl[edge])
+        assert bd.details.cell_len(r.plain) <= w, w
+        assert bd.ledstrip.rib_name(s["dives"][edge]) in r.plain
+    r = bd.ledstrip.ribbon(s, 186, sel=sl[edge])
+    assert bd.theme.VBAR in r.plain                                # the Great | Ultra divider
+    assert bd.ledstrip.ribbon(s, 10) is None
+    bd.theme.configure(True)                                       # --ascii: its "... " edges (4 cells) fit too
     try:
         for w in (40, 60, 80, 130, 186):
-            r = bd.ribbon(s, w, sel=sl[len(sl) // 2])
-            assert bd.cell_len(r.plain) <= w, (w, r.plain)
+            r = bd.ledstrip.ribbon(s, w, sel=sl[len(sl) // 2])
+            assert bd.details.cell_len(r.plain) <= w, (w, r.plain)
             assert not r.plain.rstrip().endswith(" .")       # pre-fix: '... jellicent ... forretress .' (cropped)
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 def test_search_matching_and_esc_restore(tmp_path):
-    assert bd.search_match("ape", "shadow-annihilape-great-league")
-    assert bd.search_match("shadow ape", "shadow-annihilape-great-league")
-    assert bd.search_match("Galarian Corsola", "galarian-corsola-great-league")
-    assert not bd.search_match("ape shadow", "shadow-annihilape-great-league")      # in order
-    assert not bd.search_match("", "x-great-league")
-    assert not bd.search_match("league", "x-great-league")                           # '-league' is not searched
+    assert bd.finder.search_match("ape", "shadow-annihilape-great-league")
+    assert bd.finder.search_match("shadow ape", "shadow-annihilape-great-league")
+    assert bd.finder.search_match("Galarian Corsola", "galarian-corsola-great-league")
+    assert not bd.finder.search_match("ape shadow", "shadow-annihilape-great-league")      # in order
+    assert not bd.finder.search_match("", "x-great-league")
+    assert not bd.finder.search_match("league", "x-great-league")                           # '-league' is not searched
     make_bake(tmp_path, done=5)
     s = state(tmp_path)
     sl = [d.slug for d in s["dives"]]
-    ui0 = bd.UI(sel=sl[0])
-    ui = bd.handle_key(ui0, "/", s)
+    ui0 = bd.uistate.UI(sel=sl[0])
+    ui = bd.dispatch.handle_key(ui0, "/", s)
     for ch in "corvi":
-        ui = bd.handle_key(ui, ch, s)
-    hits = bd.search_hits(s, "corvi")
+        ui = bd.dispatch.handle_key(ui, ch, s)
+    hits = bd.finder.search_hits(s, "corvi")
     assert ui.sel == hits[0]                                                          # jumps live
-    assert bd.handle_key(ui, "\x1b", s).sel == sl[0]                                  # Esc restores
-    acc = bd.handle_key(ui, "\r", s)
+    assert bd.dispatch.handle_key(ui, "\x1b", s).sel == sl[0]                                  # Esc restores
+    acc = bd.dispatch.handle_key(ui, "\r", s)
     assert acc.search is None and acc.query == "corvi" and acc.sel == hits[0]
     if len(hits) > 1:
-        assert bd.handle_key(acc, "n", s).sel == hits[1]
-        assert bd.handle_key(bd.handle_key(acc, "n", s), "N", s).sel == hits[0]
+        assert bd.dispatch.handle_key(acc, "n", s).sel == hits[1]
+        assert bd.dispatch.handle_key(bd.dispatch.handle_key(acc, "n", s), "N", s).sel == hits[0]
 
 
 def test_watch_writes_mouse_on_and_off_and_takes_mouse_events(tmp_path):
@@ -3606,31 +3599,31 @@ def test_watch_writes_mouse_on_and_off_and_takes_mouse_events(tmp_path):
     y, x0 = next((y, x0) for y, row in hits.items() for x0, _, t in row if t == ("led", s0["dives"][1].slug))
     out = io.StringIO()
     t = [0.0]
-    evs = iter([[bd.MouseEv("press", x0, y), bd.MouseEv("release", x0, y)], "u", "u", "q"])
+    evs = iter([[bd.input.MouseEv("press", x0, y), bd.input.MouseEv("release", x0, y)], "u", "u", "q"])
     seen = []
 
     def src():
         e = next(evs)
         seen.append(e)
         return e
-    real = bd.handle_event
+    real = bd.dispatch.handle_event
     got = []
     try:
-        bd.handle_event = lambda ui, e, *a, **k: (got.append(e), real(ui, e, *a, **k))[1]
-        ui = bd.watch(con, every=3600, snap_now=snap, event_source=src, charts=False, mouse_out=out,
+        bd.dispatch.handle_event = lambda ui, e, *a, **k: (got.append(e), real(ui, e, *a, **k))[1]
+        ui = bd.app.watch(con, every=3600, snap_now=snap, event_source=src, charts=False, mouse_out=out,
                       clock=lambda: t[0])
     finally:
-        bd.handle_event = real
-    assert any(isinstance(e, bd.MouseEv) and e.kind == "click" for e in got)
+        bd.dispatch.handle_event = real
+    assert any(isinstance(e, bd.input.MouseEv) and e.kind == "click" for e in got)
     assert ui.quit and ui.mouse
     w = out.getvalue()
-    assert w.startswith(bd.MOUSE_ON) and w.endswith(bd.MOUSE_OFF)
-    assert w.count(bd.MOUSE_ON) == 2 and w.count(bd.MOUSE_OFF) == 2                        # u off, u on, exit
+    assert w.startswith(bd.input.MOUSE_ON) and w.endswith(bd.input.MOUSE_OFF)
+    assert w.count(bd.input.MOUSE_ON) == 2 and w.count(bd.input.MOUSE_OFF) == 2                        # u off, u on, exit
     out2 = io.StringIO()                                                                   # the exit path on an error
     with pytest.raises(RuntimeError):
-        bd.watch(con, every=3600, snap_now=snap, event_source=lambda: (_ for _ in ()).throw(RuntimeError("x")),
+        bd.app.watch(con, every=3600, snap_now=snap, event_source=lambda: (_ for _ in ()).throw(RuntimeError("x")),
                  charts=False, mouse_out=out2)
-    assert out2.getvalue().endswith(bd.MOUSE_OFF)
+    assert out2.getvalue().endswith(bd.input.MOUSE_OFF)
 
 
 def test_ctrl_z_gives_the_terminal_back_and_fg_takes_it_again(tmp_path, monkeypatch):
@@ -3642,7 +3635,7 @@ def test_ctrl_z_gives_the_terminal_back_and_fg_takes_it_again(tmp_path, monkeypa
     con = Console(file=io.StringIO(), width=130, height=50, force_terminal=True, color_system=None)
     out = io.StringIO()
     kills = []
-    monkeypatch.setattr(bd.os, "kill", lambda pid, sig: kills.append((pid, sig, out.getvalue())))
+    monkeypatch.setattr(bd.app.os, "kill", lambda pid, sig: kills.append((pid, sig, out.getvalue())))
     before = signal.getsignal(signal.SIGTSTP), signal.getsignal(signal.SIGCONT)
     step = iter(["z", "q"])
 
@@ -3653,13 +3646,13 @@ def test_ctrl_z_gives_the_terminal_back_and_fg_takes_it_again(tmp_path, monkeypa
             signal.getsignal(signal.SIGCONT)(signal.SIGCONT, None)
             return ""
         return e
-    bd.watch(con, every=3600, snap_now=snap, event_source=src, charts=False, mouse_out=out, clock=lambda: 0.0)
+    bd.app.watch(con, every=3600, snap_now=snap, event_source=src, charts=False, mouse_out=out, clock=lambda: 0.0)
     assert kills and kills[0][:2] == (os.getpid(), signal.SIGTSTP)
     at_stop = kills[0][2]
-    assert at_stop.endswith(bd.MOUSE_OFF + bd.ALT_OFF)                                     # given back, then stopped
+    assert at_stop.endswith(bd.input.MOUSE_OFF + bd.input.ALT_OFF)                                     # given back, then stopped
     w = out.getvalue()
-    assert w[len(at_stop):].startswith(bd.ALT_ON + bd.MOUSE_ON)                            # fg: taken again
-    assert w.endswith(bd.MOUSE_OFF)
+    assert w[len(at_stop):].startswith(bd.input.ALT_ON + bd.input.MOUSE_ON)                            # fg: taken again
+    assert w.endswith(bd.input.MOUSE_OFF)
     assert (signal.getsignal(signal.SIGTSTP), signal.getsignal(signal.SIGCONT)) == before
 
 
@@ -3671,12 +3664,12 @@ def test_chip_without_a_slug_selects_its_dive(tmp_path):
     _, hits = _frame(s, 190, 88)
     chips_ = {t[1]: (x0, y) for y, row in hits.items() for x0, x1, t in row if t[0] == "chip"}
     key = next(k for k in chips_ if k.startswith("sprite fetch failed"))
-    ui = bd.handle_event(bd.UI(), bd.MouseEv("click", *chips_[key]), s, hits)
+    ui = bd.dispatch.handle_event(bd.uistate.UI(), bd.input.MouseEv("click", *chips_[key]), s, hits)
     assert ui.sel == slugs()[1]
-    assert bd.chip_dive(s, next(m for _, m in s["alerts"] if m.startswith("sleep?"))) == slugs()[1]
+    assert bd.dispatch.chip_dive(s, next(m for _, m in s["alerts"] if m.startswith("sleep?"))) == slugs()[1]
     make_bake(tmp_path / "f", done=3, fail_at=2)
     sf = state(tmp_path / "f")
-    hit = bd.chip_dive(sf, next(m for _, m in sf["alerts"] if m.startswith("step FAILED")))
+    hit = bd.dispatch.chip_dive(sf, next(m for _, m in sf["alerts"] if m.startswith("step FAILED")))
     assert hit == ("step", DIVE_STEP)
 
 
@@ -3688,24 +3681,24 @@ def test_benign_warning_only_dive_is_not_warned(tmp_path):
     d.warnings = [msg]
     d.slug, keep = "aegislash-blade-great-league", d.slug
     cmd0, d.cmd = d.cmd, None                                    # no command logged: the registry says
-    assert bd.real_warnings(d) == [] and bd.warn_notes(d) == ["single moveset (pinned), one page"]
-    assert "warning" not in bd.dive_state_text(d, s).plain
-    text = "\n".join(_frame(s, 190, 88, bd.UI(sel=d.slug))[0])
+    assert bd.snapshot.real_warnings(d) == [] and bd.snapshot.warn_notes(d) == ["single moveset (pinned), one page"]
+    assert "warning" not in bd.ledstrip.dive_state_text(d, s).plain
+    text = "\n".join(_frame(s, 190, 88, bd.uistate.UI(sel=d.slug))[0])
     assert "note: single moveset (pinned), one page" in text
     # the same line on a dive whose moveset is not pinned stays a warning
     d.slug = keep
-    assert bd.real_warnings(d) == [msg]
-    assert "1 warning" in bd.dive_state_text(d, s).plain
+    assert bd.snapshot.real_warnings(d) == [msg]
+    assert "1 warning" in bd.ledstrip.dive_state_text(d, s).plain
     d.warnings = [msg, "WARNING: something else"]
     d.slug = "aegislash-blade-great-league"
-    assert bd.real_warnings(d) == ["WARNING: something else"]
+    assert bd.snapshot.real_warnings(d) == ["WARNING: something else"]
     # an old log: the dive pinned on its own command line (September's Forretress), not in today's
     # registry, is benign too (pre-fix: 4 'warned' LEDs and a 4-warning banner on that log)
     d.slug, d.warnings = keep, [msg]
     d.cmd = "python scripts/deep_dive.py Forretress --league great --fast VOLT_SWITCH --charged SAND_TOMB,ROCK_TOMB"
-    assert bd.real_warnings(d) == [] and bd.warn_notes(d)
+    assert bd.snapshot.real_warnings(d) == [] and bd.snapshot.warn_notes(d)
     d.cmd = "python scripts/deep_dive.py Forretress --league great --fast VOLT_SWITCH"
-    assert bd.real_warnings(d) == [msg]
+    assert bd.snapshot.real_warnings(d) == [msg]
 
 
 def test_help_overlay_lists_a_benign_warning_as_a_note(tmp_path):
@@ -3718,17 +3711,17 @@ def test_help_overlay_lists_a_benign_warning_as_a_note(tmp_path):
     d.cmd = "python scripts/deep_dive.py Mimikyu --league great --fast CHARM --charged PLAY_ROUGH,SHADOW_BALL"
     s["events"] = [(s["now"], "warn", f"{d.slug}: {msg}"), (s["now"], "warn", f"{s['dives'][2].slug}: {msg}")]
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.help_panel(bd.UI(helping=True), s, 190))
+    con.print(bd.help.help_panel(bd.uistate.UI(helping=True), s, 190))
     out = con.file.getvalue()
-    assert f"note: {bd.short_slug(d.slug)}: single moveset (pinned), one page" in out
-    assert f"{bd.G_WARN} {s['dives'][2].slug}: {msg}" in out                  # not pinned there: still a warning
-    assert f"{bd.G_WARN} {d.slug}" not in out
+    assert f"note: {bd.textfmt.short_slug(d.slug)}: single moveset (pinned), one page" in out
+    assert f"{bd.theme.G_WARN} {s['dives'][2].slug}: {msg}" in out                  # not pinned there: still a warning
+    assert f"{bd.theme.G_WARN} {d.slug}" not in out
 
 
 def test_k_eff_and_ultra_ratio_at_n12_near_its_own(tmp_path):
-    assert bd.k_eff(1) == bd.k_eff(4) == bd.LEAGUE_K
-    assert bd.k_eff(5) == pytest.approx(5.0) and bd.k_eff(8) == pytest.approx(25 / 8)
-    assert bd.k_eff(10) == bd.k_eff(40) == 0
+    assert bd.snapshot.k_eff(1) == bd.snapshot.k_eff(4) == bd.config.LEAGUE_K
+    assert bd.snapshot.k_eff(5) == pytest.approx(5.0) and bd.snapshot.k_eff(8) == pytest.approx(25 / 8)
+    assert bd.snapshot.k_eff(10) == bd.snapshot.k_eff(40) == 0
     ULTRA2 = [f"u{i}" for i in range(16)]
     sl = [f"{x}-great-league" for x in GREAT] + [f"{x}-ultra-league" for x in ULTRA2]
     write_history(tmp_path, "20260920_164044", {x: 10.0 for x in sl})
@@ -3739,9 +3732,9 @@ def test_k_eff_and_ultra_ratio_at_n12_near_its_own(tmp_path):
 
 
 def test_fmt_dur_rounds_to_the_printed_unit():
-    assert bd.fmt_dur(659) == "11m" and bd.fmt_dur(629) == "10m" and bd.fmt_dur(599) == "10m"
-    assert bd.fmt_dur(3599) == "1h00m" and bd.fmt_dur(3629) == "1h00m" and bd.fmt_dur(3631) == "1h01m"
-    assert bd.fmt_dur(125) == "2m05s" and bd.fmt_dur(42) == "42s"
+    assert bd.textfmt.fmt_dur(659) == "11m" and bd.textfmt.fmt_dur(629) == "10m" and bd.textfmt.fmt_dur(599) == "10m"
+    assert bd.textfmt.fmt_dur(3599) == "1h00m" and bd.textfmt.fmt_dur(3629) == "1h00m" and bd.textfmt.fmt_dur(3631) == "1h01m"
+    assert bd.textfmt.fmt_dur(125) == "2m05s" and bd.textfmt.fmt_dur(42) == "42s"
 
 
 # ---- pass B: sprites, type colours, the big ETA, the finish screen, motion, gains / losses, notify --
@@ -3749,19 +3742,19 @@ def test_fmt_dur_rounds_to_the_printed_unit():
 def _pass_b(tmp_path, monkeypatch):
     """Hermetic pass-B state: no real gamemaster or sprites (tmp_path), no registry, no running
     effect, animation off outside watch(); each test that wants them writes its own."""
-    monkeypatch.setattr(bd, "GAMEMASTER", tmp_path / "gm" / "gamemaster.json")
-    monkeypatch.setattr(bd, "SPRITE_DIR", tmp_path / "gm" / "sprites")
-    for c in (bd._GM, bd._SPR, bd._SPR_FILE, bd._FX):
+    monkeypatch.setattr(bd.config, "GAMEMASTER", tmp_path / "gm" / "gamemaster.json")
+    monkeypatch.setattr(bd.config, "SPRITE_DIR", tmp_path / "gm" / "sprites")
+    for c in (bd.pokedata._GM, bd.pokedata._SPR, bd.pokedata._SPR_FILE, bd.motion._FX):
         c.clear()
-    bd._SPR_TODO.clear()
-    bd._REG["x"] = {}
-    bd.SPRITE_LAZY[0] = False
-    bd.SPR_LAST[0] = None
-    bd.ANIM.update(on=True, watch=False, clock=time.monotonic)
+    bd.pokedata._SPR_TODO.clear()
+    bd.pokedata._REG["x"] = {}
+    bd.pokedata.SPRITE_LAZY[0] = False
+    bd.pokedata.SPR_LAST[0] = None
+    bd.motion.ANIM.update(on=True, watch=False, clock=time.monotonic)
     yield
-    bd._FX.clear()
-    bd._GM.clear()
-    bd.ANIM.update(on=True, watch=False, clock=time.monotonic)
+    bd.motion._FX.clear()
+    bd.pokedata._GM.clear()
+    bd.motion.ANIM.update(on=True, watch=False, clock=time.monotonic)
 
 
 def fake_gm(tmp_path, pokemon=None, moves=None):
@@ -3777,7 +3770,7 @@ def fake_gm(tmp_path, pokemon=None, moves=None):
                       ("SUPER_POWER", "Super Power", "fighting"), ("PSYWAVE", "Psywave", "psychic")]
     p.write_text(json.dumps({"pokemon": [{"speciesName": n, "speciesId": i, "types": t} for n, i, t in pokemon],
                              "moves": [{"moveId": i, "name": n, "type": t} for i, n, t in moves]}))
-    bd._GM.clear()
+    bd.pokedata._GM.clear()
     return p
 
 
@@ -3785,7 +3778,7 @@ def _not_the_real_cache(path):
     """Tests write sprites only under tmp_path. A run without the autouse _pass_b redirect (this
     module imported by a scratch script) once wrote these fixtures into the real sprite cache, which
     the dive pages read: hard-fail instead."""
-    real = bd.CACHE_DIR.resolve()
+    real = bd.config.CACHE_DIR.resolve()
     p = Path(path).resolve()
     assert real != p and real not in p.parents, f"a test tried to write {p} (the real cache)"
 
@@ -3808,32 +3801,32 @@ def tiny_png(path, size=8):
 
 def colour_text(s, w, h, ui=None, watch=False, ascii_=False):
     """A truecolour render's plain text (the hero and the sprite need colour)."""
-    bd.configure(ascii_)
+    bd.theme.configure(ascii_)
     try:
         con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system="truecolor", record=True)
         if watch:
-            lines, _ = bd.frame(s, con, ui or bd.UI(), 3)
-            con.print(bd.Lines(lines))
+            lines, _ = bd.layout.frame(s, con, ui or bd.uistate.UI(), 3)
+            con.print(bd.hitmap.Lines(lines))
         else:
-            con.print(bd.render(s, con, ui, fit=True))
+            con.print(bd.layout.render(s, con, ui, fit=True))
         return con.export_text()
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 def test_type_palette_reads_on_the_page_in_both_colour_systems():
     idx = set()
-    for t, c in bd.TYPE_C.items():
-        assert bd.contrast(c, bd.BG) >= 4.5, t
-        assert bd.contrast(bd.ansi_hex(c), bd.ansi_hex(bd.BG)) >= 4.5, t                # after the 256 downgrade
-        assert bd.contrast(bd.BAR_BG, c) >= 4.5, t                                       # the chip's ink on its fill
-        idx.add(bd.ansi_hex(c))
-    assert len(bd.TYPE_C) == 18 and len(idx) == 18                                        # 18 distinct 256 colours
-    bd.configure(True)
+    for t, c in bd.pokedata.TYPE_C.items():
+        assert bd.theme.contrast(c, bd.theme.BG) >= 4.5, t
+        assert bd.theme.contrast(bd.theme.ansi_hex(c), bd.theme.ansi_hex(bd.theme.BG)) >= 4.5, t                # after the 256 downgrade
+        assert bd.theme.contrast(bd.theme.BAR_BG, c) >= 4.5, t                                       # the chip's ink on its fill
+        idx.add(bd.theme.ansi_hex(c))
+    assert len(bd.pokedata.TYPE_C) == 18 and len(idx) == 18                                        # 18 distinct 256 colours
+    bd.theme.configure(True)
     try:
-        assert bd.type_chip("psychic").plain == "[PSY]"                                    # never colour alone
+        assert bd.pokedata.type_chip("psychic").plain == "[PSY]"                                    # never colour alone
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 def test_species_id_and_sprite_names_mirror_gopvpsim_data(tmp_path, monkeypatch):
@@ -3843,27 +3836,27 @@ def test_species_id_and_sprite_names_mirror_gopvpsim_data(tmp_path, monkeypatch)
     sys.path.insert(0, str(SCRIPT.parent.parent / "src"))
     from gopvpsim import data
     fake_gm(tmp_path)
-    monkeypatch.setattr(data, "_species_id_index", {n: i for n, i in bd.gm_index()["id"].items()})
+    monkeypatch.setattr(data, "_species_id_index", {n: i for n, i in bd.pokedata.gm_index()["id"].items()})
     names = ["Malamar", "Corsola (Galarian)", "Minior (Core only)", "Minior (Core)", "Mr. Unknown (Odd Form)"]
     for n in names:
         for sh in (False, True):
-            assert bd.gm_species_id(n, shadow=sh) == data.species_id(n, shadow=sh), (n, sh)
+            assert bd.pokedata.gm_species_id(n, shadow=sh) == data.species_id(n, shadow=sh), (n, sh)
         files = [k for k, _ in data._sprite_sources(n)]
-        d = bd.SPRITE_DIR
+        d = bd.config.SPRITE_DIR
         _not_the_real_cache(d)                                                            # (it deletes what is there)
         d.mkdir(parents=True, exist_ok=True)
         for f in d.glob("*"):
             f.unlink()
-        assert bd.sprite_file(n) is None                                                  # nothing cached: None
+        assert bd.pokedata.sprite_file(n) is None                                                  # nothing cached: None
         (d / files[1]).write_bytes(b"x")                                                  # the HOME fallback only
-        assert bd.sprite_file(n) == d / files[1]
+        assert bd.pokedata.sprite_file(n) == d / files[1]
         (d / files[0]).write_bytes(b"x")                                                  # the GO sprite wins
-        assert bd.sprite_file(n) == d / files[0]
+        assert bd.pokedata.sprite_file(n) == d / files[0]
 
 
 def test_sprite_half_blocks_crop_cache_and_lazy_decode(tmp_path):
     p = tiny_png(tmp_path / "x.png", size=64)
-    rows = bd.decode_sprite(p, 34, 16)
+    rows = bd.pokedata.decode_sprite(p, 34, 16)
     assert len(rows) == 16 and all(r.cell_len == 34 for r in rows)
     # the 32 x 32 block, cropped and centred in 34 x 32 pixels (no rescale): a blank column each side;
     # each cell = the top pixel (fg) over the bottom one (bg); 8-pixel bands = 4 cell rows each
@@ -3874,80 +3867,80 @@ def test_sprite_half_blocks_crop_cache_and_lazy_decode(tmp_path):
     assert st.color.triplet.hex == "#0000ff" and st.bgcolor.triplet.hex == "#0000ff"
     # a stub (an opaque box under SPRITE_MIN_PX, like the 8 x 8 fixture that once leaked into the
     # real cache): None, so the caller draws the placeholder
-    assert bd.decode_sprite(tiny_png(tmp_path / "stub.png"), 6, 2) is None
-    assert bd.decode_sprite(p, 6, 2) is not None                                          # (a small slot is fine)
+    assert bd.pokedata.decode_sprite(tiny_png(tmp_path / "stub.png"), 6, 2) is None
+    assert bd.pokedata.decode_sprite(p, 6, 2) is not None                                          # (a small slot is fine)
     # shadow: tinted toward purple; 256 colours: quantised first, still drawn
-    sh = bd.decode_sprite(p, 34, 16, shadow=True)[0].get_style_at_offset(Console(), 1)
+    sh = bd.pokedata.decode_sprite(p, 34, 16, shadow=True)[0].get_style_at_offset(Console(), 1)
     assert sh.color.triplet.hex != "#ff0000" and sh.color.triplet.blue > 0
-    assert bd.decode_sprite(p, 6, 2, truecolour=False) is not None
+    assert bd.pokedata.decode_sprite(p, 6, 2, truecolour=False) is not None
     # cached per (file, mtime, size, slot); the watch loop defers decoding to after the frame
     fake_gm(tmp_path)
-    tiny_png(bd.SPRITE_DIR / "malamar.png", size=64)
-    bd.SPRITE_LAZY[0] = True
-    assert bd.sprite_rows("Malamar", 6, 2) is False and bd._SPR_TODO
-    assert bd.sprite_work() is True and not bd._SPR_TODO
-    bd.SPRITE_LAZY[0] = False
-    a = bd.sprite_rows("Malamar", 6, 2)
-    assert a and bd.sprite_rows("Malamar", 6, 2) is a                                     # cached
-    assert bd.sprite_rows("Cramorant", 6, 2) is None                                      # no file: placeholder, no error
-    ph = bd.sprite_placeholder("Cramorant", ["flying", "water"], 14, 7)
+    tiny_png(bd.config.SPRITE_DIR / "malamar.png", size=64)
+    bd.pokedata.SPRITE_LAZY[0] = True
+    assert bd.pokedata.sprite_rows("Malamar", 6, 2) is False and bd.pokedata._SPR_TODO
+    assert bd.pokedata.sprite_work() is True and not bd.pokedata._SPR_TODO
+    bd.pokedata.SPRITE_LAZY[0] = False
+    a = bd.pokedata.sprite_rows("Malamar", 6, 2)
+    assert a and bd.pokedata.sprite_rows("Malamar", 6, 2) is a                                     # cached
+    assert bd.pokedata.sprite_rows("Cramorant", 6, 2) is None                                      # no file: placeholder, no error
+    ph = bd.pokedata.sprite_placeholder("Cramorant", ["flying", "water"], 14, 7)
     assert len(ph) == 7 and all(r.cell_len == 14 for r in ph) and "C" in ph[2].plain and "no sprite" in ph[3].plain
-    assert bd.decode_sprite(tmp_path / "missing.png", 6, 2) is None
+    assert bd.pokedata.decode_sprite(tmp_path / "missing.png", 6, 2) is None
 
 
 def test_stub_sprites_raise_a_chip_and_list_their_paths(tmp_path, monkeypatch):
     """A stub PNG in the sprite cache (under SPRITE_STUB_B bytes; a test fixture once leaked there and
     the dive pages embed what is cached) is a yellow chip, its paths in the help's exceptions list,
     a chip in --browse too; found by run_probes (the tick path), never in a frame."""
-    monkeypatch.setattr(bd, "_sh", lambda cmd, timeout=3: (None, ""))
-    d = bd.SPRITE_DIR
+    monkeypatch.setattr(bd.machine, "_sh", lambda cmd, timeout=3: (None, ""))
+    d = bd.config.SPRITE_DIR
     tiny_png(d / "malamar.png")                                                           # 8 x 8: ~100 bytes
     (d / "mr.-odd.png").write_bytes(b"x")
     tiny_png(d / "swampert.png", size=64)
     (d / "swampert.png").write_bytes((d / "swampert.png").read_bytes() + b"\0" * 400)    # a real size
-    bd._PROBES[:] = [0.0, None]
-    pr = bd.run_probes(tmp_path, cache_dir=tmp_path)
+    bd.machine._PROBES[:] = [0.0, None]
+    pr = bd.machine.run_probes(tmp_path, cache_dir=tmp_path)
     assert [Path(x).name for x in pr["sprite_stubs"]] == ["malamar.png", "mr.-odd.png"]
     make_bake(tmp_path, done=2)
     s = state(tmp_path)
     s["probes"] = pr
-    s["alerts"] = bd.alerts(s)
+    s["alerts"] = bd.snapshot.alerts(s)
     msg = [m for sev, m in s["alerts"] if "sprite cache" in m]
     assert msg and msg[0].startswith("sprite cache: 2 stub files (malamar.png, mr.-odd.png)")
     assert ("yellow", msg[0]) in s["alerts"]
     wide = len(str(d)) + 80                                # the help trims a path to its width
     con = Console(file=io.StringIO(), width=wide, record=True)
-    con.print(bd.help_panel(bd.UI(), s, width=wide))
+    con.print(bd.help.help_panel(bd.uistate.UI(), s, width=wide))
     assert "stub sprite: " + str(d / "malamar.png") in con.export_text()
     b = {"dives": [], "probes": pr}
     con = Console(file=io.StringIO(), width=190, record=True)
-    con.print(bd.browse_header(b, 190, bd.UI(sort="avg")))
+    con.print(bd.browser.browse_header(b, 190, bd.uistate.UI(sort="avg")))
     assert "sprite cache: 2 stub files (malamar.png, mr.-odd.png)" in con.export_text()
-    bd._PROBES[:] = [0.0, None]
+    bd.machine._PROBES[:] = [0.0, None]
     (d / "malamar.png").unlink()
     (d / "mr.-odd.png").unlink()
-    assert bd.run_probes(tmp_path, cache_dir=tmp_path)["sprite_stubs"] == []
-    bd._PROBES[:] = [0.0, None]
+    assert bd.machine.run_probes(tmp_path, cache_dir=tmp_path)["sprite_stubs"] == []
+    bd.machine._PROBES[:] = [0.0, None]
 
 
 def test_details_identity_block_sprite_types_moves_and_ascii(tmp_path, blob_file):
     s, d = _gap_bake(tmp_path, blob_file)
     fake_gm(tmp_path)
-    tiny_png(bd.SPRITE_DIR / "mimikyu.png", size=64)                                      # (dive 2 is Mimikyu: no gm entry)
-    out = colour_text(s, 190, 88, bd.UI(sel=d.slug))
+    tiny_png(bd.config.SPRITE_DIR / "mimikyu.png", size=64)                                      # (dive 2 is Mimikyu: no gm entry)
+    out = colour_text(s, 190, 88, bd.uistate.UI(sel=d.slug))
     det = "\n".join(x[115:] for x in out.split("\n"))
     assert "Mimikyu" in det and "fast     Thunder Shock" in det and "charged  Double Iron Bash" in det
     assert "▀" in det and "GREAT" in det                                                 # the sprite; the league chip
     # the chart title: the species' type chips and coloured moves (Melmetal's summary: steel)
     con = Console(file=io.StringIO(), width=120, force_terminal=True, color_system="truecolor")
-    sm = bd.load_summary(bd.dive_blob(s, d))
-    t = bd.chart_title(sm, 0, 1)
-    assert " STE " in t.plain and t.get_style_at_offset(con, t.plain.index("Thunder")).color.triplet.hex == bd.TYPE_C["electric"]
-    assert " STE " not in bd.chart_title(sm, 0, 1, width=40).plain                        # narrow: the chips go, not the moves
+    sm = bd.summary.load_summary(bd.summary.dive_blob(s, d))
+    t = bd.plots.chart_title(sm, 0, 1)
+    assert " STE " in t.plain and t.get_style_at_offset(con, t.plain.index("Thunder")).color.triplet.hex == bd.pokedata.TYPE_C["electric"]
+    assert " STE " not in bd.plots.chart_title(sm, 0, 1, width=40).plain                        # narrow: the chips go, not the moves
     # --ascii and a narrow screen: no sprite, no identity block (the plain first row)
-    assert "▀" not in colour_text(s, 190, 88, bd.UI(sel=d.slug), ascii_=True)
-    bd.SCREEN["w"] = 120
-    assert bd.ident_rows(s, d, 60, 30) == []
+    assert "▀" not in colour_text(s, 190, 88, bd.uistate.UI(sel=d.slug), ascii_=True)
+    bd.details.SCREEN["w"] = 120
+    assert bd.details.ident_rows(s, d, 60, 30) == []
 
 
 def test_details_say_each_thing_once_gameplay_above_bake_rows(tmp_path, blob_file):
@@ -3957,14 +3950,14 @@ def test_details_say_each_thing_once_gameplay_above_bake_rows(tmp_path, blob_fil
     the chart panel's title drops the duration (the details' 'took' has it)."""
     s, d = _gap_bake(tmp_path, blob_file)
     fake_gm(tmp_path)
-    tiny_png(bd.SPRITE_DIR / "mimikyu.png", size=64)
-    L = colour_text(s, 190, 88, bd.UI(sel=d.slug)).split("\n")
+    tiny_png(bd.config.SPRITE_DIR / "mimikyu.png", size=64)
+    L = colour_text(s, 190, 88, bd.uistate.UI(sel=d.slug)).split("\n")
     det = [x[115:] for x in L]
     chart = [x[:115] for x in L]
     i_gap = next(i for i, x in enumerate(det) if "SP gap ─" in x and "moveset 1 (primary)" in x)   # the gap card
     i_rule = next(i for i, x in enumerate(det) if x.strip("│ ").startswith("time ────") and i > i_gap)   # (the bake rows' rule)
     i_name = next(i for i, x in enumerate(det) if "Mimikyu" in x)
-    assert i_name < i_gap < i_rule and f"took {bd.fmt_secs(bd.dive_secs(d))} ─" in det[i_rule]   # (took: on the rule)
+    assert i_name < i_gap < i_rule and f"took {bd.textfmt.fmt_secs(bd.snapshot.dive_secs(d))} ─" in det[i_rule]   # (took: on the rule)
     assert not any("best avg IVs" in x or "SP#1 IVs" in x for x in det)
     # the card beside is the markers' key: the chart keeps a one-line key (no IVs) and no title row
     # ('moveset 1/N' in its border; the identity card names the moves)
@@ -3972,17 +3965,17 @@ def test_details_say_each_thing_once_gameplay_above_bake_rows(tmp_path, blob_fil
     assert not any("◆ SP rank 1" in x or "● best avg" in x for x in chart)
     top = next(i for i, x in enumerate(chart) if "chart 1/2" in x)
     assert "moveset 1/" in chart[top] and chart[top + 1].strip("│ ").startswith("y ")
-    took = bd.fmt_secs(bd.dive_secs(d))
-    assert took not in chart[top] and bd.short_slug(d.slug) in chart[top]
+    took = bd.textfmt.fmt_secs(bd.snapshot.dive_secs(d))
+    assert took not in chart[top] and bd.textfmt.short_slug(d.slug) in chart[top]
     # no identity card (--ascii): the chart keeps the species; the IVs rows stay where no legend is drawn
-    a = colour_text(s, 190, 88, bd.UI(sel=d.slug), ascii_=True)
+    a = colour_text(s, 190, 88, bd.uistate.UI(sel=d.slug), ascii_=True)
     assert "Melmetal Great" in a
-    sm = bd.load_summary(bd.dive_blob(s, d))
-    assert bd.chart_title(sm, 0, 1, bare=True).plain.startswith("moveset 1/")
-    assert any("best avg IVs" in r.plain for r in bd.gap_rows(s, d, 60)) and \
-        not any("best avg IVs" in r.plain for r in bd.gap_rows(s, d, 60, ivs=False))
+    sm = bd.summary.load_summary(bd.summary.dive_blob(s, d))
+    assert bd.plots.chart_title(sm, 0, 1, bare=True).plain.startswith("moveset 1/")
+    assert any("best avg IVs" in r.plain for r in bd.gapviews.gap_rows(s, d, 60)) and \
+        not any("best avg IVs" in r.plain for r in bd.gapviews.gap_rows(s, d, 60, ivs=False))
     for h in (50, 26):                                                             # a short chart (no card): the IVs
-        short = colour_text(s, 190, h, bd.UI(sel=d.slug)).split("\n")             # are in the full legend or the
+        short = colour_text(s, 190, h, bd.uistate.UI(sel=d.slug)).split("\n")             # are in the full legend or the
         assert any("● best avg  0/6/4" in x for x in short) != any("best avg IVs" in x for x in short), h   # details
 
 
@@ -3990,8 +3983,8 @@ def test_big_eta_on_a_tall_screen_never_costs_the_chart(tmp_path, monkeypatch, b
     write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()})
     s, d = _gap_bake(tmp_path, blob_file)
     sel = d.slug
-    assert len(bd.big_text("12m")) == 3 and bd.big_text("12m")[1] == " █  █▀▀ █▀█▀█"
-    out = colour_text(s, 190, 88, bd.UI(sel=sel))
+    assert len(bd.widgets.big_text("12m")) == 3 and bd.widgets.big_text("12m")[1] == " █  █▀▀ █▀█▀█"
+    out = colour_text(s, 190, 88, bd.uistate.UI(sel=sel))
     head = out.split("\n")[:3]
     assert any("█" in x and "ETA" in x for x in head) and "excl. Master" in "\n".join(head)
     # the chart keeps its height: the hero's rows come out of the histograms
@@ -4001,15 +3994,15 @@ def test_big_eta_on_a_tall_screen_never_costs_the_chart(tmp_path, monkeypatch, b
         a = next(i for i, x in enumerate(L) if "chart" in x and "╭" in x)
         return next(i for i in range(a + 1, len(L)) if L[i].startswith("╰")) - a
     with_hero = chart_rows(out)
-    monkeypatch.setattr(bd, "HERO_H", 1000)
-    bd._LAYOUT.clear()
-    plain = colour_text(s, 190, 88, bd.UI(sel=sel))
+    monkeypatch.setattr(bd.panels, "HERO_H", 1000)
+    bd.layout._LAYOUT.clear()
+    plain = colour_text(s, 190, 88, bd.uistate.UI(sel=sel))
     assert "time left:" in "\n".join(head) and "time left:" not in plain                # no hero
     assert chart_rows(plain) == with_hero
     # a short screen: no hero, the ETA stays on line 1
-    bd._LAYOUT.clear()
-    monkeypatch.setattr(bd, "HERO_H", 70)
-    short = colour_text(s, 190, 60, bd.UI(sel=sel)).split("\n")
+    bd.layout._LAYOUT.clear()
+    monkeypatch.setattr(bd.panels, "HERO_H", 70)
+    short = colour_text(s, 190, 60, bd.uistate.UI(sel=sel)).split("\n")
     assert "ETA " in short[0] and "▀▀" not in short[1]
 
 
@@ -4020,15 +4013,15 @@ def test_finish_banner_success_failure_and_dismissal(tmp_path):
     out = render_text(s, 190, 88)
     assert "BAKE COMPLETE" in out and f"{len(slugs())}/{len(slugs())} dives" in out
     assert "faster" in out and "n=" in out and "slowest" in out                       # the pace with its n
-    f = bd.finish_info(s)
+    f = bd.finish.finish_info(s)
     assert f["result"] == "success" and f["took"] and f["n_done"] == len(slugs())
     # --watch: over the screen until a key; any key / a click dismisses it and does nothing else
-    ui = bd.UI(fin_up=True, sel=None)
+    ui = bd.uistate.UI(fin_up=True, sel=None)
     w = colour_text(s, 190, 60, ui, watch=True)
     assert "BAKE COMPLETE" in w and "any key: back to the dashboard" in w
-    k = bd.handle_key(ui, "j", s)
+    k = bd.dispatch.handle_key(ui, "j", s)
     assert not k.fin_up and k.sel is None
-    c = bd.handle_event(ui, bd.MouseEv("click", 5, 5), s, {})
+    c = bd.dispatch.handle_event(ui, bd.input.MouseEv("click", 5, 5), s, {})
     assert not c.fin_up
     assert "BAKE COMPLETE" not in colour_text(s, 190, 60, k, watch=True)
     # failure: red, names the failure and the failed dive, shows the last lines
@@ -4038,11 +4031,11 @@ def test_finish_banner_success_failure_and_dismissal(tmp_path):
     if sf["chain"]["result"] == "failed":
         fo = render_text(sf, 190, 88)
         assert "BAKE FAILED" in fo and "last lines of the log" in fo and short(sf["dives"][2]) in fo
-    assert bd.outcome_line(s).startswith("SUCCESS:")
+    assert bd.actions.outcome_line(s).startswith("SUCCESS:")
 
 
 def short(d):
-    return bd.short_slug(d.slug)
+    return bd.textfmt.short_slug(d.slug)
 
 
 def test_notify_once_on_the_transition_and_never_raises(tmp_path):
@@ -4060,7 +4053,7 @@ def test_notify_once_on_the_transition_and_never_raises(tmp_path):
     def clock():
         t[0] += 0.5
         return t[0]
-    ui = bd.watch(con, every=0, snap_now=lambda: dict(next(snaps, done_s), at=0), event_source=lambda: next(keys),
+    ui = bd.app.watch(con, every=0, snap_now=lambda: dict(next(snaps, done_s), at=0), event_source=lambda: next(keys),
                   charts=False, clock=clock, notify_run=lambda cmd, **k: calls.append(cmd))
     assert len(calls) == 1 and calls[0][0] == "osascript" and "gopvpsim bake" in calls[0][2] and "SUCCESS" in calls[0][2]
     assert ui.quit
@@ -4068,15 +4061,15 @@ def test_notify_once_on_the_transition_and_never_raises(tmp_path):
     def boom(*a, **k):
         raise OSError("no osascript")
     buf = io.StringIO()
-    bd.notify("x", buf, run=boom)
+    bd.actions.notify("x", buf, run=boom)
     assert buf.getvalue() == "\a"
-    assert bd.main(["--no-notify", "--oneline", "--root", str(tmp_path)]) == 0
+    assert bd.app.main(["--no-notify", "--oneline", "--root", str(tmp_path)]) == 0
 
 
 def test_notify_once_across_success_running_success(tmp_path, monkeypatch):
     """A chain that ends, restarts and ends again while watched notifies once, not twice."""
-    fins, fx = [], bd.fx_start
-    monkeypatch.setattr(bd, "fx_start", lambda kind, *a, **k: (fins.append(kind), fx(kind, *a, **k))[1])
+    fins, fx = [], bd.motion.fx_start
+    monkeypatch.setattr(bd.motion, "fx_start", lambda kind, *a, **k: (fins.append(kind), fx(kind, *a, **k))[1])
     make_bake(tmp_path, done=4)
     run_s = state(tmp_path)
     fin = tmp_path / "fin"
@@ -4091,76 +4084,76 @@ def test_notify_once_across_success_running_success(tmp_path, monkeypatch):
     def clock():
         t[0] += 0.5
         return t[0]
-    bd.watch(con, every=0, snap_now=lambda: dict(next(snaps, done_s), at=0), event_source=lambda: next(keys, "q"),
+    bd.app.watch(con, every=0, snap_now=lambda: dict(next(snaps, done_s), at=0), event_source=lambda: next(keys, "q"),
              charts=False, clock=clock, notify_run=lambda cmd, **k: calls.append(cmd))
     assert fins.count("finish") == 2 and len(calls) == 1                     # two endings seen, one notification
 
 
 def test_main_watch_passes_no_notify_and_bell_through(tmp_path, monkeypatch):
     got = []
-    monkeypatch.setattr(bd, "watch", lambda console, every, snap, **kw: got.append(kw))
-    assert bd.main(["--watch", "2", "--no-notify", "--root", str(tmp_path)]) == 0
-    assert bd.main(["--watch", "2", "--bell", "--root", str(tmp_path)]) == 0
+    monkeypatch.setattr(bd.app, "watch", lambda console, every, snap, **kw: got.append(kw))
+    assert bd.app.main(["--watch", "2", "--no-notify", "--root", str(tmp_path)]) == 0
+    assert bd.app.main(["--watch", "2", "--bell", "--root", str(tmp_path)]) == 0
     assert got[0]["notify_on"] is False and got[1]["notify_on"] is True and got[1]["bell"] is True
 
 
 def test_motion_effects_injected_clock_and_off_switches(tmp_path, monkeypatch):
     t = [100.0]
-    bd.ANIM.update(watch=True, clock=lambda: t[0])
-    bd.fx_start("draw", "a")
+    bd.motion.ANIM.update(watch=True, clock=lambda: t[0])
+    bd.motion.fx_start("draw", "a")
     t[0] = 100.15
-    p, data = bd.fx("draw")
-    assert data == "a" and p == pytest.approx(0.5) and bd.fx_active()
+    p, data = bd.motion.fx("draw")
+    assert data == "a" and p == pytest.approx(0.5) and bd.motion.fx_active()
     t[0] = 100.31
-    assert bd.fx("draw") is None and not bd.fx_active()
+    assert bd.motion.fx("draw") is None and not bd.motion.fx_active()
     # off: the a key, ascii, outside watch
-    bd.fx_start("click", ("led", "x"))
-    bd.ANIM["on"] = False
-    assert bd.fx("click") is None
-    bd.ANIM["on"] = True
-    bd.configure(True)
-    assert not bd.anim_on()
-    bd.configure(False)
-    bd.ANIM["watch"] = False
-    assert not bd.anim_on()
-    bd.ANIM["watch"] = True
-    assert bd.handle_key(bd.UI(), "a", {"browse": False, "dives": []}).anim is False
+    bd.motion.fx_start("click", ("led", "x"))
+    bd.motion.ANIM["on"] = False
+    assert bd.motion.fx("click") is None
+    bd.motion.ANIM["on"] = True
+    bd.theme.configure(True)
+    assert not bd.motion.anim_on()
+    bd.theme.configure(False)
+    bd.motion.ANIM["watch"] = False
+    assert not bd.motion.anim_on()
+    bd.motion.ANIM["watch"] = True
+    assert bd.dispatch.handle_key(bd.uistate.UI(), "a", {"browse": False, "dives": []}).anim is False
     # the draw-in: rows cut at lead + p of the rest, padded back to their width
-    r = bd.reveal([Text("123│abcdefgh")], 0.5, lead=4)[0]
+    r = bd.motion.reveal([Text("123│abcdefgh")], 0.5, lead=4)[0]
     assert r.plain == "123│abcd    "
     # click feedback: a hit target's style flashes while its effect runs
-    bd._FX.clear()
+    bd.motion._FX.clear()
     t[0] = 200.0
-    bd.fx_start("click", ("led", "x"))
-    assert bd.hot("bold", "led", "x").bgcolor is not None and bd.hot("bold", "led", "y").bgcolor is None
+    bd.motion.fx_start("click", ("led", "x"))
+    assert bd.hitmap.hot("bold", "led", "x").bgcolor is not None and bd.hitmap.hot("bold", "led", "y").bgcolor is None
     # the ripple: the finished dive's cell fades in, a cell at the front lights up
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
     ids = [d.slug for d in s["dives"]]
     order = {x: i for i, x in enumerate(ids)}
-    bd._FX.clear()
-    bd.fx_start("ripple", ids[3])
-    st = bd.Style(color="#123456")
-    assert bd.led_fx(ids[3], 3, st, order, "Great").color.triplet.hex != "#123456"
+    bd.motion._FX.clear()
+    bd.motion.fx_start("ripple", ids[3])
+    st = bd.browser.Style(color="#123456")
+    assert bd.motion.led_fx(ids[3], 3, st, order, "Great").color.triplet.hex != "#123456"
     t[0] = 200.0 + 0.7 * 0.3
-    assert any(bd.led_fx(ids[j], j, st, order, "Great").bgcolor is not None for j in range(4, len(ids)))
+    assert any(bd.motion.led_fx(ids[j], j, st, order, "Great").bgcolor is not None for j in range(4, len(ids)))
     # env / flag: --no-anim and BAKE_DASHBOARD_NO_ANIM=1 turn it off before watch() starts
     monkeypatch.setenv("BAKE_DASHBOARD_NO_ANIM", "1")
-    bd.main(["--oneline", "--root", str(tmp_path)])
-    assert bd.ANIM["on"] is False
+    bd.app.main(["--oneline", "--root", str(tmp_path)])
+    assert bd.motion.ANIM["on"] is False
     monkeypatch.delenv("BAKE_DASHBOARD_NO_ANIM")
-    bd.main(["--oneline", "--root", str(tmp_path), "--no-anim"])
-    assert bd.ANIM["on"] is False
-    bd.main(["--oneline", "--root", str(tmp_path)])
-    assert bd.ANIM["on"] is True
+    bd.app.main(["--oneline", "--root", str(tmp_path), "--no-anim"])
+    assert bd.motion.ANIM["on"] is False
+    bd.app.main(["--oneline", "--root", str(tmp_path)])
+    assert bd.motion.ANIM["on"] is True
 
 
 def test_watch_starts_effects_and_skips_them_when_moving_fast(tmp_path, monkeypatch):
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
     started = []
-    real = bd.fx_start
-    monkeypatch.setattr(bd, "fx_start", lambda name, data=None, now=None, dur=None: (started.append((name, now)), real(name, data, now, dur)))
+    real = bd.motion.fx_start
+    monkeypatch.setattr(bd.motion, "fx_start", lambda name, data=None, now=None, dur=None: (started.append((name, now)), real(name, data, now, dur)))
     t = [0.0]
     steps = iter([1.0, 0.1, 0.1, 1.0])                 # j (slow), j j (a held arrow), G (a long, slow jump)
 
@@ -4173,49 +4166,49 @@ def test_watch_starts_effects_and_skips_them_when_moving_fast(tmp_path, monkeypa
         t[0] += next(steps, 1.0)
         return k
     con = Console(file=io.StringIO(), width=120, height=40, force_terminal=True, color_system="truecolor")
-    bd.watch(con, every=3600, snap_now=lambda: dict(s, at=time.time()), event_source=src, charts=False, clock=clock)
+    bd.app.watch(con, every=3600, snap_now=lambda: dict(s, at=time.time()), event_source=src, charts=False, clock=clock)
     names = [n for n, _ in started]
     assert names.count("draw") == 2                                                 # the first j and G, not the held ones
-    assert bd._FX == {} and bd.ANIM["watch"] is False                               # cleaned up on the way out
+    assert bd.motion._FX == {} and bd.motion.ANIM["watch"] is False                               # cleaned up on the way out
 
 
 def test_gains_and_losses_vs_sp_rank_one(tmp_path, blob_file):
     s, d = _gap_bake(tmp_path, blob_file)
-    sm = bd.load_summary(bd.dive_blob(s, d))
-    assert sm["v"] == bd.SUMMARY_V and sm["scen"][1] == "0v1"                       # the page's scenario labels
-    cl, a, b = bd.gains_data(sm, 0, "most")
+    sm = bd.summary.load_summary(bd.summary.dive_blob(s, d))
+    assert sm["v"] == bd.summary.SUMMARY_V and sm["scen"][1] == "0v1"                       # the page's scenario labels
+    cl, a, b = bd.compare.gains_data(sm, 0, "most")
     # most won (every cell 501) against SP rank 1 (every cell 480): 18 gained, none lost
     assert len(cl["gains"]) == 18 and not cl["losses"] and cl["gains"][0][2:] == (480, 501)
-    rows = "\n".join(x.plain for x in bd.gains_rows(s, d, bd.UI(sel=d.slug, gains="most"), 70, 30))
+    rows = "\n".join(x.plain for x in bd.compare.gains_rows(s, d, bd.uistate.UI(sel=d.slug, gains="most"), 70, 30))
     assert "most won vs SP rank 1" in rows and "gains 18" in rows and "losses 0" in rows and "net +18" in rows
     assert "Atk" in rows and "0/12/8@20" in rows                                    # both spreads' stats
-    narrow = [x.plain for x in bd.gains_rows(s, d, bd.UI(sel=d.slug, gains="most"), 44, 30)]
+    narrow = [x.plain for x in bd.compare.gains_rows(s, d, bd.uistate.UI(sel=d.slug, gains="most"), 44, 30)]
     assert all(len(x) <= 44 and "…" not in x for x in narrow) and "0/12/8@20" not in "\n".join(narrow)  # IVs dropped,
     assert sum(x.startswith(("most won ", "SP rank 1 ")) and " vs " not in x and x.rstrip()[-1].isdigit()
                for x in narrow) == 2                                                     # HP whole
     assert "(tied with 1 other at 18 won)" in "\n".join(narrow)                          # (never wrapped inside its parenthesis)
     ms = sm["movesets"][0]                                                          # the tie is said, not hidden
     assert ("tied with" in rows) == bool(ms.get("most_tied"))
-    assert bd.tie_note({"most_tied": 3, "most_wins": 300}, "most") == "(tied with 3 others at 300 won)"
-    assert bd.tie_note({"best_tied": 1, "best_avg": 512.04}, "best") == "(tied with 1 other at 512.0 avg)"
-    assert bd.tie_note({"best_tied": 0}, "best") == "" and bd.tie_note({"sp1_tied": 2}, "sp1") == ""
+    assert bd.compare.tie_note({"most_tied": 3, "most_wins": 300}, "most") == "(tied with 3 others at 300 won)"
+    assert bd.compare.tie_note({"best_tied": 1, "best_avg": 512.04}, "best") == "(tied with 1 other at 512.0 avg)"
+    assert bd.compare.tie_note({"best_tied": 0}, "best") == "" and bd.compare.tie_note({"sp1_tied": 2}, "sp1") == ""
     ms["most_tied"], ms["most_wins"] = 4, 18
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.popup_panel(s, bd.UI(sel=d.slug, popup=(d.slug, 0, ms["most"], ms["sp1"], 0)), 120, 40))
+    con.print(bd.compare.popup_panel(s, bd.uistate.UI(sel=d.slug, popup=(d.slug, 0, ms["most"], ms["sp1"], 0)), 120, 40))
     assert "most won (tied with 4 others at 18 won)" in con.file.getvalue()
     # an exact 500 is not a win: a synthetic summary where SP1 scores 500 and the other 501 / 500
     import numpy as np
     sm2 = {"n_scen": 1, "n_opp": 3, "opp_names": ["A", "B", "C"], "scen": ["1v1"],
            "movesets": [{"sp1": 0, "best": 1, "most": 2, "mode_wins": "pvpoke", "mode_avg": "pvpoke", "labels": {}}],
            "arrays": {"hl0": np.array([[500, 600, 500], [501, 500, 500], [499, 499, 501]], dtype=np.int16)}}
-    g = bd.compare_lists(sm2, 0, 1, 0)
+    g = bd.compare.compare_lists(sm2, 0, 1, 0)
     assert [r[0] for r in g["gains"]] == ["A"] and [r[0] for r in g["losses"]] == ["B"]
-    g = bd.compare_lists(sm2, 0, 2, 0)
+    g = bd.compare.compare_lists(sm2, 0, 2, 0)
     assert [r[0] for r in g["gains"]] == ["C"] and [r[0] for r in g["losses"]] == ["B"]
     # + cycles best avg -> most won -> off
-    ui = bd.handle_key(bd.UI(), "+", s)
-    assert ui.gains == "best" and bd.handle_key(ui, "+", s).gains == "most"
-    assert bd.handle_key(bd.handle_key(ui, "+", s), "+", s).gains is None
+    ui = bd.dispatch.handle_key(bd.uistate.UI(), "+", s)
+    assert ui.gains == "best" and bd.dispatch.handle_key(ui, "+", s).gains == "most"
+    assert bd.dispatch.handle_key(bd.dispatch.handle_key(ui, "+", s), "+", s).gains is None
 
 
 @pytest.mark.local_artifacts
@@ -4227,13 +4220,13 @@ def test_malamar_great_gains_match_the_hand_check():
     p = Path.home() / ".cache" / "gopvpsim" / "dashboard" / (blob.name + ".npz")
     if not p.exists():
         pytest.skip("no summary")
-    sm = bd.load_summary(blob, p.parent)
+    sm = bd.summary.load_summary(blob, p.parent)
     if not sm or "hl0" not in sm.get("arrays", {}):
         pytest.skip("summary not rebuilt as v3 yet")
     ms = sm["movesets"][0]
     assert ms["labels"][str(ms["sp1"])].startswith("0/15/9") and ms["labels"][str(ms["most"])].startswith("10/1/3")
     assert int(sm["arrays"]["wins0"][ms["sp1"]]) == 293 and int(sm["arrays"]["wins0"][ms["most"]]) == 300
-    cl = bd.compare_lists(sm, 0, ms["most"], ms["sp1"])
+    cl = bd.compare.compare_lists(sm, 0, ms["most"], ms["sp1"])
     assert len(cl["gains"]) == 24 and len(cl["losses"]) == 17
     assert ("Annihilape", "0v1", 360, 574) in cl["gains"] and ("Medicham", "0v0", 446, 705) in cl["gains"]
     assert ("Empoleon (Shadow)", "1v1", 528, 168) in cl["losses"]
@@ -4241,35 +4234,35 @@ def test_malamar_great_gains_match_the_hand_check():
 
 def test_older_summaries_draw_and_rebuild_after_the_missing_ones(tmp_path, blob_file, monkeypatch):
     s, d = _gap_bake(tmp_path, blob_file)
-    b_old = bd.dive_blob(s, d)
-    monkeypatch.setattr(bd, "SUMMARY_V", 2)
-    bd.summarize(b_old)                                                             # an older (v2) summary
-    monkeypatch.setattr(bd, "SUMMARY_V", 3)
-    bd._SUMS.clear()
-    sm = bd.load_summary(b_old)
-    assert sm is not None and bd.summary_old(sm) and bd.chart_state(s, d)[0] == "ok"   # still drawn
+    b_old = bd.summary.dive_blob(s, d)
+    monkeypatch.setattr(bd.summary, "SUMMARY_V", 2)
+    bd.summary.summarize(b_old)                                                             # an older (v2) summary
+    monkeypatch.setattr(bd.summary, "SUMMARY_V", 3)
+    bd.summary._SUMS.clear()
+    sm = bd.summary.load_summary(b_old)
+    assert sm is not None and bd.summary.summary_old(sm) and bd.summary.chart_state(s, d)[0] == "ok"   # still drawn
     other = s["dives"][0]
-    b_new = bd.dive_blob(s, other)
+    b_new = bd.summary.dive_blob(s, other)
     shutil.copy(blob_file, b_new)                                                   # no summary at all
     started = []
-    bd.jobs_tick(s, want=None, launch=lambda c: (started.append(Path(c[3])), _FakeProc(c))[1], explicit=False)
+    bd.summary.jobs_tick(s, want=None, launch=lambda c: (started.append(Path(c[3])), _FakeProc(c))[1], explicit=False)
     assert started == [b_new]                                                       # the missing one first
-    bd._JOBS["proc"].rc = 0
-    bd.summarize(b_new)
-    bd.jobs_tick(s, want=None, launch=lambda c: (started.append(Path(c[3])), _FakeProc(c))[1], explicit=False)
+    bd.summary._JOBS["proc"].rc = 0
+    bd.summary.summarize(b_new)
+    bd.summary.jobs_tick(s, want=None, launch=lambda c: (started.append(Path(c[3])), _FakeProc(c))[1], explicit=False)
     assert started == [b_new, b_old]                                                # then the older format
 
 
 def test_throughput_breaks_between_phrases_and_predicted_bars_are_faint(tmp_path):
     t = Text.assemble(("Ultra 60 x 4m40s = 4h40m", "white"), (" x0.32 n=16", "red"), (" (18 mean (n=17, its own))", "blue"))
-    lines = [x.plain for x in bd.wrap_spans(t, 40)]
+    lines = [x.plain for x in bd.widgets.wrap_spans(t, 40)]
     assert lines == ["Ultra 60 x 4m40s = 4h40m x0.32 n=16", "(18 mean (n=17, its own))"]
     prose = Text("likely low: ", "red").append("Ultra runs 0.50 vs 0.27 used (n=2); at its own pace dives end ~16:07", "blue")
-    assert [x.plain for x in bd.wrap_spans(prose, 50)][0] == "likely low: Ultra runs 0.50 vs 0.27 used (n=2);"
+    assert [x.plain for x in bd.widgets.wrap_spans(prose, 50)][0] == "likely low: Ultra runs 0.50 vs 0.27 used (n=2);"
     for lg in ("Great", "Ultra", "Master"):
-        fill, pc = bd.hist_colors(lg)
+        fill, pc = bd.histograms.hist_colors(lg)
         # clearly fainter: at most ~60 % of the fill's contrast above the page
-        assert bd.contrast(pc, bd.BG) - 1 <= 0.6 * (bd.contrast(fill, bd.BG) - 1), lg
+        assert bd.theme.contrast(pc, bd.theme.BG) - 1 <= 0.6 * (bd.theme.contrast(fill, bd.theme.BG) - 1), lg
 
 
 # ---- pass C: plot / popup / compare paths through real frames; event-path fixes ----------------
@@ -4294,20 +4287,20 @@ def _chart_bake(tmp_path, st=None):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][1]
-    _write_blob(bd.dive_blob(s, d), st)
-    bd.summarize(bd.dive_blob(s, d))
+    _write_blob(bd.summary.dive_blob(s, d), st)
+    bd.summary.summarize(bd.summary.dive_blob(s, d))
     return s, d
 
 
 def test_compare_lists_map_scenario_and_opponent_exactly(tmp_path):
     s, d = _chart_bake(tmp_path, _varied_state())
-    sm = bd.chart_state(s, d)[1]
+    sm = bd.summary.chart_state(s, d)[1]
     ms = sm["movesets"][0]
     assert (ms["sp1"], ms["best"], ms["most"]) == (6, 100, 200)
-    cl = bd.compare_lists(sm, 0, ms["best"], ms["sp1"])
+    cl = bd.compare.compare_lists(sm, 0, ms["best"], ms["sp1"])
     assert cl["gains"] == [("Foe", "1v2", 480, 700)] and cl["losses"] == [("Bar", "1v0", 520, 490)]
     assert cl["per_scen"] == [0, 0, 0, -1, 0, 1, 0, 0, 0]
-    cl = bd.compare_lists(sm, 0, ms["most"], ms["sp1"])
+    cl = bd.compare.compare_lists(sm, 0, ms["most"], ms["sp1"])
     assert len(cl["gains"]) == 9 and all(o == "Foe" and x == 480 and y == 501 for o, _, x, y in cl["gains"])
     assert [sc for _, sc, _, _ in cl["gains"]] == ["0v0", "0v1", "0v2", "1v0", "1v1", "1v2", "2v0", "2v1", "2v2"]
 
@@ -4318,22 +4311,22 @@ def _plot_cells(hits):
 
 def test_plot_click_lists_that_cells_spreads_through_a_real_frame(tmp_path):
     s, d = _chart_bake(tmp_path)
-    ui = bd.UI(sel=d.slug)
+    ui = bd.uistate.UI(sel=d.slug)
     _, hits = _frame(s, 190, 88, ui)
     cells = _plot_cells(hits)
-    assert cells, [v for v in bd._FRAME["bins"].values() if v[2] or v[3]]
+    assert cells, [v for v in bd.hitmap._FRAME["bins"].values() if v[2] or v[3]]
     import numpy as np
     seen = {}
     for i in range(0, len(cells), 37):                                     # (one frame: its plot ids stay valid)
         x, y, t = cells[i]
-        geo = bd._FRAME["scatter"][t[1]]
+        geo = bd.hitmap._FRAME["scatter"][t[1]]
         r, c = t[2], x - min(xx for xx, yy, tt in cells if yy == y)
         want = tuple(int(i) for i in geo["sub"][np.nonzero((geo["r"] == r) & (geo["c"] == c))[0]])
         kind = "marker" if (r, c) in geo["placed"] else "cell" if want else "empty"
         if seen.get(kind, 0) >= 3:
             continue
         seen[kind] = seen.get(kind, 0) + 1
-        u = bd.handle_event(ui, bd.MouseEv("click", x, y), s, hits)
+        u = bd.dispatch.handle_event(ui, bd.input.MouseEv("click", x, y), s, hits)
         if kind == "marker":
             assert u.popup is not None                                    # a marker: the comparison popup
         elif kind == "cell":
@@ -4352,45 +4345,45 @@ def test_drag_zooms_and_the_note_survives_the_pointer(tmp_path):
     """After a drag the zoom note is on screen even with the pointer over the plot (before: the
     hover readout replaced the one subtitle line, computed from the pre-zoom geometry)."""
     s, d = _chart_bake(tmp_path)
-    ui = bd.UI(sel=d.slug)
+    ui = bd.uistate.UI(sel=d.slug)
     _, hits = _frame(s, 190, 88, ui)
     cells = _plot_cells(hits)
     y = cells[len(cells) // 2][1]
     row = [x for x, yy, _ in cells if yy == y]
     x0, x1 = row[len(row) // 4], row[len(row) // 2]
-    for ev in (bd.MouseEv("press", x0, y), bd.MouseEv("drag", x1, y), bd.MouseEv("release", x1, y)):
-        ui = bd.handle_event(ui, ev, s, hits)
+    for ev in (bd.input.MouseEv("press", x0, y), bd.input.MouseEv("drag", x1, y), bd.input.MouseEv("release", x1, y)):
+        ui = bd.dispatch.handle_event(ui, ev, s, hits)
     assert ui.zoom and ui.zoom[0] == d.slug and ui.zoom[3] < ui.zoom[4]
     assert ui.hover is None                                               # the pre-zoom readout is gone
     text, hits2 = _frame(s, 190, 88, ui)
     assert any("zoom: SP ranks" in ln for ln in text)
     cells2 = _plot_cells(hits2)
     x, y2, _ = cells2[len(cells2) // 2]
-    ui = bd.handle_event(ui, bd.MouseEv("move", x, y2, 3), s, hits2)
+    ui = bd.dispatch.handle_event(ui, bd.input.MouseEv("move", x, y2, 3), s, hits2)
     text, _ = _frame(s, 190, 88, ui)
     assert any("zoom: SP ranks" in ln for ln in text)                       # pointer over the plot: still there
     note = [(x, yy) for yy, r in hits2.items() for x0_, x1_, t in r if t == ("zoomnote",) for x in range(x0_, x1_)]
-    assert note and bd.handle_event(ui, bd.MouseEv("click", *note[0]), s, hits2).zoom is None
+    assert note and bd.dispatch.handle_event(ui, bd.input.MouseEv("click", *note[0]), s, hits2).zoom is None
 
 
 def test_marker_click_opens_the_popup_and_a_double_click_keeps_it(tmp_path):
     s, d = _chart_bake(tmp_path, _varied_state())
-    ui = bd.UI(sel=d.slug)
+    ui = bd.uistate.UI(sel=d.slug)
     _, hits = _frame(s, 190, 88, ui)
     cells = _plot_cells(hits)
-    geo = bd._FRAME["scatter"][cells[0][2][1]]
+    geo = bd.hitmap._FRAME["scatter"][cells[0][2][1]]
     x0 = {y: min(x for x, yy, _ in cells if yy == y) for _, y, _ in cells}
     (r, c), idx = next((k, v) for k, v in geo["placed"].items() if v == 100)       # the best-avg marker
     y = next(yy for yy in x0 if any(t[2] == r for xx, y_, t in cells if y_ == yy))
     clock = [0.0]
-    ck = bd.Clicker(lambda: clock[0])
+    ck = bd.input.Clicker(lambda: clock[0])
     evs = []
     for _ in range(2):                                                    # a real double-click
         clock[0] += 0.1
-        for e in (bd.MouseEv("press", x0[y] + c, y), bd.MouseEv("release", x0[y] + c, y)):
+        for e in (bd.input.MouseEv("press", x0[y] + c, y), bd.input.MouseEv("release", x0[y] + c, y)):
             evs += ck.feed(e, (x0[y] + c, y))
     for e in evs:
-        ui = bd.handle_event(ui, e, s, hits)
+        ui = bd.dispatch.handle_event(ui, e, s, hits)
         _, hits = _frame(s, 190, 88, ui)
     assert [e.kind for e in evs].count("double") == 1
     assert ui.popup == (d.slug, 0, 100, 6, 0)                             # pre-fix: the double closed it
@@ -4398,13 +4391,13 @@ def test_marker_click_opens_the_popup_and_a_double_click_keeps_it(tmp_path):
     page = "\n".join(text)
     assert "compare  best avg  vs  SP rank 1" in page and "gains 1" in page and "losses 1" in page
     assert "Foe" in page and "1v2" in page and "Bar" in page
-    out = [(x, yy) for yy in range(88) for x in (0,) if bd.hit_at(phits, x, yy) is None or bd.hit_at(phits, x, yy)[0] != "pop"]
-    assert bd.handle_event(ui, bd.MouseEv("click", *out[0]), s, phits).popup is None   # a click outside closes it
+    out = [(x, yy) for yy in range(88) for x in (0,) if bd.hitmap.hit_at(phits, x, yy) is None or bd.hitmap.hit_at(phits, x, yy)[0] != "pop"]
+    assert bd.dispatch.handle_event(ui, bd.input.MouseEv("click", *out[0]), s, phits).popup is None   # a click outside closes it
 
 
 def _popup_text(s, ui, w, h):
     con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system=None)
-    lines, _, _ = bd.popup_render(s, con, ui)
+    lines, _, _ = bd.compare.popup_render(s, con, ui)
     return ["".join(seg.text for seg in ln) for ln in lines]
 
 
@@ -4416,44 +4409,44 @@ def test_popup_for_any_spread_runs_the_helper_and_caches(tmp_path, monkeypatch):
     st = _varied_state()
     st["moveset_data"][0]["scores"]["pvpoke"][300 * NS * NO + 3 * NO + 0] = 650
     s, d = _chart_bake(tmp_path, st)
-    blob = bd.dive_blob(s, d)
-    bd._JOBS["on"] = True
-    ui = bd.open_popup(bd.UI(sel=d.slug), s, d, 0, 300)
+    blob = bd.summary.dive_blob(s, d)
+    bd.summary._JOBS["on"] = True
+    ui = bd.compare.open_popup(bd.uistate.UI(sel=d.slug), s, d, 0, 300)
     assert ui.popup == (d.slug, 0, 300, 6, 0)
-    assert bd._JOBS["cmpq"] == [(str(blob), 0, (300,))]
+    assert bd.summary._JOBS["cmpq"] == [(str(blob), 0, (300,))]
     for w, h in ((190, 88), (80, 24)):
         txt = _popup_text(s, ui, w, h)
         assert any("comparing..." in x for x in txt), txt
         assert not any("…" in x for x in txt), txt                           # never cut while rows are blank
     started = []
-    bd.jobs_tick(s, want=None, launch=lambda c: (started.append(c), _FakeProc(c))[1], explicit=False)
+    bd.summary.jobs_tick(s, want=None, launch=lambda c: (started.append(c), _FakeProc(c))[1], explicit=False)
     assert len(started) == 1 and started[0][2:4] == ["--_spread", str(blob)]
     assert started[0][started[0].index("--_mi") + 1] == "0" and started[0][started[0].index("--_idx") + 1] == "300"
     assert any("helper reading" in x for x in _popup_text(s, ui, 190, 88))
-    monkeypatch.setattr(bd.os, "nice", lambda n: 0)                        # (the helper's own renice: not pytest's)
-    assert bd.main(started[0][2:]) == 0                                     # the helper, run here
-    assert bd.spread_path(blob, 0, 300).exists() and bd.CHART_CACHE in bd.spread_path(blob, 0, 300).parents
-    bd._JOBS["proc"].rc = 0
-    bd.jobs_tick(s, want=None, launch=lambda c: (started.append(c), _FakeProc(c))[1], explicit=False)
-    assert bd._JOBS["cur_cmp"] is None and not bd._JOBS["cmp_failed"]
+    monkeypatch.setattr(bd.app.os, "nice", lambda n: 0)                        # (the helper's own renice: not pytest's)
+    assert bd.app.main(started[0][2:]) == 0                                     # the helper, run here
+    assert bd.summary.spread_path(blob, 0, 300).exists() and bd.config.CHART_CACHE in bd.summary.spread_path(blob, 0, 300).parents
+    bd.summary._JOBS["proc"].rc = 0
+    bd.summary.jobs_tick(s, want=None, launch=lambda c: (started.append(c), _FakeProc(c))[1], explicit=False)
+    assert bd.summary._JOBS["cur_cmp"] is None and not bd.summary._JOBS["cmp_failed"]
     page = "\n".join(_popup_text(s, ui, 190, 88))
     assert "gains 1" in page and "losses 1" in page and "Foe" in page and "Bar" in page and "comparing" not in page
-    cl = bd.compare_lists(bd.load_summary(blob), 0, 300, 6, {300: bd.load_spread(blob, 0, 300)})
+    cl = bd.compare.compare_lists(bd.summary.load_summary(blob), 0, 300, 6, {300: bd.summary.load_spread(blob, 0, 300)})
     assert cl["gains"] == [("Foe", "1v0", 480, 650)] and cl["losses"] == [("Bar", "1v0", 520, 480)]
     n = len(started)
-    bd.open_popup(bd.UI(sel=d.slug), s, d, 0, 300)                          # cached: no second helper
-    assert bd._JOBS["cmpq"] == []
-    bd.jobs_tick(s, want=None, launch=lambda c: (started.append(c), _FakeProc(c))[1], explicit=False)
+    bd.compare.open_popup(bd.uistate.UI(sel=d.slug), s, d, 0, 300)                          # cached: no second helper
+    assert bd.summary._JOBS["cmpq"] == []
+    bd.summary.jobs_tick(s, want=None, launch=lambda c: (started.append(c), _FakeProc(c))[1], explicit=False)
     assert all(c[2] != "--_spread" for c in started[n:])
 
 
 def test_popup_spread_helper_failure_is_said(tmp_path):
     s, d = _chart_bake(tmp_path, _varied_state())
-    bd._JOBS["on"] = True
-    ui = bd.open_popup(bd.UI(sel=d.slug), s, d, 0, 300)
-    bd.jobs_tick(s, want=None, launch=lambda c: _FakeProc(c), explicit=False)
-    bd._JOBS["proc"].rc = 1
-    bd.jobs_tick(s, want=None, launch=lambda c: _FakeProc(c), explicit=False)
+    bd.summary._JOBS["on"] = True
+    ui = bd.compare.open_popup(bd.uistate.UI(sel=d.slug), s, d, 0, 300)
+    bd.summary.jobs_tick(s, want=None, launch=lambda c: _FakeProc(c), explicit=False)
+    bd.summary._JOBS["proc"].rc = 1
+    bd.summary.jobs_tick(s, want=None, launch=lambda c: _FakeProc(c), explicit=False)
     page = "\n".join(_popup_text(s, ui, 190, 88))
     assert "comparison helper exited rc=1" in page and "comparing" not in page
 
@@ -4462,14 +4455,14 @@ def test_slayer_legend_entry_is_a_hit_target(tmp_path):
     """The slayer legend line: a click flashes the slayer cells, a double-click lists the slayer
     spreads in the details column (pre-fix: only sp1 / best / most were targets)."""
     s, d = _chart_bake(tmp_path)
-    ui = bd.UI(sel=d.slug)
+    ui = bd.uistate.UI(sel=d.slug)
     _, hits = _frame(s, 190, 88, ui)
     leg = [(x0, y) for y, row in hits.items() for x0, x1, t in row if t == ("legend", "slayer")]
     assert leg
-    u1 = bd.handle_event(ui, bd.MouseEv("click", *leg[0]), s, hits, now=100.0)
-    assert u1.flash == ("slayer", 100.0 + bd.FLASH_S)
-    u2 = bd.handle_event(ui, bd.MouseEv("double", *leg[0]), s, hits)
-    sm = bd.load_summary(bd.dive_blob(s, d))
+    u1 = bd.dispatch.handle_event(ui, bd.input.MouseEv("click", *leg[0]), s, hits, now=100.0)
+    assert u1.flash == ("slayer", 100.0 + bd.dispatch.FLASH_S)
+    u2 = bd.dispatch.handle_event(ui, bd.input.MouseEv("double", *leg[0]), s, hits)
+    sm = bd.summary.load_summary(bd.summary.dive_blob(s, d))
     assert u2.cell is not None and u2.cell[3] == -1 and set(u2.cell[5]) == {int(i) for i in sm["arrays"]["slayer0"]}
     text, _ = _frame(s, 190, 88, u2)
     assert any(f"slayer IVs: {len(u2.cell[5])} spreads" in x for x in text)
@@ -4478,25 +4471,25 @@ def test_slayer_legend_entry_is_a_hit_target(tmp_path):
 def test_footer_click_while_searching_acts_not_types(tmp_path):
     make_bake(tmp_path, done=3)
     s = state(tmp_path)
-    ui = bd.UI(search="cl", search_from=None)
+    ui = bd.uistate.UI(search="cl", search_from=None)
     _, hits = _frame(s, 190, 88, ui)
     keys = [(x0, y, t) for y, row in hits.items() for x0, x1, t in row if t[0] == "key"]
     assert keys
     x, y, t = next(k for k in keys if k[2] == ("key", "u"))
-    new = bd.handle_event(ui, bd.MouseEv("click", x, y), s, hits)
+    new = bd.dispatch.handle_event(ui, bd.input.MouseEv("click", x, y), s, hits)
     assert new.search is None and new.query == "cl" and new.mouse is False    # pre-fix: search 'clu', mouse on
 
 
 def test_finish_banner_swallows_the_wheel_and_moves(tmp_path):
     make_bake(tmp_path, done=8, finished=True)
     s = state(tmp_path)
-    ui = bd.UI(fin_up=True, sel=s["dives"][0].slug)
+    ui = bd.uistate.UI(fin_up=True, sel=s["dives"][0].slug)
     _, hits = _frame(s, 190, 88, ui)
     led = next((x0, y) for y, row in hits.items() for x0, x1, t in row if t[0] == "led")
-    w = bd.handle_event(ui, bd.MouseEv("wheel", *led, 1), s, hits)
+    w = bd.dispatch.handle_event(ui, bd.input.MouseEv("wheel", *led, 1), s, hits)
     assert w.fin_up is False and w.sel == ui.sel                           # dismissed, the selection kept
-    assert bd.handle_event(ui, bd.MouseEv("move", *led, 3), s, hits) == ui
-    assert bd.handle_event(ui, bd.MouseEv("press", *led), s, hits).fin_up is False
+    assert bd.dispatch.handle_event(ui, bd.input.MouseEv("move", *led, 3), s, hits) == ui
+    assert bd.dispatch.handle_event(ui, bd.input.MouseEv("press", *led), s, hits).fin_up is False
 
 
 def test_cross_frame_cache_draws_what_a_fresh_render_draws(tmp_path, monkeypatch):
@@ -4507,35 +4500,35 @@ def test_cross_frame_cache_draws_what_a_fresh_render_draws(tmp_path, monkeypatch
     monkeypatch.setattr(time, "time", lambda: t0)                          # one second on the clock throughout
     s, d = _chart_bake(tmp_path)
     con = Console(file=io.StringIO(), width=190, height=88, force_terminal=True, color_system="truecolor")
-    bd._XC.update(on=True, base=None, blocks={}, cbase=None, common={})
+    bd.layout._XC.update(on=True, base=None, blocks={}, cbase=None, common={})
     try:
-        ui = bd.UI(sel=d.slug)
-        lines, hits = bd.frame(s, con, ui, refresh_in=3, fit=True)
+        ui = bd.uistate.UI(sel=d.slug)
+        lines, hits = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
         targets = [t for row in hits.values() for _, _, t in row if t[0] in ("led", "plot", "key", "bin")]
         built = []
-        real = bd._xblock
+        real = bd.layout._xblock
 
         def spy(xc, console, name, ui_, build, deps=None):
             return real(xc, console, name, ui_, lambda: (built.append((name, xc is not None)), build())[1], deps)
-        bd._xblock = spy
+        bd.layout._xblock = spy
         for t in targets[::max(1, len(targets) // 12)]:
             u = dataclasses.replace(ui, hover=t + ((1,) if t[0] == "plot" else ()))
             built.clear()
-            cached, chits = bd.frame(s, con, u, refresh_in=3, fit=True)
+            cached, chits = bd.layout.frame(s, con, u, refresh_in=3, fit=True)
             n_built = [b[0] for b in built]
-            bd._XC["on"] = False
-            cold, _ = bd.frame(s, con, u, refresh_in=3, fit=True)
-            bd._XC["on"] = True
+            bd.layout._XC["on"] = False
+            cold, _ = bd.layout.frame(s, con, u, refresh_in=3, fit=True)
+            bd.layout._XC["on"] = True
             txt = lambda ls: [re.sub(r"\d", "#", "".join(g.text for g in ln)) for ln in ls]   # (the wall clock ticks)
             assert txt(cached) == txt(cold), t
             assert len(n_built) <= 1, (t, n_built)                        # only the block that draws the pointer
             for row in chits.values():
                 for _, _, tt in row:
                     if tt[0] == "plot":
-                        assert tt[1] in bd._FRAME["scatter"] or tt[1] in bd._FRAME["prev_scatter"]
+                        assert tt[1] in bd.hitmap._FRAME["scatter"] or tt[1] in bd.hitmap._FRAME["prev_scatter"]
     finally:
-        bd._xblock = real
-        bd._XC.update(on=False, base=None, blocks={}, cbase=None, common={})
+        bd.layout._xblock = real
+        bd.layout._XC.update(on=False, base=None, blocks={}, cbase=None, common={})
 
 
 def test_printed_durations_add_up_and_one_duration_per_dive(tmp_path):
@@ -4545,10 +4538,10 @@ def test_printed_durations_add_up_and_one_duration_per_dive(tmp_path):
     make_bake(tmp_path, done=2, durations=[2.8, 2.0])
     s = state(tmp_path)
     d = s["dives"][0]
-    line = bd.vs_last_line(d, s).plain
+    line = bd.panels.vs_last_line(d, s).plain
     assert "21m58s" in line and "2m48s" in line and "saved 19m10s" in line
     con = Console(file=io.StringIO(), width=100, color_system=None)
-    left, right = bd.dive_details(s, d, 90, 40)
+    left, right = bd.details.dive_details(s, d, 90, 40)
     con.print(Group(*left, *right))
     out = con.file.getvalue()
     took = re.search(r"took (\S+)", out)[1]
@@ -4556,27 +4549,27 @@ def test_printed_durations_add_up_and_one_duration_per_dive(tmp_path):
     assert took == "2m48s" and went is None
     assert out.count("2m48s") == 1, out                     # once: "took" (pre-fix: also "-> 2m48s" and the heading)
     assert "21m58s" in out and "saved 19m10s" in out and "7.8x" in out      # 1318 s / 168 s, the printed seconds
-    assert bd.fmt_secs(11.6 * 60) == "11m36s" and bd.fmt_secs(2 * 3600 + 5) == bd.fmt_dur(2 * 3600 + 5)
+    assert bd.textfmt.fmt_secs(11.6 * 60) == "11m36s" and bd.textfmt.fmt_secs(2 * 3600 + 5) == bd.textfmt.fmt_dur(2 * 3600 + 5)
 
 
 def test_focus_burn_down_key_brings_it_up(tmp_path):
     """e in the focus view: the burn-down on screen even when the dive's details fill it (pre-fix:
     ui.burn was toggled and read by nothing)."""
     s, d = _chart_bake(tmp_path)
-    off = render_text(s, 190, 40, ui=bd.UI(sel=d.slug, focus=True), watch=True)
-    on = render_text(s, 190, 40, ui=bd.UI(sel=d.slug, focus=True, burn=True), watch=True)
+    off = render_text(s, 190, 40, ui=bd.uistate.UI(sel=d.slug, focus=True), watch=True)
+    on = render_text(s, 190, 40, ui=bd.uistate.UI(sel=d.slug, focus=True, burn=True), watch=True)
     assert "burn-down" not in off and "burn-down" in on
     assert len(on.rstrip("\n").split("\n")) <= 40
-    assert bd.handle_key(bd.UI(sel=d.slug, focus=True), "e", s).burn
+    assert bd.dispatch.handle_key(bd.uistate.UI(sel=d.slug, focus=True), "e", s).burn
 
 
 def test_master_guide_slot_names_the_species(tmp_path):
     write_pool(tmp_path, [f"Mon{i}" for i in range(12)])
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
-    out = render_text(s, 190, 88, ui=bd.UI(sel="ml:3"))
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(sel="ml:3"))
     assert "Master guide 3/12  Mon2" in out
-    assert "Mon2" in bd.led_caption(s, bd.UI(hover=("led", "ml:3"))).plain
+    assert "Mon2" in bd.ledstrip.led_caption(s, bd.uistate.UI(hover=("led", "ml:3"))).plain
 
 
 def test_narrow_details_wrap_instead_of_cutting_their_figures(tmp_path):
@@ -4585,7 +4578,7 @@ def test_narrow_details_wrap_instead_of_cutting_their_figures(tmp_path):
     write_history(tmp_path, "20260920_164044", {slugs()[0]: 21.97})
     make_bake(tmp_path, done=2, durations=[2.8, 2.0])
     s = state(tmp_path)
-    left, _ = bd.dive_details(s, s["dives"][0], 44, 30)
+    left, _ = bd.details.dive_details(s, s["dives"][0], 44, 30)
     plain = [r.plain for r in left]
     assert not any("…" in x for x in plain[:6])
     assert any("saved 19m10s" in x for x in plain)
@@ -4596,12 +4589,12 @@ def test_small_screen_names_the_live_dive_and_the_mouse_state(tmp_path):
     (pre-fix: nowhere on screen); with the footer shed too, 'mouse off' is said there."""
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
-    live = bd.short_slug(s["live"].slug)
-    text, _ = _frame(s, 80, 24, bd.UI())
+    live = bd.textfmt.short_slug(s["live"].slug)
+    text, _ = _frame(s, 80, 24, bd.uistate.UI())
     assert any(live in ln for ln in text)
-    lv = dict(bd.LEVELS[-1], footer=False)
+    lv = dict(bd.layout.LEVELS[-1], footer=False)
     con = Console(file=io.StringIO(), width=80, height=24, force_terminal=True, color_system=None)
-    head, blocks, foot = bd.page(s, con, lv, bd.UI(mouse=False), False, True, 3)
+    head, blocks, foot = bd.layout.page(s, con, lv, bd.uistate.UI(mouse=False), False, True, 3)
     con.print(Group(*blocks[:1]))
     assert "mouse off (u)" in con.file.getvalue() and not foot
 
@@ -4611,7 +4604,7 @@ def test_header_drops_the_step_while_the_chain_steps_panel_shows_it(tmp_path):
     s = state(tmp_path)
     def first(**kw):
         con = Console(file=io.StringIO(), width=190, color_system=None)
-        con.print(Group(*bd.header(s, 190, **kw)))
+        con.print(Group(*bd.panels.header(s, 190, **kw)))
         return con.file.getvalue().split("\n")[0]
     assert "step 1/" in first() and "step " not in first(steps_shown=True)
 
@@ -4622,7 +4615,7 @@ def test_now_panel_moves_the_activity_to_its_own_row_not_mid_word(tmp_path):
     d = s["live"]
     d.phase, d.activity = "population sweep", "sweeping opponent columns (46 sweeps so far, of about 200 planned)"
     con = Console(file=io.StringIO(), width=70, color_system=None)
-    con.print(bd.now_panel(s, 70))
+    con.print(bd.panels.now_panel(s, 70))
     out = con.file.getvalue()
     assert "population sweep" in out and "· sweeping opponent columns" in out and "…" not in out.split("phase")[1].split("\n")[0]
 
@@ -4631,7 +4624,7 @@ def test_footer_labels_the_newer_keys_where_they_fit(tmp_path):
     make_bake(tmp_path)
     s = state(tmp_path)
     con = Console(file=io.StringIO(), width=240, color_system=None)
-    con.print(bd.footer_row(3, 240, ui=bd.UI(), s=s))
+    con.print(bd.panels.footer_row(3, 240, ui=bd.uistate.UI(), s=s))
     foot = con.file.getvalue()
     for k in ("/ find", "p compare", "i swap", "e burn", "+ gains", "a motion"):
         assert k in foot, k
@@ -4643,7 +4636,7 @@ def test_footer_groups_keys_by_family_and_browse_speaks_the_same_grammar():
         con = Console(file=io.StringIO(), width=w, color_system=None)
         con.print(r)
         return con.file.getvalue().rstrip("\n")
-    f = plain(bd.footer_row(3, 190, ui=bd.UI()), 190)
+    f = plain(bd.panels.footer_row(3, 190, ui=bd.uistate.UI()), 190)
     assert f.count("│") == 5 and len(f) == 190                                            # a bar per family boundary
     fams = [x.strip() for x in f.split("mouse on")[0].split("│")]
     assert fams[0].startswith("← → dive ↑ ↓ row j k all g G ends f fail") and fams[1].startswith("enter focus d table")
@@ -4653,24 +4646,24 @@ def test_footer_groups_keys_by_family_and_browse_speaks_the_same_grammar():
     for k in ("/│", " i e│", " + p ", " a ?"):
         assert k in f, k
     # display order only: KEYS (the dispatch tests' and the help's paging source) keeps its order
-    assert bd.KEYS[0][0] == "← →" and bd.KEYS[-1][0] == "tab"
+    assert bd.keymap.KEYS[0][0] == "← →" and bd.keymap.KEYS[-1][0] == "tab"
     # browse: the same caps, bars and right side ('mouse on' is u's button, the refresh countdown)
     con = Console(file=io.StringIO(), width=190, color_system="truecolor", force_terminal=True)
-    lines = con.render_lines(bd.browse_footer(190, bd.UI(sort="avg"), 3), con.options.update(width=190))
+    lines = con.render_lines(bd.browser.browse_footer(190, bd.uistate.UI(sort="avg"), 3), con.options.update(width=190))
     b = "".join(sg.text for sg in lines[0])
     assert "mouse on  refresh 3s" in b and b.count("│") == 5
     assert re.sub(" +", " ", b).startswith(" ↑ ↓ move g G ends tab flip │ enter focus │ c chart")    # (190: padded caps)
-    tg = {t_ for row in bd.hit_map(lines).values() for _, _, t_ in row}
+    tg = {t_ for row in bd.hitmap.hit_map(lines).values() for _, _, t_ in row}
     assert ("key", "u") in tg and ("key", "s") in tg and ("key", "\r") in tg
-    assert not bd.key_lit(bd.UI(sort="avg"), "s", browse=True) and bd.key_lit(bd.UI(sort="wins"), "s", browse=True)
-    assert "? help q quit" in plain(bd.browse_footer(80, bd.UI(sort="avg"), 3), 80)
+    assert not bd.panels.key_lit(bd.uistate.UI(sort="avg"), "s", browse=True) and bd.panels.key_lit(bd.uistate.UI(sort="wins"), "s", browse=True)
+    assert "? help q quit" in plain(bd.browser.browse_footer(80, bd.uistate.UI(sort="avg"), 3), 80)
 
 
 def test_help_lists_keys_under_family_headings(tmp_path):
     make_bake(tmp_path)
     s = state(tmp_path)
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.help_panel(bd.UI(), s, width=190))
+    con.print(bd.help.help_panel(bd.uistate.UI(), s, width=190))
     out = con.file.getvalue().split("\n")
     heads = {m for x in out for m in re.findall(r"(?:^│|\s{3})\s*(move|view|chart|order|marks|system)(?=\s{3}|\s*│$)", x)}
     assert heads == {"move", "view", "chart", "order", "marks", "system"}
@@ -4684,15 +4677,15 @@ def test_bin_list_scrolls_to_keep_the_selected_row(tmp_path):
     (pre-fix it stayed on the first page and the marked row went off screen)."""
     make_bake(tmp_path, done=12)
     s = state(tmp_path)
-    vals = bd.hist_values(s)
+    vals = bd.histograms.hist_values(s)
     lg = s["dives"][0].league
     ids = [d.slug for d in s["dives"] if d.league == lg][:9]
     assert len(ids) >= 7
     for k in (0, 4, len(ids) - 1):
         hb = (lg, 0, 10, ids, k, 1.0, 9.0)
-        rows = [r.plain for r in bd.bin_list(s, hb, 40, 6, vals)]
-        sel = [r for r in rows if r.startswith(bd.G_SEL)]
-        assert len(sel) == 1 and bd.rib_name(next(d for d in s["dives"] if d.slug == ids[k]))[:20] in sel[0], (k, rows)
+        rows = [r.plain for r in bd.histograms.bin_list(s, hb, 40, 6, vals)]
+        sel = [r for r in rows if r.startswith(bd.theme.G_SEL)]
+        assert len(sel) == 1 and bd.ledstrip.rib_name(next(d for d in s["dives"] if d.slug == ids[k]))[:20] in sel[0], (k, rows)
         assert len(rows) <= 6
 
 
@@ -4702,13 +4695,13 @@ def test_drag_zoom_survives_a_redraw_between_every_event(tmp_path, monkeypatch):
     gives the plot a new id. Pre-fix the drag was keyed on that id: zoom None. Run through watch()."""
     s, d = _chart_bake(tmp_path)
     last = {}
-    real = bd.frame
+    real = bd.layout.frame
 
     def fr(*a, **k):
         r = real(*a, **k)
         last["hits"] = r[1]
         return r
-    monkeypatch.setattr(bd, "frame", fr)
+    monkeypatch.setattr(bd.layout, "frame", fr)
     plan = []
 
     def src():
@@ -4717,12 +4710,12 @@ def test_drag_zoom_survives_a_redraw_between_every_event(tmp_path, monkeypatch):
             y = cells[len(cells) // 2][1]
             row = sorted(x for x, yy, _ in cells if yy == y)
             xs = row[len(row) // 4:len(row) // 2]
-            plan.extend([bd.MouseEv("press", xs[0], y)] + [bd.MouseEv("drag", x, y) for x in xs[1::3]] +
-                        [bd.MouseEv("release", xs[-1], y), "q"])
+            plan.extend([bd.input.MouseEv("press", xs[0], y)] + [bd.input.MouseEv("drag", x, y) for x in xs[1::3]] +
+                        [bd.input.MouseEv("release", xs[-1], y), "q"])
         return plan.pop(0)
     con = Console(file=io.StringIO(), width=190, height=88, force_terminal=True, color_system=None)
-    ui = bd.watch(con, every=3600, snap_now=lambda: dict(s, at=time.time()), event_source=src, charts=False,
-                  ui=bd.UI(sel=d.slug), mouse_out=io.StringIO(), clock=lambda: 0.0)
+    ui = bd.app.watch(con, every=3600, snap_now=lambda: dict(s, at=time.time()), event_source=src, charts=False,
+                  ui=bd.uistate.UI(sel=d.slug), mouse_out=io.StringIO(), clock=lambda: 0.0)
     assert ui.zoom is not None and ui.zoom[0] == d.slug and ui.zoom[3] < ui.zoom[4]
 
 
@@ -4735,39 +4728,39 @@ def test_search_prompt_never_hides_behind_focus_or_a_click(tmp_path):
     make_bake(tmp_path, done=5)
     s = state(tmp_path)
     sl = [d.slug for d in s["dives"]]
-    f = bd.handle_key(bd.UI(sel=sl[1], focus=True), "/", s)
+    f = bd.dispatch.handle_key(bd.uistate.UI(sel=sl[1], focus=True), "/", s)
     assert f.search is None and f.focus                                    # no blind prompt in the focus view
-    assert bd.handle_key(f, "q", s).focus is False                         # q still leaves it
+    assert bd.dispatch.handle_key(f, "q", s).focus is False                         # q still leaves it
     hits, at = _led_hits(s)
-    ui = bd.handle_key(bd.UI(sel=sl[0]), "/", s)
-    ui = bd.handle_key(ui, sl[3][0], s)
-    dbl = bd.handle_event(ui, bd.MouseEv("double", *at[sl[2]]), s, hits)
+    ui = bd.dispatch.handle_key(bd.uistate.UI(sel=sl[0]), "/", s)
+    ui = bd.dispatch.handle_key(ui, sl[3][0], s)
+    dbl = bd.dispatch.handle_event(ui, bd.input.MouseEv("double", *at[sl[2]]), s, hits)
     assert dbl.focus and dbl.sel == sl[2] and dbl.search is None           # the double accepted the search first
-    after = bd.handle_key(dbl, "q", s)
+    after = bd.dispatch.handle_key(dbl, "q", s)
     assert not after.focus and not after.quit and after.sel == sl[2]
-    one = bd.handle_event(ui, bd.MouseEv("click", *at[sl[4]]), s, hits)
+    one = bd.dispatch.handle_event(ui, bd.input.MouseEv("click", *at[sl[4]]), s, hits)
     assert one.sel == sl[4] and one.search is None
-    assert bd.handle_key(one, "\x1b", s).sel != sl[0]                      # Esc no longer undoes the click
+    assert bd.dispatch.handle_key(one, "\x1b", s).sel != sl[0]                      # Esc no longer undoes the click
 
 
 def test_x10_mouse_reports_are_decoded_never_read_as_keys():
     q = "\x1b[M" + chr(32) + chr(33 + 80) + chr(43)                        # a press at column 81: its x byte is "q"
-    keys, tail = bd.parse_keys(q)
-    assert tail == "" and keys == [bd.MouseEv("press", 80, 10)]
-    keys, tail = bd.parse_keys("j\x1b[M" + chr(35) + "!")                 # cut short: kept for the next read
+    keys, tail = bd.input.parse_keys(q)
+    assert tail == "" and keys == [bd.input.MouseEv("press", 80, 10)]
+    keys, tail = bd.input.parse_keys("j\x1b[M" + chr(35) + "!")                 # cut short: kept for the next read
     assert keys == ["j"] and tail.startswith("\x1b[M")
-    assert bd.parse_keys(tail + "!")[0] == [bd.MouseEv("release", 0, 0, 3)]
+    assert bd.input.parse_keys(tail + "!")[0] == [bd.input.MouseEv("release", 0, 0, 3)]
     far = "\x1b[M" + chr(32) + "\udcf0" + chr(43)                          # a byte >= 128 (surrogateescape)
-    assert bd.parse_keys(far)[0] == [bd.MouseEv("press", 0xf0 - 33, 10)]
-    assert bd.MOUSE_ON.startswith("\x1b[?1006h")                           # SGR asked for before any report mode
+    assert bd.input.parse_keys(far)[0] == [bd.input.MouseEv("press", 0xf0 - 33, 10)]
+    assert bd.input.MOUSE_ON.startswith("\x1b[?1006h")                           # SGR asked for before any report mode
 
 
 def test_wheel_burst_sums_before_clamping_and_drops_a_zero_net():
     up, dn = "\x1b[<64;5;5M", "\x1b[<65;5;5M"
-    assert bd.coalesce(bd.parse_keys(up * 40 + dn * 40)[0]) == []          # pre-fix: +3
-    assert bd.coalesce(bd.parse_keys(up * 40 + dn * 38)[0])[0].btn == -2
-    assert bd.coalesce(bd.parse_keys("\x1b[<66;5;5M\x1b[<65;5;5M")[0]) == []
-    assert bd.coalesce(bd.parse_keys(dn * 9)[0])[0].btn == bd.WHEEL_MAX
+    assert bd.input.coalesce(bd.input.parse_keys(up * 40 + dn * 40)[0]) == []          # pre-fix: +3
+    assert bd.input.coalesce(bd.input.parse_keys(up * 40 + dn * 38)[0])[0].btn == -2
+    assert bd.input.coalesce(bd.input.parse_keys("\x1b[<66;5;5M\x1b[<65;5;5M")[0]) == []
+    assert bd.input.coalesce(bd.input.parse_keys(dn * 9)[0])[0].btn == bd.input.WHEEL_MAX
 
 
 def test_ribbon_and_row_double_clicks_open_through_two_real_frames(tmp_path):
@@ -4775,35 +4768,35 @@ def test_ribbon_and_row_double_clicks_open_through_two_real_frames(tmp_path):
     still a double-click on the dive first clicked (pre-fix: a click on whatever moved under it)."""
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
-    for w, h, ui0 in ((190, 88, bd.UI()), (190, 88, bd.UI(table=True))):
+    for w, h, ui0 in ((190, 88, bd.uistate.UI()), (190, 88, bd.uistate.UI(table=True))):
         _, hits = _frame(s, w, h, ui0)
         kind = "row" if ui0.table else "rib"
         cells = [(x0, y, t) for y, row in hits.items() for x0, _, t in row if t[0] == kind and not t[1].startswith("ml:")]
         assert len(cells) >= 4
         for x, y, t in (cells[1], cells[-2]):                               # (one each side of the centre)
             clock = [0.0]
-            ck = bd.Clicker(lambda: clock[0])
+            ck = bd.input.Clicker(lambda: clock[0])
             ui, h1 = ui0, hits
             for _ in range(2):
                 clock[0] += 0.1
-                for e in (bd.MouseEv("press", x, y), bd.MouseEv("release", x, y)):
-                    for ev in ck.feed(e, bd.hit_at(h1, x, y)):
-                        ui = bd.handle_event(ui, ev, s, h1)
+                for e in (bd.input.MouseEv("press", x, y), bd.input.MouseEv("release", x, y)):
+                    for ev in ck.feed(e, bd.hitmap.hit_at(h1, x, y)):
+                        ui = bd.dispatch.handle_event(ui, ev, s, h1)
                 _, h1 = _frame(s, w, h, ui)                                 # redrawn between the clicks
             assert ui.focus and ui.sel == t[1], (kind, t)
 
 
 def test_popup_title_and_border_are_inside_it(tmp_path):
     s, d = _chart_bake(tmp_path, _varied_state())
-    sm = bd.chart_state(s, d)[1]
-    ui = bd.open_popup(bd.UI(sel=d.slug), s, d, 0, sm["movesets"][0]["best"])
+    sm = bd.summary.chart_state(s, d)[1]
+    ui = bd.compare.open_popup(bd.uistate.UI(sel=d.slug), s, d, 0, sm["movesets"][0]["best"])
     _, hits = _frame(s, 190, 88, ui)
-    x0, y0, w, h = bd._FRAME["popup"]
-    t = bd.hit_at(hits, x0 + 3, y0)                                        # its title row
+    x0, y0, w, h = bd.hitmap._FRAME["popup"]
+    t = bd.hitmap.hit_at(hits, x0 + 3, y0)                                        # its title row
     assert t is not None and t[0] != "pop"                                  # (a panel badge: the case that closed it)
-    assert bd.handle_event(ui, bd.MouseEv("click", x0 + 3, y0), s, hits).popup is not None
-    assert bd.handle_event(ui, bd.MouseEv("click", x0, y0 + 1), s, hits).popup is not None   # its border
-    assert bd.handle_event(ui, bd.MouseEv("click", max(0, x0 - 2), y0 + 1), s, hits).popup is None   # outside
+    assert bd.dispatch.handle_event(ui, bd.input.MouseEv("click", x0 + 3, y0), s, hits).popup is not None
+    assert bd.dispatch.handle_event(ui, bd.input.MouseEv("click", x0, y0 + 1), s, hits).popup is not None   # its border
+    assert bd.dispatch.handle_event(ui, bd.input.MouseEv("click", max(0, x0 - 2), y0 + 1), s, hits).popup is None   # outside
 
 
 def test_watch_restores_the_terminal_flushing_input_and_never_raising():
@@ -4812,7 +4805,7 @@ def test_watch_restores_the_terminal_flushing_input_and_never_raising():
     import ast
     import inspect
     import textwrap
-    tree = ast.parse(textwrap.dedent(inspect.getsource(bd.watch)))
+    tree = ast.parse(textwrap.dedent(inspect.getsource(bd.app.watch)))
     calls = [(n, p) for p in ast.walk(tree) for n in ast.iter_child_nodes(p)
              if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and getattr(n.value.func, "attr", "") == "tcsetattr"]
     assert len(calls) >= 1
@@ -4825,22 +4818,22 @@ def test_sp_gap_is_the_difference_of_the_printed_operands():
     import numpy as np
     sm = {"arrays": {"avg0": np.array([496.86, 501.74]), "wins0": np.array([290, 300]), "rank0": np.array([1, 548])},
           "movesets": [{"sp1": 0, "best": 1, "most": 1, "labels": {}, "n": 2}], "n_scen": 9, "n_opp": 68}
-    g = bd.sp_gap(sm)
-    assert bd.fmt_gap(g, "avg") == "+4.8"                                  # 501.7 - 496.9; pre-fix "+4.9"
+    g = bd.spgap.sp_gap(sm)
+    assert bd.spgap.fmt_gap(g, "avg") == "+4.8"                                  # 501.7 - 496.9; pre-fix "+4.9"
     assert f"{g['rows']['best'][2]:.1f}" == "501.7" and f"{g['rows']['sp1'][2]:.1f}" == "496.9"
     sm["arrays"]["avg0"] = np.array([496.94, 501.66])                      # 4.72 unrounded: "+4.7" pre-fix
-    assert bd.fmt_gap(bd.sp_gap(sm), "avg") == "+4.8"
+    assert bd.spgap.fmt_gap(bd.spgap.sp_gap(sm), "avg") == "+4.8"
 
 
 def test_fmt_secs_rounds_to_the_second():
-    assert bd.fmt_secs(167.6) == "2m48s" and bd.fmt_secs(167.4) == "2m47s"
-    assert bd.fmt_secs(659.6) == "11m00s" and bd.fmt_secs(59.6) == "1m00s"
+    assert bd.textfmt.fmt_secs(167.6) == "2m48s" and bd.textfmt.fmt_secs(167.4) == "2m47s"
+    assert bd.textfmt.fmt_secs(659.6) == "11m00s" and bd.textfmt.fmt_secs(59.6) == "1m00s"
 
 
 def test_pace_flag_is_about_ten_percent():
-    assert bd.pace_flagged(0.115, 0.10)                                    # 15 % apart: flagged (not at 25 %)
-    assert not bd.pace_flagged(0.105, 0.10)                                # 5 %: not
-    assert not bd.pace_flagged(0.5, 0)
+    assert bd.snapshot.pace_flagged(0.115, 0.10)                                    # 15 % apart: flagged (not at 25 %)
+    assert not bd.snapshot.pace_flagged(0.105, 0.10)                                # 5 %: not
+    assert not bd.snapshot.pace_flagged(0.5, 0)
 
 
 def test_folded_league_note_leaves_slept_dives_out(tmp_path):
@@ -4849,9 +4842,9 @@ def test_folded_league_note_leaves_slept_dives_out(tmp_path):
     great = [d for d in s["dives"] if d.league == "Great"]
     great[0].minutes, great[0].slept = 600.0, True
     con = Console(file=io.StringIO(), width=80, color_system=None)
-    con.print(bd.leds_panel(s, 80, sel=slugs()[-1], fold=True))
+    con.print(bd.ledstrip.leds_panel(s, 80, sel=slugs()[-1], fold=True))
     line = next(x for x in con.file.getvalue().split("\n") if "│ Great" in x)
-    want = bd.fmt_secs(statistics.median(d.minutes * 60 for d in great[1:]))
+    want = bd.textfmt.fmt_secs(statistics.median(d.minutes * 60 for d in great[1:]))
     assert f"median {want}" in line and "1 slept left out" in line          # pre-fix: "mean 63.9 min" or so
     assert "mean" not in line
 
@@ -4862,9 +4855,9 @@ def test_finish_banner_carries_the_warm_caveat(tmp_path):
     s = state(tmp_path)
     for d in s["dives"]:
         d.cache_hit = d.cache_tot = 50
-    s["thr"] = bd.throughput(s, s["dives"], s["history"], s["now"])
+    s["thr"] = bd.snapshot.throughput(s, s["dives"], s["history"], s["now"])
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.finish_panel(s, 190))
+    con.print(bd.finish.finish_panel(s, 190))
     out = con.file.getvalue()
     assert "faster" in out and "WARM bake (100% cache hits): speed-up mostly cache, not engine" in " ".join(out.split())
     # its own row, one piece: never wrapped mid-phrase (pre-fix at 190: "...cache hits):" / "speed-up mostly...")
@@ -4878,29 +4871,29 @@ def test_finish_banner_total_says_it_includes_sleep(tmp_path):
     beside it (one-line and tall banners); a bake that never slept says nothing."""
     make_bake(tmp_path, finished=True, gap_min=30)
     s = state(tmp_path)
-    assert bd.finish_info(s)["asleep"] == 30 * 60
+    assert bd.finish.finish_info(s)["asleep"] == 30 * 60
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.finish_panel(s, 190))
+    con.print(bd.finish.finish_panel(s, 190))
     assert "in all incl. ~30m asleep" in " ".join(con.file.getvalue().split())
-    tall = colour_text(s, 190, 88, bd.UI(fin_up=True), watch=True)
+    tall = colour_text(s, 190, 88, bd.uistate.UI(fin_up=True), watch=True)
     assert "incl. ~30m asleep" in tall
     root = tmp_path / "awake"
     make_bake(root, finished=True)
     s2 = state(root)
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.finish_panel(s2, 190))
+    con.print(bd.finish.finish_panel(s2, 190))
     assert "asleep" not in con.file.getvalue() and " in all" in con.file.getvalue()
 
 
 def test_popup_sp_rank_delta_is_a_minus_b(tmp_path):
     s, d = _chart_bake(tmp_path, _varied_state())
-    sm = bd.chart_state(s, d)[1]
+    sm = bd.summary.chart_state(s, d)[1]
     ms = sm["movesets"][0]
     ra, rb = (int(sm["arrays"]["rank0"][ms[k]]) for k in ("best", "sp1"))
     assert ra != rb
-    ui = bd.open_popup(bd.UI(sel=d.slug), s, d, 0, ms["best"])
+    ui = bd.compare.open_popup(bd.uistate.UI(sel=d.slug), s, d, 0, ms["best"])
     con = Console(file=io.StringIO(), width=100, color_system=None)
-    con.print(bd.popup_panel(s, ui, 100, 36))
+    con.print(bd.compare.popup_panel(s, ui, 100, 36))
     row = next(x for x in con.file.getvalue().split("\n") if "│ SP rank" in x or "SP rank " in x.lstrip("│ ")[:8])
     assert f"{ra - rb:+d}" in row                                          # like every other row: this - rank 1
 
@@ -4915,7 +4908,7 @@ def test_now_panel_dive_row_drops_whole_pieces_beside_the_screening(tmp_path):
         (i, "Ember / Overheat, Weather Ball (Fire), Solar Beam, Energy Ball, Heat Wave", 494 - i) for i in range(1, 6)]}]
     for w in (124, 140):                                                  # (the now panel beside the chain steps at 190)
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.now_panel(s, w, screen=True))
+        con.print(bd.panels.now_panel(s, w, screen=True))
         row = next(x for x in con.file.getvalue().split("\n") if "│    dive" in x)
         head = row.split("screening")[0]                                   # (the screening column's rule)
         assert "screening ─" in row and "ninetales" in head and "…" not in head   # pre-fix: "[5/…]  Ul" at 190
@@ -4926,19 +4919,19 @@ def test_focus_took_milestones_ribbon_chip_and_finish_dups(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][1]
-    out = render_text(s, 190, 88, ui=bd.UI(sel=d.slug, focus=True), watch=True)
-    assert f"took {bd.fmt_secs(bd.dive_secs(d))}" in out and " min" not in out.split("took")[1][:12]
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(sel=d.slug, focus=True), watch=True)
+    assert f"took {bd.textfmt.fmt_secs(bd.snapshot.dive_secs(d))}" in out and " min" not in out.split("took")[1][:12]
     # the milestones list says how many it left out
-    assert bd.mil_head(8).plain.startswith("milestones ─") and " +8 earlier " in bd.mil_head(8).plain
-    assert "earlier" not in bd.mil_head(0).plain and " +8 earlier " in bd.mil_head(8, 30).plain   # (the count stays)
+    assert bd.details.mil_head(8).plain.startswith("milestones ─") and " +8 earlier " in bd.details.mil_head(8).plain
+    assert "earlier" not in bd.details.mil_head(0).plain and " +8 earlier " in bd.details.mil_head(8, 30).plain   # (the count stays)
     # the ribbon's chip: the dive the details show (no selection: the newest finished), not only ui.sel
-    shown = bd.block_pick(s, None)
-    bd.configure(True)
+    shown = bd.uistate.block_pick(s, None)
+    bd.theme.configure(True)
     try:
-        r = bd.ribbon(s, 186)
-        assert f"[ {bd.rib_name(shown)} ]" in r.plain
+        r = bd.ledstrip.ribbon(s, 186)
+        assert f"[ {bd.ledstrip.rib_name(shown)} ]" in r.plain
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
     # the finish screen says the run time once in the header (no "elapsed" beside "SUCCESS in")
     root = tmp_path / "fin"
     make_bake(root, finished=True)
@@ -4952,35 +4945,35 @@ def test_effects_keep_the_block_cache_a_hover_in_a_flash_does_not_redraw_the_cha
     flash (or the draw-in after every selection) re-rendered the chart and every other block."""
     s, d = _chart_bake(tmp_path)
     t = [100.0]
-    bd.ANIM.update(on=True, watch=True, clock=lambda: t[0])
-    bd._XC.update(on=True, base=None, blocks={}, cbase=None, common={})
-    monkeypatch.setattr(bd.time, "time", lambda: 1_000_000.25)                 # (one wall second: one cache key)
+    bd.motion.ANIM.update(on=True, watch=True, clock=lambda: t[0])
+    bd.layout._XC.update(on=True, base=None, blocks={}, cbase=None, common={})
+    monkeypatch.setattr(bd.actions.time, "time", lambda: 1_000_000.25)                 # (one wall second: one cache key)
     con = Console(file=io.StringIO(), width=190, height=88, force_terminal=True, color_system="truecolor")
-    ui = bd.UI(sel=d.slug)
+    ui = bd.uistate.UI(sel=d.slug)
     calls = []
-    real = bd.scatter_rows
-    monkeypatch.setattr(bd, "scatter_rows", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    real = bd.plots.scatter_rows
+    monkeypatch.setattr(bd.plots, "scatter_rows", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
     try:
-        lines, hits = bd.frame(s, con, ui, 3)
+        lines, hits = bd.layout.frame(s, con, ui, 3)
         leds = [(x0, y, tg) for y, row in hits.items() for x0, _, tg in row if tg[0] == "led"]
-        bd.fx_start("click", leds[0][2])                                       # a click flash on an LED
+        bd.motion.fx_start("click", leds[0][2])                                       # a click flash on an LED
         n0 = len(calls)
         ui2 = dataclasses.replace(ui, hover=leds[3][2])
-        lines2, _ = bd.frame(s, con, ui2, 3)
+        lines2, _ = bd.layout.frame(s, con, ui2, 3)
         assert len(calls) == n0                                               # the chart block came from the cache
-        assert bd.fx_draws("leds", {leds[0][2]}) and not bd.fx_draws("sel", set())
-        bd.fx_start("draw", d.slug)                                           # the draw-in redraws the chart only
-        bd.frame(s, con, ui2, 3)
+        assert bd.layout.fx_draws("leds", {leds[0][2]}) and not bd.layout.fx_draws("sel", set())
+        bd.motion.fx_start("draw", d.slug)                                           # the draw-in redraws the chart only
+        bd.layout.frame(s, con, ui2, 3)
         assert len(calls) > n0
         t[0] += 5                                                             # effects over: back to cached
-        bd.frame(s, con, ui2, 3)
+        bd.layout.frame(s, con, ui2, 3)
         n1 = len(calls)
-        bd.frame(s, con, dataclasses.replace(ui2, hover=leds[5][2]), 3)
+        bd.layout.frame(s, con, dataclasses.replace(ui2, hover=leds[5][2]), 3)
         assert len(calls) == n1
     finally:
-        bd._XC.update(on=False, base=None, blocks={}, cbase=None, common={})
-        bd.ANIM.update(on=True, watch=False, clock=time.monotonic)
-        bd._FX.clear()
+        bd.layout._XC.update(on=False, base=None, blocks={}, cbase=None, common={})
+        bd.motion.ANIM.update(on=True, watch=False, clock=time.monotonic)
+        bd.motion._FX.clear()
 
 
 # ---- encore 1: SP gap board, beat counts, gap tint, progress rail, tall finish, focus gameplay -------
@@ -4998,42 +4991,42 @@ def _tiny_sm(avg, wins, sp1=0):
 def test_beat_counts_are_strict_and_reach_details_and_legend():
     # SP rank 1 (index 0) averages 500 and wins 40: three spreads beat it on avg, one ties (not counted)
     sm = _tiny_sm([500, 510, 499, 500, 520, 501, 480, 490], [40, 39, 41, 40, 45, 38, 40, 10])
-    g = bd.sp_gap(sm)
+    g = bd.spgap.sp_gap(sm)
     assert (g["n_beat_avg"], g["n_beat_wins"], g["n_spreads"]) == (3, 2, 8)
-    assert bd.beat_counts(sm, 0) == (3, 2, 8)
-    leg = "\n".join(t.plain for t in bd.chart_legend(sm, 0, 200, kind=1))
+    assert bd.spgap.beat_counts(sm, 0) == (3, 2, 8)
+    leg = "\n".join(t.plain for t in bd.plots.chart_legend(sm, 0, 200, kind=1))
     assert "3 spreads have a higher average (38%)" in leg
-    assert "2 spreads have more matchups won" in "\n".join(t.plain for t in bd.chart_legend(sm, 0, 200, kind=2))
-    assert "8 spreads" not in leg and "of 8" in "\n".join(t.plain for t in bd.chart_legend(sm, 0, 200, kind=1, zoom=True))
+    assert "2 spreads have more matchups won" in "\n".join(t.plain for t in bd.plots.chart_legend(sm, 0, 200, kind=2))
+    assert "8 spreads" not in leg and "of 8" in "\n".join(t.plain for t in bd.plots.chart_legend(sm, 0, 200, kind=1, zoom=True))
     one = _tiny_sm([500, 510, 499, 500], [40, 39, 41, 40])          # one spread: "1 spread has", not "1 spreads have"
-    assert "1 spread has a higher average" in bd.chart_legend(one, 0, 200, kind=1)[0].plain
+    assert "1 spread has a higher average" in bd.plots.chart_legend(one, 0, 200, kind=1)[0].plain
     top = _tiny_sm([520, 500, 510], [40, 30, 39])                   # SP rank 1 is the best: said, not "0 spreads"
-    assert "nothing beats it" in bd.chart_legend(top, 0, 200, kind=1)[0].plain
+    assert "nothing beats it" in bd.plots.chart_legend(top, 0, 200, kind=1)[0].plain
 
 
 def test_gap_rows_say_how_many_beat_sp1(monkeypatch):
     sm = _tiny_sm([500, 510, 499, 500, 520], [40, 39, 41, 40, 45])
-    monkeypatch.setattr(bd, "dive_gap", lambda s, d: bd.sp_gap(sm))
-    rows = [t.plain for t in bd.gap_rows({}, types.SimpleNamespace(state="done"), 120)]
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s, d: bd.spgap.sp_gap(sm))
+    rows = [t.plain for t in bd.gapviews.gap_rows({}, types.SimpleNamespace(state="done"), 120)]
     assert "2 of 5 beat SP#1" in rows[1] and rows[2].endswith("2 beat SP#1")
 
 
 def test_gap_rows_shorten_in_a_narrow_column_never_cut_the_counts(monkeypatch):
     # pre-fix (120 x 40, 44-cell column): "avg +6.8  best 492.2, SP#1 485.4   804 of 4…" and
     # "won +15   most 309, SP#1 294 of 612   2096 …": the totals cut by the ellipsis
-    g = bd.sp_gap(_tiny_sm([500, 510, 499, 500, 520], [40, 39, 41, 40, 45]))
+    g = bd.spgap.sp_gap(_tiny_sm([500, 510, 499, 500, 520], [40, 39, 41, 40, 45]))
     g = {**g, "n_spreads": 4096, "n_cells": 612, "n_beat_avg": 804, "n_beat_wins": 2096,
          "rows": {**g["rows"], "best": (g["rows"]["best"][0], g["rows"]["best"][1], 492.2, 300),
                   "sp1": (g["rows"]["sp1"][0], 1, 485.4, 294), "most": (g["rows"]["most"][0], 9, 480.0, 309)}}
-    monkeypatch.setattr(bd, "dive_gap", lambda s, d: g)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s, d: g)
     d = types.SimpleNamespace(state="done")
-    wide = [t.plain for t in bd.gap_rows({}, d, 120)]
+    wide = [t.plain for t in bd.gapviews.gap_rows({}, d, 120)]
     assert "804 of 4096 beat SP#1" in wide[1] and "2096 beat SP#1" in wide[2]   # 190 x 88: unchanged
     for w in (44, 40, 30):
-        rows = bd.gap_rows({}, d, w)[1:3]
+        rows = bd.gapviews.gap_rows({}, d, w)[1:3]
         assert all(r.cell_len <= w for r in rows), (w, [r.plain for r in rows])
         assert "804/4096 beat" in rows[0].plain and "2096 beat" in rows[1].plain
-    assert "best 492.2" not in bd.gap_rows({}, d, 44)[1].plain and "492.2" in bd.gap_rows({}, d, 44)[1].plain
+    assert "best 492.2" not in bd.gapviews.gap_rows({}, d, 44)[1].plain and "492.2" in bd.gapviews.gap_rows({}, d, 44)[1].plain
 
 
 def test_sp1_rule_fills_only_empty_cells_of_its_row(monkeypatch):
@@ -5042,27 +5035,27 @@ def test_sp1_rule_fills_only_empty_cells_of_its_row(monkeypatch):
     avg = rng.normal(500, 10, 400)
     avg[0] = 500.0
     sm = _tiny_sm(avg, rng.integers(0, 90, 400))
-    bd.MONO = False
-    with_rule, _ = bd.scatter_rows(sm, 0, 1, 60, 16)
-    monkeypatch.setattr(bd, "CHART_MIN", (50, 99))                  # too short for the rule: the plain plot
-    plain, _ = bd.scatter_rows(sm, 0, 1, 60, 16)
+    bd.theme.MONO = False
+    with_rule, _ = bd.plots.scatter_rows(sm, 0, 1, 60, 16)
+    monkeypatch.setattr(bd.summary, "CHART_MIN", (50, 99))                  # too short for the rule: the plain plot
+    plain, _ = bd.plots.scatter_rows(sm, 0, 1, 60, 16)
     a, b = [r.plain for r in with_rule], [r.plain for r in plain]
     diff = [(y, x) for y in range(len(a)) for x in range(len(a[y])) if a[y][x] != b[y][x]]
     assert diff and len({y for y, _ in diff}) == 1                 # one row: SP rank 1's
     y = diff[0][0]
     assert a[y].rstrip().endswith("◆") and all(a[y][x] == "┄" for _, x in diff)    # (not braille: the data's glyph)
-    assert all(b[y][x] in " " + bd.G_GRID for _, x in diff)                                   # only blank / gridline cells
+    assert all(b[y][x] in " " + bd.theme.G_GRID for _, x in diff)                                   # only blank / gridline cells
     assert all(x < a[y].index("◆") for _, x in diff)                  # left of the marker only
 
 
 def test_gap_tint_ramps_and_keeps_the_text():
     sc = (1.0, 4.0, 7.5)                                             # median, 90th percentile, max
-    assert bd.gap_tint(0.0, sc) == bd.FAINT and bd.gap_tint(None, sc) == bd.FAINT
-    assert bd.gap_tint(0.8, sc) == bd.VALUE
-    assert bd.gap_tint(7.5, sc).startswith("bold") and bd.HEAD_BG in bd.gap_tint(7.5, sc)
-    assert bd.gap_tint(2.0, sc).startswith("bold") and bd.HEAD_BG not in bd.gap_tint(2.0, sc)
-    assert bd.gap_tint(50, (3, 300, 692), floor=100) == bd.FAINT       # SP#: a rank <= 100 recedes
-    assert bd.gap_tint(692, (3, 300, 692), floor=100).startswith("bold")
+    assert bd.gapviews.gap_tint(0.0, sc) == bd.theme.FAINT and bd.gapviews.gap_tint(None, sc) == bd.theme.FAINT
+    assert bd.gapviews.gap_tint(0.8, sc) == bd.theme.VALUE
+    assert bd.gapviews.gap_tint(7.5, sc).startswith("bold") and bd.theme.HEAD_BG in bd.gapviews.gap_tint(7.5, sc)
+    assert bd.gapviews.gap_tint(2.0, sc).startswith("bold") and bd.theme.HEAD_BG not in bd.gapviews.gap_tint(2.0, sc)
+    assert bd.gapviews.gap_tint(50, (3, 300, 692), floor=100) == bd.theme.FAINT       # SP#: a rank <= 100 recedes
+    assert bd.gapviews.gap_tint(692, (3, 300, 692), floor=100).startswith("bold")
 
 
 def _fake_gaps(s, vals):
@@ -5077,15 +5070,15 @@ def test_dive_table_tint_changes_styles_not_text(tmp_path, monkeypatch):
     s = state(tmp_path)
     done = [d.slug for d in s["dives"] if d.state == "done"]
     G = _fake_gaps(s, {sl: (v, int(v)) for sl, v in zip(done, (0.0, 0.5, 1.0, 2.0, 3.0, 7.5))})
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
 
     def txt(p):
         con = Console(file=io.StringIO(), width=150, color_system=None)
         con.print(p)
         return con.file.getvalue()
-    tinted = txt(bd.dive_table(s, 150, 20, None, "avg"))
-    monkeypatch.setattr(bd, "gap_tint", lambda *a, **k: bd.VALUE)
-    assert txt(bd.dive_table(s, 150, 20, None, "avg")) == tinted and "+7.5" in tinted and "+0.0" in tinted
+    tinted = txt(bd.divetable.dive_table(s, 150, 20, None, "avg"))
+    monkeypatch.setattr(bd.gapviews, "gap_tint", lambda *a, **k: bd.theme.VALUE)
+    assert txt(bd.divetable.dive_table(s, 150, 20, None, "avg")) == tinted and "+7.5" in tinted and "+0.0" in tinted
 
 
 def test_gap_board_order_fold_and_hunt_keys(tmp_path, monkeypatch):
@@ -5094,30 +5087,30 @@ def test_gap_board_order_fold_and_hunt_keys(tmp_path, monkeypatch):
     done = [d.slug for d in s["dives"] if d.state == "done"]
     gaps = {sl: (round(8.0 - i * 0.9, 1), 10 - i) for i, sl in enumerate(reversed(done))}
     G = _fake_gaps(s, gaps)
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
-    order = [d.slug for d in bd.board_order(s, "avg")]
-    assert order == [d.slug for d in bd.sort_dives(s, "avg") if d.slug in G]
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    order = [d.slug for d in bd.gapviews.board_order(s, "avg")]
+    assert order == [d.slug for d in bd.ordering.sort_dives(s, "avg") if d.slug in G]
     con = Console(file=io.StringIO(), width=46, color_system=None)
-    lines = con.render_lines(bd.gap_board(s, 46, 4, order[-1]), con.options.update(width=46))
-    hits = bd.hit_map(lines)
+    lines = con.render_lines(bd.gapviews.gap_board(s, 46, 4, order[-1]), con.options.update(width=46))
+    hits = bd.hitmap.hit_map(lines)
     targets = [t for row in hits.values() for _, _, t in row]
     text = ["".join(x.text for x in ln) for ln in lines]
     assert "8 of 8 summarised" in text[-1] and ("board", order[0]) in targets   # (the count: the bottom border)
     assert ("board", order[-1]) in targets and ("board", order[2]) not in targets  # below the fold: its own row
-    last = next(t for t in text if bd.short_slug(order[-1]).rsplit("-", 1)[0] in t)   # (the league word may go: the bar's hue)
+    last = next(t for t in text if bd.textfmt.short_slug(order[-1]).rsplit("-", 1)[0] in t)   # (the league word may go: the bar's hue)
     assert last.strip("│ ").startswith(f"{len(order)} ")                      # with its true rank
-    ui = bd.UI(sel=None)
-    ui = bd.handle_key(ui, "]", s)
+    ui = bd.uistate.UI(sel=None)
+    ui = bd.dispatch.handle_key(ui, "]", s)
     assert ui.sel == order[0]                                                 # no summary selected: the top
     for _ in range(3):
-        ui = bd.handle_key(ui, "]", s)
+        ui = bd.dispatch.handle_key(ui, "]", s)
     assert ui.sel == order[3]
     for _ in range(3):
-        ui = bd.handle_key(ui, "[", s)
+        ui = bd.dispatch.handle_key(ui, "[", s)
     assert ui.sel == order[0]
-    ui = bd.handle_key(bd.UI(sel=order[0], strip="wins"), "]", s)
-    assert ui.sel == [d.slug for d in bd.board_order(s, "wins")][1]
-    assert any(k[0] == "[ ]" for k in bd.KEYS)
+    ui = bd.dispatch.handle_key(bd.uistate.UI(sel=order[0], strip="wins"), "]", s)
+    assert ui.sel == [d.slug for d in bd.gapviews.board_order(s, "wins")][1]
+    assert any(k[0] == "[ ]" for k in bd.keymap.KEYS)
 
 
 def test_gap_board_sits_in_the_third_column_at_190(tmp_path, monkeypatch):
@@ -5125,67 +5118,67 @@ def test_gap_board_sits_in_the_third_column_at_190(tmp_path, monkeypatch):
     s = state(tmp_path)
     done = [d.slug for d in s["dives"] if d.state == "done"]
     G = _fake_gaps(s, {sl: (1.0 + i, i) for i, sl in enumerate(done)})
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
     assert "SP gap board" in render_text(s, 190, 88)
     assert "SP gap board" not in render_text(s, 160, 88)                     # never under BOARD_MIN_W
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: None)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: None)
     assert "SP gap board" not in render_text(s, 190, 88)                      # no summary: no empty board
 
 
 def test_rail_fill_overshoot_and_mono():
-    bd.MONO = False                                                          # (a render before this one may leave it on)
+    bd.theme.MONO = False                                                          # (a render before this one may leave it on)
 
     def cells(t):
         return sum(1 for ch in t.plain if ch == "━")
     for frac, want in ((0.0, 0), (0.5, 20), (1.0, 40)):
-        r = bd.rail(frac, 60, "x" * 19, bd.RUN_DARK, bd.RUN_BRIGHT)
+        r = bd.panels.rail(frac, 60, "x" * 19, bd.theme.RUN_DARK, bd.theme.RUN_BRIGHT)
         assert r.cell_len == 60 and cells(r) == want, frac                  # 60 - " " - 19-cell label = 40 cells
-    over = bd.rail(1.4, 60, "over by 42s", bd.RUN_DARK, bd.RUN_BRIGHT, over=True)
+    over = bd.panels.rail(1.4, 60, "over by 42s", bd.theme.RUN_DARK, bd.theme.RUN_BRIGHT, over=True)
     assert cells(over) == 60 - 12 and over.plain.endswith("over by 42s")
-    assert all(bd.WARN in str(sp.style) for sp in over.spans if "━" in over.plain[sp.start:sp.end])
-    assert bd.rail(0.5, 15, "a long label here", bd.RUN_DARK, bd.RUN_BRIGHT).plain.count("━") == 8   # label goes first
-    assert bd.rail(0.5, 6, "", bd.RUN_DARK, bd.RUN_BRIGHT) is None                                 # then the rail
-    bd.MONO = True
+    assert all(bd.theme.WARN in str(sp.style) for sp in over.spans if "━" in over.plain[sp.start:sp.end])
+    assert bd.panels.rail(0.5, 15, "a long label here", bd.theme.RUN_DARK, bd.theme.RUN_BRIGHT).plain.count("━") == 8   # label goes first
+    assert bd.panels.rail(0.5, 6, "", bd.theme.RUN_DARK, bd.theme.RUN_BRIGHT) is None                                 # then the rail
+    bd.theme.MONO = True
     try:
-        assert bd.rail(0.5, 60, "41% of ~2m59s predicted", bd.RUN_DARK, bd.RUN_BRIGHT).plain == "41% of ~2m59s predicted"
+        assert bd.panels.rail(0.5, 60, "41% of ~2m59s predicted", bd.theme.RUN_DARK, bd.theme.RUN_BRIGHT).plain == "41% of ~2m59s predicted"
     finally:
-        bd.MONO = False
+        bd.theme.MONO = False
 
 
 def test_now_panel_rail_on_its_bottom_border(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     assert s["thr"]["live_est"]
-    bd.MONO = False
+    bd.theme.MONO = False
     lv = s["live"].slug                     # (the panel prints pred_shown's figure: set the prediction too)
     s["thr"]["live_est"], s["thr"]["pred"][lv] = 60.0, (60.0, "this bake's mean")   # well inside its prediction
-    p = bd.now_panel(s, 120)
+    p = bd.panels.now_panel(s, 120)
     assert isinstance(p.subtitle, Text) and "predicted" in p.subtitle.plain and "~" in p.subtitle.plain
     assert p.subtitle.cell_len == 120 - 6                                     # exactly inside the border
     con = Console(file=io.StringIO(), width=120, force_terminal=True, color_system="truecolor")
     con.print(p)
     assert con.file.getvalue().count("\n") == len(con.render_lines(p, con.options.update(width=120)))
     s["thr"]["live_est"], s["thr"]["pred"][lv] = 0.01, (0.01, "this bake's mean")  # past it: the WARN rail, "over by"
-    assert "over by" in bd.now_panel(s, 120).subtitle.plain
+    assert "over by" in bd.panels.now_panel(s, 120).subtitle.plain
     s["thr"]["live_est"] = None
-    assert bd.now_panel(s, 120).subtitle is None
+    assert bd.panels.now_panel(s, 120).subtitle is None
 
 
 def test_tall_finish_banner_fills_and_keeps_its_wording(tmp_path, monkeypatch):
-    monkeypatch.setattr(bd, "vs_last", lambda s: (0.5, 40, 200.0, 100.0))   # a vs-last row (with n) to keep
-    monkeypatch.setattr(bd, "slept_out", lambda pairs: ["1 that slept this bake, left out"])
+    monkeypatch.setattr(bd.snapshot, "vs_last", lambda s: (0.5, 40, 200.0, 100.0))   # a vs-last row (with n) to keep
+    monkeypatch.setattr(bd.panels, "slept_out", lambda pairs: ["1 that slept this bake, left out"])
     sl = [f"{x}{i}-great-league" for i in range(5) for x in GREAT] + [f"{x}-ultra-league" for x in ULTRA]
     make_bake(tmp_path, finished=True, gap_min=20, sl=sl)
     s = state(tmp_path)
     s["thr"]["warm"] = 0.8                                                    # the WARM caveat must survive
-    bd.MONO = False
+    bd.theme.MONO = False
     con = Console(file=io.StringIO(), width=190, color_system="truecolor", force_terminal=True)
 
     def text(p, w=190):
         return ["".join(x.text for x in ln).strip("│ ") for ln in con.render_lines(p, con.options.update(width=w))]
-    nat = text(bd.finish_panel(s, 190, watch=True))
+    nat = text(bd.finish.finish_panel(s, 190, watch=True))
     assert not any("█▀" in t for t in nat) and "WARM bake" in "\n".join(nat)   # natural height: today's text
-    lines = text(bd.finish_panel(s, 190, watch=True, height=48))
+    lines = text(bd.finish.finish_panel(s, 190, watch=True, height=48))
     body = lines[1:-1]
     assert len(lines) == 48 and any("█" in t for t in body[:3]) and "BAKE COMPLETE" in body[0]
     run = best = 0
@@ -5205,12 +5198,12 @@ def test_tall_finish_banner_fills_and_keeps_its_wording(tmp_path, monkeypatch):
     # 120 columns with rows to spare: no big digits, but the three columns take the spare rows in
     # place of the one-line slowest / leaders rows (the totals line stays); the narrow league rows
     # fit whole (med / tot), the natural height is as before
-    nar = text(bd.finish_panel(s, 120, watch=True, height=48), 120)
+    nar = text(bd.finish.finish_panel(s, 120, watch=True, height=48), 120)
     nj = "\n".join(nar)
     assert "by league" in nj and not any("█▀" in t for t in nar) and re.search(r"^\d+/\d+ dives", nar[1])
     assert not any(t.startswith("slowest ") for t in nar) and sum("slowest" in t for t in nar) == 1
     assert not any("…" in t for t in nar if "dives  med" in t) and any("tot " in t for t in nar)
-    assert not any("by league" in t for t in text(bd.finish_panel(s, 120, watch=True), 120))   # natural height: as before
+    assert not any("by league" in t for t in text(bd.finish.finish_panel(s, 120, watch=True), 120))   # natural height: as before
 
 
 def test_finish_failure_row_says_each_thing_once(tmp_path):
@@ -5228,10 +5221,10 @@ def test_finish_failure_row_says_each_thing_once(tmp_path):
     s = state(tmp_path)
     assert s["chain"]["result"] == "failed"
     con = Console(file=io.StringIO(), width=190, color_system="truecolor", force_terminal=True)
-    lines = ["".join(x.text for x in ln) for ln in con.render_lines(bd.finish_panel(s, 190, watch=True), con.options)]
+    lines = ["".join(x.text for x in ln) for ln in con.render_lines(bd.finish.finish_panel(s, 190, watch=True), con.options)]
     row = next(x for x in lines if "✗ at ship gates" in x)
     assert "after 5m17s" in row and "step: ship gates" not in row                 # pre-fix: "step: ship gates, rc=1"
-    tall = "\n".join("".join(x.text for x in ln) for ln in con.render_lines(bd.finish_panel(s, 190, watch=True, height=60), con.options))
+    tall = "\n".join("".join(x.text for x in ln) for ln in con.render_lines(bd.finish.finish_panel(s, 190, watch=True, height=60), con.options))
     assert "FAILED at ship gates (rc=1)  after 5m17s" in tall and "✗ at ship gates" not in tall
 
 
@@ -5239,16 +5232,16 @@ def test_focus_gameplay_column_never_adds_rows(tmp_path, blob_file, monkeypatch)
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][1]
-    _write_blob(bd.dive_blob(s, d))
-    bd.summarize(bd.dive_blob(s, d))
-    out = render_text(s, 190, 88, ui=bd.UI(sel=d.slug, focus=True))
+    _write_blob(bd.summary.dive_blob(s, d))
+    bd.summary.summarize(bd.summary.dive_blob(s, d))
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(sel=d.slug, focus=True))
     assert "SP gap" in out and "vs SP rank 1" in out                          # the gap rows and gained / lost
-    assert "SP gap" not in render_text(s, 120, 88, ui=bd.UI(sel=d.slug, focus=True))
+    assert "SP gap" not in render_text(s, 120, 88, ui=bd.uistate.UI(sel=d.slug, focus=True))
     con = Console(file=io.StringIO(), width=190, color_system=None)
     for shed in (0, 6, 30):
-        h = len(con.render_lines(bd.focus_panel(s, d.slug, 190, shed, ui=bd.UI(sel=d.slug)), con.options.update(width=190)))
-        monkeypatch.setattr(bd, "focus_right", lambda *a: (lambda n, c: []))
-        h0 = len(con.render_lines(bd.focus_panel(s, d.slug, 190, shed, ui=bd.UI(sel=d.slug)), con.options.update(width=190)))
+        h = len(con.render_lines(bd.focusview.focus_panel(s, d.slug, 190, shed, ui=bd.uistate.UI(sel=d.slug)), con.options.update(width=190)))
+        monkeypatch.setattr(bd.focusview, "focus_right", lambda *a: (lambda n, c: []))
+        h0 = len(con.render_lines(bd.focusview.focus_panel(s, d.slug, 190, shed, ui=bd.uistate.UI(sel=d.slug)), con.options.update(width=190)))
         monkeypatch.undo()
         assert h == h0, shed                                                  # cropped to the logistics' height
 
@@ -5258,14 +5251,14 @@ def test_prefetch_reads_the_board_neighbours_ahead(tmp_path, monkeypatch):
     s = state(tmp_path)
     done = [d.slug for d in s["dives"] if d.state == "done"]
     G = _fake_gaps(s, {sl: (float(i), i) for i, sl in enumerate(done)})      # board order: bake order reversed
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
-    monkeypatch.setattr(bd, "dive_blob", lambda s_, d: tmp_path / f"{d.slug}.replay.pkl.gz")
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    monkeypatch.setattr(bd.summary, "dive_blob", lambda s_, d: tmp_path / f"{d.slug}.replay.pkl.gz")
     read = []
-    monkeypatch.setattr(bd, "load_summary", lambda b, cache_dir=None: read.append(Path(b).name.split(".")[0]))
-    bd.prefetch(s, bd.UI(sel=done[0]), n=0)                                 # board rank 8: its neighbour rank 7
+    monkeypatch.setattr(bd.summary, "load_summary", lambda b, cache_dir=None: read.append(Path(b).name.split(".")[0]))
+    bd.app.prefetch(s, bd.uistate.UI(sel=done[0]), n=0)                                 # board rank 8: its neighbour rank 7
     assert read == [done[0], done[1]]
     read.clear()
-    bd.prefetch(s, bd.UI(sel=None), n=3)                                    # no selection: ] lands on the top
+    bd.app.prefetch(s, bd.uistate.UI(sel=None), n=3)                                    # no selection: ] lands on the top
     assert read == [done[-1]]
 
 
@@ -5274,47 +5267,47 @@ def test_first_table_toggle_frame_is_one_render_the_search_deferred(tmp_path, mo
     event's frame: ~6 page() renders, 118-170 ms at 190x88. Now that frame draws the last layout
     (2 renders: measure, draw), flags it approximate, and the exact search runs on the deferred frame."""
     s, d = _chart_bake(tmp_path)
-    bd._XC.update(on=True, base=None, blocks={}, cbase=None, common={}, approx=False, exact=False)
-    monkeypatch.setattr(bd.time, "time", lambda: 1_000_000.25)
+    bd.layout._XC.update(on=True, base=None, blocks={}, cbase=None, common={}, approx=False, exact=False)
+    monkeypatch.setattr(bd.actions.time, "time", lambda: 1_000_000.25)
     con = Console(file=io.StringIO(), width=120, height=45, force_terminal=True, color_system="truecolor")
     calls = []
-    real = bd.page
-    monkeypatch.setattr(bd, "page", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    real = bd.layout.page
+    monkeypatch.setattr(bd.layout, "page", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
     try:
-        ui = bd.UI(sel=d.slug)
-        bd.frame(s, con, ui, 3)                                               # table off: its layout searched
+        ui = bd.uistate.UI(sel=d.slug)
+        bd.layout.frame(s, con, ui, 3)                                               # table off: its layout searched
         ui2 = dataclasses.replace(ui, table=True)
         n0 = len(calls)
-        lines, _ = bd.frame(s, con, ui2, 3)                                   # the first d
-        assert len(calls) - n0 == 2 and bd._XC["approx"]                     # was the full search, >= 3
+        lines, _ = bd.layout.frame(s, con, ui2, 3)                                   # the first d
+        assert len(calls) - n0 == 2 and bd.layout._XC["approx"]                     # was the full search, >= 3
         assert len(lines) <= 45
-        bd._XC.update(approx=False, exact=True)                               # the deferred (later()) frame
+        bd.layout._XC.update(approx=False, exact=True)                               # the deferred (later()) frame
         n1 = len(calls)
-        bd.frame(s, con, ui2, 3)
-        assert len(calls) - n1 >= 3 and not bd._XC.get("approx")             # the exact search, kept
-        assert bd._LAYOUT["last"][0][4] is True                               # (shape: ui.table)
-        bd._XC["exact"] = False
+        bd.layout.frame(s, con, ui2, 3)
+        assert len(calls) - n1 >= 3 and not bd.layout._XC.get("approx")             # the exact search, kept
+        assert bd.layout._LAYOUT["last"][0][4] is True                               # (shape: ui.table)
+        bd.layout._XC["exact"] = False
         n2 = len(calls)
-        bd.frame(s, con, ui, 3)                                               # back off: a seen shape, no search
+        bd.layout.frame(s, con, ui, 3)                                               # back off: a seen shape, no search
         assert len(calls) - n2 <= 2
     finally:
-        bd._XC.update(on=False, base=None, blocks={}, cbase=None, common={}, approx=False, exact=False)
+        bd.layout._XC.update(on=False, base=None, blocks={}, cbase=None, common={}, approx=False, exact=False)
 
 
 def test_gains_note_for_an_older_summary_says_what_rebuilds_it_and_fits(tmp_path, monkeypatch):
     """Pre-fix print-once said 'rebuilding it in the background' (print-once rebuilds nothing) and
     the line was cut to 'rebuilding it in ...' in the focus view's 74-column gameplay column at 190."""
     s, d = _chart_bake(tmp_path)
-    sm = dict(bd.chart_state(s, d)[1])
+    sm = dict(bd.summary.chart_state(s, d)[1])
     sm["arrays"] = {k: v for k, v in sm["arrays"].items() if not k.startswith("hl")}   # no per-matchup scores
-    monkeypatch.setattr(bd, "chart_state", lambda s_, d_: ("ok", sm))
-    ui = bd.UI(sel=d.slug, gains="best")
+    monkeypatch.setattr(bd.summary, "chart_state", lambda s_, d_: ("ok", sm))
+    ui = bd.uistate.UI(sel=d.slug, gains="best")
     for watch, how in ((False, "--chart rebuilds it"), (True, "rebuilding it in the background")):
-        monkeypatch.setitem(bd.ANIM, "watch", watch)
+        monkeypatch.setitem(bd.motion.ANIM, "watch", watch)
         for w in (74, 40):
-            rows = bd.gains_rows(s, d, ui, w, 20)
+            rows = bd.compare.gains_rows(s, d, ui, w, 20)
             text = " ".join(r.plain for r in rows)
-            assert how in text and bd.ELLIP not in text and all(r.cell_len <= w for r in rows), (watch, w, text)
+            assert how in text and bd.theme.ELLIP not in text and all(r.cell_len <= w for r in rows), (watch, w, text)
 
 
 def test_print_once_chart_rebuilds_an_older_summary(tmp_path, monkeypatch, capsys):
@@ -5322,20 +5315,20 @@ def test_print_once_chart_rebuilds_an_older_summary(tmp_path, monkeypatch, capsy
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][2]
-    b = bd.dive_blob(s, d)
+    b = bd.summary.dive_blob(s, d)
     _write_blob(b)
-    monkeypatch.setattr(bd, "SUMMARY_V", 2)
-    bd.summarize(b)                                                                 # an older (v2) summary
-    monkeypatch.setattr(bd, "SUMMARY_V", 3)
-    bd._SUMS.clear()
+    monkeypatch.setattr(bd.summary, "SUMMARY_V", 2)
+    bd.summary.summarize(b)                                                                 # an older (v2) summary
+    monkeypatch.setattr(bd.summary, "SUMMARY_V", 3)
+    bd.summary._SUMS.clear()
     calls = []
-    monkeypatch.setattr(bd, "build_summary", lambda b_: calls.append(b_))
-    monkeypatch.setattr(bd, "run_probes", lambda root, cache_dir=None: {"ac": True})
+    monkeypatch.setattr(bd.summary, "build_summary", lambda b_: calls.append(b_))
+    monkeypatch.setattr(bd.machine, "run_probes", lambda root, cache_dir=None: {"ac": True})
     base = ["--root", str(tmp_path), "--width", "190", "--height", "60"]
-    bd.main(base + ["--select", d.slug])
+    bd.app.main(base + ["--select", d.slug])
     assert not calls                                                                # without --chart: nothing built
-    bd.main(base + ["--select", d.slug, "--chart"])
-    bd.main(base + ["--focus", d.slug, "--chart"])
+    bd.app.main(base + ["--select", d.slug, "--chart"])
+    bd.app.main(base + ["--focus", d.slug, "--chart"])
     assert calls == [b, b]
     capsys.readouterr()
 
@@ -5345,8 +5338,8 @@ def _one_dive(monkeypatch, sm, slug="tackler-great-league"):
     """A snapshot of one finished dive whose chart summary is sm (chart_state / block_pick patched)."""
     d = types.SimpleNamespace(slug=slug, state="done", league="Great", idx=1, replay=None, minutes=5.0)
     s = {"dives": [d], "live": None}
-    monkeypatch.setattr(bd, "chart_state", lambda s_, d_: ("ok", sm))
-    monkeypatch.setattr(bd, "block_pick", lambda s_, sel: d)
+    monkeypatch.setattr(bd.summary, "chart_state", lambda s_, d_: ("ok", sm))
+    monkeypatch.setattr(bd.uistate, "block_pick", lambda s_, sel: d)
     return s, d
 
 
@@ -5354,41 +5347,41 @@ def test_compare_popup_never_compares_a_spread_with_itself(monkeypatch):
     """Pre-fix p on a dive whose best avg IS SP rank 1 opened 'best avg vs best avg', all deltas +0."""
     sm = _tiny_sm([520, 500, 510], [30, 40, 39])                     # best = SP rank 1 (0), most won = 1
     s, d = _one_dive(monkeypatch, sm)
-    ui = bd.popup_cycle(bd.UI(sel=d.slug), s)
+    ui = bd.compare.popup_cycle(bd.uistate.UI(sel=d.slug), s)
     assert ui.popup[:4] == (d.slug, 0, 1, 0)                         # straight to most won
-    assert bd.popup_cycle(ui, s).popup is None                       # the only candidate: p again closes
+    assert bd.compare.popup_cycle(ui, s).popup is None                       # the only candidate: p again closes
     s2, d2 = _one_dive(monkeypatch, _tiny_sm([520, 500, 510], [40, 30, 39]))   # all three the same spread
-    ui = bd.popup_cycle(bd.UI(sel=d2.slug), s2)
+    ui = bd.compare.popup_cycle(bd.uistate.UI(sel=d2.slug), s2)
     assert ui.popup is None and "nothing to compare" in ui.msg
-    assert bd.open_popup(bd.UI(), s2, d2, 0, 0).popup is None         # a click on the SP rank 1 marker: the same
+    assert bd.compare.open_popup(bd.uistate.UI(), s2, d2, 0, 0).popup is None         # a click on the SP rank 1 marker: the same
     s3, d3 = _one_dive(monkeypatch, _tiny_sm([500, 520, 510], [30, 40, 45]))   # best 1, most 2: both, cycling
-    ui = bd.popup_cycle(bd.UI(sel=d3.slug), s3)
-    assert ui.popup[2] == 1 and bd.popup_cycle(ui, s3).popup[2] == 2 and bd.popup_cycle(bd.popup_cycle(ui, s3), s3).popup[2] == 1
+    ui = bd.compare.popup_cycle(bd.uistate.UI(sel=d3.slug), s3)
+    assert ui.popup[2] == 1 and bd.compare.popup_cycle(ui, s3).popup[2] == 2 and bd.compare.popup_cycle(bd.compare.popup_cycle(ui, s3), s3).popup[2] == 1
     s4, d4 = _one_dive(monkeypatch, _tiny_sm([520, 500, 510], [30, 40, 39]))
-    assert bd.open_popup(bd.UI(), s4, d4, 0, 0).popup[2:4] == (0, 1)  # SP rank 1's marker: against most won
+    assert bd.compare.open_popup(bd.uistate.UI(), s4, d4, 0, 0).popup[2:4] == (0, 1)  # SP rank 1's marker: against most won
 
 
 def test_signed_zero_percent_is_faint_without_an_arrow():
     """Pre-fix '+0.00%' kept its % in the zero test: bold red with a down arrow on an exact zero."""
-    t = bd._signed(0.0, "{:+.2f}%")
-    assert t.style == bd.FAINT and "▾" not in t.plain and "▴" not in t.plain and t.plain == "+0.00%"
-    assert bd._signed(-0.001, "{:+.2f}%").style == bd.FAINT          # rounds to zero as printed
-    assert bd.RED in str(bd._signed(-0.5, "{:+.2f}%").style)
+    t = bd.compare._signed(0.0, "{:+.2f}%")
+    assert t.style == bd.theme.FAINT and "▾" not in t.plain and "▴" not in t.plain and t.plain == "+0.00%"
+    assert bd.compare._signed(-0.001, "{:+.2f}%").style == bd.theme.FAINT          # rounds to zero as printed
+    assert bd.theme.RED in str(bd.compare._signed(-0.5, "{:+.2f}%").style)
 
 
 def test_gains_skip_a_spread_that_is_sp_rank_1(monkeypatch):
     sm = _tiny_sm([520, 500, 510], [30, 40, 39])                     # best = SP rank 1, most won = 1
     s, d = _one_dive(monkeypatch, sm)
-    rows = bd.gains_rows(s, d, bd.UI(sel=d.slug, gains="best"), 70, 20)
+    rows = bd.compare.gains_rows(s, d, bd.uistate.UI(sel=d.slug, gains="best"), 70, 20)
     assert [r.plain for r in rows] == ["best avg is SP rank 1 here: no matchups gained or lost"]
-    assert rows[0].style == bd.FAINT
-    ui = bd.handle_key(bd.UI(sel=d.slug), "+", s)
+    assert rows[0].style == bd.theme.FAINT
+    ui = bd.dispatch.handle_key(bd.uistate.UI(sel=d.slug), "+", s)
     assert ui.gains == "most"                                        # best skipped
-    assert bd.handle_key(ui, "+", s).gains is None
+    assert bd.dispatch.handle_key(ui, "+", s).gains is None
     s2, d2 = _one_dive(monkeypatch, _tiny_sm([520, 500, 510], [40, 30, 39]))   # both coincide
-    ui = bd.handle_key(bd.UI(sel=d2.slug), "+", s2)
+    ui = bd.dispatch.handle_key(bd.uistate.UI(sel=d2.slug), "+", s2)
     assert ui.gains is None and "no matchups gained or lost" in ui.msg
-    assert bd.handle_key(bd.UI(sel=d2.slug, gains="best"), "+", s2).gains is None    # straight to off
+    assert bd.dispatch.handle_key(bd.uistate.UI(sel=d2.slug, gains="best"), "+", s2).gains is None    # straight to off
 
 
 def _rank_sm(avg):
@@ -5400,20 +5393,20 @@ def _rank_sm(avg):
 def test_sp_top100_overlap_counts_the_best_averages_in_sps_top():
     import numpy as np
     n = 400
-    same = bd.sp_gap(_rank_sm(np.linspace(600, 400, n)))             # SP order = avg order: all 100
-    rev = bd.sp_gap(_rank_sm(np.linspace(400, 600, n)))              # reversed: none
+    same = bd.spgap.sp_gap(_rank_sm(np.linspace(600, 400, n)))             # SP order = avg order: all 100
+    rev = bd.spgap.sp_gap(_rank_sm(np.linspace(400, 600, n)))              # reversed: none
     assert (same["top_hit"], same["top_n"]) == (100, 100) and rev["top_hit"] == 0
     tie = np.linspace(600, 400, n)
     tie[100] = tie[150] = tie[99]                                    # SP rank 100 ties ranks 101 and 151 at the
-    assert bd.top_overlap(_rank_sm(tie), 0) == (100, 100)            # 100th-best value: counted (strict > gave 99)
+    assert bd.spgap.top_overlap(_rank_sm(tie), 0) == (100, 100)            # 100th-best value: counted (strict > gave 99)
     tie[99] = tie[100] = tie[150] = tie[98]                          # and a tie that straddles the 100th place
-    assert bd.top_overlap(_rank_sm(tie), 0) == (100, 100)
-    small = bd.sp_gap(_rank_sm(np.linspace(600, 400, 199)))          # under 200 spreads: no figure, a dot
-    assert small["top_n"] is None and bd.fmt_gap(small, "miss") == bd.NO_GAP and bd.gap_val(small, "miss") is None
-    assert bd.fmt_gap(rev, "miss") == "100" and bd.gap_val(same, "miss") == 0
-    row = bd.top_row(rev)
-    assert row.plain == "SP top 100 holds 0 of the 100 best averages" and bd.ACC_BRIGHT in str(row.spans[1].style)
-    assert bd.top_row(same).spans[1].style == bd.FAINT and "under 200 spreads" in bd.top_row(small).plain
+    assert bd.spgap.top_overlap(_rank_sm(tie), 0) == (100, 100)
+    small = bd.spgap.sp_gap(_rank_sm(np.linspace(600, 400, 199)))          # under 200 spreads: no figure, a dot
+    assert small["top_n"] is None and bd.spgap.fmt_gap(small, "miss") == bd.spgap.NO_GAP and bd.spgap.gap_val(small, "miss") is None
+    assert bd.spgap.fmt_gap(rev, "miss") == "100" and bd.spgap.gap_val(same, "miss") == 0
+    row = bd.gapviews.top_row(rev)
+    assert row.plain == "SP top 100 holds 0 of the 100 best averages" and bd.theme.ACC_BRIGHT in str(row.spans[1].style)
+    assert bd.gapviews.top_row(same).spans[1].style == bd.theme.FAINT and "under 200 spreads" in bd.gapviews.top_row(small).plain
 
 
 def test_v_cycles_five_modes_and_miss_orders_the_board(tmp_path, monkeypatch):
@@ -5423,20 +5416,20 @@ def test_v_cycles_five_modes_and_miss_orders_the_board(tmp_path, monkeypatch):
     G = _fake_gaps(s, {sl: (float(i), i) for i, sl in enumerate(done)})
     for i, sl in enumerate(done):                                    # misses: the reverse of the avg gaps
         G[sl].update(top_hit=50 + 10 * i if i < 5 else None, top_n=100 if i < 5 else None)
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
-    ui = bd.UI()
-    modes = [(ui := bd.handle_key(ui, "v", s)).strip for _ in range(6)]
-    assert modes == ["avg", "wins", "rank", "miss", "fit", "time"] and bd.board_kind("miss") == "miss"
-    order = [d.slug for d in bd.board_order(s, "miss")]
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    ui = bd.uistate.UI()
+    modes = [(ui := bd.dispatch.handle_key(ui, "v", s)).strip for _ in range(6)]
+    assert modes == ["avg", "wins", "rank", "miss", "fit", "time"] and bd.gapviews.board_kind("miss") == "miss"
+    order = [d.slug for d in bd.gapviews.board_order(s, "miss")]
     assert order[:5] == done[:5] and order[-1] == done[5]           # most misses first, no figure last
-    shade, top = bd.gap_shade(s, "miss")
+    shade, top = bd.spgap.gap_shade(s, "miss")
     assert top == 50 and shade[done[0]] == 1.0 and done[5] not in shade   # (a dot LED, never 0)
     con = Console(file=io.StringIO(), width=46, color_system=None)
-    con.print(bd.gap_board(s, 46, 8, None, "miss"))
+    con.print(bd.gapviews.gap_board(s, 46, 8, None, "miss"))
     out = con.file.getvalue()
     assert "by SP top-100 misses" in out and re.search(r"1 \S* +50 +\+0\.0 ", out)
-    assert bd.handle_key(bd.UI(sel=done[0], strip="miss"), "]", s).sel == order[1]
-    leg = bd.legend_row("miss", 50.0, width=186).plain
+    assert bd.dispatch.handle_key(bd.uistate.UI(sel=done[0], strip="miss"), "]", s).sel == order[1]
+    leg = bd.ledstrip.legend_row("miss", 50.0, width=186).plain
     assert "\n" not in leg and "holds 50" in leg and "< 200 spreads" in leg
 
 
@@ -5450,10 +5443,10 @@ def _fit_summary(avg, n=None):
 def test_sp_fit_is_spearman_with_tied_scores_averaged():
     import numpy as np
     n = 300
-    assert bd.sp_fit(_fit_summary(np.arange(n, 0, -1)), 0) == pytest.approx(1.0)          # SP order = score order
-    assert bd.sp_fit(_fit_summary(np.arange(n)), 0) == pytest.approx(-1.0)
-    assert bd.sp_fit(_fit_summary(np.arange(199, 0, -1)), 0) is None                      # under FIT_MIN_N spreads
-    assert bd.sp_fit(_fit_summary(np.full(n, 500.0)), 0) is None                          # no variation: no number
+    assert bd.spgap.sp_fit(_fit_summary(np.arange(n, 0, -1)), 0) == pytest.approx(1.0)          # SP order = score order
+    assert bd.spgap.sp_fit(_fit_summary(np.arange(n)), 0) == pytest.approx(-1.0)
+    assert bd.spgap.sp_fit(_fit_summary(np.arange(199, 0, -1)), 0) is None                      # under FIT_MIN_N spreads
+    assert bd.spgap.sp_fit(_fit_summary(np.full(n, 500.0)), 0) is None                          # no variation: no number
     # ties: the tied averages share their mean rank (Spearman), checked against the Pearson
     # correlation of hand-made average ranks; an ordinal tie-break would read differently
     rng = np.random.default_rng(3)
@@ -5465,7 +5458,7 @@ def test_sp_fit_is_spearman_with_tied_scores_averaged():
         m = avg == v
         ra[m] = ra[m].mean()
     want = np.corrcoef(ra, n + 1 - np.arange(1, n + 1))[0, 1]
-    got = bd.sp_fit(_fit_summary(avg), 0)
+    got = bd.spgap.sp_fit(_fit_summary(avg), 0)
     assert got == pytest.approx(want, abs=1e-9) and 0.5 < got < 0.99
 
 
@@ -5476,47 +5469,47 @@ def test_fit_mode_orders_lowest_first_and_labels_itself(tmp_path, monkeypatch):
     G = _fake_gaps(s, {sl: (float(i), i) for i, sl in enumerate(done)})
     for sl, f in zip(done, (0.95, 0.20, 0.67, 1.0, 0.51, None)):
         G[sl].update(fit=f, n_spreads=4096 if f is not None else 150)
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
-    assert bd.fmt_gap(G[done[1]], "fit") == "0.20" and bd.fmt_gap(G[done[5]], "fit") == bd.NO_GAP
-    order = [d.slug for d in bd.board_order(s, "fit")]
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    assert bd.spgap.fmt_gap(G[done[1]], "fit") == "0.20" and bd.spgap.fmt_gap(G[done[5]], "fit") == bd.spgap.NO_GAP
+    order = [d.slug for d in bd.gapviews.board_order(s, "fit")]
     assert order[:5] == [done[1], done[4], done[2], done[0], done[3]] and order[5] == done[5]   # lowest first; no fit: last
-    shade, top = bd.gap_shade(s, "fit")
+    shade, top = bd.spgap.gap_shade(s, "fit")
     assert top == pytest.approx(0.8) and shade[done[1]] == 1.0 and shade[done[3]] == 0.0 and done[5] not in shade
     con = Console(file=io.StringIO(), width=60, color_system=None)
-    con.print(bd.gap_board(s, 60, 8, None, "fit"))
+    con.print(bd.gapviews.gap_board(s, 60, 8, None, "fit"))
     out = con.file.getvalue()
     assert "by SP fit (lowest first)" in out and re.search(r" 1 \S* +0\.20 ", out)
-    leg = bd.legend_row("fit", top, width=186).plain
+    leg = bd.ledstrip.legend_row("fit", top, width=186).plain
     assert "\n" not in leg and "lowest 0.20" in leg and "< 200 spreads" in leg
     # the details row: bold under 0.6, faint at 0.95 and over; the dot says why
-    r = bd.fit_row(G[done[1]])
+    r = bd.gapviews.fit_row(G[done[1]])
     assert r.plain.startswith("SP fit 0.20") and "1.00 = SP order is the score order" in r.plain
-    assert "bold" in str(r.spans[1].style) and bd.FAINT in str(bd.fit_row(G[done[0]]).spans[1].style)
-    assert "under 200 spreads" in bd.fit_row(G[done[5]]).plain
-    assert "no spread differs" in bd.fit_row({"fit": None, "n_spreads": 4096}).plain
+    assert "bold" in str(r.spans[1].style) and bd.theme.FAINT in str(bd.gapviews.fit_row(G[done[0]]).spans[1].style)
+    assert "under 200 spreads" in bd.gapviews.fit_row(G[done[5]]).plain
+    assert "no spread differs" in bd.gapviews.fit_row({"fit": None, "n_spreads": 4096}).plain
 
 
 def test_hover_caption_shows_the_gap_from_memory_only(monkeypatch):
     d = types.SimpleNamespace(slug="tackler-great-league", state="done", league="Great", idx=1, replay=None, minutes=5.0,
                               warnings=[], slept=False, cmd="")
     s = {"dives": [d], "live": None, "thr": {}, "n_total": 1}
-    monkeypatch.setattr(bd, "dive_state_text", lambda d_, s_: Text("done"))
+    monkeypatch.setattr(bd.ledstrip, "dive_state_text", lambda d_, s_: Text("done"))
     g = {"avg_gap": 6.8, "wins_gap": 15, "top_hit": 0, "top_n": 100}
-    monkeypatch.setattr(bd, "gap_cached", lambda s_, d_: g)
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d_: pytest.fail("the hover must not compute a gap"))
-    cap = bd.led_caption(s, bd.UI(hover=("board", d.slug))).plain
+    monkeypatch.setattr(bd.spgap, "gap_cached", lambda s_, d_: g)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d_: pytest.fail("the hover must not compute a gap"))
+    cap = bd.ledstrip.led_caption(s, bd.uistate.UI(hover=("board", d.slug))).plain
     assert "avg +6.8  won +15  SP top100 holds 0" in cap
-    monkeypatch.setattr(bd, "gap_cached", lambda s_, d_: None)
-    assert "avg" not in bd.led_caption(s, bd.UI(hover=("led", d.slug))).plain
+    monkeypatch.setattr(bd.spgap, "gap_cached", lambda s_, d_: None)
+    assert "avg" not in bd.ledstrip.led_caption(s, bd.uistate.UI(hover=("led", d.slug))).plain
 
 
 def test_ms_gaps_match_sp_gap_and_the_summary_carries_fit_and_alt(tmp_path, blob_file):
     s, d = _gap_bake(tmp_path, blob_file)
-    sm = bd.load_summary(bd.dive_blob(s, d))
+    sm = bd.summary.load_summary(bd.summary.dive_blob(s, d))
     for i in range(len(sm["movesets"])):
-        g = bd.sp_gap(sm, i)
-        assert bd.ms_gaps(sm, i) == (g["avg_gap"], g["wins_gap"])
-    g = bd.dive_gap(s, d)
+        g = bd.spgap.sp_gap(sm, i)
+        assert bd.spgap.ms_gaps(sm, i) == (g["avg_gap"], g["wins_gap"])
+    g = bd.spgap.dive_gap(s, d)
     assert set(g["alt"]) == {"avg", "wins"} and "fit" in g
 
 
@@ -5526,44 +5519,44 @@ def test_loading_chart_draws_an_empty_frame_with_no_hit_targets(tmp_path, blob_f
     is a plot hit target and no geometry lands in _FRAME (a click there must not open a readout)."""
     s, _ = _gap_bake(tmp_path, blob_file)
     d = s["dives"][2]
-    shutil.copy(blob_file, bd.dive_blob(s, d))                                            # a blob, no summary
-    assert bd.chart_state(s, d)[0] == "missing"
-    bd.MONO = False                                                                       # (render() sets it per console)
-    bd._FRAME["scatter"].clear()
+    shutil.copy(blob_file, bd.summary.dive_blob(s, d))                                            # a blob, no summary
+    assert bd.summary.chart_state(s, d)[0] == "missing"
+    bd.theme.MONO = False                                                                       # (render() sets it per console)
+    bd.hitmap._FRAME["scatter"].clear()
     con = Console(file=io.StringIO(), width=112, color_system="truecolor", force_terminal=True)
-    lines = con.render_lines(bd.chart_panel(s, d, 112, 40, times=False), con.options.update(width=112))
+    lines = con.render_lines(bd.details.chart_panel(s, d, 112, 40, times=False), con.options.update(width=112))
     text = ["".join(sg.text for sg in ln) for ln in lines]
-    assert len(text) == 40 and not bd._FRAME["scatter"]
-    assert not any(tg[0] == "plot" for row in bd.hit_map(lines).values() for _, _, tg in row)
+    assert len(text) == 40 and not bd.hitmap._FRAME["scatter"]
+    assert not any(tg[0] == "plot" for row in bd.hitmap.hit_map(lines).values() for _, _, tg in row)
     msg = next(i for i, x in enumerate(text) if "no chart cached" in x)
     assert 15 <= msg <= 24                                                                # centred, not on row 1
     assert re.search(r"SP rank +1 │$", text[-2]) and sum("│" in x[:7] for x in text) >= 30   # the axes
-    assert any(bd.G_GRID in x[7:] for x in text)                                         # the dotted grid,
+    assert any(bd.theme.G_GRID in x[7:] for x in text)                                         # the dotted grid,
     assert not any(re.search(r"[\u2800-\u28ff]", x) for x in text)                        # never braille (the data's glyph)
-    assert "avg -  won -" in bd.gap_rows(s, d, 60)[1].plain                               # no value: a dash
+    assert "avg -  won -" in bd.gapviews.gap_rows(s, d, 60)[1].plain                               # no value: a dash
     # too small for a plot: the one-line message as before
     small = Console(file=io.StringIO(), width=40, color_system=None)
-    small.print(bd.chart_panel(s, d, 40, 8, times=False))
+    small.print(bd.details.chart_panel(s, d, 40, 8, times=False))
     assert "no chart ca" in small.file.getvalue() and "SP rank" not in small.file.getvalue()
 
 
 def test_alt_sets_thresholds(monkeypatch):
     G = {"avg": [1.3, 0.5, 2.2, 3.8, 3.8], "wins": [4, 6, 7, None, 2]}
-    monkeypatch.setattr(bd, "ms_gaps", lambda sm, i: (G["avg"][i], G["wins"][i]))
+    monkeypatch.setattr(bd.spgap, "ms_gaps", lambda sm, i: (G["avg"][i], G["wins"][i]))
 
     class SM(dict):                                                   # sm["movesets"]: as many as G lists
         def __getitem__(self, k):
             return [0] * len(G["avg"])
-    a = bd.alt_sets(SM())
+    a = bd.spgap.alt_sets(SM())
     assert a == {"avg": (3, 3.8), "wins": (2, 7)}                     # largest later one (first on a tie); +3 wins counts
     G.update(avg=[1.3, 2.2], wins=[4, 6])
-    assert bd.alt_sets(SM()) == {"avg": None, "wins": None}          # +0.9 and +2: under ALT_MIN
+    assert bd.spgap.alt_sets(SM()) == {"avg": None, "wins": None}          # +0.9 and +2: under ALT_MIN
     G.update(avg=[1.0, 2.0], wins=[None, 9])
-    assert bd.alt_sets(SM()) == {"avg": (1, 2.0), "wins": None}      # exactly +1.0 counts; no primary figure: none
+    assert bd.spgap.alt_sets(SM()) == {"avg": (1, 2.0), "wins": None}      # exactly +1.0 counts; no primary figure: none
     G.update(avg=[1.0], wins=[0])
-    assert bd.alt_sets(SM()) == {"avg": None, "wins": None}          # one moveset
+    assert bd.spgap.alt_sets(SM()) == {"avg": None, "wins": None}          # one moveset
     g = {"alt": {"avg": (3, 3.8), "wins": None}}
-    assert bd.fmt_alt(g) == "m4 +3.8" and bd.fmt_alt({}) == "" and bd.alt_of(g, "fit") == (3, 3.8)
+    assert bd.spgap.fmt_alt(g) == "m4 +3.8" and bd.spgap.fmt_alt({}) == "" and bd.spgap.alt_of(g, "fit") == (3, 3.8)
 
 
 def test_alt_star_on_board_and_table_is_a_jump_to_that_moveset(tmp_path, monkeypatch):
@@ -5572,36 +5565,36 @@ def test_alt_star_on_board_and_table_is_a_jump_to_that_moveset(tmp_path, monkeyp
     done = [d.slug for d in s["dives"] if d.state == "done"]
     G = _fake_gaps(s, {sl: (float(6 - i), 6 - i) for i, sl in enumerate(done)})
     G[done[1]]["alt"] = {"avg": (3, 7.8), "wins": None}
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
     con = Console(file=io.StringIO(), width=60, color_system=None)
-    lines = con.render_lines(bd.gap_board(s, 60, 8, None), con.options.update(width=60))
+    lines = con.render_lines(bd.gapviews.gap_board(s, 60, 8, None), con.options.update(width=60))
     text = "\n".join("".join(sg.text for sg in ln) for ln in lines)
     assert "* a later moveset gaps more" in text and re.search(r"\+5\.0\* ", text) and not re.search(r"\+6\.0\*", text)
-    hits = bd.hit_map(lines)
+    hits = bd.hitmap.hit_map(lines)
     star = [(y, x0, tg) for y, row in hits.items() for x0, _, tg in row if tg[0] == "alt"]
     assert [tg for _, _, tg in star] == [("alt", done[1], 3, "board")]
     y, x0, _ = star[0]
-    ui = bd.handle_event(bd.UI(), bd.MouseEv("click", x0, y, 0), s, hits)
+    ui = bd.dispatch.handle_event(bd.uistate.UI(), bd.input.MouseEv("click", x0, y, 0), s, hits)
     assert ui.sel == done[1] and ui.ms == 3                                               # the dive, on that moveset
-    w = bd.handle_event(bd.UI(sel=done[0]), bd.MouseEv("wheel", x0, y, 1), s, hits)
-    assert w.sel == bd.handle_event(bd.UI(sel=done[0]), bd.MouseEv("wheel", x0 - 1, y, 1), s, hits).sel   # the board's order
+    w = bd.dispatch.handle_event(bd.uistate.UI(sel=done[0]), bd.input.MouseEv("wheel", x0, y, 1), s, hits)
+    assert w.sel == bd.dispatch.handle_event(bd.uistate.UI(sel=done[0]), bd.input.MouseEv("wheel", x0 - 1, y, 1), s, hits).sel   # the board's order
     assert w.sel != done[0]
     # no star anywhere: no column, no note
     del G[done[1]]["alt"]
     plain = Console(file=io.StringIO(), width=60, color_system=None)
-    plain.print(bd.gap_board(s, 60, 8, None))
+    plain.print(bd.gapviews.gap_board(s, 60, 8, None))
     assert "*" not in plain.file.getvalue()
     # the dive table: the star after avg+
     G[done[1]]["alt"] = {"avg": (3, 7.8), "wins": (2, 9)}
     con = Console(file=io.StringIO(), width=150, color_system=None)
-    lines = con.render_lines(bd.dive_table(s, 150, 12, None), con.options.update(width=150))
-    tg = [t for row in bd.hit_map(lines).values() for _, _, t in row]
+    lines = con.render_lines(bd.divetable.dive_table(s, 150, 12, None), con.options.update(width=150))
+    tg = [t for row in bd.hitmap.hit_map(lines).values() for _, _, t in row]
     assert ("alt", done[1], 3, "row") in tg and ("alt", done[1], 2, "row") in tg
-    row = next("".join(sg.text for sg in ln) for ln in lines if bd.short_slug(done[1]) in "".join(sg.text for sg in ln))
+    row = next("".join(sg.text for sg in ln) for ln in lines if bd.textfmt.short_slug(done[1]) in "".join(sg.text for sg in ln))
     assert "+5.0*" in row and "+5*" in row
     # the hover caption names it (from memory)
-    monkeypatch.setattr(bd, "gap_cached", lambda s_, d_: G.get(d_.slug))
-    assert "moveset 4: +7.8" in bd.led_caption(s, bd.UI(hover=("alt", done[1], 3, "board"))).plain
+    monkeypatch.setattr(bd.spgap, "gap_cached", lambda s_, d_: G.get(d_.slug))
+    assert "moveset 4: +7.8" in bd.ledstrip.led_caption(s, bd.uistate.UI(hover=("alt", done[1], 3, "board"))).plain
 
 
 def test_board_window_follows_the_selection_and_the_wheel_walks_it(tmp_path, monkeypatch):
@@ -5611,67 +5604,67 @@ def test_board_window_follows_the_selection_and_the_wheel_walks_it(tmp_path, mon
     done = [d.slug for d in s["dives"] if d.state == "done"]
     assert len(done) >= 30
     G = _fake_gaps(s, {x: (round(30 - i * 0.5, 1), i) for i, x in enumerate(done)})
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
-    order = [d.slug for d in bd.board_order(s, "avg")]
-    assert bd.board_pick(12, 3, 40) == list(range(12))               # inside the first screenful: as before
-    assert bd.board_pick(12, 20, 40) == [0, 1, 2, None] + list(range(16, 24))   # centred on rank 21
-    assert bd.board_pick(12, 39, 40) == [0, 1, 2, None] + list(range(32, 40))   # clamped at the end
-    assert bd.board_pick(5, 20, 40) == [0, 1, 2, None, 20]           # few rows: today's layout
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    order = [d.slug for d in bd.gapviews.board_order(s, "avg")]
+    assert bd.gapviews.board_pick(12, 3, 40) == list(range(12))               # inside the first screenful: as before
+    assert bd.gapviews.board_pick(12, 20, 40) == [0, 1, 2, None] + list(range(16, 24))   # centred on rank 21
+    assert bd.gapviews.board_pick(12, 39, 40) == [0, 1, 2, None] + list(range(32, 40))   # clamped at the end
+    assert bd.gapviews.board_pick(5, 20, 40) == [0, 1, 2, None, 20]           # few rows: today's layout
     con = Console(file=io.StringIO(), width=46, color_system=None)
-    lines = con.render_lines(bd.gap_board(s, 46, 12, order[20]), con.options.update(width=46))
-    tg = [t for row in bd.hit_map(lines).values() for _, _, t in row]
+    lines = con.render_lines(bd.gapviews.gap_board(s, 46, 12, order[20]), con.options.update(width=46))
+    tg = [t for row in bd.hitmap.hit_map(lines).values() for _, _, t in row]
     assert ("board", order[19]) in tg and ("board", order[21]) in tg and ("board", order[0]) in tg
     assert ("board", order[5]) not in tg
     # the wheel over a board row (or its title) steps in board order, clamped; clicks select like the ribbon
-    ui = bd.UI(sel=order[20])
-    wheel = bd.MouseEv("wheel", 0, 0, 1)
+    ui = bd.uistate.UI(sel=order[20])
+    wheel = bd.input.MouseEv("wheel", 0, 0, 1)
     hits = {0: [(0, 10, ("board", order[20]))], 1: [(0, 10, ("panel", "SP gap board  by avg gap"))]}
-    assert bd.handle_mouse(ui, wheel, s, hits).sel == order[21]
-    assert bd.handle_mouse(ui, bd.MouseEv("wheel", 0, 1, -1), s, hits).sel == order[19]
-    assert bd.handle_mouse(bd.UI(sel=order[-1]), wheel, s, hits).sel == order[-1]
-    click = bd.handle_mouse(bd.UI(sel=order[0]), bd.MouseEv("click", 0, 0), s, hits)
-    assert click.sel == order[20] and "board" in bd.HOVER_KINDS["leds"]
-    assert bd.handle_mouse(bd.UI(sel=order[0]), bd.MouseEv("double", 0, 0), s, hits).focus
+    assert bd.dispatch.handle_mouse(ui, wheel, s, hits).sel == order[21]
+    assert bd.dispatch.handle_mouse(ui, bd.input.MouseEv("wheel", 0, 1, -1), s, hits).sel == order[19]
+    assert bd.dispatch.handle_mouse(bd.uistate.UI(sel=order[-1]), wheel, s, hits).sel == order[-1]
+    click = bd.dispatch.handle_mouse(bd.uistate.UI(sel=order[0]), bd.input.MouseEv("click", 0, 0), s, hits)
+    assert click.sel == order[20] and "board" in bd.layout.HOVER_KINDS["leds"]
+    assert bd.dispatch.handle_mouse(bd.uistate.UI(sel=order[0]), bd.input.MouseEv("double", 0, 0), s, hits).focus
 
 
 def test_tab_flips_back_to_the_dive_jumped_from(tmp_path):
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
-    ids = bd.nav_ids(s)
-    ui = bd.UI(sel=ids[0])
-    ui = bd.handle_event(ui, "G", s)                                 # a jump: prev remembers ids[0]
+    ids = bd.snapshot.nav_ids(s)
+    ui = bd.uistate.UI(sel=ids[0])
+    ui = bd.dispatch.handle_event(ui, "G", s)                                 # a jump: prev remembers ids[0]
     assert ui.prev == ids[0]
-    ui = bd.handle_event(ui, "k", s)                                 # a nudge keeps it
+    ui = bd.dispatch.handle_event(ui, "k", s)                                 # a nudge keeps it
     nudged = ui.sel
     assert ui.prev == ids[0] and nudged != ids[-1]
-    ui = bd.handle_event(ui, "\t", s)
+    ui = bd.dispatch.handle_event(ui, "\t", s)
     assert ui.sel == ids[0] and ui.prev == nudged                    # Tab: back ...
-    ui = bd.handle_event(ui, "\t", s)
+    ui = bd.dispatch.handle_event(ui, "\t", s)
     assert ui.sel == nudged and ui.prev == ids[0]                    # ... and forth
-    none = bd.handle_event(bd.UI(sel=ids[0]), "\t", s)
+    none = bd.dispatch.handle_event(bd.uistate.UI(sel=ids[0]), "\t", s)
     assert none.sel == ids[0] and none.msg == "tab: no earlier dive to flip to"
-    gone = bd.handle_event(bd.UI(sel=ids[0], prev="no-such-great-league"), "\t", s)
+    gone = bd.dispatch.handle_event(bd.uistate.UI(sel=ids[0], prev="no-such-great-league"), "\t", s)
     assert gone.sel == ids[0] and gone.prev is None and gone.msg      # a slug no longer in the snapshot
-    wheel = bd.handle_event(bd.UI(sel=ids[2], prev=ids[0]), bd.MouseEv("wheel", 0, 0, 1), s,
+    wheel = bd.dispatch.handle_event(bd.uistate.UI(sel=ids[2], prev=ids[0]), bd.input.MouseEv("wheel", 0, 0, 1), s,
                             {0: [(0, 5, ("led", ids[2]))]})
     assert wheel.sel != ids[2] and wheel.prev == ids[0]               # the wheel is a step too
-    arrow = bd.handle_event(bd.UI(sel=ids[2], prev=ids[0]), bd.MouseEv("click", 1, 0), s, {0: [(0, 5, ("key", "right"))]})
+    arrow = bd.dispatch.handle_event(bd.uistate.UI(sel=ids[2], prev=ids[0]), bd.input.MouseEv("click", 1, 0), s, {0: [(0, 5, ("key", "right"))]})
     assert arrow.sel != ids[2] and arrow.prev == ids[0]               # and a click on an arrow's footer cap
-    ui = bd.handle_event(bd.UI(sel=ids[1]), "/", s)                  # a search: typing moves, accepting is the jump
+    ui = bd.dispatch.handle_event(bd.uistate.UI(sel=ids[1]), "/", s)                  # a search: typing moves, accepting is the jump
     for ch in short_slug_of(ids[4]):
-        ui = bd.handle_event(ui, ch, s)
-    ui = bd.handle_event(ui, "\r", s)
+        ui = bd.dispatch.handle_event(ui, ch, s)
+    ui = bd.dispatch.handle_event(ui, "\r", s)
     assert ui.sel == ids[4] and ui.prev == ids[1]
-    assert bd.parse_keys("\t")[0] == ["\t"]                           # Terminal.app's Tab reaches the key map
-    bd.MONO = False
-    assert bd.led_cell(s["dives"][0], "done", False, False, {}, False, prev=True)[1].underline
-    assert not bd.led_cell(s["dives"][0], "done", False, False, {}, False)[1].underline
+    assert bd.input.parse_keys("\t")[0] == ["\t"]                           # Terminal.app's Tab reaches the key map
+    bd.theme.MONO = False
+    assert bd.ledstrip.led_cell(s["dives"][0], "done", False, False, {}, False, prev=True)[1].underline
+    assert not bd.ledstrip.led_cell(s["dives"][0], "done", False, False, {}, False)[1].underline
     con = Console(file=io.StringIO(), width=150, color_system="truecolor", force_terminal=True)
-    lines = con.render_lines(bd.leds_panel(s, 150, sel=ids[3], prev=ids[0]), con.options.update(width=150))
+    lines = con.render_lines(bd.ledstrip.leds_panel(s, 150, sel=ids[3], prev=ids[0]), con.options.update(width=150))
     under = {seg.style.meta["hit"][1] for ln in lines for seg in ln
              if seg.style and seg.style.underline and (seg.style.meta.get("hit") or ("",))[0] == "led"}
     assert under == {ids[0]}
-    assert any(k[0] == "tab" for k in bd.BROWSE_KEYS) and any(k[0] == "tab" for k in bd.KEYS)
+    assert any(k[0] == "tab" for k in bd.browser.BROWSE_KEYS) and any(k[0] == "tab" for k in bd.keymap.KEYS)
 
 
 def short_slug_of(slug):
@@ -5693,52 +5686,52 @@ def _multi_sm(gaps):
 
 
 def test_identity_card_gap_by_moveset_strip_is_clickable(monkeypatch):
-    bd.MONO = False
+    bd.theme.MONO = False
     sm = _multi_sm([6.8, 6.0, 8.0, 0.0, 0.4])
-    rows = bd.moveset_strip(sm, 0, "avg", 70)
+    rows = bd.details.moveset_strip(sm, 0, "avg", 70)
     assert [r.plain for r in rows] == ["avg gap by moveset",              # (one cell width each: even gutters)
                                        " 1 +6.8   2 +6.0   3 +8.0   4 +0.0   5 +0.4 ",
                                        "largest: moveset 3"]
-    assert any(rows[1].plain[sp.start:sp.end] == "+8.0" and bd.ACC_BRIGHT in str(sp.style) and "bold" in str(sp.style)
+    assert any(rows[1].plain[sp.start:sp.end] == "+8.0" and bd.theme.ACC_BRIGHT in str(sp.style) and "bold" in str(sp.style)
                for sp in rows[1].spans)                              # the largest: bold
-    assert any(rows[1].plain[sp.start:sp.end] == "+0.0" and bd.FAINT in str(sp.style) for sp in rows[1].spans)
+    assert any(rows[1].plain[sp.start:sp.end] == "+0.0" and bd.theme.FAINT in str(sp.style) for sp in rows[1].spans)
     con = Console(file=io.StringIO(), width=70, color_system="truecolor", force_terminal=True)
     lines = con.render_lines(Group(*rows), con.options.update(width=70))
-    hits = bd.hit_map(lines)
+    hits = bd.hitmap.hit_map(lines)
     assert {t for row in hits.values() for _, _, t in row} == {("ms", i) for i in range(5)}
     x = next(x0 for row in hits.values() for x0, _, t in row if t == ("ms", 2))
-    ui = bd.handle_mouse(bd.UI(sel="a", ms=0, cell=(1,), zoom=(1,)), bd.MouseEv("click", x, 1), {}, hits)
+    ui = bd.dispatch.handle_mouse(bd.uistate.UI(sel="a", ms=0, cell=(1,), zoom=(1,)), bd.input.MouseEv("click", x, 1), {}, hits)
     assert ui.ms == 2 and ui.cell is None and ui.zoom is None
-    assert len(bd.moveset_strip(sm, 2, "avg", 70)) == 2                # the largest shown: no extra line
-    assert "wins gap by moveset" in bd.moveset_strip(sm, 0, "wins", 70)[0].plain
-    assert bd.moveset_strip(_multi_sm([3.0]), 0, "avg", 70) == []     # one moveset: nothing to choose
-    seven = bd.moveset_strip(_multi_sm([1, 2, 3, 4, 5, 6, 7.5]), 0, "avg", 30)
+    assert len(bd.details.moveset_strip(sm, 2, "avg", 70)) == 2                # the largest shown: no extra line
+    assert "wins gap by moveset" in bd.details.moveset_strip(sm, 0, "wins", 70)[0].plain
+    assert bd.details.moveset_strip(_multi_sm([3.0]), 0, "avg", 70) == []     # one moveset: nothing to choose
+    seven = bd.details.moveset_strip(_multi_sm([1, 2, 3, 4, 5, 6, 7.5]), 0, "avg", 30)
     assert seven[1].cell_len <= 30 and seven[1].plain.startswith(" 1 +1.0 ") and " 7 +7.5 " in seven[1].plain
     assert seven[1].plain.endswith(f"+{7 - seven[1].plain.count('+') + 1}")      # the hidden count, said
-    assert bd.moveset_gaps(sm, "avg") is bd.moveset_gaps(sm, "avg")   # computed once per summary
+    assert bd.details.moveset_gaps(sm, "avg") is bd.details.moveset_gaps(sm, "avg")   # computed once per summary
     # in the identity card: under the moves, inside the sprite's rows
     d = types.SimpleNamespace(slug="tackler-great-league", state="done", league="Great", idx=1, cmd="")
-    monkeypatch.setitem(bd.SCREEN, "w", 190)
-    monkeypatch.setattr(bd, "dive_species", lambda d_: ("Tackler", False))
-    monkeypatch.setattr(bd, "species_types", lambda n: [])
-    monkeypatch.setattr(bd, "sprite_rows", lambda *a, **k: None)
-    monkeypatch.setattr(bd, "dive_state_text", lambda d_, s_: Text("done"))
-    monkeypatch.setattr(bd, "chart_state", lambda s_, d_: ("ok", sm))
-    card = [r.plain for r in bd.ident_rows({"n_total": 1}, d, 80, 40, bd.UI(ms=1))]
+    monkeypatch.setitem(bd.details.SCREEN, "w", 190)
+    monkeypatch.setattr(bd.pokedata, "dive_species", lambda d_: ("Tackler", False))
+    monkeypatch.setattr(bd.pokedata, "species_types", lambda n: [])
+    monkeypatch.setattr(bd.pokedata, "sprite_rows", lambda *a, **k: None)
+    monkeypatch.setattr(bd.ledstrip, "dive_state_text", lambda d_, s_: Text("done"))
+    monkeypatch.setattr(bd.summary, "chart_state", lambda s_, d_: ("ok", sm))
+    card = [r.plain for r in bd.details.ident_rows({"n_total": 1}, d, 80, 40, bd.uistate.UI(ms=1))]
     assert len(card) == 10 and "avg gap by moveset" in card[7] and "3 +8.0" in card[8] and "moveset 3" in card[9]
-    monkeypatch.setattr(bd, "chart_state", lambda s_, d_: ("error", {"error": "x"}))
-    assert not any("gap by moveset" in r.plain for r in bd.ident_rows({"n_total": 1}, d, 80, 40, bd.UI()))
+    monkeypatch.setattr(bd.summary, "chart_state", lambda s_, d_: ("error", {"error": "x"}))
+    assert not any("gap by moveset" in r.plain for r in bd.details.ident_rows({"n_total": 1}, d, 80, 40, bd.uistate.UI()))
 
 
 def test_footer_lights_modes_dims_inert_keys_and_flashes_pressed_ones(tmp_path, monkeypatch):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
-    bd.MONO = False
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: None)
+    bd.theme.MONO = False
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: None)
 
     def cap_styles(ui):
         con = Console(file=io.StringIO(), width=240, color_system="truecolor", force_terminal=True)
-        lines = con.render_lines(bd.footer_row(3, 240, ui=ui, s=s), con.options.update(width=240))
+        lines = con.render_lines(bd.panels.footer_row(3, 240, ui=ui, s=s), con.options.update(width=240))
         out = {}
         for ln in lines:
             for seg in ln:
@@ -5747,33 +5740,33 @@ def test_footer_lights_modes_dims_inert_keys_and_flashes_pressed_ones(tmp_path, 
                     out[h[1]] = seg.style
         return out
     live = s["live"].slug
-    base = cap_styles(bd.UI(sel=live))
-    solid = Color.parse(bd.ACCENT)
+    base = cap_styles(bd.uistate.UI(sel=live))
+    solid = Color.parse(bd.theme.ACCENT)
     assert base["d"].bgcolor != solid and base["c"].bgcolor == base["d"].bgcolor
-    lit = cap_styles(bd.UI(sel=live, table=True, chart=2, strip="avg", anim=False, log_mode="off", gains="best"))
+    lit = cap_styles(bd.uistate.UI(sel=live, table=True, chart=2, strip="avg", anim=False, log_mode="off", gains="best"))
     for k in ("d", "c", "v", "a", "l", "+"):
         assert lit[k].bgcolor == solid, k                            # away from the default: the solid cap
     assert lit["s"].bgcolor != solid and lit["j"].bgcolor != solid
-    faint = Color.parse(bd.FAINT)
+    faint = Color.parse(bd.theme.FAINT)
     for k in ("c", "m", "M", "p", "o", "e", "w", "f", "[", "]"):   # the live dive: no chart, nothing else
         assert base[k].color == faint, k
     assert base["j"].color != faint and base["q"].color != faint
     done = next(d.slug for d in s["dives"] if d.state == "done")
     with monkeypatch.context() as m:
-        m.setattr(bd, "chart_state", lambda s_, d_: ("ok", {}) if d_.state == "done" else ("none", None))
-        on = cap_styles(bd.UI(sel=done, marks=frozenset({done}), focus=True, query="x"))
+        m.setattr(bd.summary, "chart_state", lambda s_, d_: ("ok", {}) if d_.state == "done" else ("none", None))
+        on = cap_styles(bd.uistate.UI(sel=done, marks=frozenset({done}), focus=True, query="x"))
     for k in ("c", "m", "p", "o", "e", "w"):
         assert on[k].color != faint, k
     # a pressed key flashes its cap (not a held key, not a key with no cap)
-    assert bd.key_flash("c", 10.0, 0.0) == ("key", "c") and bd.key_flash("\n", 10.0, 0.0) == ("key", "\r")
-    assert bd.key_flash("c", 10.1, 10.0) is None and bd.key_flash("z", 10.0, 0.0) is None
-    assert bd.key_flash("M", 10.0, 0.0) == ("key", "M") and bd.key_flash("\t", 10.0, 0.0) == ("key", "\t")
+    assert bd.dispatch.key_flash("c", 10.0, 0.0) == ("key", "c") and bd.dispatch.key_flash("\n", 10.0, 0.0) == ("key", "\r")
+    assert bd.dispatch.key_flash("c", 10.1, 10.0) is None and bd.dispatch.key_flash("z", 10.0, 0.0) is None
+    assert bd.dispatch.key_flash("M", 10.0, 0.0) == ("key", "M") and bd.dispatch.key_flash("\t", 10.0, 0.0) == ("key", "\t")
     started = []
-    monkeypatch.setattr(bd, "fx_start", lambda name, data=None, now=None, dur=None: started.append((name, data)))
+    monkeypatch.setattr(bd.motion, "fx_start", lambda name, data=None, now=None, dur=None: started.append((name, data)))
     ticks = iter(range(0, 1000))
     keys = iter([["c"], ["d", "d"], "q"])
     con = Console(file=io.StringIO(), width=120, height=40, force_terminal=True, color_system="truecolor")
-    bd.watch(con, every=3600, snap_now=lambda: dict(s, at=time.time()), key_source=lambda: next(keys), charts=False,
+    bd.app.watch(con, every=3600, snap_now=lambda: dict(s, at=time.time()), key_source=lambda: next(keys), charts=False,
              clock=lambda: float(next(ticks)) * 0.2)
     flashed = [d for n, d in started if n == "click"]
     assert flashed[:2] == [("key", "c"), ("key", "d")] and flashed.count(("key", "d")) == 1   # the second d: too soon
@@ -5787,7 +5780,7 @@ def test_big_eta_keeps_the_attention_chips_detail(tmp_path):
     yellow = [m for v, m in s["alerts"] if v == "yellow"]
     assert len(yellow) >= 2
     con = Console(file=io.StringIO(), width=190, height=88, force_terminal=True, color_system="truecolor", record=True)
-    con.print(bd.render(s, con, bd.UI(), refresh_in=3, fit=True))
+    con.print(bd.layout.render(s, con, bd.uistate.UI(), refresh_in=3, fit=True))
     head = con.export_text().split("\n")[:4]
     assert any("█" in x for x in head[:3])                                  # the big digits are there
     joined = "\n".join(head[:3])
@@ -5805,11 +5798,11 @@ def test_gap_board_labels_its_columns_and_keeps_them_consistent(tmp_path, monkey
     s = state(tmp_path)
     done = [d.slug for d in s["dives"] if d.state == "done"]
     G = _fake_gaps(s, {x: (float(6 - i), 10 + i) for i, x in enumerate(done)})
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
 
     def board(w):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.gap_board(s, w, 8, None))
+        con.print(bd.gapviews.gap_board(s, w, 8, None))
         return [ln.strip("│ ") for ln in con.file.getvalue().split("\n")]
     wide = board(70)
     head = next(x for x in wide if x.lstrip().startswith("#"))
@@ -5829,16 +5822,16 @@ def test_a_mark_never_adds_a_legend_row():
     grew a row and lost its footer (every footer key, "mouse on", the countdown) for as long as a
     mark existed. Pre-fix: 193 columns in one 186-wide row, so 2 rows. Now entries take shorter
     words before the legend wraps, and a mark costs no row at the three usual widths."""
-    rows = lambda strip, marks, w: bd.legend_row(strip, 12.0 if strip != "fit" else 0.3, marks, width=w).plain.count("\n") + 1  # noqa: E731
-    for strip in bd.STRIP_NAMES:
+    rows = lambda strip, marks, w: bd.ledstrip.legend_row(strip, 12.0 if strip != "fit" else 0.3, marks, width=w).plain.count("\n") + 1  # noqa: E731
+    for strip in bd.spgap.STRIP_NAMES:
         for w in (186, 116, 76):
             assert rows(strip, True, w) == rows(strip, False, w), (strip, w)
         assert rows(strip, True, 186) == 1
-    one = bd.legend_row("time", None, True, width=186).plain
+    one = bd.ledstrip.legend_row("time", None, True, width=186).plain
     assert "marked (a warned / failed / live one: underlined)" in one          # the long words while they fit
     for w in (186, 116, 76):                                                  # never cut, never past the width
-        for strip in bd.STRIP_NAMES:
-            t = bd.legend_row(strip, 12.0, True, width=w).plain
+        for strip in bd.spgap.STRIP_NAMES:
+            t = bd.ledstrip.legend_row(strip, 12.0, True, width=w).plain
             assert all(len(x) <= w for x in t.split("\n")) and "…" not in t
 
 
@@ -5849,9 +5842,9 @@ def test_layout_key_sees_marks_and_strip_mode(tmp_path):
     s = state(tmp_path)
     con = Console(file=io.StringIO(), width=120, height=40, force_terminal=True, color_system=None)
     shapes = []
-    for ui in (bd.UI(), bd.UI(marks=frozenset({slugs()[0]})), bd.UI(strip="avg")):
-        bd.render(s, con, ui, fit=True)
-        shapes.append(bd._LAYOUT["last"][0])
+    for ui in (bd.uistate.UI(), bd.uistate.UI(marks=frozenset({slugs()[0]})), bd.uistate.UI(strip="avg")):
+        bd.layout.render(s, con, ui, fit=True)
+        shapes.append(bd.layout._LAYOUT["last"][0])
     assert len(set(shapes)) == 3
 
 
@@ -5865,10 +5858,10 @@ def test_watch_footer_survives_every_toggle(tmp_path, size):
     s = state(tmp_path)
     w, h = size
     sel = sl[3]
-    for ui in (bd.UI(sel=sel), bd.UI(sel=sel, swap=True), bd.UI(sel=sel, table=True), bd.UI(sel=sel, log_mode="large"),
-               bd.UI(sel=sel, log_mode="off"), bd.UI(sel=sel, marks=frozenset({sel})), bd.UI(sel=sel, strip="avg"),
-               bd.UI(sel=sel, show_thr=False)):
-        bd._LAYOUT.clear()
+    for ui in (bd.uistate.UI(sel=sel), bd.uistate.UI(sel=sel, swap=True), bd.uistate.UI(sel=sel, table=True), bd.uistate.UI(sel=sel, log_mode="large"),
+               bd.uistate.UI(sel=sel, log_mode="off"), bd.uistate.UI(sel=sel, marks=frozenset({sel})), bd.uistate.UI(sel=sel, strip="avg"),
+               bd.uistate.UI(sel=sel, show_thr=False)):
+        bd.layout._LAYOUT.clear()
         lines = render_text(s, w, h, ui=ui, watch=True).rstrip("\n").split("\n")
         assert len(lines) <= h and "mouse on" in lines[-1] and "quit" in lines[-1], (size, ui)
 
@@ -5881,7 +5874,7 @@ def test_table_row_stays_under_the_pointer_after_a_click(tmp_path, size):
     sl = [f"g{i:02d}-great-league" for i in range(70)] + [f"u{i:02d}-ultra-league" for i in range(78)]
     make_bake(tmp_path, done=90, durations=[1.0 + (i % 7) for i in range(90)], sl=sl)
     s = state(tmp_path)
-    ui = bd.UI(table=True, sel=sl[40])
+    ui = bd.uistate.UI(table=True, sel=sl[40])
     text, hits = _frame(s, *size, ui=ui)
     rows = sorted((y, x0, t[1]) for y, row in hits.items() for x0, x1, t in row if t[0] == "row")
     ys = sorted({y for y, _, _ in rows})
@@ -5889,10 +5882,10 @@ def test_table_row_stays_under_the_pointer_after_a_click(tmp_path, size):
     for y in (ys[0], ys[-1], ys[1]):                   # the window's edges too
         x, want = next((x0, t) for yy, x0, t in rows if yy == y)
         for _ in range(2):
-            ui = bd.handle_event(ui, bd.MouseEv("click", x, y), s, hits)
+            ui = bd.dispatch.handle_event(ui, bd.input.MouseEv("click", x, y), s, hits)
             assert ui.sel == want, (size, y, ui.sel, want)
             text, hits = _frame(s, *size, ui=ui)
-            assert bd.hit_at(hits, x, y) == ("row", want), (size, y)
+            assert bd.hitmap.hit_at(hits, x, y) == ("row", want), (size, y)
 
 
 def test_cell_list_note_for_an_older_summary_wraps(tmp_path, monkeypatch):
@@ -5900,12 +5893,12 @@ def test_cell_list_note_for_an_older_summary_wraps(tmp_path, monkeypatch):
     no-wrap line, cut to '(IVs of other spreads come with a newer summary: p or a click rebuilds …'
     in the details column at 190. Now it wraps."""
     s, d = _chart_bake(tmp_path)
-    sm = dict(bd.chart_state(s, d)[1])
+    sm = dict(bd.summary.chart_state(s, d)[1])
     sm["arrays"] = {k: v for k, v in sm["arrays"].items() if not k.startswith("ivs")}
-    monkeypatch.setattr(bd, "chart_state", lambda s_, d_: ("ok", sm))
-    ui = bd.UI(sel=d.slug, cell=(d.slug, 0, 1, 0, 0, [0, 1]))
+    monkeypatch.setattr(bd.summary, "chart_state", lambda s_, d_: ("ok", sm))
+    ui = bd.uistate.UI(sel=d.slug, cell=(d.slug, 0, 1, 0, 0, [0, 1]))
     for w in (60, 40):
-        rows = bd.cell_rows(s, d, ui, w, 12)
+        rows = bd.details.cell_rows(s, d, ui, w, 12)
         note = [r for r in rows if r.plain.startswith("(IVs") or "rebuilds" in r.plain]
         assert "rebuilds it)" in " ".join(r.plain for r in note)
         assert all(r.cell_len <= w for r in note), [r.plain for r in note]     # (no-wrap rows: a longer one is cut)
@@ -5917,16 +5910,16 @@ def test_popup_of_an_older_summary_says_what_it_lacks_without_squeezing_the_grid
     SP rank 1's level hidden) beside ~27 blank columns. And with no opponent names in the summary the
     lists read 'opp 18' with nothing saying why. Now one wrapped line under the grid says both."""
     s, d = _chart_bake(tmp_path, _varied_state())
-    sm = dict(bd.chart_state(s, d)[1])
+    sm = dict(bd.summary.chart_state(s, d)[1])
     sm["arrays"] = {k: v for k, v in sm["arrays"].items() if not k.startswith("ivs")}
     sm.pop("opp_names", None)
-    monkeypatch.setattr(bd, "chart_state", lambda s_, d_: ("ok", sm))
+    monkeypatch.setattr(bd.summary, "chart_state", lambda s_, d_: ("ok", sm))
     ms = sm["movesets"][0]
-    ui = bd.UI(sel=d.slug, popup=(d.slug, 0, ms["most"], ms["sp1"], 0))
+    ui = bd.uistate.UI(sel=d.slug, popup=(d.slug, 0, ms["most"], ms["sp1"], 0))
     for jobs in (True, False):
-        monkeypatch.setitem(bd._JOBS, "on", jobs)
+        monkeypatch.setitem(bd.summary._JOBS, "on", jobs)
         con = Console(file=io.StringIO(), width=78, color_system=None)
-        con.print(bd.popup_panel(s, ui, 78, 22))
+        con.print(bd.compare.popup_panel(s, ui, 78, 22))
         out = con.file.getvalue()
         assert "…" not in out, out                                        # pre-fix: 'IVs @ lev…'
         flat = re.sub(r"[│\s]+", " ", out)
@@ -5945,22 +5938,22 @@ def test_browse_print_uses_its_width_and_honours_height(tmp_path, monkeypatch, c
     names = ["melmetal", "mimikyu", "clefable", "altaria", "florges", "quagsire", "registeel", "snorlax"]
     for i, x in enumerate(names * 4):
         (rd / f"20261205_1{i:02d}000_{x.title()}{i}_great.replay.pkl.gz").write_bytes(b"x")
-    s = bd.collect_browse(tmp_path, rd, probes=False)
+    s = bd.browser.collect_browse(tmp_path, rd, probes=False)
     long_name = "shadow-giratina-altered-forme-great-league"
     s["dives"][0].slug = long_name
     G = _fake_gaps(s, {d.slug: (float(i), i) for i, d in enumerate(s["dives"])})
     long_ms = "Thunder Shock / Double Iron Bash, Dynamic Punch"
     G[long_name]["moveset"] = long_ms
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug))
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug))
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.render(s, con, bd.UI(sort="avg"), fit=False))
+    con.print(bd.layout.render(s, con, bd.uistate.UI(sort="avg"), fit=False))
     out = con.file.getvalue()
-    assert bd.short_slug(long_name) in out and long_ms in out and "…" not in out          # pre-fix: both cut
+    assert bd.textfmt.short_slug(long_name) in out and long_ms in out and "…" not in out          # pre-fix: both cut
     assert len(out.rstrip("\n").split("\n")) > 24
-    monkeypatch.setattr(bd, "collect_browse", lambda *a, **k: s)
+    monkeypatch.setattr(bd.browser, "collect_browse", lambda *a, **k: s)
     for h in (24, 12):
         capsys.readouterr()
-        assert bd.main(["--browse", "--root", str(tmp_path), "--width", "190", "--height", str(h)]) == 0
+        assert bd.app.main(["--browse", "--root", str(tmp_path), "--width", "190", "--height", str(h)]) == 0
         lines = capsys.readouterr().out.rstrip("\n").split("\n")
         assert len(lines) <= h and re.search(r"1-\d+ of 32", lines[1]), (h, lines[:2])   # pre-fix: every row
 
@@ -5970,16 +5963,16 @@ def test_chart_message_wraps_instead_of_being_cut(tmp_path):
     empty plot frame at 120x40 ('...in the backgr', no ellipsis) and to '...(or --watch, i…' above an
     empty row in the plain panel at 80x24. Both now wrap at word boundaries."""
     msg = "no chart cached; --chart builds it (or --watch, in the background)"
-    rows = bd.chart_skeleton(60, 14, msg, "a hint that is long enough to wrap onto a line of its own too")
-    flat = " ".join(" ".join(re.sub(r"[\u2800-\u28ff]", " ", r.plain.replace(bd.VBAR, " ")).split()) for r in rows)
+    rows = bd.plots.chart_skeleton(60, 14, msg, "a hint that is long enough to wrap onto a line of its own too")
+    flat = " ".join(" ".join(re.sub(r"[\u2800-\u28ff]", " ", r.plain.replace(bd.theme.VBAR, " ")).split()) for r in rows)
     assert msg in flat and "a hint that is long enough to wrap onto a line of its own too" in flat, flat
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][1]
-    _write_blob(bd.dive_blob(s, d))                                       # (a blob, no summary built)
-    assert bd.chart_state(s, d)[0] == "missing"
+    _write_blob(bd.summary.dive_blob(s, d))                                       # (a blob, no summary built)
+    assert bd.summary.chart_state(s, d)[0] == "missing"
     con = Console(file=io.StringIO(), width=60, color_system=None)
-    con.print(bd.chart_panel(s, d, 60, 8, times=False))
+    con.print(bd.details.chart_panel(s, d, 60, 8, times=False))
     out = con.file.getvalue()
     assert "…" not in out and "(or --watch, in the background)" in " ".join(re.sub(r"[│╭╮╰╯─]", " ", out).split())
 
@@ -5997,7 +5990,7 @@ def test_league_eta_row_shows_a_ratio_only_where_it_entered(tmp_path):
     if t["eta_s"] is None:
         t["eta_s"] = 3600.0
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.throughput_panel(dict(s, thr=t), 190))
+    con.print(bd.panels.throughput_panel(dict(s, thr=t), 190))
     out = con.file.getvalue()
     row = lambda lg: next(x for x in out.split("\n") if f" {lg} " in x and " x " in x)    # noqa: E731
     assert "last cold x0.18 n=58" in row("Great") and "(" not in row("Great").split("Great")[1]   # (a note, no parentheses)
@@ -6012,17 +6005,17 @@ def test_histogram_says_when_its_league_estimate_count_holds_the_live_dive(tmp_p
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     live = s["live"]
-    vals = bd.hist_values(s)
+    vals = bd.histograms.hist_values(s)
     fin, pr, slept, n_est = vals[live.league]
     assert n_est >= 1 and (s["thr"]["pred"][live.slug][1] or "").startswith("this bake")   # (no history: estimate)
     for w in (190, 120):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.hist_panel(s, w, 8))
+        con.print(bd.histograms.hist_panel(s, w, 8))
         out = con.file.getvalue()
         assert re.search(rf"\+{n_est}( incl\. the live one at the league estimate|.*1 live)", out), out
     s2 = dict(s, live=None)                                                 # no live dive: no such words
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.hist_panel(s2, 190, 8))
+    con.print(bd.histograms.hist_panel(s2, 190, 8))
     assert "live" not in con.file.getvalue()
 
 
@@ -6040,9 +6033,9 @@ def test_whole_bake_rate_range_leaves_out_degenerate_rounds(tmp_path):
     d = s["dives"][0]
     assert sorted(d.rates) == [100_000]                                    # pre-fix: [0, 31, 35,765, 100,000, 568,447]
     assert d.sims >= 400_000 + 9 + 56_844                                  # (every round's sims still counted)
-    assert bd.fmt_rate_k(31) == "31" and bd.fmt_rate_k(7303) == "7.3k" and bd.fmt_rate_k(402_000) == "402k"
+    assert bd.textfmt.fmt_rate_k(31) == "31" and bd.textfmt.fmt_rate_k(7303) == "7.3k" and bd.textfmt.fmt_rate_k(402_000) == "402k"
     con = Console(file=io.StringIO(), width=150, color_system=None)
-    con.print(bd.throughput_panel(s, 150))
+    con.print(bd.panels.throughput_panel(s, 150))
     assert "sims run (whole bake; sweeps served from the cache in 0.0 s not counted)  100k-100k/s (rounds >= 1 s)" in con.file.getvalue()
 
 
@@ -6050,15 +6043,15 @@ def test_printed_differences_add_up(tmp_path):
     """'elapsed 5m19s of ~5m08s predicted ... running long (+10s)' and 'over by 10s': each figure
     was rounded on its own (5m19s - 5m08s is 11s). The burn-down's '20:56 (dive 2) -> Sun 00:41
     +3h46m' printed ends 3h45m apart (fmt_when truncates, fmt_dur rounded the true 3h45m33s)."""
-    assert bd.fmt_dur_diff(318.6, 308.4) == "11s"                          # pre-fix: fmt_min(10.2 / 60) = "10s"
-    assert bd.fmt_dur_diff(1190, 590) == "10m10s" and bd.fmt_dur_diff(1200, 600) == "10m"
+    assert bd.textfmt.fmt_dur_diff(318.6, 308.4) == "11s"                          # pre-fix: fmt_min(10.2 / 60) = "10s"
+    assert bd.textfmt.fmt_dur_diff(1190, 590) == "10m10s" and bd.textfmt.fmt_dur_diff(1200, 600) == "10m"
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     el = (s["now"] - s["live"].start).total_seconds()
     est = (el - 10.4) / 60                                                  # 10.4 s over, both operands rounding
     t = dict(s["thr"], live_est=est, overshoot=True)
     con = Console(file=io.StringIO(), width=150, color_system=None)
-    con.print(bd.now_panel(dict(s, thr=t), 150))
+    con.print(bd.panels.now_panel(dict(s, thr=t), 150))
     out = con.file.getvalue()
     m = re.search(r"(\d+)m(\d\d)s +of ~(\d+)m(\d\d)s predicted .*running long \(\+(\d+)s\)", out)
     assert m, out
@@ -6069,7 +6062,7 @@ def test_printed_differences_add_up(tmp_path):
     t1 = t0 + timedelta(hours=3, minutes=45, seconds=33)
     t = dict(s["thr"], drift=[(0, t0, 2, True), (1, t1, 136, True)])
     con = Console(file=io.StringIO(), width=150, color_system=None)
-    con.print(bd.burndown_panel(dict(s, thr=t), 150))
+    con.print(bd.histograms.burndown_panel(dict(s, thr=t), 150))
     out = con.file.getvalue()
     assert "20:56 (dive 2)" in out and "00:41 (dive 136) +3h45m" in out, out   # pre-fix: "+3h46m", no dive number
 
@@ -6088,8 +6081,8 @@ def test_last_cold_time_comes_from_the_old_logs_stamps(tmp_path):
         "[04:10:00]       sweep cache: 0/68 opponent columns hit", "[04:18:01]   Writing HTML", "  Done in 16.8 min",
         "[2/3] tackler-great-league", "[23:55:00] Log file: /x/y.log", "[00:03:30]   Writing HTML", "  Done in 8.5 min",
         "[3/3] slacker-great-league", "[00:04:00] Log file: /x/z.log", "  Done in 3.0 min"]) + "\n")
-    h = bd._scan_history(log)
-    assert bd.fmt_secs(h["slugs"]["charjabug-great-league"][0] * 60) == "16m46s"     # pre-fix: 16m48s
+    h = bd.logparse._scan_history(log)
+    assert bd.textfmt.fmt_secs(h["slugs"]["charjabug-great-league"][0] * 60) == "16m46s"     # pre-fix: 16m48s
     assert h["slugs"]["tackler-great-league"][0] == pytest.approx(8.5)               # 23:55 -> 00:03:30, over midnight
     assert h["slugs"]["slacker-great-league"][0] == 3.0                              # one stamp: "Done in"
 
@@ -6101,7 +6094,7 @@ def test_chart_title_never_runs_into_the_corner(tmp_path):
     s, d = _chart_bake(tmp_path)
     for w in range(44, 130):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.chart_panel(s, d, w, 20, times=False))
+        con.print(bd.details.chart_panel(s, d, w, 20, times=False))
         top = con.file.getvalue().split("\n")[0]
         assert re.search(r"\S {1,2}─+╮$", top), (w, top)
 
@@ -6115,7 +6108,7 @@ def test_folded_leagues_bars_share_one_length(tmp_path):
     assert any(d.slept for d in s["dives"])
     for w in (80, 120):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.leds_panel(s, w, fold=True, legend=False))
+        con.print(bd.ledstrip.leds_panel(s, w, fold=True, legend=False))
         rows = [r for r in con.file.getvalue().split("\n") if "all done" in r]
         assert len(rows) == 2 and len({r.index("  all done") for r in rows}) == 1, rows    # pre-fix: differed
 
@@ -6133,19 +6126,19 @@ def _tied_sm():
 def test_best_spread_sp_rank_is_tie_safe():
     sm = _tied_sm()
     assert sm["movesets"][0]["best"] == 0                         # as built: the first tied spread (SP rank 2)
-    g = bd.sp_gap(sm)
-    assert g["rows"]["best"][1] == 1 and bd.gap_val(g, "rank") == 1 and bd.fmt_gap(g, "rank") == "1"   # was 2
+    g = bd.spgap.sp_gap(sm)
+    assert g["rows"]["best"][1] == 1 and bd.spgap.gap_val(g, "rank") == 1 and bd.spgap.fmt_gap(g, "rank") == "1"   # was 2
     assert g["avg_gap"] == 0.0 and g["rows"]["best"][0] == "0/0/1@20"
     ms = sm["movesets"][0]
-    assert ms["best"] == 1 and bd.hl_ids(ms) == [1, 0, 0]          # the summary's hl rows stay the built spreads'
-    leg = "\n".join(t.plain for t in bd.chart_legend(sm, 0, 200, kind=1))
+    assert ms["best"] == 1 and bd.summary.hl_ids(ms) == [1, 0, 0]          # the summary's hl rows stay the built spreads'
+    leg = "\n".join(t.plain for t in bd.plots.chart_legend(sm, 0, 200, kind=1))
     assert "SP rank 1 = best avg" in leg                           # one spread, one glyph, one legend entry
-    assert bd.popup_cands(ms) == [0]                               # p: only the most-won spread differs from SP#1
+    assert bd.compare.popup_cands(ms) == [0]                               # p: only the most-won spread differs from SP#1
     # an older summary without the IVs: the moved highlight is labelled '?', never another spread's IVs
     old = _tied_sm()
     old["movesets"][0]["labels"] = {"0": "1/2/3@20", "1": "0/0/1@20"}
     del old["movesets"][0]["labels"]["1"]
-    assert bd.sp_gap(old)["rows"]["best"][0] == "?"
+    assert bd.spgap.sp_gap(old)["rows"]["best"][0] == "?"
 
 
 def _rank_gaps(s):
@@ -6165,71 +6158,71 @@ def test_rank_metric_orders_shades_and_boards_with_a_noise_floor(tmp_path, monke
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
     done, G = _rank_gaps(s)
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
-    order = [d.slug for d in bd.board_order(s, "rank")]
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    order = [d.slug for d in bd.gapviews.board_order(s, "rank")]
     # deepest first; a best spread under RANK_NOISE pts above SP#1 after the rest (548 for +0.1 pt is noise)
     assert order == [done[0], done[1], done[5], done[4], done[2], done[3]]
-    assert [d.slug for d in bd.sort_dives(s, "rank") if d.slug in G] == order and bd.board_kind("rank") == "rank"
-    shade, top = bd.gap_shade(s, "rank")                           # log-scaled: SP rank 1 dark, the deepest full
+    assert [d.slug for d in bd.ordering.sort_dives(s, "rank") if d.slug in G] == order and bd.gapviews.board_kind("rank") == "rank"
+    shade, top = bd.spgap.gap_shade(s, "rank")                           # log-scaled: SP rank 1 dark, the deepest full
     assert top == 1243 and shade[done[0]] == 1.0 and shade[done[3]] == 0.0
     assert shade[done[4]] == pytest.approx(math.log(50) / math.log(1243))
-    leg = bd.legend_row("rank", 1243.0, width=186).plain
+    leg = bd.ledstrip.legend_row("rank", 1243.0, width=186).plain
     assert "\n" not in leg and "best at SP#1 (v)" in leg and "deepest SP#1243" in leg
-    bd.MONO = False
-    p = bd.gap_board(s, 63, 9, None, "rank")
+    bd.theme.MONO = False
+    p = bd.gapviews.gap_board(s, 63, 9, None, "rank")
     con = Console(file=io.StringIO(), width=63, color_system=None)
     con.print(p)
     out = con.file.getvalue()
     assert "by best spread's SP rank" in out and "dim: gap under 1.0 pt" in out.split("\n")[-2]
     rows = {r.plain.split()[-1]: r for r in p.renderable.renderables[1:]}
-    rib = lambda slug: re.sub(r"-(great|ultra|master)$", "", bd.short_slug(slug))   # noqa: E731  (the ribbon's names)
+    rib = lambda slug: re.sub(r"-(great|ultra|master)$", "", bd.textfmt.short_slug(slug))   # noqa: E731  (the ribbon's names)
     noisy = rows[rib(done[2])]
     keep = rows[rib(done[0])]
     name_st = lambda r: next(str(sp.style) for sp in r.spans if r.plain[sp.start:sp.end] == r.plain.split()[-1])   # noqa: E731
-    assert name_st(noisy) == bd.FAINT and name_st(keep) != bd.FAINT
+    assert name_st(noisy) == bd.theme.FAINT and name_st(keep) != bd.theme.FAINT
     assert keep.plain.split()[1] == "█" * 8 and "1243" in keep.plain              # the deepest: a full bar
     assert "█" not in rows[rib(done[3])].plain                                    # SP rank 1: an empty bar
     # the dive table sorted by it: SP# in won+'s place; the browse sort cycle has it
     con = Console(file=io.StringIO(), width=150, color_system=None)
-    con.print(bd.dive_table(s, 150, 12, None, "rank"))
+    con.print(bd.divetable.dive_table(s, 150, 12, None, "rank"))
     assert "SP#" in con.file.getvalue() and "won+" not in con.file.getvalue()
-    assert "rank" in bd.BROWSE_SORTS and "rank" in bd.SORTS and bd.SORT_COLS["SP#"] == "rank"
+    assert "rank" in bd.spgap.BROWSE_SORTS and "rank" in bd.spgap.SORTS and bd.ordering.SORT_COLS["SP#"] == "rank"
 
 
 def test_gap_card_has_one_hero_and_the_charts_markers(tmp_path, blob_file, monkeypatch):
     s, d = _gap_bake(tmp_path, blob_file)
-    bd.MONO = False
-    card = bd.gap_card(s, d, 72, 40)
+    bd.theme.MONO = False
+    card = bd.gapviews.gap_card(s, d, 72, 40)
     txt = [r.plain for r in card]
     assert txt[0].startswith("SP gap ─") and txt[0].rstrip().endswith("moveset 1 (primary) ─")
     assert "pts avg" in txt[1] and "+18 won" in txt[2] and "▀█▀" in txt[2]          # the big '+' of the hero
     assert "● best" in txt[1] and "◆ SP#1" in txt[2] and "★ most" in txt[3] and "SP#1 " in txt[2]
     assert txt[4].startswith("beat SP#1") and txt[5].startswith("SP top") and txt[6].startswith("SP fit")
     assert all(r.cell_len <= 72 for r in card)
-    hero = f"bold {bd.ACC_BRIGHT}"
+    hero = f"bold {bd.theme.ACC_BRIGHT}"
     lit = [(i, r.plain[sp.start:sp.end]) for i, r in enumerate(card) for sp in r.spans if str(sp.style) == hero]
     assert lit and {i for i, _ in lit} <= {1, 2, 3} and all(set(x) <= set("▀▄█ ") for _, x in lit)   # only the big digits
     assert not any("bold" in str(sp.style) for r in card[4:] for sp in r.spans)      # the meters: no second hero
-    assert bd.gap_card(s, d, 59, 40) is None and bd.gap_card(s, d, 72, 29) is None    # narrow / short: the text lines
-    took = bd.dive_time_line(d, s)
+    assert bd.gapviews.gap_card(s, d, 59, 40) is None and bd.gapviews.gap_card(s, d, 72, 29) is None    # narrow / short: the text lines
+    took = bd.panels.dive_time_line(d, s)
     assert took.plain.startswith("took") and "bold" not in str(took.spans[0].style)
     # a +0.0 dive looks boring: INK, not ACC_BRIGHT
-    g0 = dict(bd.dive_gap(s, d), avg_gap=0.0)
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d_: g0)
-    zero = bd.gap_card(s, d, 72, 40)
-    assert not any(bd.ACC_BRIGHT in str(sp.style) for sp in zero[1].spans[:1]) and str(zero[1].spans[0].style) == bd.INK
-    bd.configure(True)
+    g0 = dict(bd.spgap.dive_gap(s, d), avg_gap=0.0)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d_: g0)
+    zero = bd.gapviews.gap_card(s, d, 72, 40)
+    assert not any(bd.theme.ACC_BRIGHT in str(sp.style) for sp in zero[1].spans[:1]) and str(zero[1].spans[0].style) == bd.theme.INK
+    bd.theme.configure(True)
     try:
-        a = bd.gap_card(s, d, 72, 40)
+        a = bd.gapviews.gap_card(s, d, 72, 40)
         assert all(r.plain.isascii() for r in a) and "+0.0" in a[1].plain
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 def test_bottom_band_folds_vs_last_and_never_pads_the_throughput(tmp_path, blob_file, monkeypatch):
     s, d = _gap_bake(tmp_path, blob_file)
-    monkeypatch.setattr(bd, "vs_unusual", lambda s_: True)
-    monkeypatch.setattr(bd, "vs_last", lambda s_: (0.26, 5, 10.0, 2.6))
+    monkeypatch.setattr(bd.snapshot, "vs_unusual", lambda s_: True)
+    monkeypatch.setattr(bd.snapshot, "vs_last", lambda s_: (0.26, 5, 10.0, 2.6))
 
     def band(text, end="┴├"):
         L = text.split("\n")
@@ -6238,17 +6231,17 @@ def test_bottom_band_folds_vs_last_and_never_pads_the_throughput(tmp_path, blob_
         x1 = len(L[top].rstrip())                                   # summary: the board under the throughput, ├ / ┤)
         bot = next(i for i in range(top + 1, len(L)) if L[i][x0:x0 + 1] in end)
         return [x[x0:x1] for x in L[top + 1:bot]], L
-    body, L = band(render_text(s, 190, 88, ui=bd.UI(sel=d.slug)))
+    body, L = band(render_text(s, 190, 88, ui=bd.uistate.UI(sel=d.slug)))
     assert "vs last cold bake" not in "\n".join(L)                 # no panel of its own: folded into the throughput
     assert any(x.strip("│ ").startswith("vs last") for x in body)
     assert all(x.strip("│ ") for x in body), body                   # every throughput row holds something
     # (positive control: with the histograms allowed to grow as before, the throughput pads)
-    bd._LAYOUT.clear()
-    monkeypatch.setattr(bd, "band_hist_max", lambda *a: bd.HIST_MAX)
-    old, _ = band(render_text(s, 190, 88, ui=bd.UI(sel=d.slug)), "┴")   # (the column: throughput + board)
+    bd.layout._LAYOUT.clear()
+    monkeypatch.setattr(bd.layout, "band_hist_max", lambda *a: bd.layout.HIST_MAX)
+    old, _ = band(render_text(s, 190, 88, ui=bd.uistate.UI(sel=d.slug)), "┴")   # (the column: throughput + board)
     assert sum(not x.strip("│ ") for x in old) > 2
-    hw, tw, bw = bd.band_widths(190)
-    assert hw + tw + bw == 190 and bw == 190 - bd.chart_width(190) == 76 and 56 <= hw <= 64   # (the board on the grid line)
+    hw, tw, bw = bd.layout.band_widths(190)
+    assert hw + tw + bw == 190 and bw == 190 - bd.plots.chart_width(190) == 76 and 56 <= hw <= 64   # (the board on the grid line)
 
 
 def _ruler_sm():
@@ -6262,9 +6255,9 @@ def _ruler_sm():
 
 
 def test_chart_lifts_the_cloud_above_sp1_and_draws_the_gap_ruler():
-    bd.MONO = False
+    bd.theme.MONO = False
     sm = _ruler_sm()
-    rows, _ = bd.scatter_rows(sm, 0, 1, 70, 16)
+    rows, _ = bd.plots.scatter_rows(sm, 0, 1, 70, 16)
     plot = rows[:-1]
     lab_w = next(r.plain.index(ch) for r in plot for ch in "│┤┃┫" if ch in r.plain)
     r_best = next(i for i, r in enumerate(plot) if "●" in r.plain)
@@ -6279,35 +6272,35 @@ def test_chart_lifts_the_cloud_above_sp1_and_draws_the_gap_ruler():
         sp = next(sp for sp in r.spans if 0x2801 <= ord(r.plain[sp.start]) <= 0x28ff and sp.style)
         return str(sp.style.color.triplet.hex if hasattr(sp.style, "color") else sp.style)
     up, dn = cell_colour(r_best), cell_colour(max(i for i, r in enumerate(plot) if any(0x2801 <= ord(c) <= 0x28ff for c in r.plain)))
-    assert bd.contrast(up if up.startswith("#") else "#" + up, bd.BG) > bd.contrast(dn if dn.startswith("#") else "#" + dn, bd.BG)
-    assert "above SP#1" in "\n".join(t.plain for t in bd.chart_legend(sm, 0, 120))
+    assert bd.theme.contrast(up if up.startswith("#") else "#" + up, bd.theme.BG) > bd.theme.contrast(dn if dn.startswith("#") else "#" + dn, bd.theme.BG)
+    assert "above SP#1" in "\n".join(t.plain for t in bd.plots.chart_legend(sm, 0, 120))
     # no gap (SP rank 1 is the best average): no ruler
     flat = _tiny_sm([520.0] + [500.0] * 99, [50] * 100, sp1=0)
-    assert not any("┃" in r.plain or "┫" in r.plain for r in bd.scatter_rows(flat, 0, 1, 70, 16)[0])
-    bd.configure(True)
+    assert not any("┃" in r.plain or "┫" in r.plain for r in bd.plots.scatter_rows(flat, 0, 1, 70, 16)[0])
+    bd.theme.configure(True)
     try:
-        a = bd.scatter_rows(sm, 0, 1, 70, 16)[0]
+        a = bd.plots.scatter_rows(sm, 0, 1, 70, 16)[0]
         assert all(r.plain.isascii() for r in a) and any("+10.0|" in r.plain for r in a)
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 def test_browse_selected_panel_has_the_identity_and_gap_cards(tmp_path, blob_file, monkeypatch):
     s, d = _gap_bake(tmp_path, blob_file)
     fake_gm(tmp_path)
-    monkeypatch.setitem(bd.SCREEN, "w", 190)
-    bd.MONO = False
+    monkeypatch.setitem(bd.details.SCREEN, "w", 190)
+    bd.theme.MONO = False
     con = Console(file=io.StringIO(), width=94, color_system="truecolor", force_terminal=True)
-    lines = con.render_lines(bd.browse_selected(s, d, 94, bd.UI(), 80), con.options.update(width=94))
+    lines = con.render_lines(bd.browser.browse_selected(s, d, 94, bd.uistate.UI(), 80), con.options.update(width=94))
     text = ["".join(sg.text for sg in ln) for ln in lines]
-    assert text[0].startswith("╭─  ") and bd.short_slug(d.slug) in text[0] and "compare" in text[0] and text[-1].startswith("╰")
+    assert text[0].startswith("╭─  ") and bd.textfmt.short_slug(d.slug) in text[0] and "compare" in text[0] and text[-1].startswith("╰")
     body = "\n".join(text)
     assert "Mimikyu" in body and "GREAT" in body and "avg gap by moveset" in body and "SP gap ─" in body
-    tg = [t for row in bd.hit_map(lines).values() for _, _, t in row]
+    tg = [t for row in bd.hitmap.hit_map(lines).values() for _, _, t in row]
     assert ("ms", 0) in tg and ("ms", 1) in tg                     # a click on a moveset cell shows it
     # a short body: the text lines, no identity card (the title names the dive)
     short = Console(file=io.StringIO(), width=94, color_system=None)
-    short.print(bd.browse_selected(s, d, 94, bd.UI(), 30))
+    short.print(bd.browser.browse_selected(s, d, 94, bd.uistate.UI(), 30))
     out = short.file.getvalue()
     assert re.search(r"SP gap ─+ moveset 1 \(primary\)", out) and "Mimikyu" not in out and "avg gap by moveset" not in out
 
@@ -6316,62 +6309,62 @@ def test_gains_for_a_tied_best_moved_off_the_summary_rows_asks_the_helper(tmp_pa
     """tie_safe can move the best-avg highlight to a tied spread the v3 summary keeps no scores for:
     the + list then asks the --_spread helper (as p does), never 'needs a newer summary'."""
     s, d = _gap_bake(tmp_path, blob_file)
-    sm = bd.load_summary(bd.dive_blob(s, d))
+    sm = bd.summary.load_summary(bd.summary.dive_blob(s, d))
     ms = sm["movesets"][0]
-    assert "hl0" in sm["arrays"] and 7 not in bd.hl_ids(ms)
+    assert "hl0" in sm["arrays"] and 7 not in bd.summary.hl_ids(ms)
     ms["best"] = 7                                                 # (as tie_safe leaves it: off the hl rows)
     try:
-        rows = "\n".join(r.plain for r in bd.gains_rows(s, d, bd.UI(sel=d.slug, gains="best"), 80, 20))
+        rows = "\n".join(r.plain for r in bd.compare.gains_rows(s, d, bd.uistate.UI(sel=d.slug, gains="best"), 80, 20))
         assert "comparing" in rows and "newer summary" not in rows
-        assert any(k[2] == (7,) for k in bd._JOBS["cmpq"])
+        assert any(k[2] == (7,) for k in bd.summary._JOBS["cmpq"])
     finally:
-        bd._JOBS["cmpq"].clear()
-        bd._SUMS.clear()
+        bd.summary._JOBS["cmpq"].clear()
+        bd.summary._SUMS.clear()
 
 
 # ---- design encore 2: one frame per band, chart chrome, details headings, hue discipline, text hygiene ----
 
 def _frame_text(s, w, h, ui, ascii_=False, color_system=None):
-    bd.configure(ascii_)
+    bd.theme.configure(ascii_)
     try:
         con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system=color_system)
-        lines, hits = bd.frame(s, con, ui, refresh_in=3, fit=True)
+        lines, hits = bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
         return lines, ["".join(seg.text for seg in ln) for ln in lines]
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 def test_side_by_side_panels_share_one_frame(tmp_path, blob_file, monkeypatch):
     """Each row band is one frame: no doubled '╮╭' / '││' / '╯╰' seams (was 4 bands of them at
     190 wide), the joints are '┬' / '┴', the line widths do not move, and --ascii stays ASCII."""
     s, d = _gap_bake(tmp_path, blob_file)
-    for ui in (bd.UI(sel=d.slug), bd.UI(sel=d.slug, table=True)):
+    for ui in (bd.uistate.UI(sel=d.slug), bd.uistate.UI(sel=d.slug, table=True)):
         lines, text = _frame_text(s, 190, 88, ui)
         assert all(sum(g.cell_length for g in ln) == 190 for ln in lines)
         assert not [x for x in text if "╮╭" in x or "││" in x or "╯╰" in x], ui
         assert sum("┬" in x for x in text) >= 2 and sum("┴" in x for x in text) >= 2      # (positive control)
-    _, a = _frame_text(s, 190, 88, bd.UI(sel=d.slug), ascii_=True)
+    _, a = _frame_text(s, 190, 88, bd.uistate.UI(sel=d.slug), ascii_=True)
     assert all(x.isascii() for x in a)
     tops = [x for x in a if x.startswith("+-")]
     assert tops and not [x for x in tops if "++" in x] and any("-+-" in x for x in tops)
     # the divider: one '│' in TROUGH, the left border's cell a blank; positive control: unfused, the double seam
     con = Console(file=io.StringIO(), width=40, force_terminal=True, color_system="truecolor")
-    g = bd.Table.grid(padding=0)
+    g = bd.browser.Table.grid(padding=0)
     g.add_column(width=20)
     g.add_column(width=20)
-    g.add_row(bd.panel("a", Text("x")), bd.panel("b", Text("y")))
+    g.add_row(bd.widgets.panel("a", Text("x")), bd.widgets.panel("b", Text("y")))
     raw = ["".join(x.text for x in ln) for ln in con.render_lines(g)]
     assert "╮╭" in raw[0] and "││" in raw[1] and "╯╰" in raw[2]
-    fused = con.render_lines(bd.Fused(g, [19]))
+    fused = con.render_lines(bd.frames.Fused(g, [19]))
     t = ["".join(x.text for x in ln) for ln in fused]
     assert t[0][19:21] == "─┬" and t[1][19:21] == " │" and t[2][19:21] == "─┴"
     seam = next(x for x in fused[1] if x.text == "│" and x.style and x.style.color
-                and x.style.color.triplet.hex == bd.TROUGH)
+                and x.style.color.triplet.hex == bd.theme.TROUGH)
     assert seam
     # browse: the table | chart seam too
     (tmp_path / "b").mkdir()
     sb = _browse_state(tmp_path / "b", monkeypatch)
-    _, bt = _frame_text(sb, 190, 40, bd.UI(sort="avg", sel=sb["dives"][1].slug))
+    _, bt = _frame_text(sb, 190, 40, bd.uistate.UI(sort="avg", sel=sb["dives"][1].slug))
     assert not [x for x in bt if "╮╭" in x or "││" in x or "╯╰" in x]
 
 
@@ -6383,31 +6376,31 @@ def test_chart_beside_the_gap_card_drops_the_duplicate_legend_and_keys_go_in_the
     each a click target, not prose in the title; 4 of 4096 reads '<1%', not '0%'."""
     s, d = _gap_bake(tmp_path, blob_file)
     fake_gm(tmp_path)
-    tiny_png(bd.SPRITE_DIR / "mimikyu.png", size=64)
-    bd.MONO = False
-    sm = bd.load_summary(bd.dive_blob(s, d))
-    full = [r.plain for r in bd.chart_body(sm, 0, 1, 108, 50)]
-    card = [r.plain for r in bd.chart_body(sm, 0, 1, 108, 50, card=True)]
+    tiny_png(bd.config.SPRITE_DIR / "mimikyu.png", size=64)
+    bd.theme.MONO = False
+    sm = bd.summary.load_summary(bd.summary.dive_blob(s, d))
+    full = [r.plain for r in bd.plots.chart_body(sm, 0, 1, 108, 50)]
+    card = [r.plain for r in bd.plots.chart_body(sm, 0, 1, 108, 50, card=True)]
     assert len(full) == len(card) == 50
     assert sum("0/0/6@20" in x for x in full) == 1 and not any("0/0/6@20" in x for x in card)   # IVs: the card's
     assert card[-1].startswith("◆ SP#1") and "● best" in card[-1] and "★ most" in card[-1] and "slayer (2)" in card[-1]
-    assert "density" in bd.chart_key(sm, 0, 120)[0].plain                       # (the ramp when it fits)
+    assert "density" in bd.plots.chart_key(sm, 0, 120)[0].plain                       # (the ramp when it fits)
     assert not card[1].startswith("x SP rank")                                  # one subtitle row
     plot = sum(1 for x in card if "┤" in x or "┫" in x or "│" in x[:8] or "┃" in x[:8])
     assert plot >= sum(1 for x in full if "┤" in x or "┫" in x or "│" in x[:8] or "┃" in x[:8]) + 4   # (+1: no title row)
-    lines, text = _frame_text(s, 190, 88, bd.UI(sel=d.slug), color_system="truecolor")
+    lines, text = _frame_text(s, 190, 88, bd.uistate.UI(sel=d.slug), color_system="truecolor")
     top = next(x for x in text if "chart 1/2" in x)
     assert " c  wins " in top and " m  moveset " in top and "moveset 1/2" in top and "c: wins" not in top
     i = text.index(top)
     assert text[i + 1].split("│")[1].strip().startswith("y ")                  # no title row: the identity card has it
     assert any(" b  bins " in x for x in text) and not any("(b)" in x for x in text)
-    hits = bd.hit_map(lines)
+    hits = bd.hitmap.hit_map(lines)
     keys = {t[1] for row in hits.values() for _, _, t in row if t[0] == "key"}
     assert {"c", "m", "b"} <= keys
     assert any("4 of 4096 (<1%)" in x for x in text)
-    assert [bd.share(*x) for x in ((0, 9), (2, 4096), (1, 2), (4095, 4096), (5, 5))] == ["0%", "<1%", "50%", ">99%", "100%"]
+    assert [bd.plots.share(*x) for x in ((0, 9), (2, 4096), (1, 2), (4095, 4096), (5, 5))] == ["0%", "<1%", "50%", ">99%", "100%"]
     # moveset 2 on screen: the card (moveset 1) is not its key, so the full legend stays
-    _, t2 = _frame_text(s, 190, 88, bd.UI(sel=d.slug, ms=1), color_system="truecolor")
+    _, t2 = _frame_text(s, 190, 88, bd.uistate.UI(sel=d.slug, ms=1), color_system="truecolor")
     assert any("◆ SP rank 1" in x for x in t2)
 
 
@@ -6432,34 +6425,34 @@ def test_yellow_means_warning_and_buckets_ride_one_accent_ramp(tmp_path, monkeyp
     write_pool(tmp_path, [f"Mon{i}" for i in range(65)])
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
-    bd.MONO = False
+    bd.theme.MONO = False
     assert s["thr"]["eta_excl_ml"]
-    warn = bd.WARN.lower()
-    head = _styles_of(Group(*bd.header(s, 190, None)), 190, "excl. Master")
+    warn = bd.theme.WARN.lower()
+    head = _styles_of(Group(*bd.panels.header(s, 190, None)), 190, "excl. Master")
     assert head and all(_hex(st.color) != warn for st in head)
-    steps = _styles_of(bd.steps_panel(s), 60, "?") + _styles_of(bd.steps_panel(s), 60, "unmeasured")
+    steps = _styles_of(bd.panels.steps_panel(s), 60, "?") + _styles_of(bd.panels.steps_panel(s), 60, "unmeasured")
     assert steps and all(_hex(st.color) != warn for st in steps)
     assert all(_hex(sp.style.color if isinstance(sp.style, Style) else Style.parse(str(sp.style)).color) != warn
-               for sp in bd.mil_head(8, 60).spans)
-    monkeypatch.setattr(bd, "slept_out", lambda pairs: ["2 whose last cold run slept, left out"])
-    sl = [x for x in bd.vs_lines(s)[0] if "left out" in x.plain]
-    assert sl and all(bd.WARN not in str(x.style) for x in sl)
+               for sp in bd.details.mil_head(8, 60).spans)
+    monkeypatch.setattr(bd.panels, "slept_out", lambda pairs: ["2 whose last cold run slept, left out"])
+    sl = [x for x in bd.panels.vs_lines(s)[0] if "left out" in x.plain]
+    assert sl and all(bd.theme.WARN not in str(x.style) for x in sl)
     # the buckets: one ramp, largest brightest; html / other grey; the legend's chips the same colours
     parts = {"mirror": 100.0, "scen": 10.0, "pop": 15.0, "screen": 3.0, "html": 5.0, "other": 1.0}
-    col = bd.bucket_colours(parts)
-    ramp = {bd.mix(bd.ACC_DARK, bd.ACC_BRIGHT, i / 1000) for i in range(1001)}
+    col = bd.theme.bucket_colours(parts)
+    ramp = {bd.theme.mix(bd.theme.ACC_DARK, bd.theme.ACC_BRIGHT, i / 1000) for i in range(1001)}
 
     def near(c):
         r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
         return min(abs(r - int(x[1:3], 16)) + abs(g - int(x[3:5], 16)) + abs(b - int(x[5:7], 16)) for x in ramp) <= 3
-    assert col["html"][0] == col["other"][0] == bd.BORDER
+    assert col["html"][0] == col["other"][0] == bd.theme.BORDER
     assert all(near(col[k][0]) for k in ("mirror", "scen", "pop", "screen"))
-    assert col["mirror"][0] == bd.ACC_BRIGHT.lower() and col["screen"][0] == bd.ACC_DARK.lower()
-    bar = bd.stack_bar(parts, 60)
+    assert col["mirror"][0] == bd.theme.ACC_BRIGHT.lower() and col["screen"][0] == bd.theme.ACC_DARK.lower()
+    bar = bd.panels.stack_bar(parts, 60)
     fills = {str(sp.style.bgcolor.triplet.hex) for sp in bar.spans if isinstance(sp.style, Style) and sp.style.bgcolor}
-    assert fills and all(c == bd.BORDER.lower() or near(c) for c in fills)
+    assert fills and all(c == bd.theme.BORDER.lower() or near(c) for c in fills)
     old = {"#c678dd", "#ab9df2", "#98c379", "#61afef", "#e5a5c5", "#d19a66"}
-    leg = {_hex(st.bgcolor) for st in _styles_of(Group(*bd.bucket_legend(parts, 80)), 80, "") if st.bgcolor}
+    leg = {_hex(st.bgcolor) for st in _styles_of(Group(*bd.panels.bucket_legend(parts, 80)), 80, "") if st.bgcolor}
     assert leg and not (leg | fills) & old
 
 
@@ -6470,14 +6463,14 @@ def test_details_sections_share_one_heading_grammar(tmp_path, blob_file):
     (bold numerator, DIM denominator) and a plain 'done' is DIM with only its glyph in OK."""
     s, d = _gap_bake(tmp_path, blob_file)
     fake_gm(tmp_path)
-    tiny_png(bd.SPRITE_DIR / "mimikyu.png", size=64)
+    tiny_png(bd.config.SPRITE_DIR / "mimikyu.png", size=64)
     d.screens = [{"secs": 2.7, "pruned": 135, "label": "", "rows": [(i, "Tackle / Swift", 497 - i) for i in range(1, 6)]}]
-    bd.MONO = False
-    bd.SCREEN.update(w=190, tc=True)
+    bd.theme.MONO = False
+    bd.details.SCREEN.update(w=190, tc=True)
     con = Console(file=io.StringIO(), width=190, height=88, color_system="truecolor", force_terminal=True)
-    cw = bd.chart_width(190)
-    lines = con.render_lines(bd.dive_chart_slot(s, d, 190, 70, ui=bd.UI(sel=d.slug)), con.options.update(width=190))
-    trough = bd.TROUGH.lower()
+    cw = bd.plots.chart_width(190)
+    lines = con.render_lines(bd.details.dive_chart_slot(s, d, 190, 70, ui=bd.uistate.UI(sel=d.slug)), con.options.update(width=190))
+    trough = bd.theme.TROUGH.lower()
     det = []
     for ln in lines[1:-1]:
         x, segs = 0, []
@@ -6492,7 +6485,7 @@ def test_details_sections_share_one_heading_grammar(tmp_path, blob_file):
     for i in heads:
         assert any(g.style and g.style.color and g.style.color.triplet.hex == trough and "─" in g.text for g in det[i])
         assert text[i - 1] != ""                                        # (the rule is the separator)
-    assert f"took {bd.fmt_secs(bd.dive_secs(d))}" in text[heads[1]] and "2.7s · 135 more pruned" in text[heads[2]]
+    assert f"took {bd.textfmt.fmt_secs(bd.snapshot.dive_secs(d))}" in text[heads[1]] and "2.7s · 135 more pruned" in text[heads[2]]
     last = max(i for i, x in enumerate(text) if x)
     assert not any(text[i] == text[i + 1] == "" for i in range(last))
     assert not any(x.startswith(("where its time went", "Phase 1 screening", "in the queue")) for x in text)
@@ -6500,8 +6493,8 @@ def test_details_sections_share_one_heading_grammar(tmp_path, blob_file):
     num = next(g for g in ident if g.text == "2")
     den = next(g for g in ident if g.text.startswith("/13"))
     done = next(g for g in ident if "done" in g.text)
-    assert num.style.bold and den.style.color.triplet.hex == bd.DIM.lower() and done.style.color.triplet.hex == bd.DIM.lower()
-    assert bd.screening_rows(d, 60)[0].plain.startswith("screening ─")
+    assert num.style.bold and den.style.color.triplet.hex == bd.theme.DIM.lower() and done.style.color.triplet.hex == bd.theme.DIM.lower()
+    assert bd.panels.screening_rows(d, 60)[0].plain.startswith("screening ─")
 
 
 def test_text_hygiene_board_names_league_row_sims_row_and_help_columns(tmp_path, monkeypatch):
@@ -6517,27 +6510,27 @@ def test_text_hygiene_board_names_league_row_sims_row_and_help_columns(tmp_path,
     s = state(tmp_path)
     done = [d.slug for d in s["dives"] if d.state == "done"]
     G = _fake_gaps(s, {x: (float(i + 1), i) for i, x in enumerate(done)})
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
-    bd.MONO = False
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    bd.theme.MONO = False
     con = Console(file=io.StringIO(), width=48, color_system=None)
-    con.print(bd.gap_board(s, 48, 10, None))
+    con.print(bd.gapviews.gap_board(s, 48, 10, None))
     board = con.file.getvalue()
     names = [ln.strip("│ ").split()[-1] for ln in board.split("\n")[2:-2] if ln.strip("│ ")[:2].strip().isdigit()]
     assert names and not any(x.endswith(("-great", "-ultra")) for x in names), names
     assert "…" not in board and "..." not in board
     assert any(x in ("zygarde", "zygarde-complete", "zygarde-complete-forme") for x in names), names
-    assert bd.cut_at_hyphen("zygarde-complete-forme", 17) == "zygarde-complete"
-    assert bd.cut_at_hyphen("shadow-kingdra", 10) == "sh-kingdra"       # (never a bare 'shadow': another dive's name;
-    assert bd.cut_at_hyphen("shadow-ninetales", 15) == "sh-ninetales"   # pre-fix 'shadow-ninetale', a typo to read)
-    assert bd.cut_at_hyphen("hisuian-electrode", 16) == "hi-electrode"
-    assert bd.cut_at_hyphen("shadow-kingdra", 6) == "shadow"[:6]         # (too narrow for even 'sh-kingdra': cropped)
+    assert bd.textfmt.cut_at_hyphen("zygarde-complete-forme", 17) == "zygarde-complete"
+    assert bd.textfmt.cut_at_hyphen("shadow-kingdra", 10) == "sh-kingdra"       # (never a bare 'shadow': another dive's name;
+    assert bd.textfmt.cut_at_hyphen("shadow-ninetales", 15) == "sh-ninetales"   # pre-fix 'shadow-ninetale', a typo to read)
+    assert bd.textfmt.cut_at_hyphen("hisuian-electrode", 16) == "hi-electrode"
+    assert bd.textfmt.cut_at_hyphen("shadow-kingdra", 6) == "shadow"[:6]         # (too narrow for even 'sh-kingdra': cropped)
     # the league row
     t = dict(s["thr"], eta_parts=[("Ultra", 1, 295 / 60, "this bake's mean (n=3, its own)"),
                                    ("Great", 3, 2.0, "this bake's mean (n=3, its own)")])
     t["eta_s"] = t["eta_s"] or 600.0
     for w in (60, 190):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.throughput_panel(dict(s, thr=t), w))
+        con.print(bd.panels.throughput_panel(dict(s, thr=t), w))
         out = con.file.getvalue()
         assert re.search(r"Ultra\s+1 left\s+4m55s", out) and "1 left x" not in out    # (the league in the key column,
         assert re.search(r"Great\s+3 left x\s+2m00s =\s+6m00s", out)                   #  the figures right-aligned)
@@ -6546,16 +6539,16 @@ def test_text_hygiene_board_names_league_row_sims_row_and_help_columns(tmp_path,
     d = s["live"]
     d.screens = [{"secs": 2.7, "pruned": 135, "label": "", "rows": [(i, "Tackle / Swift", 497 - i) for i in range(1, 4)]}]
     con = Console(file=io.StringIO(), width=150, color_system=None)
-    con.print(bd.now_panel(s, 150, screen=True))
+    con.print(bd.panels.now_panel(s, 150, screen=True))
     rule = next(x for x in con.file.getvalue().split("\n") if "screening ─" in x)
     assert 30 <= len(rule[rule.index("screening"):].rstrip("│ ")) <= 46, rule
     # the sims row
     d.progress = (42, 100, 42, 10.0, 14, s["now"] - timedelta(seconds=4))
-    wide, narrow = bd.sims_text(d, s["now"], 80).plain, bd.sims_text(d, s["now"], 40).plain
+    wide, narrow = bd.panels.sims_text(d, s["now"], 80).plain, bd.panels.sims_text(d, s["now"], 40).plain
     assert "(4s ago)" in wide and "ago" not in narrow and "eta 14s" in narrow and "…" not in narrow
     # the help: no blank row inside the left column's 'move' family (190 wide, two columns)
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.help_panel(bd.UI(), s, 190))
+    con.print(bd.help.help_panel(bd.uistate.UI(), s, 190))
     rows = con.file.getvalue().split("\n")
     left = [r[1:95].rstrip() for r in rows[1:]]
     a = next(i for i, x in enumerate(left) if x.strip() == "move")
@@ -6595,8 +6588,8 @@ def test_no_panel_is_padded_with_blank_rows(tmp_path, blob_file, monkeypatch):
     seen = set()
     for (w, h) in ((190, 88), (120, 40)):
         for name, sel in sels.items():
-            bd._LAYOUT.clear()
-            out = render_text(s, w, h, ui=bd.UI(sel=sel), watch=True)
+            bd.layout._LAYOUT.clear()
+            out = render_text(s, w, h, ui=bd.uistate.UI(sel=sel), watch=True)
             ps = _panel_blanks(out)
             assert len(ps) >= 4, (w, h, name)
             seen |= {t.split()[0] for t, _, _ in ps if t}
@@ -6616,13 +6609,13 @@ def test_milestone_label_drops_clauses_not_letters(tmp_path, blob_file):
     column beside a chart at 190 x 88 cut it as '... 222 sweeps over 5 moveset…' with blank rows
     below it."""
     lab = "population done (30 members, 222 sweeps over 5 movesets)"
-    assert bd.short_label(lab, 60) == lab
-    assert bd.short_label(lab, 54) == "population done (30 members, 222 sweeps)"
-    assert bd.short_label(lab, 30) == "population done (30 members)"
-    assert bd.short_label(lab, 15) == "population done"
-    assert bd.short_label("Phase 2 1/5: Fast / Charge1, Other", 10) == "Phase 2 1/5: Fast / Charge1, Other"   # (no parenthesis)
+    assert bd.panels.short_label(lab, 60) == lab
+    assert bd.panels.short_label(lab, 54) == "population done (30 members, 222 sweeps)"
+    assert bd.panels.short_label(lab, 30) == "population done (30 members)"
+    assert bd.panels.short_label(lab, 15) == "population done"
+    assert bd.panels.short_label("Phase 2 1/5: Fast / Charge1, Other", 10) == "Phase 2 1/5: Fast / Charge1, Other"   # (no parenthesis)
     s, d = _gap_bake(tmp_path, blob_file)
-    out = render_text(s, 190, 88, ui=bd.UI(sel=d.slug), watch=True)
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(sel=d.slug), watch=True)
     row = next(x for x in out.split("\n") if "population done" in x)
     assert "population done (30 members, 222 sweeps" in row and "…" not in row, row
 
@@ -6634,7 +6627,7 @@ def test_histogram_notes_shorten_instead_of_a_lone_ellipsis(tmp_path):
     write_history(tmp_path, "20260920_164044", {x: 10.0 for x in slugs()[1:9]})
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
-    p = bd.hist_panel(s, 66, 12, slugs()[9], True, bd.UI(sel=slugs()[9]))
+    p = bd.histograms.hist_panel(s, 66, 12, slugs()[9], True, bd.uistate.UI(sel=slugs()[9]))
     con = Console(file=io.StringIO(), width=66, force_terminal=True, color_system=None)
     con.print(p)
     rows = con.file.getvalue().split("\n")
@@ -6655,11 +6648,11 @@ def test_now_panel_screening_rule_and_phase_are_whole(tmp_path):
     d.activity = "sweeping opponent columns (30 sweeps)"
     for W in (127, 150, 190):
         con = Console(file=io.StringIO(), width=W, force_terminal=True, color_system=None)
-        con.print(bd.now_panel(s, W))
+        con.print(bd.panels.now_panel(s, W))
         out = con.file.getvalue()
         assert "135 more pruned ─" in out, out
     t = Text("Phase 2 2/5", "bold").append("  · sweeping opponent columns (30 sweeps)", "dim")
-    assert [x.plain for x in bd.wrap_spans(t, 45)] == ["Phase 2 2/5  · sweeping opponent columns", "(30 sweeps)"]
+    assert [x.plain for x in bd.widgets.wrap_spans(t, 45)] == ["Phase 2 2/5  · sweeping opponent columns", "(30 sweeps)"]
 
 
 def test_sorted_header_keeps_its_name_beside_the_arrow(tmp_path):
@@ -6667,11 +6660,11 @@ def test_sorted_header_keeps_its_name_beside_the_arrow(tmp_path):
     'l…' for lg, 'page…', 'won…', 'peak/…': the arrow overflowed a column sized for the name)."""
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
-    for name, key in bd.SORT_COLS.items():
+    for name, key in bd.ordering.SORT_COLS.items():
         if key in ("fit", "rank"):
             continue
         con = Console(file=io.StringIO(), width=190, color_system=None)
-        con.print(bd.dive_table(s, 190, 8, None, key))
+        con.print(bd.divetable.dive_table(s, 190, 8, None, key))
         head = next(x for x in con.file.getvalue().split("\n") if " dive" in x and "#" in x)
         assert "…" not in head and f"{name}▾" in head, (name, head)
 
@@ -6681,20 +6674,20 @@ def test_slayer_legend_and_bin_list_hint_drop_whole_notes(tmp_path, blob_file):
     (pre-fix at 120 x 40: 'slayer IVs: 20 spreads (Anchors-First 14, CMP-First 20)…' and
     '+4 more (click the bar a…')."""
     s, d = _gap_bake(tmp_path, blob_file)
-    sm = bd.load_summary(bd.dive_blob(s, d))
+    sm = bd.summary.load_summary(bd.summary.dive_blob(s, d))
     widths = {}
     for w in (110, 80, 60, 40, 24):
-        line = next(x for x in bd.chart_legend(sm, 0, w) if "slayer IVs" in x.plain)
+        line = next(x for x in bd.plots.chart_legend(sm, 0, w) if "slayer IVs" in x.plain)
         assert line.cell_len <= w and "…" not in line.plain, (w, line.plain)
         widths[w] = line.plain
     assert "(Anchors-First 2, CMP-First 1); marks cells" in widths[110] and widths[60].endswith("CMP-First 1)")
     assert widths[24].endswith("2 spreads")
     make_bake(tmp_path / "b", done=8, running=False, durations=[2.0] * 8)
     s2 = state(tmp_path / "b")
-    vals = bd.hist_values(s2)
+    vals = bd.histograms.hist_values(s2)
     ids = [x for x, _ in vals["Great"][0]]
     for w in (60, 30, 22):
-        rows = bd.bin_list(s2, ("Great", 0, 10, ids, 0, 100.0, 140.0), w, 6, vals)
+        rows = bd.histograms.bin_list(s2, ("Great", 0, 10, ids, 0, 100.0, 140.0), w, 6, vals)
         more = next(r.plain for r in rows if "more" in r.plain)
         assert len(more) <= w and "…" not in more and (w < 40 or "click" in more), (w, more)
 
@@ -6706,12 +6699,12 @@ def test_totals_label_is_said_with_no_rate_and_no_sims(tmp_path):
     s = state(tmp_path)
     s = dict(s, totals=dict(s["totals"], sims=0, rates=[]))
     con = Console(file=io.StringIO(), width=150, color_system=None)
-    con.print(bd.throughput_panel(s, 150))
+    con.print(bd.panels.throughput_panel(s, 150))
     row = next(x for x in con.file.getvalue().split("\n") if "totals" in x)
     assert "no sims run yet (whole bake; sweeps served from the cache in 0.0 s not counted)" in row and " 0 sims" not in row, row
     s = dict(s, totals=dict(s["totals"], sims=9666, rates=[]))
     con = Console(file=io.StringIO(), width=150, color_system=None)
-    con.print(bd.throughput_panel(s, 150))
+    con.print(bd.panels.throughput_panel(s, 150))
     assert "9.67k sims run (whole bake; sweeps served from the cache in 0.0 s not counted)" in con.file.getvalue()
 
 
@@ -6726,8 +6719,8 @@ def test_waiting_dive_shows_one_prediction(tmp_path):
     for d in s["dives"]:
         if d.state != "waiting":
             continue
-        left, right = bd.dive_details(s, d, 100, 30, rwidth=70)
-        mine = next(r.plain for r in right if r.plain.startswith(bd.G_SEL))
+        left, right = bd.details.dive_details(s, d, 100, 30, rwidth=70)
+        mine = next(r.plain for r in right if r.plain.startswith(bd.theme.G_SEL))
         pred = re.search(r"predicted ~(\S+)", "\n".join(r.plain for r in left))[1]
         assert f"~{pred} " in mine, (d.slug, pred, mine)
         n += 1
@@ -6741,11 +6734,11 @@ def test_open_bin_list_counts_the_dives_it_covers(tmp_path):
     sl = [f"{x}-great-league" for x in GREAT]
     make_bake(tmp_path, sl=sl, finished=True, log_age=600, durations=[2.0, 2.0, 2.1, 2.2, 2.0, 6.0, 8.0, 10.0])
     s = state(tmp_path)
-    bd._FRAME["bins"].clear()
-    bd.hist_panel(s, 90, 10, None, True, bd.UI())
-    (lg, i, nb), (lo, hi, fin, pred) = next((k, v) for k, v in sorted(bd._FRAME["bins"].items()) if v[2])
+    bd.hitmap._FRAME["bins"].clear()
+    bd.histograms.hist_panel(s, 90, 10, None, True, bd.uistate.UI())
+    (lg, i, nb), (lo, hi, fin, pred) = next((k, v) for k, v in sorted(bd.hitmap._FRAME["bins"].items()) if v[2])
     hb = (lg, i, nb, tuple(x for x, _ in fin + pred), 0, lo, hi)
-    p = bd.hist_panel(s, 90, 10, None, True, bd.UI(hbin=hb))
+    p = bd.histograms.hist_panel(s, 90, 10, None, True, bd.uistate.UI(hbin=hb))
     con = Console(file=io.StringIO(), width=90, force_terminal=True, color_system=None)
     con.print(p)
     out = con.file.getvalue()
@@ -6770,7 +6763,7 @@ def test_a_cold_ml_run_measures_the_master_step(tmp_path):
     ml, t = s["ml"], s["thr"]
     assert ml["cold_s"] == pytest.approx(126.0) and ml["cold_from"] == "2026-12-05"
     assert not t["eta_excl_ml"] and t["tail_ml_cold"] == pytest.approx(126.0)
-    assert "Master 65 guides ~2m06s cold (measured 2026-12-05)" in bd.ml_eta_text(s).plain
+    assert "Master 65 guides ~2m06s cold (measured 2026-12-05)" in bd.panels.ml_eta_text(s).plain
     out = render_text(s, 190, 88)
     assert "excl. Master" not in out and "EXCLUDES" not in out and "unmeasured" not in out, out
     # the date once, in the throughput's bottom border (the steps note and the Master row: same bake)
@@ -6779,9 +6772,9 @@ def test_a_cold_ml_run_measures_the_master_step(tmp_path):
     assert re.search(r"Master\s+65 guides ~2m06s cold", out) and body.count("2026-12-05") <= 2, [x for x in body.split("\n") if "2026-12-05" in x]
     # a pool of another size: scaled, and said so
     write_pool(tmp_path, [f"Mon{i}" for i in range(130)])
-    bd._HISTORY.clear()
+    bd.logparse._HISTORY.clear()
     s = state(tmp_path)
-    assert s["ml"]["cold_s"] == pytest.approx(252.0) and "65 guides scaled to 130" in bd.ml_eta_text(s).plain
+    assert s["ml"]["cold_s"] == pytest.approx(252.0) and "65 guides scaled to 130" in bd.panels.ml_eta_text(s).plain
 
 
 def test_fallback_headings_are_section_rules(tmp_path):
@@ -6791,11 +6784,11 @@ def test_fallback_headings_are_section_rules(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][1]
-    head = bd.gap_rows(s, d, 72)[0].plain
+    head = bd.gapviews.gap_rows(s, d, 72)[0].plain
     assert re.fullmatch(r"SP gap ─+ moveset 1 \(primary\) · SP = stat product ─", head), head
-    assert re.fullmatch(r"SP gap ─+ moveset 1 \(primary\) ─", bd.gap_rows(s, d, 40)[0].plain)
+    assert re.fullmatch(r"SP gap ─+ moveset 1 \(primary\) ─", bd.gapviews.gap_rows(s, d, 40)[0].plain)
     con = Console(file=io.StringIO(), width=120, color_system=None)
-    con.print(bd.focus_panel(s, d.slug, 120))
+    con.print(bd.focusview.focus_panel(s, d.slug, 120))
     out = con.file.getvalue()
     assert re.search(r"milestones ─+ start, time until the next milestone ─", out), out
 
@@ -6807,12 +6800,12 @@ def test_warm_is_said_once_per_page(tmp_path, monkeypatch):
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
     s = dict(s, thr=dict(s["thr"], warm=0.99))
-    monkeypatch.setattr(bd, "vs_unusual", lambda s_: True)
+    monkeypatch.setattr(bd.snapshot, "vs_unusual", lambda s_: True)
     for w, h in ((190, 88), (120, 60)):
-        bd._LAYOUT.clear()
+        bd.layout._LAYOUT.clear()
         out = render_text(s, w, h)
         assert out.count("WARM") == 1, (w, re.findall(r".{30}WARM.{20}", out))
-    t = bd.throughput_panel(s, 120, extra=8)                       # (no vs-last lines anywhere: the model row says it)
+    t = bd.panels.throughput_panel(s, 120, extra=8)                       # (no vs-last lines anywhere: the model row says it)
     con = Console(file=io.StringIO(), width=120, color_system=None)
     con.print(t)
     assert con.file.getvalue().count("WARM") == 1
@@ -6824,21 +6817,21 @@ def test_ribbon_neighbours_carry_their_type_squares(tmp_path):
     fake_gm(tmp_path)
     make_bake(tmp_path, done=6)
     s = state(tmp_path)
-    bd.MONO = False
-    r = bd.ribbon(s, 186, sel=slugs()[2])
+    bd.theme.MONO = False
+    r = bd.ledstrip.ribbon(s, 186, sel=slugs()[2])
     plain = r.plain
     assert "▪melmetal" in plain and "▪▪cramorant" in plain, plain
     con = Console(file=io.StringIO(), width=200, color_system="truecolor", force_terminal=True)
-    seg = [g for g in con.render(r) if g.text == bd.G_TYPE]
+    seg = [g for g in con.render(r) if g.text == bd.ledstrip.G_TYPE]
     assert seg and all(g.style and g.style.color for g in seg)
-    bd.MONO = True
-    assert bd.G_TYPE not in bd.ribbon(s, 186, sel=slugs()[2]).plain
-    bd.MONO = False
-    bd.configure(True)
+    bd.theme.MONO = True
+    assert bd.ledstrip.G_TYPE not in bd.ledstrip.ribbon(s, 186, sel=slugs()[2]).plain
+    bd.theme.MONO = False
+    bd.theme.configure(True)
     try:
-        assert bd.ribbon(s, 186, sel=slugs()[2]).plain.isascii()
+        assert bd.ledstrip.ribbon(s, 186, sel=slugs()[2]).plain.isascii()
     finally:
-        bd.configure(False)
+        bd.theme.configure(False)
 
 
 def test_one_prediction_per_frame_for_the_live_dive(tmp_path):
@@ -6855,12 +6848,12 @@ def test_one_prediction_per_frame_for_the_live_dive(tmp_path):
     s["thr"]["lg_ratio"] = {lv.league: (0.338, 4)}
     s["thr"]["pred"][lv.slug] = (16.7 * 0.338, "last cold x ratio")
     s["thr"]["live_est"] = 16.7 * 0.338
-    assert bd.pred_shown(lv, s) == "5m41s" and bd.fmt_min(16.7 * 0.338) == "5m39s"   # the two candidates differ
-    bd.MONO = False
-    p = bd.now_panel(s, 120)
+    assert bd.snapshot.pred_shown(lv, s) == "5m41s" and bd.textfmt.fmt_min(16.7 * 0.338) == "5m39s"   # the two candidates differ
+    bd.theme.MONO = False
+    p = bd.panels.now_panel(s, 120)
     con = Console(file=io.StringIO(), width=120, force_terminal=True, color_system=None)
     con.print(p)
-    out = con.file.getvalue() + render_text(s, 190, 88, ui=bd.UI(sel=lv.slug))
+    out = con.file.getvalue() + render_text(s, 190, 88, ui=bd.uistate.UI(sel=lv.slug))
     found = set(re.findall(r"~(\d+m\d\ds) predicted", out))
     assert found == {"5m41s"}, found
 
@@ -6871,16 +6864,16 @@ def test_browse_table_selection_bar_has_no_holes_and_old_is_not_yellow(tmp_path,
     mid-bake) holds no WARN (pre-fix: a bold WARN triangle and a WARN date on 108 of 166 rows),
     while a "no page" row keeps its RED cross; an unsummarised row shows one word, no dashes."""
     s = _browse_state(tmp_path, monkeypatch, n=8)
-    order = [d.slug for d in bd.sort_dives(s, "avg")]
+    order = [d.slug for d in bd.ordering.sort_dives(s, "avg")]
     top = order[0]                                                       # the largest gap: the top-decile chip
     s["bake_start"] = datetime(2026, 12, 5, 13, 0)                       # rows written before it are "old"
-    old = [d for d in s["dives"] if bd.browse_flag(s, d) == "old"]
+    old = [d for d in s["dives"] if bd.sitepages.browse_flag(s, d) == "old"]
     assert old and top in {d.slug for d in old} | {top}
-    bd.MONO = False
+    bd.theme.MONO = False
     con = Console(file=io.StringIO(), width=150, force_terminal=True, color_system="truecolor")
-    con.print(bd.browse_table(s, 140, 10, top, "avg"))
+    con.print(bd.browser.browse_table(s, 140, 10, top, "avg"))
     lines = con.file.getvalue().split("\n")
-    sel = Text.from_ansi(next(x for x in lines if bd.short_slug(top) in x))
+    sel = Text.from_ansi(next(x for x in lines if bd.textfmt.short_slug(top) in x))
     body = sel.plain.rstrip("│ ").rstrip()
     start = sel.plain.index("│") + 1 if "│" in sel.plain else 0
     bgs = set()
@@ -6889,30 +6882,30 @@ def test_browse_table_selection_bar_has_no_holes_and_old_is_not_yellow(tmp_path,
             st = sp.style if isinstance(sp.style, Style) else Style.parse(sp.style)
             if st.bgcolor is not None:
                 bgs.add(st.bgcolor.triplet.hex)
-    assert bgs == {bd.SEL_ROW_BG.lower()}, bgs                            # pre-fix: {#3a5f6a, #394050}
+    assert bgs == {bd.theme.SEL_ROW_BG.lower()}, bgs                            # pre-fix: {#3a5f6a, #394050}
     for d in old:
-        ln = Text.from_ansi(next(x for x in lines if bd.short_slug(d.slug) + " " in x))
+        ln = Text.from_ansi(next(x for x in lines if bd.textfmt.short_slug(d.slug) + " " in x))
         cols = {(sp.style if isinstance(sp.style, Style) else Style.parse(sp.style)).color.triplet.hex
                 for sp in ln.spans if (sp.style if isinstance(sp.style, Style) else Style.parse(sp.style)).color}
-        assert bd.WARN.lower() not in cols, d.slug
+        assert bd.theme.WARN.lower() not in cols, d.slug
     # positive control: a "no page" row still carries RED
     victim = next(d for d in s["dives"] if d.slug != top)
     shutil.rmtree(tmp_path / "userdata" / "website" / victim.slug)
     con = Console(file=io.StringIO(), width=150, force_terminal=True, color_system="truecolor")
-    con.print(bd.browse_table(s, 140, 10, top, "avg"))
-    ln = Text.from_ansi(next(x for x in con.file.getvalue().split("\n") if bd.short_slug(victim.slug) + " " in x))
-    assert bd.RED.lower() in {(sp.style if isinstance(sp.style, Style) else Style.parse(sp.style)).color.triplet.hex
+    con.print(bd.browser.browse_table(s, 140, 10, top, "avg"))
+    ln = Text.from_ansi(next(x for x in con.file.getvalue().split("\n") if bd.textfmt.short_slug(victim.slug) + " " in x))
+    assert bd.theme.RED.lower() in {(sp.style if isinstance(sp.style, Style) else Style.parse(sp.style)).color.triplet.hex
                               for sp in ln.spans if (sp.style if isinstance(sp.style, Style) else Style.parse(sp.style)).color}
     # an unsummarised row: "not built" (print-once), "queued" (watch), never a run of dashes
-    G = {d.slug: bd.dive_gap(s, d) for d in s["dives"]}
+    G = {d.slug: bd.spgap.dive_gap(s, d) for d in s["dives"]}
     G[order[-1]] = None
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug))
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug))
     for on, word in ((False, "not built"), (True, "queued")):
-        monkeypatch.setitem(bd._JOBS, "on", on)
-        monkeypatch.setitem(bd.ANIM, "watch", on)
+        monkeypatch.setitem(bd.summary._JOBS, "on", on)
+        monkeypatch.setitem(bd.motion.ANIM, "watch", on)
         con = Console(file=io.StringIO(), width=150, color_system=None)
-        con.print(bd.browse_table(s, 140, 10, None, "avg"))
-        row = next(x for x in con.file.getvalue().split("\n") if bd.short_slug(order[-1]) + " " in x)
+        con.print(bd.browser.browse_table(s, 140, 10, None, "avg"))
+        row = next(x for x in con.file.getvalue().split("\n") if bd.textfmt.short_slug(order[-1]) + " " in x)
         assert word in row and not re.search(r"\s-\s+-\s", row), row
 
 
@@ -6925,23 +6918,23 @@ def test_browse_right_pane_one_frame_chart_aspect_and_top_spreads(tmp_path, blob
     rd.mkdir()
     b = rd / blob_file.name
     shutil.copy(blob_file, b)
-    bd.summarize(b)
+    bd.summary.summarize(b)
     (tmp_path / "userdata" / "website" / "melmetal-great-league").mkdir(parents=True)
     (tmp_path / "userdata" / "website" / "melmetal-great-league" / "index.html").write_text("<html>")
-    s = bd.collect_browse(tmp_path, rd, probes=False)
+    s = bd.browser.collect_browse(tmp_path, rd, probes=False)
     d = s["dives"][0]
     W, H = 190, 88
     asked = []
-    real = bd.browse_table
-    monkeypatch.setattr(bd, "browse_table", lambda s_, w, n, *a, **k: (asked.append(n), real(s_, w, n, *a, **k))[1])
+    real = bd.browser.browse_table
+    monkeypatch.setattr(bd.browser, "browse_table", lambda s_, w, n, *a, **k: (asked.append(n), real(s_, w, n, *a, **k))[1])
     con = Console(file=io.StringIO(), width=W, height=H, force_terminal=True, color_system="truecolor")
-    bd._FRAME["scatter"].clear()
-    lines, _ = bd.frame(s, con, bd.UI(sel=d.slug, sort="avg"), refresh_in=3, fit=True)
+    bd.hitmap._FRAME["scatter"].clear()
+    lines, _ = bd.layout.frame(s, con, bd.uistate.UI(sel=d.slug, sort="avg"), refresh_in=3, fit=True)
     txt = ["".join(seg.text for seg in ln) for ln in lines]
     body_h = H - 2                                                       # (the header and footer bands)
     assert asked == [body_h - 3]
     assert "no sprite" not in "\n".join(txt)
-    geos = list(bd._FRAME["scatter"].values())
+    geos = list(bd.hitmap._FRAME["scatter"].values())
     assert geos and all(g["ph"] <= g["cw"] // 2 for g in geos), [(g["ph"], g["cw"]) for g in geos]
     x0 = txt[1].index("┬")                                               # the right pane's left border
     inner = [ln[x0 + 1:].rstrip()[:-1] for ln in txt[2:1 + body_h - 1]]  # between the pane's top and bottom border
@@ -6960,14 +6953,14 @@ def test_top_spreads_rows_label_ties_and_never_pad():
         "rank0": np.array([5, 3, 2, 4, 1], dtype=np.uint16),
         "ivs0": np.array([(i, i, i, 20.0, 1500, 0, 0, 0) for i in range(5)], dtype=np.float32)},
         "movesets": [{"sp1": 4, "best": 0, "most": 1, "labels": {}}]}
-    rows = bd.top_spreads_rows(sm, 0, 1, 80, 6)
+    rows = bd.browser.top_spreads_rows(sm, 0, 1, 80, 6)
     assert len(rows) == 6 and "top spreads by avg" in rows[0].plain and "4 of 5" in rows[0].plain
     body = [r.plain for r in rows[2:]]
     assert body[0].split()[0] == "1" and "700.0" in body[0] and "+220.0" in body[0]
     assert [x.split()[0] for x in body[1:3]] == ["=2", "=2"]           # the tie at 501, both labelled
     assert "2/2/2" in body[1] and "1/1/1" in body[2]                     # tied: the better SP rank first
     assert body[3].split()[0] == "4"
-    assert bd.top_spreads_rows(sm, 0, 1, 80, 2) == []
+    assert bd.browser.top_spreads_rows(sm, 0, 1, 80, 2) == []
 
 
 def test_top_third_meter_two_cell_leds_and_legend_in_the_border(tmp_path):
@@ -6978,26 +6971,26 @@ def test_top_third_meter_two_cell_leds_and_legend_in_the_border(tmp_path):
     sl = [f"g{i:02d}-great-league" for i in range(70)] + [f"u{i:02d}-ultra-league" for i in range(78)]
     make_bake(tmp_path, done=40, durations=[1.0] * 40, sl=sl)
     s = state(tmp_path)
-    bd.MONO = False
-    assert bd.hero(s, s["now"]) is not None
+    bd.theme.MONO = False
+    assert bd.panels.hero(s, s["now"]) is not None
     con = Console(file=io.StringIO(), width=190, force_terminal=True, color_system="truecolor")
-    track = bd.mix(bd.BAR_BG, "#ffffff", 0.11).lower()
-    rows = con.render_lines(Group(*bd.header(s, 190, big=True)), con.options.update(width=190, height=None))
+    track = bd.theme.mix(bd.theme.BAR_BG, "#ffffff", 0.11).lower()
+    rows = con.render_lines(Group(*bd.panels.header(s, 190, big=True)), con.options.update(width=190, height=None))
     assert len(rows) >= 3
 
     def meter_cells(row):
         return sum(len(seg.text) for seg in row if seg.style and seg.style.bgcolor and seg.style.bgcolor.triplet
                    and seg.style.bgcolor.triplet.hex == track)
     assert meter_cells(rows[2]) >= 40 and meter_cells(rows[0]) == 0, [meter_cells(r) for r in rows[:3]]
-    assert bd.led_layout(s, 190)["cw"] == 2 and bd.led_layout(s, 120)["cw"] == 1
+    assert bd.ledstrip.led_layout(s, 190)["cw"] == 2 and bd.ledstrip.led_layout(s, 120)["cw"] == 1
     text, hits = _frame(s, 190, 88)
     leds = {t[1]: (y, x0, x1) for y, row in hits.items() for x0, x1, t in row if t[0] == "led"}
     y, x0, x1 = leds[sl[10]]
     assert x1 - x0 == 2
     for x in (x0, x0 + 1):                                               # either cell: the same dive
-        assert bd.handle_event(bd.UI(), bd.MouseEv("click", x, y), s, hits).sel == sl[10]
+        assert bd.dispatch.handle_event(bd.uistate.UI(), bd.input.MouseEv("click", x, y), s, hits).sel == sl[10]
     con = Console(file=io.StringIO(), width=190, color_system=None)
-    con.print(bd.leds_panel(s, 190))
+    con.print(bd.ledstrip.leds_panel(s, 190))
     lines = con.file.getvalue().rstrip("\n").split("\n")
     assert "done fast" in lines[-1] and lines[-1].startswith("╰")       # the border row, not a body row
     assert not any("done fast" in x for x in lines[:-1])
@@ -7009,9 +7002,9 @@ def test_band_seams_on_one_grid_line(tmp_path, blob_file):
     band share one x (grid_col: 76 from the right). Pre-fix the seams were at 126, 114 and 67 / 127:
     a ┴ and the ┬ under it 12 columns apart."""
     s, d = _gap_bake(tmp_path, blob_file)
-    text, _ = _frame(s, 190, 88, ui=bd.UI(sel=d.slug))
-    x = 190 - bd.grid_col(190)
-    assert bd.grid_col(190) == 76
+    text, _ = _frame(s, 190, 88, ui=bd.uistate.UI(sel=d.slug))
+    x = 190 - bd.layout.grid_col(190)
+    assert bd.layout.grid_col(190) == 76
     tops = [ln for ln in text if ln.startswith("╭") and "┬" in ln]
     assert len(tops) >= 3, tops                                         # now | steps, chart | details, bottom band
     seams = [[i for i, ch in enumerate(ln) if ch == "┬"] for ln in tops]
@@ -7029,16 +7022,16 @@ def test_board_column_keeps_whole_names(tmp_path, monkeypatch):
     G = _fake_gaps(s, {x: (12.3 - i, 40 + i) for i, x in enumerate(sl)})
     for g in G.values():
         g["rows"]["best"] = ("13/15/15@49.5", 3844, 512.3, 41)
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug))
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug))
 
     def board(w):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.gap_board(s, w, 6, None))
+        con.print(bd.gapviews.gap_board(s, w, 6, None))
         return con.file.getvalue()
-    out = board(bd.band_widths(190)[2])
+    out = board(bd.layout.band_widths(190)[2])
     assert "best IVs" in out and "13/15/15@49.5" in out
     for d in s["dives"]:                                                 # (the board's name form: rib_name)
-        assert re.search(rf"\s{re.escape(bd.rib_name(d))}\s", out), (d.slug, out)
+        assert re.search(rf"\s{re.escape(bd.ledstrip.rib_name(d))}\s", out), (d.slug, out)
     assert not re.search(r"\sshadow-annihilape\s", board(63))          # (positive control: the old width cut it)
 
 def test_table_mode_board_takes_the_throughputs_leftover_rows(tmp_path, monkeypatch):
@@ -7049,8 +7042,8 @@ def test_table_mode_board_takes_the_throughputs_leftover_rows(tmp_path, monkeypa
     make_bake(tmp_path, done=40, durations=[1.0] * 40, sl=sl)
     s = state(tmp_path)
     G = _fake_gaps(s, {x: (float(i % 7), i % 5) for i, x in enumerate(sl[:40])})
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
-    text, _ = _frame(s, 190, 88, ui=bd.UI(table=True))
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    text, _ = _frame(s, 190, 88, ui=bd.uistate.UI(table=True))
     top = next(i for i, x in enumerate(text) if "┬─  throughput" in x)
     x0 = text[top].index("┬─  throughput")
     bot = next(i for i in range(top + 1, len(text)) if text[i][x0] in "┴╰")
@@ -7081,8 +7074,8 @@ def _check_selected_block_keeps_one_height_for_every_selection(tmp_path, blob_fi
     for (w, h) in ((190, 88), (120, 40)):
         rows = {}
         for name, sel in sels.items():
-            bd._LAYOUT.clear()
-            out = render_text(s, w, h, ui=bd.UI(sel=sel), watch=True)
+            bd.layout._LAYOUT.clear()
+            out = render_text(s, w, h, ui=bd.uistate.UI(sel=sel), watch=True)
             rows[name] = _hist_row(out)
             # (a chart's plot keeps its axis rows; every other panel: at most 1 blank row)
             bad = [p for p in _panel_blanks(out) if p[2] >= (3 if p[0].startswith("chart") else 2)]
@@ -7100,14 +7093,14 @@ def _check_mixed_bar_reclick_cycles_with_charted_and_text_blocks(tmp_path, blob_
     write_history(tmp_path, "20260920_164044", {x: 10.0 for x in sl})
     s = state(tmp_path)
     d = s["dives"][1]
-    b = bd.dive_blob(s, d)
+    b = bd.summary.dive_blob(s, d)
     b.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(blob_file, b)
-    bd.summarize(b)
-    ui = bd.UI()
+    bd.summary.summarize(b)
+    ui = bd.uistate.UI()
     _, hits = _frame(s, 190, 88, ui)
     def members(t):
-        b = bd._FRAME["bins"][t[1:]]
+        b = bd.hitmap._FRAME["bins"][t[1:]]
         return [m[0] for m in b[2] + b[3]]
     cells = [(y, x0, t) for y, row in hits.items() for x0, x1, t in row if t[0] == "bin"
              and d.slug in members(t) and len(members(t)) >= 4]
@@ -7117,11 +7110,11 @@ def _check_mixed_bar_reclick_cycles_with_charted_and_text_blocks(tmp_path, blob_
     assert any(x.state == "waiting" for x in s["dives"] if x.slug in members)          # (a mixed bar)
     seen = []
     for _ in range(4):
-        ui = bd.handle_event(ui, bd.MouseEv("click", x0, y), s, hits)
+        ui = bd.dispatch.handle_event(ui, bd.input.MouseEv("click", x0, y), s, hits)
         seen.append(ui.sel)
         _, hits = _frame(s, 190, 88, ui)
     assert len(set(seen)) == 4, seen
-    assert any(bd.has_plot(s, bd.UI(sel=x)) for x in seen) and not all(bd.has_plot(s, bd.UI(sel=x)) for x in seen)
+    assert any(bd.layout.has_plot(s, bd.uistate.UI(sel=x)) for x in seen) and not all(bd.layout.has_plot(s, bd.uistate.UI(sel=x)) for x in seen)
 
 
 def _check_one_moveset_is_singular(tmp_path):
@@ -7131,7 +7124,7 @@ def _check_one_moveset_is_singular(tmp_path):
     d = s["dives"][1]
     for n, want in ((1, "1 moveset "), (5, "5 movesets")):
         d.phase2 = (n, n, "x")
-        rows, _ = bd.dive_details(s, d, 120, 30)
+        rows, _ = bd.details.dive_details(s, d, 120, 30)
         line = next(r.plain for r in rows if "moveset" in r.plain and "page" in r.plain) + " "
         assert want in line and (n != 1 or "movesets" not in line), line
 
@@ -7144,7 +7137,7 @@ def _check_table_last_header_names_the_cold_bake_date(tmp_path):
     s = state(tmp_path)
     for w in (190, 120):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.dive_table(s, w, 8, None))
+        con.print(bd.divetable.dive_table(s, w, 8, None))
         top = con.file.getvalue().split("\n")[0]
         assert "2026-09-20" in top and "last" in top, (w, top)
 
@@ -7158,19 +7151,19 @@ def _check_watch_shows_the_summaries_progress(tmp_path, monkeypatch):
     for d in s["dives"]:
         if d.state == "done":
             d.replay = d.replay or f"userdata/replay/{d.slug}.replay.pkl.gz"
-    monkeypatch.setitem(bd._JOBS, "on", True)
-    monkeypatch.setitem(bd._JOBS, "left", 3)
-    monkeypatch.setitem(bd._JOBS, "paused", None)
-    monkeypatch.setitem(bd._JOBS, "other", False)
-    monkeypatch.setitem(bd._JOBS, "halt", None)
-    out = render_text(s, 190, 88, ui=bd.UI(), watch=True)
+    monkeypatch.setitem(bd.summary._JOBS, "on", True)
+    monkeypatch.setitem(bd.summary._JOBS, "left", 3)
+    monkeypatch.setitem(bd.summary._JOBS, "paused", None)
+    monkeypatch.setitem(bd.summary._JOBS, "other", False)
+    monkeypatch.setitem(bd.summary._JOBS, "halt", None)
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(), watch=True)
     assert "summaries 1/4" in out, out[:2000]
-    monkeypatch.setitem(bd._JOBS, "paused", 9)
-    bd._LAYOUT.clear()
-    assert "summaries 1/4: paused, memory 9% free" in render_text(s, 190, 88, ui=bd.UI(), watch=True)
-    monkeypatch.setitem(bd._JOBS, "left", 0)
-    bd._LAYOUT.clear()
-    assert "summaries" not in render_text(s, 190, 88, ui=bd.UI(), watch=True)
+    monkeypatch.setitem(bd.summary._JOBS, "paused", 9)
+    bd.layout._LAYOUT.clear()
+    assert "summaries 1/4: paused, memory 9% free" in render_text(s, 190, 88, ui=bd.uistate.UI(), watch=True)
+    monkeypatch.setitem(bd.summary._JOBS, "left", 0)
+    bd.layout._LAYOUT.clear()
+    assert "summaries" not in render_text(s, 190, 88, ui=bd.uistate.UI(), watch=True)
 
 
 def _check_prewarmed_alternates_lay_out_in_at_most_two_page_builds(tmp_path, blob_file, monkeypatch):
@@ -7179,34 +7172,34 @@ def _check_prewarmed_alternates_lay_out_in_at_most_two_page_builds(tmp_path, blo
     shape searched the compaction levels: ~7 page builds, 115-250 ms at 190 x 88."""
     s, d = _gap_bake(tmp_path, blob_file)
     calls = [0]
-    real = bd.page
+    real = bd.layout.page
 
     def counted(*a, **k):
         calls[0] += 1
         return real(*a, **k)
-    monkeypatch.setattr(bd, "page", counted)
+    monkeypatch.setattr(bd.layout, "page", counted)
     for size in ((190, 88), (120, 40)):
         con = Console(file=io.StringIO(), width=size[0], height=size[1], force_terminal=True, color_system=None)
-        ui = bd.UI(sel=d.slug)
-        bd._LAYOUT.clear()
-        bd.frame(s, con, ui, refresh_in=3, fit=True)
-        bins0 = {k: v for k, v in bd._FRAME["bins"].items()}
+        ui = bd.uistate.UI(sel=d.slug)
+        bd.layout._LAYOUT.clear()
+        bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
+        bins0 = {k: v for k, v in bd.hitmap._FRAME["bins"].items()}
         n = 0
-        while bd.prewarm(s, con, ui, 3) and n < 10:
+        while bd.app.prewarm(s, con, ui, 3) and n < 10:
             n += 1
         assert n >= 3, n                                                # (it did lay out the alternates)
-        assert bd._FRAME["bins"] == bins0                                # (the click map is the frame on screen's)
-        for alt in bd.prewarm_alts(ui):
+        assert bd.hitmap._FRAME["bins"] == bins0                                # (the click map is the frame on screen's)
+        for alt in bd.app.prewarm_alts(ui):
             calls[0] = 0
-            lines, _ = bd.frame(s, con, alt, refresh_in=3, fit=True)
+            lines, _ = bd.layout.frame(s, con, alt, refresh_in=3, fit=True)
             assert calls[0] <= 2, (size, alt.table, alt.search, alt.swap, alt.show_thr, alt.log_mode, calls[0])
             assert len(lines) <= size[1]
-            bd.frame(s, con, ui, refresh_in=3, fit=True)               # (back: the shape seen before)
+            bd.layout.frame(s, con, ui, refresh_in=3, fit=True)               # (back: the shape seen before)
         # (the counter's control: a shape not searched ahead costs the search)
-        bd._LAYOUT.clear()
-        bd.frame(s, con, ui, refresh_in=3, fit=True)
+        bd.layout._LAYOUT.clear()
+        bd.layout.frame(s, con, ui, refresh_in=3, fit=True)
         calls[0] = 0
-        bd.frame(s, con, bd.UI(sel=d.slug, table=True), refresh_in=3, fit=True)
+        bd.layout.frame(s, con, bd.uistate.UI(sel=d.slug, table=True), refresh_in=3, fit=True)
         assert calls[0] > 2, calls[0]
 
 
@@ -7219,8 +7212,8 @@ def _check_throughput_hidden_moves_short_columns_under_the_histograms(tmp_path, 
     s, d = _gap_bake(tmp_path, blob_file)
     s = state(tmp_path, probes={"ac": True, "lid_closed": False, "load": (20.0, 20.0, 20.0), "cores": 18})
     for w, h in ((190, 88), (250, 100), (160, 50), (150, 50)):
-        bd._LAYOUT.clear()
-        out = render_text(s, w, h, ui=bd.UI(sel=d.slug, show_thr=False), watch=True)
+        bd.layout._LAYOUT.clear()
+        out = render_text(s, w, h, ui=bd.uistate.UI(sel=d.slug, show_thr=False), watch=True)
         ps = _panel_blanks(out)
         bad = [p for p in ps if p[2] >= (3 if p[0].startswith("chart") else 2)]
         assert not bad, (w, h, bad)
@@ -7235,10 +7228,10 @@ def _check_table_mode_is_no_taller_than_the_throughput_and_a_short_board(tmp_pat
     make_bake(tmp_path, done=40, durations=[1.0] * 40, sl=sl)
     s = state(tmp_path)
     G = _fake_gaps(s, {sl[3]: (2.0, 1)})
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
     for w, h in ((190, 88), (250, 100)):
-        bd._LAYOUT.clear()
-        out = render_text(s, w, h, ui=bd.UI(table=True), watch=True)
+        bd.layout._LAYOUT.clear()
+        out = render_text(s, w, h, ui=bd.uistate.UI(table=True), watch=True)
         ps = _panel_blanks(out)
         assert any(t.startswith("throughput") for t, _, _ in ps) and "SP gap board" in out, (w, h, ps)
         bad = [p for p in ps if p[2] >= (3 if p[0].startswith("chart") else 2)]
@@ -7251,13 +7244,13 @@ def _check_focus_print_once_without_a_summary_draws_no_empty_plot(tmp_path):
     make_bake(tmp_path, done=4)
     s = state(tmp_path)
     d = s["dives"][1]
-    b = bd.dive_blob(s, d)
+    b = bd.summary.dive_blob(s, d)
     b.parent.mkdir(parents=True, exist_ok=True)
     b.write_bytes(b"x")                                                 # (a blob on disk, no summary of it)
-    assert bd.chart_state(s, d)[0] == "missing"
+    assert bd.summary.chart_state(s, d)[0] == "missing"
     for w, h in ((190, 88), (120, 40)):
-        bd._LAYOUT.clear()
-        out = render_text(s, w, h, ui=bd.UI(sel=d.slug, focus=True))
+        bd.layout._LAYOUT.clear()
+        out = render_text(s, w, h, ui=bd.uistate.UI(sel=d.slug, focus=True))
         assert "no chart cached" in out
         assert not any(t.startswith("chart") for t, _, _ in _panel_blanks(out)), (w, h, _panel_blanks(out))
         assert re.search(r"chart\s+no chart cached", out), out[:3000]                # (a details row)
@@ -7274,7 +7267,7 @@ def _check_focus_log_lines_span_the_panel_not_the_left_column(tmp_path, blob_fil
     beside it)."""
     s, d = _gap_bake(tmp_path, blob_file)
     d.tail.append("[14:50:30]   " + "a long log line with words " * 8)
-    out = render_text(s, 190, 88, ui=bd.UI(sel=d.slug, focus=True), watch=True)
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(sel=d.slug, focus=True), watch=True)
     row = next(x for x in out.split("\n") if "a long log line" in x)
     assert len(row.rstrip()) >= 185 and not _ellipsis_by_blank(row), row
 
@@ -7288,7 +7281,7 @@ def _check_drift_row_drops_its_note_whole(tmp_path):
     seen = 0
     for w in range(44, 110, 2):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.throughput_panel(s, w))
+        con.print(bd.panels.throughput_panel(s, w))
         row = next((x for x in con.file.getvalue().split("\n") if "drift" in x), None)
         if row is None:
             continue
@@ -7309,11 +7302,11 @@ def _check_top_spreads_narrow_drops_columns_not_text():
         "ivs0": np.array([(i, i, i, 20.0, 1500, 0, 0, 0) for i in range(5)], dtype=np.float32)},
         "movesets": [{"sp1": 4, "best": 0, "most": 1, "labels": {}}]}
     for w in (60, 56, 52, 48, 44):
-        rows = [r.plain for r in bd.top_spreads_rows(sm, 0, 1, w, 6)]
+        rows = [r.plain for r in bd.browser.top_spreads_rows(sm, 0, 1, w, 6)]
         assert rows and not [r for r in rows if "…" in r], (w, rows)
         assert "won" in rows[1] and "vs SP#1" in rows[1], (w, rows[1])
         assert "+220.0" in rows[2] and rows[2].rstrip().endswith("9"), (w, rows[2])
-    assert "CP" in bd.top_spreads_rows(sm, 0, 1, 80, 6)[1].plain                 # (wide: every column)
+    assert "CP" in bd.browser.top_spreads_rows(sm, 0, 1, 80, 6)[1].plain                 # (wide: every column)
 
 
 def _check_browse_names_cut_at_a_hyphen_not_an_ellipsis(tmp_path, monkeypatch):
@@ -7322,9 +7315,9 @@ def _check_browse_names_cut_at_a_hyphen_not_an_ellipsis(tmp_path, monkeypatch):
     s = _browse_state(tmp_path, monkeypatch, n=2)
     d = dataclasses.replace(s["dives"][0], slug="shadow-aegislash-blade-great-league")
     s = dict(s, dives=s["dives"] + [d])
-    monkeypatch.setattr(bd, "dive_gap", lambda s_, x: None)
+    monkeypatch.setattr(bd.spgap, "dive_gap", lambda s_, x: None)
     con = Console(file=io.StringIO(), width=60, color_system=None)
-    con.print(bd.browse_table(s, 60, 6, None, "avg"))
+    con.print(bd.browser.browse_table(s, 60, 6, None, "avg"))
     row = next(x for x in con.file.getvalue().split("\n") if "aegislash" in x)
     assert "…" not in row and "shadow-aegislash" in row, row
 
@@ -7334,13 +7327,13 @@ def _check_legend_lines_shorten_instead_of_an_ellipsis(tmp_path, blob_file):
     then the tie note goes, so the line fits whole (pre-fix at 120 x 40 it was cut to '…(+1 tied)…'
     with 14 blank cells beside it)."""
     s, d = _gap_bake(tmp_path, blob_file)
-    sm = bd.chart_state(s, d)[1]
-    full = next(t.plain for t in bd.chart_legend(sm, 0, 200) if "most won" in t.plain)
+    sm = bd.summary.chart_state(s, d)[1]
+    full = next(t.plain for t in bd.plots.chart_legend(sm, 0, 200) if "most won" in t.plain)
     assert "(+1 tied)" in full
     for w in range(len(full) - 1, 34, -1):
         for nudged in ((), ("most",)):                                  # (a nudged marker's note goes too)
-            line = next(t.plain for t in bd.chart_legend(sm, 0, w, nudged=nudged) if "most won" in t.plain)
-            assert bd.cell_len(line) <= w and "…" not in line and "won 18" in line, (w, nudged, line)
+            line = next(t.plain for t in bd.plots.chart_legend(sm, 0, w, nudged=nudged) if "most won" in t.plain)
+            assert bd.details.cell_len(line) <= w and "…" not in line and "won 18" in line, (w, nudged, line)
 
 
 def _check_browse_identity_row_drops_the_moveset_count_whole(tmp_path, blob_file, monkeypatch):
@@ -7350,16 +7343,16 @@ def _check_browse_identity_row_drops_the_moveset_count_whole(tmp_path, blob_file
     rd.mkdir()
     b = rd / blob_file.name
     shutil.copy(blob_file, b)
-    bd.summarize(b)
+    bd.summary.summarize(b)
     fake_gm(tmp_path)
-    s = bd.collect_browse(tmp_path, rd, probes=False)
+    s = bd.browser.collect_browse(tmp_path, rd, probes=False)
     d = s["dives"][0]
-    monkeypatch.setitem(bd.SCREEN, "w", 190)
-    monkeypatch.setattr(bd, "MONO", False)
+    monkeypatch.setitem(bd.details.SCREEN, "w", 190)
+    monkeypatch.setattr(bd.theme, "MONO", False)
     d.cmd = "python scripts/deep_dive.py Melmetal --league great"
     seen = set()
     for w in range(40, 100):
-        rows = bd.ident_rows(s, d, w, 30, browse=True)
+        rows = bd.details.ident_rows(s, d, w, 30, browse=True)
         if not rows:
             continue
         first = rows[0].plain
@@ -7378,16 +7371,16 @@ def _check_waiting_dive_shows_its_older_bakes_chart_labelled(tmp_path, blob_file
     old = tmp_path / "userdata" / "replay" / "20261101_120000_Corviknight_ultra.replay.pkl.gz"
     old.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(blob_file, old)
-    bd.summarize(old)
+    bd.summary.summarize(old)
     s = state(tmp_path, probes={"ac": True, "lid_closed": False, "load": (20.0, 20.0, 20.0), "cores": 18})
     assert next(x for x in s["dives"] if x.slug == w_slug).state == "waiting"
-    bd._LAYOUT.clear()
-    out = render_text(s, 190, 88, ui=bd.UI(sel=w_slug), watch=True)
+    bd.layout._LAYOUT.clear()
+    out = render_text(s, 190, 88, ui=bd.uistate.UI(sel=w_slug), watch=True)
     assert "last bake's chart (2026-11-01)" in out and "corviknight-ultra" in out
-    bd._LAYOUT.clear()
-    fin = render_text(s, 190, 88, ui=bd.UI(sel=d.slug), watch=True)
+    bd.layout._LAYOUT.clear()
+    fin = render_text(s, 190, 88, ui=bd.uistate.UI(sel=d.slug), watch=True)
     assert _hist_row(out.replace("last bake's chart", "chart 1/2")) == _hist_row(fin)
-    lines, hits = _frame(s, 190, 88, bd.UI(sel=w_slug))
+    lines, hits = _frame(s, 190, 88, bd.uistate.UI(sel=w_slug))
     top = next(i for i, x in enumerate(lines) if "last bake's chart" in x)
     assert not [t for y, row in hits.items() if top <= y < top + 20 for x0, x1, t in row if x0 < 100 and t[0] in ("plot", "legend")]
 
@@ -7402,17 +7395,17 @@ def _run_checks(tmp_path, monkeypatch, blob_file, *checks):
         sub = tmp_path / chk.__name__
         sub.mkdir()
         with monkeypatch.context() as mp:
-            for cache in (bd._LAYOUT, bd._PARSERS, bd._HISTORY, bd._DRIFT, bd._TABLE_WIN, bd._SUMS, bd._GM, bd._SPR,
-                          bd._SPR_FILE, bd._FX):
+            for cache in (bd.layout._LAYOUT, bd.logparse._PARSERS, bd.logparse._HISTORY, bd.snapshot._DRIFT, bd.divetable._TABLE_WIN, bd.summary._SUMS, bd.pokedata._GM, bd.pokedata._SPR,
+                          bd.pokedata._SPR_FILE, bd.motion._FX):
                 cache.clear()
-            bd._SPR_TODO.clear()
-            bd._REG["x"] = {}
-            bd._PROBES[:] = [0.0, None]
-            bd.configure(False)
-            mp.setattr(bd, "CHART_CACHE", sub / "chart-cache")
-            mp.setattr(bd, "GAMEMASTER", sub / "gm" / "gamemaster.json")
-            mp.setattr(bd, "SPRITE_DIR", sub / "gm" / "sprites")
-            bd._JOBS.update(on=False, proc=None, cur=None, failed={}, started=None, left=0, known={}, paused=None, halt=None,
+            bd.pokedata._SPR_TODO.clear()
+            bd.pokedata._REG["x"] = {}
+            bd.machine._PROBES[:] = [0.0, None]
+            bd.theme.configure(False)
+            mp.setattr(bd.config, "CHART_CACHE", sub / "chart-cache")
+            mp.setattr(bd.config, "GAMEMASTER", sub / "gm" / "gamemaster.json")
+            mp.setattr(bd.config, "SPRITE_DIR", sub / "gm" / "sprites")
+            bd.summary._JOBS.update(on=False, proc=None, cur=None, failed={}, started=None, left=0, known={}, paused=None, halt=None,
                             other=False, retry={}, cur_key=None, cmpq=[], cur_cmp=None, cmp_failed={})
             kw = {"tmp_path": sub, "blob_file": blob_file, "monkeypatch": mp}
             chk(**{k: kw[k] for k in inspect.signature(chk).parameters})
