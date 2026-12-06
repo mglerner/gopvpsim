@@ -18,38 +18,42 @@ spread with the best simulated results sits far from SP rank 1.
 
 ## Candidates
 
-Numbers below were read off the terminal bake dashboard
-(`scripts/bake_dashboard.py`) while the bake was still running. They
-are leads, NOT verified figures: re-read every number from the
-published dive page before it goes in a post.
+Numbers below were recomputed 2026-12-06 from the published bake's
+replay files (the 69-opponent Great League pool, i.e. with plain
+Wartortle added), through the bake dashboard's summary cache
+(`scripts/bake_dashboard_lib/spgap.py`), primary moveset only. They
+replace the 68-opponent figures read off the terminal on 2026-12-05.
+They are still leads, NOT verified figures: re-read every number from
+the published dive page before it goes in a post.
 
-Columns: "avg" is the mean battle score over 68 opponents x 9 shield
+Columns: "avg" is the mean battle score over 69 opponents x 9 shield
 scenarios (PvPoke-default opponent IVs, baiting on, level cap 50);
-"won" is matchups won out of 612 (68 x 9).
+"won" is matchups won out of 621 (69 x 9).
 
-| Dive                   | Moveset                             | Spread         | IVs      | SP rank | avg   | won |
-| ---------------------- | ----------------------------------- | -------------- | -------- | ------- | ----- | --- |
-| Shadow Vigoroth (GL)   | Scratch / Brick Break, Rock Slide   | SP rank 1      | 1/15/15  | 1       | 506.3 | 284 |
-| Shadow Vigoroth (GL)   | Scratch / Brick Break, Rock Slide   | best, most won | 14/13/15 | 1243    | 509.1 | 299 |
-| Stunfisk (GL)          | Thunder Shock / Discharge, Mud Bomb | SP rank 1      | 0/12/15  | 1       | 491.2 | 293 |
-| Stunfisk (GL)          | Thunder Shock / Discharge, Mud Bomb | best avg       | 3/5/15   | 116     | 492.2 | 299 |
-| Stunfisk (GL)          | Thunder Shock / Discharge, Mud Bomb | most won       | 1/3/15   | 127     | 490.9 | 299 |
-| Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | SP rank 1      | 2/15/15  | 1       | 516.6 | 310 |
-| Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | best avg       | 1/6/14   | 33      | 520.9 | 319 |
-| Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | most won       | 1/14/4   | 34      | 520.8 | 323 |
-| Malamar (GL)           | Psywave / Foul Play, Superpower     | SP rank 1      | 0/15/9   | 1       | 480.9 | 293 |
-| Malamar (GL)           | Psywave / Foul Play, Superpower     | best avg       | 7/4/14   | 548     | 481.0 | 295 |
-| Malamar (GL)           | Psywave / Foul Play, Superpower     | most won       | 10/1/3   | 2392    | 476.1 | 300 |
+| Dive                   | Moveset                             | Spread    | IVs      | SP rank | avg   | won |
+| ---------------------- | ----------------------------------- | --------- | -------- | ------- | ----- | --- |
+| Shadow Vigoroth (GL)   | Scratch / Brick Break, Rock Slide   | SP rank 1 | 1/15/15  | 1       | 506.8 | 289 |
+| Shadow Vigoroth (GL)   | Scratch / Brick Break, Rock Slide   | best avg  | 14/15/12 | 1354    | 509.3 | 302 |
+| Shadow Vigoroth (GL)   | Scratch / Brick Break, Rock Slide   | most won  | 14/13/15 | 1243    | 509.3 | 304 |
+| Stunfisk (GL)          | Thunder Shock / Discharge, Mud Bomb | SP rank 1 | 0/12/15  | 1       | 491.1 | 297 |
+| Stunfisk (GL)          | Thunder Shock / Discharge, Mud Bomb | best avg  | 3/5/15   | 116     | 491.9 | 303 |
+| Stunfisk (GL)          | Thunder Shock / Discharge, Mud Bomb | most won  | 1/3/15   | 127     | 490.6 | 303 |
+| Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | SP rank 1 | 2/15/15  | 1       | 516.3 | 315 |
+| Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | best avg  | 1/6/15   | 32      | 520.6 | 324 |
+| Shadow Annihilape (GL) | Low Kick / Ice Punch, Rage Fist     | most won  | 1/14/4   | 34      | 519.8 | 327 |
+| Malamar (GL)           | Psywave / Foul Play, Superpower     | SP rank 1 | 0/15/9   | 1       | 480.2 | 297 |
+| Malamar (GL)           | Psywave / Foul Play, Superpower     | best avg  | 7/4/14   | 548     | 481.9 | 300 |
+| Malamar (GL)           | Psywave / Foul Play, Superpower     | most won  | 10/1/3   | 2392    | 477.1 | 305 |
 
 ### Shadow Vigoroth (GL): the strong one
 
 - The scatter (avg score vs SP rank) splits into two clean bands about
   5 points apart across the whole rank range. The best spread is in the
-  upper band at SP rank 1243; SP rank 1 is in the lower band.
-- 15 more matchups won than SP rank 1 (299 vs 284).
+  upper band at SP rank 1243 to 1354; SP rank 1 is in the lower band.
+- 15 more matchups won than SP rank 1 (304 vs 289).
 - The terminal chart was checked by eye against the dive page's two
-  headline charts on 2026-12-05: same bands, same top point, same
-  284 / 299.
+  headline charts on 2026-12-05 (the 68-opponent bake): same bands,
+  same top point, same 284 / 299. Not re-checked at 69 opponents.
 - Unverified reading: the band split looks like an Attack breakpoint
   that the bulky high-SP spreads miss. The page's legend names Attack
   builds against Araquanid and Empoleon, and tags the rank-1 end
@@ -60,12 +64,12 @@ scenarios (PvPoke-default opponent IVs, baiting on, level cap 50);
 
 - Two bands again, about 4 to 5 points apart, but here they converge
   toward SP rank 1, and rank 1 itself (2/15/15) sits in the LOWER band.
-- The best spreads are only ranks 33 and 34, so this is not "ignore
+- The best spreads are only ranks 32 and 34, so this is not "ignore
   stat product": it is "the very top of the list is on the wrong side
-  of a threshold". 13 more matchups won than rank 1 (323 vs 310), 4.3
+  of a threshold". 12 more matchups won than rank 1 (327 vs 315), 4.3
   avg.
-- The two winners trade Defense and HP in opposite directions (1/6/14
-  and 1/14/4), each tied with one other spread. Both have Attack IV 1
+- The two winners trade Defense and HP in opposite directions (1/6/15
+  and 1/14/4; ties not re-counted at 69 opponents). Both have Attack IV 1
   where rank 1 has 2... so whatever separates the bands is NOT simply
   "more Attack". Unverified; work out what it is (a bulkpoint? a level
   difference: both are level 17.5 vs rank 1's 17?) before writing it up.
@@ -74,10 +78,10 @@ scenarios (PvPoke-default opponent IVs, baiting on, level cap 50);
 ### Malamar (GL): worth a look (Michael, 2026-12-05)
 
 - A different shape again: the cloud is wide and nearly flat. SP rank 1
-  (0/15/9) and a rank-548 spread (7/4/14) have the same average score
-  (480.9 vs 481.0), so here SP rank 1 is fine on average.
-- The interesting point is "most won": 10/1/3 at SP rank 2392 wins 300
-  matchups against rank 1's 293 while averaging 4.8 points LOWER (476.1).
+  (0/15/9) and a rank-548 spread (7/4/14) have nearly the same average score
+  (480.2 vs 481.9), so here SP rank 1 is fine on average.
+- The interesting point is "most won": 10/1/3 at SP rank 2392 wins 305
+  matchups against rank 1's 297 while averaging 3.1 points LOWER (477.1).
   It wins more fights but wins them narrowly / loses the rest harder
   (unverified reading). Tied with 2 other spreads.
 - Possible angle for the post: "best average" and "most wins" are
@@ -87,6 +91,11 @@ scenarios (PvPoke-default opponent IVs, baiting on, level cap 50);
 - Moveset shown is 1 of 5 for this dive.
 
 #### Malamar: what 10/1/3 gains and loses against SP rank 1 (0/15/9)
+
+STALE: this subsection is the 68-opponent bake (293 vs 300 wins, net
++7). The published 69-opponent bake reads 297 vs 305 (net +8);
+recompute the lists from the 2026-12-06 Malamar replay file before
+quoting any row.
 
 Computed 2026-12-05 from the dive's replay file
 (`userdata/replay/20261205_165834_Malamar_great.replay.pkl.gz`,
@@ -169,17 +178,81 @@ lost lists were not computed).
 
 ### Stunfisk (GL): the subtle one
 
-- No band split; the gap is small (1.0 avg, 6 matchups), but the top
+- No band split; the gap is small (0.8 avg, 6 matchups), but the top
   of the cloud is a cluster of low-Defense spreads (3/5/15, 1/3/15)
   rather than the 0/12/15 SP rank 1. "Most won" is a 4-way tie.
 - Weaker headline than Vigoroth. Possibly useful as the contrast case
   ("sometimes it is a few matchups, sometimes it is a whole band").
 
+## Full ranking (2026-12-06, all 149 published dives)
+
+Every dive of the published bake, primary moveset, sorted by avg gap
+(best average minus SP rank 1's average). Same source and the same
+"leads, not verified" status as the table above. "fit" is the
+Spearman rank correlation between SP order and average score over all
+spreads (1.0 = SP order is the score order). "top-100 misses" is how
+many of the 100 best-averaging spreads sit outside SP's top 100. UL
+rows are out of 684 (76 opponents x 9).
+
+86 of the 149 dives have a spread that out-averages SP rank 1; 67 by
+1.0 points or more. Dives at or above +2.5 avg, or with a wins gap of
+10 or more:
+
+| Dive                   | avg gap | wins gap | fit  | top-100 misses | SP rank 1 | best avg (SP rank) | most won (SP rank) |
+| ---------------------- | ------- | -------- | ---- | -------------- | --------- | ------------------ | ------------------ |
+| Minior (UL)            | +10.1   | +14      | 0.92 | 80             | 7/15/14   | 15/14/15 (163)     | 14/9/15 (186)      |
+| Charjabug (GL)         | +6.8    | +7       | 0.85 | 83             | 0/13/15   | 1/0/13 (362)       | 0/15/11 (16)       |
+| Shadow Malamar (GL)    | +6.3    | +14      | 0.27 | 100            | 0/15/9    | 6/1/12 (692)       | 5/0/15 (550)       |
+| Sableye (GL)           | +6.1    | +8       | 0.82 | 75             | 0/15/15   | 3/9/15 (64)        | 3/9/13 (85)        |
+| Feraligatr (GL)        | +6.1    | +11      | 0.90 | 52             | 0/11/13   | 1/15/7 (19)        | 1/15/7 (19)        |
+| Melmetal (UL)          | +5.4    | +7       | 0.81 | 75             | 0/13/15   | 0/6/15 (39)        | 0/6/14 (40)        |
+| Shadow Empoleon (UL)   | +5.4    | +8       | 0.91 | 96             | 1/15/14   | 1/2/15 (198)       | 1/2/15 (198)       |
+| Shadow Weezing-G (UL)  | +5.2    | +10      | 0.95 | 50             | 8/15/15   | 12/14/13 (19)      | 12/9/15 (47)       |
+| Mimikyu (GL)           | +5.1    | +6       | 0.80 | 35             | 1/14/15   | 1/6/15 (30)        | 1/10/12 (22)       |
+| Electrode-H (GL)       | +4.9    | +11      | 0.93 | 82             | 1/14/14   | 2/4/15 (48)        | 2/4/15 (48)        |
+| Shadow Golisopod (UL)  | +4.9    | +8       | 0.90 | 62             | 1/14/15   | 0/9/11 (15)        | 4/8/2 (758)        |
+| Snorlax (UL)           | +4.8    | +10      | 0.94 | 80             | 0/12/15   | 1/4/15 (146)       | 0/4/13 (77)        |
+| Shadow Charjabug (GL)  | +4.6    | +5       | 0.12 | 67             | 0/13/15   | 0/4/15 (46)        | 13/0/1 (3944)      |
+| Dusknoir (UL)          | +4.5    | +8       | 0.96 | 60             | 0/15/15   | 5/2/15 (147)       | 5/2/15 (147)       |
+| Ampharos (UL)          | +4.5    | +7       | 0.89 | 82             | 0/13/15   | 0/0/15 (393)       | 0/5/15 (89)        |
+| Shadow Annihilape (GL) | +4.3    | +12      | 0.82 | 67             | 2/15/15   | 1/6/15 (32)        | 1/14/4 (34)        |
+| Aegislash Blade (GL)   | +4.3    | +12      | 0.84 | 52             | 5/15/15   | 2/8/14 (38)        | 0/0/15 (279)       |
+| Aegislash Shield (GL)  | +4.3    | +3       | 0.83 | 46             | 0/12/14   | 0/15/15 (2)        | 0/15/15 (2)        |
+| Weezing-G (UL)         | +3.9    | +15      | 0.92 | 58             | 8/15/15   | 12/9/15 (47)       | 11/10/14 (62)      |
+| Shadow Marowak (GL)    | +3.6    | +2       | 0.96 | 84             | 0/14/14   | 3/12/14 (52)       | 1/3/6 (453)        |
+| Shadow Greninja (UL)   | +3.6    | +8       | 0.95 | 80             | 0/13/14   | 0/7/14 (99)        | 0/5/14 (94)        |
+| Shadow Sableye (GL)    | +3.4    | +6       | 0.74 | 62             | 0/15/15   | 2/11/13 (31)       | 2/11/13 (31)       |
+| Mega Malamar (GL)      | +3.4    | +7       | 0.70 | 90             | 0/15/12   | 5/5/12 (147)       | 1/2/11 (89)        |
+| Florges (UL)           | +3.4    | +8       | 0.94 | 53             | 0/14/15   | 2/2/14 (88)        | 4/13/15 (29)       |
+| Shadow Cradily (GL)    | +3.2    | +5       | 0.98 | 33             | 0/15/15   | 1/7/14 (17)        | 0/4/12 (34)        |
+| Annihilape (GL)        | +3.1    | +11      | 0.83 | 58             | 2/15/15   | 1/14/4 (34)        | 5/0/14 (345)       |
+| Shadow Typhlosion (UL) | +3.0    | +10      | 0.76 | 97             | 0/13/15   | 2/4/15 (196)       | 10/3/14 (1823)     |
+| Thievul (GL)           | +2.9    | +6       | 0.89 | 27             | 0/15/11   | 0/12/14 (2)        | 12/3/13 (1548)     |
+| Walrein (UL)           | +2.9    | +12      | 0.91 | 91             | 0/15/15   | 2/9/14 (82)        | 1/10/9 (127)       |
+| Shadow Ampharos (UL)   | +2.9    | +10      | 0.96 | 55             | 0/13/15   | 0/10/15 (10)       | 1/15/4 (103)       |
+| Shadow Vigoroth (GL)   | +2.5    | +15      | 0.52 | 95             | 1/15/15   | 14/15/12 (1354)    | 14/13/15 (1243)    |
+| Annihilape (UL)        | +2.4    | +11      | 0.84 | 83             | 0/15/15   | 5/10/12 (115)      | 6/6/15 (298)       |
+
+Reading it:
+
+- New leads not in "Candidates" above: Shadow Malamar (GL) is the
+  strongest whole-cloud case (fit 0.27, none of the 100 best averages
+  in SP's top 100, +14 wins); Shadow Charjabug (GL) has the lowest fit
+  of any dive (0.12) and a most-won spread at SP rank 3944; Feraligatr
+  (GL) and Electrode-H (GL) are clean "rank ~20 to ~50 beats rank 1 by
+  11 matchups" cases; Weezing-G (UL) ties Shadow Vigoroth for the
+  largest wins gap among non-Minior dives (+15).
+- Caveats before using a row: Minior (UL) is unverified in-game and its
+  pages carry open items (TODO "Minior -- open items"); both Aegislash
+  forms sit on documented PvPoke divergences; the dashboard also flags
+  dives where a non-primary moveset gaps more (e.g. Shadow Golisopod
+  UL, Shadow Weezing-G UL, Shadow Empoleon UL), not listed here.
+- Shadow Vigoroth's avg gap is modest (+2.5); what makes it the
+  headline is the best spread's SP rank (1243+) and the two-band chart.
+
 ## To do before drafting
 
-- Wait for the bake to finish, then sort every dive by the dashboard's
-  stat-product-gap column to find all candidates, not just the ones
-  seen while scrolling.
+- Pick the dives for the post from "Full ranking" above (Michael).
 - For each chosen dive: pin species, moveset, IVs and the opponent-IV
   setting; name the breakpoint or bulkpoint that explains the gap.
 - Look up the current image and link limits for the target subreddit.
