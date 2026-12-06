@@ -72,14 +72,14 @@ agents at once, each running Python renders, greps over the chain log
 and, in the second workflow, unpickling replay blobs), plus a
 `--watch` dashboard in a terminal (re-reads the log every 5 s).
 
-| Window (local time) | What ran beside the bake                                                                                                      | Dives affected (approx.) |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| 14:43 to 14:50      | nothing                                                                                                                       | 1 to 3                   |
-| 14:50 to 15:32      | workflow 1: 2 scouts, 1 builder, 4 reviewers, fix                                                                             | 3 to 15                  |
-| 15:33 to 17:12      | workflow 2: scouts, 2 builders, 4 reviewers, fix                                                                              | 15 to 53                 |
-| 17:15 on (end TBD)  | workflow 3: 2 builders, 4 reviewers, fix                                                                                      | 54 on                    |
-| 16:53 on (end TBD)  | a second Claude session (Michael's DNA project); twice reported done while still running, so trust the load log, not this row | 48 on                    |
-| after workflow 2    | one more dashboard feature pass (TBD)                                                                                         | TBD                      |
+| Window (local time) | What ran beside the bake                                                                                                      | Dives affected (approx.)        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| 14:43 to 14:50      | nothing                                                                                                                       | 1 to 3                          |
+| 14:50 to 15:32      | workflow 1: 2 scouts, 1 builder, 4 reviewers, fix                                                                             | 3 to 15                         |
+| 15:33 to 17:12      | workflow 2: scouts, 2 builders, 4 reviewers, fix                                                                              | 15 to 53                        |
+| 17:15 to 19:05      | workflow 3: 2 builders, 4 reviewers, fixes, referee                                                                           | 54 to 85                        |
+| 19:08 on (end TBD)  | workflow 4: scout, art direction, 2 builders, 4 reviewers, fixes, 3 encore rounds                                             | 85 on (most of the Ultra block) |
+| 16:53 on (end TBD)  | a second Claude session (Michael's DNA project); twice reported done while still running, so trust the load log, not this row | 48 on                           |
 
 Load-average readings (1 / 5 / 15 min):
 
