@@ -12,27 +12,18 @@ detail lives in the sections below.
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete).
 - CPM 52.5-55 experiment from the removed agent worktree:
   `userdata/hygiene/agent-worktree-cpm-52.5-55.patch` (TODO "Minior").
-- Cold bake finished 2026-12-06 on the December move update (engine
-  `88dc5358afe2`, pvpoke `25cfce538`), then a warm re-run with plain
-  Wartortle in the GL pool (69): 149 dives + 65 ML guides, all fresh,
-  `verify_overnight.py` clean, ship gates green (CHANGELOG 2026-12-06).
-  Site is LOCAL ONLY, not published.
-- PUBLISH IS BLOCKED on two things that are Michael's:
-  1. The Cramorant article (`articles/cramorant-pogodives-strategy`) is
-     still the September render. A rehearsal render passes its gates,
-     but fixed prose is now wrong: see "Cramorant -- open items", first
-     bullet. Fix the prose and render, or take the page down.
-  2. The four Minior pages would ship with any push (whole-site rsync
-     `--delete`); they need his go or moving aside ("Minior -- open
-     items").
-  Ready otherwise: Cramorant certification 0 bar failures over 792 cells
-  (`userdata/certify/cramorant_record.json`); Tinkaton re-dived. Owed at
-  publish time: one real-browser check of a pvpoke.com sandbox link, then
-  `scripts/publish_website.sh` (dry run, then `--push`, outside the sandbox).
+- PUBLISHED 2026-12-06 to pogodives.com: the cold bake on the December
+  move update (engine `88dc5358afe2`, pvpoke `25cfce538`) plus the warm
+  re-run with plain Wartortle in the GL pool (69). 149 dives, 65 ML
+  guides, the rewritten Cramorant article, and for the first time the
+  Tinkaton and four Minior pages (CHANGELOG 2026-12-06, two entries).
+  Local tree == live site as of that push.
+- The Minior pages went out with their pre-publish caveats still open
+  (Michael: "minior pages go with the push"); see "Minior -- open items".
 - Score check vs the September cache:
   `docs/validations/sweep_before_after_2026_12_06.md`. The snapshot
-  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB) is Michael's to
-  delete.
+  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
+  2026-12-06, "don't delete the snapshot yet".
 - Next sessions: (a) optimization post-mortem, a NEW session starting from
   `docs/perf/2026-12-05_cold_bake_provenance.md`; (b) Reddit Post B
   (`docs/reddit/post_b/notes.md`; sort dives by SP gap in
@@ -49,8 +40,8 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
   battle from a page, check which seat PvPoke puts Medicham in (seat 1
   reproduces our 1-2/2-2 numbers; DEVELOPER_NOTES Minior "2 of 702"). Any
   re-sweep pins `level=50` for Lickitung.
-- **Minior GL pages: local only, publish on Michael's go** (CHANGELOG
-  2026-10-24 (night)). Pre-publish: (a) `anchors.py` breakpoint/bulkpoint
+- **Minior GL pages: published 2026-12-06 on Michael's go** (built:
+  CHANGELOG 2026-10-24 (night)). Still open on the live pages: (a) `anchors.py` breakpoint/bulkpoint
   labels use CORE stats on both sides (~15% of spread pairs swap attack
   order across forms; labels only): caveat or decide; (b) the callout's
   "(Core only)" pointer is plain text, not a link; (c) the Core-only mirror
@@ -59,7 +50,7 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
   (Core)"; (e) the Mimikyu-ordering fix touches 2 of 693 cells. The hand-built
   UL/ML pools still read DRIFT and are not inputs; the pool preflight checks
   every pool, not the selected dives' (small runner change).
-- **Minior UL pages: local only; the Core page's shell level is Michael's
+- **Minior UL pages: published 2026-12-06; the Core page's shell level is Michael's
   decision** (CHANGELOG 2026-10-25; readings:
   docs/validations/2026-10-25_minior_ul_level_readings.md). The 55 ceiling
   is confirmed in-game, so +6 CPM entries (PvPoke 52.5-55) are owed
@@ -70,7 +61,7 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
   boosted, re-read 2026-11-20, game unchanged), and the boost formula
   above it is open (Ultra multiplier 1.5 to 1.64, rising with IVs). Next:
   decide the model. Until
-  then the UL Core page keeps its caveat callout and stays unpublished; the
+  then the UL Core page keeps its caveat callout; the
   Core-only page is unaffected.
 - **Level rule:** `MINIOR_HALF_LEVEL_STEP` (False = PvPoke's simulator path).
   Re-check go-iv PR #48 and pvpoke master for a settled rule before a bake.
@@ -156,17 +147,6 @@ it passes any page that matches the record, however old the record's
 engine. Before relying on it after an engine change, re-run the
 certification (runbook below).
 
-- **Article prose is stale against the 2026-12-06 bake (blocks publish).**
-  `render_pogodives_strategy_article.py --out <scratch>` passes its gates
-  with the Galarian Stunfisk 1-1 showcase (proposal, replaces Toxapex 0-0),
-  but the fixed prose now misreads the data: "from 5/9 scenarios won to
-  5/9 - flipping the 0-0 and 2-1 starts" (mirror build no longer gains
-  a scenario); "picks up the Talonflame boundary"; "Fly on the standard
-  build" and the "(Great League, Peck / Dive + Fly)" plot headings (the GL
-  main page is now Peck / Dive + Surf; PvPoke's default Peck / Surf + Fly
-  is the m5 page); "(360 cells in total)" (792 now). Plus the older
-  flags in "Article prose pass" below. The Talonflame blurb still matches
-  its fight (109 / 67 / 139). Ship-mode prose: Michael's.
 - After any bake touching Cramorant: run docs/cramorant_policy_plan.md
   "Post-bake certification runbook" (certify -> rehearse -> render ->
   `--check-record`; `publish_website.sh` enforces the last step).
@@ -205,20 +185,12 @@ certification (runbook below).
   merge), Cramorant GL re-dive, `cramorant_certify.py --out` record,
   article re-render (the 0-0/0-1 cheat-sheet row gained the Surf rule
   text -- Michael reviews), publish on Michael's go.
-- **Article prose pass (ship-mode, Michael's).** The 2026-09-27 re-render
-  refreshed every tensor-derived number, but the fixed prose in
-  `scripts/render_pogodives_strategy_article.py` still carries claims the
-  2026-09-12 audit flagged: the hero's "certified never worse ... in any of
-  the nine shield scenarios ... on both win rate and average battle rating",
-  the 1-1/1-2 row's "lead of 40+ percentage points" (the LEAD constant is
-  inert, 5b29e84), the 2-1 cheat-sheet row, Methods' "no negative cell
-  shipped", and the UL "honest flags" 2-1 headroom framing. The audit's
-  counter-example to the hero and Methods claims (UL 0v1 Dondozo -2) was a
-  single-spread artefact at full resolution (deep-vet doc), and the
-  2026-09-27 certification reads 0 bar failures over 720 cells, so those two
-  may now be defensible; re-read them against that record, not this note.
-  Per the 2026-08-31 rule, stale public prose gets fixed or the page comes
-  down. Outside this repo: the `~/coding/reports/pogo-reports.html`
+- **Article follow-ups (Michael's).** The 2026-12-06 rewrite made the
+  cheat sheet follow `_POGODIVES_SHEET` and computes the data claims at
+  render time (CHANGELOG 2026-12-06). Left for a human read: the four
+  showcases are still machine proposals, and the "lead of 40+ percentage
+  points" clause describes a constant the 2026-09-12 audit measured as
+  inert. Outside this repo: the `~/coding/reports/pogo-reports.html`
   Cramorant card still states the v4 "every start scenario >= 0" claim.
 - **PvPoke Report 8 -- drafted, NOT FILED** (`docs/pvpoke_bug_reports.md`):
   two `move.moveID` typos in ActionLogic.js, at :378 and :1271 on pvpoke

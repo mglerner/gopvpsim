@@ -2,6 +2,30 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-06 -- Published; Cramorant article rewritten to follow the engine sheet
+
+**Published** to pogodives.com on Michael's go ("fix the article prose
+... minior pages go with the push"): 149 dives, 65 Master guides, the
+Cramorant article, and for the first time the Tinkaton and four Minior
+pages. Gates: ship gates green (3621 tests), Cramorant certification 0
+bar failures over 792 cells and `--check-record` OK, dry run reviewed,
+and one sandbox link loaded on live pvpoke.com in headless Chrome
+(Toxapex 0-0, "battle rating of 630", as the article says). Live index
+and article md5 equal the local files; the pruned Diggersby page is 404.
+
+**Article (8abba09).** Root cause of the stale prose: the cheat sheet
+and a dozen data claims were fixed text in
+`render_pogodives_strategy_article.py`, so neither the 2026-09-10 sheet
+change (2-1 became plain PvPoke) nor the December tensors reached them.
+Now the article is built on Peck / Dive + Fly in both leagues (Michael's
+pick; found by moveset, since the Great League main page became Dive +
+Surf), the cheat sheet matches `_POGODIVES_SHEET`
+(`tests/test_pogodives_article_sheet.py`), and the claims are computed
+at render time; the render refuses without a clean certification
+record. The mirror-build tech no longer gains a mirror scenario, and
+the article now says so. The per-opponent ceiling percentages were
+dropped (nothing recomputes them).
+
 ## 2026-12-06 -- Cold bake on the December move update; Wartortle; bake dashboard
 
 **Cold bake.** Launched 2026-12-05 14:43 at a587b45 (engine
@@ -37,9 +61,6 @@ full tensor, min slice mean +2.7). This also clears the Ultra re-dive
 owed since 2026-10-24. The strategy article was NOT re-rendered: its
 Toxapex 0-0 showcase lost its premise (replaced by Galarian Stunfisk
 1-1, fa95314) and its fixed prose needs Michael (TODO "Cramorant").
-
-**Not published.** The site is local only; blockers are in the TODO
-Resume block.
 
 **Bake dashboard.** `scripts/bake_dashboard.py` (`--watch`, `--browse`):
 a Rich terminal view of a running chain, built in seven agent-workflow
