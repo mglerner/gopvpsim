@@ -2,6 +2,35 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-06 -- Bake dashboard split into a package
+
+On Michael's go ("do the refactor"). `scripts/bake_dashboard.py` (12,391
+lines, seven workflow passes in two days) is now a 27-line command over
+`scripts/bake_dashboard_lib/`, 35 modules along the seams the pass-7
+referee named (5cbfa96). The split was generated, not hand-moved: every
+top-level statement kept unchanged, and each reference to a name owned
+by another module rewritten to `module.name` (2,908 of them), so
+`configure()`'s glyph rebinds and test monkeypatches reach every caller.
+Import-time dependencies run one way down the module list; one call
+still goes up (`layout._render1` to `browser`).
+
+Proof of no behaviour change: the 345 tests pass before and after (test
+references rewritten the same way), and a dump of 2,472 scenes (frames
+with styles and hit maps at eight sizes, sixteen UI states, ASCII and
+three colour depths; key and mouse transcripts; browse mode; the real
+December log; the command line) is identical except the live
+machine-load reading. The helper process writes the same summary.
+
+Two follow-ups from the referee's list. `frame()` returns `(lines, hit
+map, tables)` and the event handlers take `tables=`, so a click is
+resolved against the frame on screen and prewarm no longer copies the
+live tables out and back (04c1e65). The in-memory state (36 containers
+in 15 modules) is registered in `bd.STATE` with `reset_state()`; a new
+test fails on unregistered state and found `details.SCREEN` leaking
+between tests (e3038ad). Not done: passing the state as a context
+object, and the first-use layout cost (both in TODO "Bake dashboard").
+Not verified: anything needing a real terminal (`--watch` by hand).
+
 ## 2026-12-06 -- Published; Cramorant article rewritten to follow the engine sheet
 
 **Published** to pogodives.com on Michael's go ("fix the article prose

@@ -29,7 +29,9 @@ detail lives in the sections below.
   `docs/perf/2026-12-05_cold_bake_provenance.md`; (b) Reddit Post B
   (`docs/reddit/post_b/notes.md`; sort dives by SP gap in
   `bake_dashboard.py --browse`).
-- `scripts/bake_dashboard.py`: ASK before its refactor ("Bake dashboard").
+- Dashboard refactored into `scripts/bake_dashboard_lib/` (CHANGELOG
+  2026-12-06); Michael should restart `--watch` and try it in a real
+  terminal (nothing here could: "Bake dashboard").
 - Fast tier green outside the sandbox (inside: test_ml_guide_progress red).
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
@@ -367,14 +369,16 @@ legality-filter eval, app-side cup toggles (needs a coordinated
 
 ## Bake dashboard -- open items (record: CHANGELOG 2026-12-06)
 
-- **Ask Michael before the refactor.** Referee advice (pass 7): first pin
-  frame snapshots, the hit map and an event transcript; seams are input,
-  logparse, model, summary, theme, panels, layout, events; `frame()`
-  should return `(lines, hits, frame_tables)`; the module-level mutable
-  state is the hard part.
+- The code is the package `scripts/bake_dashboard_lib/` (35 modules; its
+  `__init__` docstring lists them). Left by the refactor: the state is
+  still module-level (registered in `bd.STATE`, not passed as a
+  context); `panels.py` is 1,337 lines; `layout._render1` calls up into
+  `browser`; `details.cell_rows` has an unused `import numpy`. The
+  before/after dump tool (2,472 scenes) is uncommitted, in
+  `userdata/validation_20261206/dashboard_refactor/`.
 - First use of some layouts (`d`, `/`, `l`, `i`, `v`, `x`) paints an
   approximate frame, then the exact one 100-280 ms later; `v` / `x` are
-  never prewarmed.
+  never prewarmed. NOT fixed by the refactor.
 - The header counts one failed sprite fetch where the log has two (the
   snorlax rename line has no WARNING prefix); 80x24 is one row off.
 - Never tried in a real terminal: Ctrl-Z / fg, mouse mode 1003,
