@@ -2,6 +2,22 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-06 -- Optimization post-mortem: 4.2x at the bake level; no third search
+
+Post-mortem of the two auto-optimize searches against the 2026-12-05 cold
+bake (21-agent workflow: six measurement agents incl. an independent
+re-derivation, referee, proposers, refuters, critic; nothing re-run).
+Cold chain 9.89 h measured against an inferred 41 h (36-46 h) for the
+pre-search code on the same inputs: about 4.2x (3.7-4.7x), not the 8.4x
+benchmark product. Search 1 about 29 h per cold bake; search 2 about 2 h
+(0.5-3.4 h), because its benchmark was Great-only and cache-off while Ultra
+is two thirds of the bake and the L51 pass 23%. Remaining: 69% sim, 31%
+floor (warm chain 3.20 h). Extra machine load cost about 7.5%. No
+output-preserving idea on record reaches 2x. Report:
+`~/coding/reports/gopvpsim-optimization-postmortem-2026-12-06.html`; tables
+and agent reports: `userdata/perf/2026-12-06_postmortem/` (gitignored).
+Follow-ups: TODO "OPEN: Bake speed".
+
 ## 2026-12-06 -- Bake dashboard split into a package
 
 On Michael's go ("do the refactor"). `scripts/bake_dashboard.py` (12,391

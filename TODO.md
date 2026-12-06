@@ -25,10 +25,11 @@ detail lives in the sections below.
   `docs/validations/sweep_before_after_2026_12_06.md`. The snapshot
   `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
   2026-12-06, "don't delete the snapshot yet".
-- Next sessions: (a) optimization post-mortem, a NEW session starting from
-  `docs/perf/2026-12-05_cold_bake_provenance.md`; (b) Reddit Post B
-  (`docs/reddit/post_b/notes.md`; sort dives by SP gap in
-  `bake_dashboard.py --browse`).
+- Optimization post-mortem done 2026-12-06 (CHANGELOG; report
+  `~/coding/reports/gopvpsim-optimization-postmortem-2026-12-06.html`): no
+  third search; open decisions in "OPEN: Bake speed".
+- Next session: Reddit Post B (`docs/reddit/post_b/notes.md`; sort dives by
+  SP gap in `bake_dashboard.py --browse`).
 - Dashboard refactored into `scripts/bake_dashboard_lib/` (CHANGELOG
   2026-12-06); Michael should restart `--watch` and try it in a real
   terminal (nothing here could: "Bake dashboard").
@@ -109,7 +110,21 @@ engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
   `docs/perf/2026-09-25_bake_attribution_and_cruft_scout.md` R7) was left to
   you on 2026-09-25, not run by the session.
 - Next lever: `--jobs N` dive overlap, `docs/parallelize_dive_plan.md`
-  (memory-bound, 4.9-11.6 GB peak RSS per render).
+  (memory-bound, 4.9-11.6 GB peak RSS per render, September engine). Post-
+  mortem 2026-12-06 sizes it at about 2.3x warm at J=3 and 1.24-1.5x cold;
+  2x cold needs it PLUS a 1.4-1.7x sim cut (inferred, unrefuted). First:
+  sample per-process CPU and peak RSS during the next bake.
+- MICHAEL (product): the 4 sweep modes per moveset ({PvPoke, rank-1 IVs} x
+  {bait, no-bait}) feed only the opp-IV and bait toggles; one mode is about
+  1.9-2.0x cold, rank-1 only 1.55x (shares from Tinkaton GL only).
+- Pool-edit re-bakes: pass the league filter to `run_website_dives.py`
+  instead of the whole chain (12-06 Wartortle run: 4,334 s vs 11,166 s).
+- `scripts/bake_timing_report.py` misreads the 12-05 chain (gate output in
+  the chain log fakes a `Log file:` line and rolls the date; opening-line
+  classification counts pool-busy time as serial: 24% vs a true 10.9%).
+- numba: venv 0.66.0 vs `uv.lock` 0.65.1; all December timings are 0.66.0.
+- Untested 1.1-1.3x: L51 sweeps on the batched/twin path (no Ultra
+  best-buddy dive was in either search's benchmark).
 
 - After the 2026-12-05 bake: `deep_dive.py` logs "--split-movesets: only
   one moveset surviving" as a WARNING even when the moveset was pinned on
