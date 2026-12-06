@@ -48,7 +48,7 @@ bd = _load()
 def _isolated():
     """Each test starts with empty module caches (the layout cache is keyed partly on the
     snapshot time, which every fake shares) and the default glyph set."""
-    for cache in (bd._LAYOUT, bd._PARSERS, bd._HISTORY, bd._DRIFT):
+    for cache in (bd._LAYOUT, bd._PARSERS, bd._HISTORY, bd._DRIFT, bd._TABLE_WIN):
         cache.clear()
     bd._PROBES[:] = [0.0, None]
     bd.configure(False)
@@ -553,6 +553,15 @@ def test_oneline(tmp_path):
     make_bake(tmp_path / "f", done=5, fail_at=3)
     line = bd.oneline(state(tmp_path / "f"))
     assert "FAILED" in line and "!!" in line
+
+
+def test_oneline_alert_keeps_the_actionable_half():
+    msg = ("sprite cache: 2 stub files (malamar.png, mimikyu.png, mr.-unknown-odd-form.png, ...): "
+           "delete before a dive embeds them")
+    out = bd.oneline_alert(msg)
+    assert out == "sprite cache: 2 stub files: delete before a dive embeds them"   # pre-fix: cut after "(malamar.png,"
+    assert bd.oneline_alert("data cache 21 h old: TTL 24 h, keeper stopped?") == "data cache 21 h old: TTL 24 h, keeper stopped?"
+    assert len(bd.oneline_alert("x " * 80)) <= bd.ONELINE_ALERT
 
 
 def test_main_oneline_and_html(tmp_path, monkeypatch, capsys):
@@ -1221,7 +1230,7 @@ def test_eta_model_scales_last_cold_times(tmp_path):
     assert "Great 0.29 (n=4, +5 pooled)" in m and "Ultra 0.29 (n=4: 4 Great) extrapolated" in m and "extrapolated" in out
     assert bd.k_eff(58) == 0 and "(n=58, its own)" in bd.model_text(dict(s, thr=dict(t, lg_ratio={"Great": (0.18, 58)}))).plain
     assert bd.league_basis("33 by last cold bake, 18 by this bake's mean (n=26, its own)", 51) == \
-        "18 with no history at the league estimate"
+        "18 with no history: league estimate"
 
 
 def test_eta_model_shrinks_a_league_ratio_toward_the_pooled_one(tmp_path):
@@ -1361,7 +1370,12 @@ def test_master_row_from_pool_and_ml_eta_honesty(tmp_path):
     out = render_text(s, 190, 88, ascii_=True)
     head = out.split("\n")[0]
     assert f"4/{len(slugs())} dives + 0/12 ML guides" in head and "excl. Master" in head
-    assert "+ML 0/12" in render_text(s, 80, 24).split("\n")[0]                # narrow: still not "13 is everything"
+    for w, h in ((80, 24), (120, 40)):                       # narrow: still not "13 is everything", in the
+        top = render_text(s, w, h).split("\n")[0]           # one wording at every width (pre-fix: "+ML?")
+        assert "excl. Master" in top and "+ML?" not in top and "excl.ML" not in top, top
+        top = "\n".join(_frame(s, w, h)[0][:1])
+        assert "excl. Master" in top and "+ML?" not in top and "…" not in top, top
+    assert out.count("unmeasured") == 1 and "Master 12 guides unmeasured" not in out   # the steps' "?" note only
     row = next(r for r in out.split("\n") if r.startswith("| Master"))
     assert row.count(".") >= 12 and "0/12" in row
     assert "Master 12 guides unmeasured" in bd.ml_eta_text(s).plain and "EXCLUDES a cold Master bake" in out
@@ -1435,7 +1449,7 @@ def test_screening_result_parsed_and_shown(tmp_path):
     assert d.screens[0]["rows"][0] == (1, "Thunder Shock / Double Iron Bash, Dynamic Punch", 507)
     assert d.screens[0]["pruned"] == 23 and d.screens[1]["label"] == "plain form" and d.screens[1]["secs"] == 1.2
     out = render_text(s, 190, 60)
-    assert "Phase 1 screening" in out and "507  Thunder Shock / Double Iron Bash, Dynamic Punch" in out
+    assert re.search(r"screening ─+ 0\.\ds · 23 more pruned", out) and "507  Thunder Shock / Double Iron Bash, Dynamic Punch" in out
     p1 = [x for _, x in d.milestones if x.startswith("Phase 1")]               # A9: not two identical rows
     assert p1[-1].endswith("(plain form union)") and len(set(p1)) == len(p1)
     two = SCREEN_DIVE[:7] + ["[14:00:00]   Phase 1: Screening 135 movesets (rank-1 IVs, 20 opponents, 9 scenario(s))..."] + SCREEN_DIVE[7:]
@@ -1471,7 +1485,7 @@ def test_stage_breakdown_from_timestamps(tmp_path):
     bd.configure(True)
     assert len(bar.plain) == 24
     out = render_text(s, 190, 60, ui=bd.UI(sel=d.slug), ascii_=True)
-    assert "where its time went" in out and "mirror slayer + P2 1 49%" in out
+    assert re.search(r"\| time -{20}", out) and "mirror slayer + P2 1 49%" in out    # (the section rule)
 
 
 def test_breakdown_accumulates_a_repeated_stage():
@@ -1756,7 +1770,8 @@ def _chart_cache(tmp_path, monkeypatch):
     bd._HISTORY.clear()
     bd._lock(False)
     bd._JOBS.update(on=False, proc=None, cur=None, failed={}, started=None, left=0, known={}, paused=None, halt=None,
-                    other=False, retry={}, cur_key=None)
+                    other=False, retry={}, cur_key=None, cmpq=[], cur_cmp=None, cmp_failed={})
+    bd._SPREADS.clear()
     yield
     bd._lock(False)
     bd._JOBS.update(on=False, proc=None, cur=None, failed={}, halt=None, other=False)
@@ -1787,7 +1802,10 @@ def test_summary_numbers_match_the_page_definitions(tmp_path, blob_file):
     assert A["rank0"][4095] == 3 and [A["rank0"][i] for i in (3839, 4079, 4094)] == [4, 5, 6]
     assert sorted(A["slayer0"]) == [1 * 256 + 2 * 16 + 3, 4095]                    # the union; 'final' is not in it
     assert sm["slayer_cats"] == {"Anchors-First Slayer": 2, "CMP-First Slayer": 1, "Empty Slayer": 0}
-    assert (m1["best"], m1["best_tied"], m1["most"], m1["most_wins"]) == (0, 4095, 0, 18)
+    # every spread ties on the average: the best-avg highlight is the tied spread with the best SP rank
+    # (tie_safe; summary_arrays' np.argmax picked index 0, and the hl rows stay that spread's: hl_ids)
+    assert (m1["best"], m1["best_tied"], m1["most"], m1["most_wins"]) == (6, 4095, 0, 18)
+    assert bd.hl_ids(m1)[1] == 0 and bd.sp_gap(sm, 1)["rows"]["best"][1] == 1
 
 
 def test_chart_one_follows_the_first_opp_iv_mode_chart_two_stays_pvpoke(tmp_path):
@@ -1886,7 +1904,7 @@ def test_braille_canvas_places_points(tmp_path, blob_file):
     rows, nudged = bd.scatter_rows(sm, 0, 1, w, h)
     assert len(rows) == h and all(r.cell_len <= w for r in rows)
     plot = [r.plain for r in rows[:-1]]
-    lab_w = plot[0].index("│") if "│" in plot[0] else plot[0].index("┤")
+    lab_w = next(plot[0].index(ch) for ch in "│┤┃┫" if ch in plot[0])     # (┃ ┫: the gap ruler's span)
     # the best average (700, far above the rest) sits alone on the top row; SP1 (rank 1) in the last column
     # a known point in its expected cell: best avg (idx 100, avg 700 = the y maximum) on the top row,
     # in the column of its rank (x reversed: rank 1 at the right edge), 2 x-dots per cell
@@ -1902,11 +1920,13 @@ def test_braille_canvas_places_points(tmp_path, blob_file):
     mono = [r.plain for r in bd.scatter_rows(sm, 0, 1, w, h)[0][:-1]]
     bd.MONO = False
     data = sum(1 for r in mono for ch in r[lab_w + 1:] if 0x2801 <= ord(ch) <= 0x28ff)
-    assert data >= 40 and dots > data                                       # a real cloud; gridlines only in colour
-    # density -> colour: several ramp steps are used, the most crowded cells get the top one
-    ramp = bd._ramp()
+    assert data >= 40 and dots == data                                      # a real cloud; gridlines are not braille
+    assert sum(r[lab_w + 1:].count(bd.G_GRID) for r in plot) > 0 and not any(bd.G_GRID in r for r in mono)
+    # density -> colour: several ramp steps are used, the most crowded cells get a top one (each side
+    # of SP rank 1's value has its half of the accent ramp)
+    ramp = bd._ramp(False) + bd._ramp(True)
     used = {sp.style for r in rows for sp in r.spans}
-    assert sum(c in used for c in ramp) >= 2 and ramp[-1] in used
+    assert sum(c in used for c in ramp) >= 2 and (bd._ramp(False)[-1] in used or bd._ramp(True)[-1] in used)
     assert rows[-1].plain.rstrip().endswith("1") and "4000" in rows[-1].plain
     # most won (idx 200, rank ~?) and best avg are distinct glyphs; the legend names each IV
     leg = "\n".join(t.plain for t in bd.chart_legend(sm, 0, w))
@@ -1919,7 +1939,7 @@ def test_braille_canvas_places_points(tmp_path, blob_file):
     assert len(small) == 8 and not any("┤" in t for t in txt) and all(len(t) <= 40 for t in txt)
     assert "◆ SP1 0/0/6@20 r1 480.0 0w +1 tied" in txt and "● avg 0/6/4@20 r3844 700.0 9w" in txt   # whole, not cut
     assert len(bd.chart_body(sm, 0, 1, 50, bd.CHART_MIN[1])) == bd.CHART_MIN[1]
-    assert any("┤" in t.plain for t in bd.chart_body(sm, 0, 1, 50, bd.CHART_MIN[1]))   # the minimum still plots
+    assert any("┤" in t.plain or "┫" in t.plain for t in bd.chart_body(sm, 0, 1, 50, bd.CHART_MIN[1]))   # the minimum still plots
 
 
 def test_chart_y_axis_has_two_labels_and_sparse_slayer_keeps_density(tmp_path, blob_file):
@@ -1929,7 +1949,7 @@ def test_chart_y_axis_has_two_labels_and_sparse_slayer_keeps_density(tmp_path, b
     sm2 = dict(sm, arrays=A)
     for h in (bd.CHART_MIN[1], 12, 14):
         rows = bd.chart_body(sm2, 0, 1, 50, h)
-        assert sum("┤" in r.plain for r in rows) >= 2, h                      # a scale, not one position
+        assert sum("┤" in r.plain or "┫" in r.plain for r in rows) >= 2, h    # a scale (┫: a tick on the gap ruler)
     bd.configure(True)
     try:
         rows = [r.plain for r in bd.scatter_rows(sm, 0, 1, 90, 20)[0][:-1]]
@@ -1947,8 +1967,8 @@ def test_chart_y_axis_has_two_labels_and_sparse_slayer_keeps_density(tmp_path, b
 
 def test_coinciding_and_crowded_highlights(tmp_path, blob_file):
     sm = _summary(tmp_path, blob_file)
-    leg = [t.plain for t in bd.chart_legend(sm, 1, 80)]                     # moveset 1: one spread is all three
-    assert any("best avg = most won" in x and "0/0/0@20" in x for x in leg)
+    leg = [t.plain for t in bd.chart_legend(sm, 1, 80)]                     # moveset 1: every average ties, so
+    assert any("SP rank 1 = best avg" in x and "0/0/6@20" in x for x in leg)  # the best avg is SP rank 1 (tie_safe)
     rows, nudged = bd.scatter_rows(sm, 0, 1, 50, 10)
     assert nudged == set()
     # best avg moved onto idx 5 (rank 2, just beside SP1's y): the two share a cell, so best avg is
@@ -2003,7 +2023,7 @@ def test_chart_slot_and_focus_with_a_summary(tmp_path, blob_file):
     assert len(lines) <= 60 and "chart 2/2: matchups won" in out and "milestones" in out
     out = render_text(s, 200, 60, ui=bd.UI(sel=d.slug))                    # the main page's slot
     assert "chart 1/2: avg battle score" in out and len(out.rstrip("\n").split("\n")) <= 60
-    assert "┤" in out                                                        # a plot, not the numbers-only fallback
+    assert "┤" in out or "┫" in out                                          # a plot, not the numbers-only fallback
     # Enter on a short screen: the chart first, the details shrink to their key rows; nothing is cut
     for w, h in ((80, 24), (100, 30), (120, 40)):
         lines = render_text(s, w, h, ui=bd.UI(sel=d.slug, focus=True)).rstrip("\n").split("\n")
@@ -2280,12 +2300,12 @@ def test_one_line_legend_merges_marks_and_flags_nudge_ties_and_missing_slayer(tm
     import numpy as np
     sm = _summary(tmp_path, blob_file)
     assert sm["movesets"][0]["sp1_tied"] == 1 and sm["movesets"][1]["sp1_tied"] == 1   # idx 5 and 6 share the top SP
-    # moveset 1 (every cell 520): best avg and most won are one spread (idx 0), drawn as one glyph:
-    # one entry (before: three entries, two of them for glyphs not on the plot)
+    # moveset 1 (every cell 520): every spread ties on the average, so the best avg is SP rank 1 itself
+    # (tie_safe: the best SP rank of the tie), drawn as one glyph with it: one entry each
     one = bd.chart_legend(sm, 1, 160, full=False, nudged=bd.Marks())[0].plain
-    assert one.count("0/0/0@20") == 1 and "avg=won 0/0/0@20" in one and "▲" not in one
-    assert "SP1 0/0/6@20 (+1 tied)" in one
-    assert any(t.plain.startswith("◆ SP1 0/0/6@20") and t.plain.endswith("+1 tied") for t in bd.compact_numbers(sm, 1))                              # the exact stat-product tie is counted
+    assert one.count("0/0/0@20") == 1 and "SP1=avg 0/0/6@20" in one and "won 0/0/0@20" in one and "▲" not in one
+    assert "(+1 tied SP1)" in one
+    assert any(t.plain.startswith("◆ SP1=avg 0/0/6@20") and t.plain.endswith("+1/+4095 tied") for t in bd.compact_numbers(sm, 1))                              # the exact stat-product tie is counted
     # best avg moved beside SP1: the one-line legend says the glyph is drawn a cell off
     A = dict(sm["arrays"], avg0=sm["arrays"]["avg0"].copy())
     A["avg0"][5] = A["avg0"][6] + 0.01
@@ -2377,24 +2397,23 @@ def test_waiting_slot_shows_its_place_in_the_queue(tmp_path):
     con = Console(file=io.StringIO(), width=90, color_system=None)
     con.print(bd.dive_chart_slot(s, d, 90, 22))
     out = con.file.getvalue()
-    assert "in the queue" in out and f"▶   {d.idx} {bd.short_slug(d.slug)}" in out and len(out.rstrip("\n").split("\n")) == 22
+    assert "queue ───" in out and f"▶   {d.idx} {bd.short_slug(d.slug)}" in out and len(out.rstrip("\n").split("\n")) == 22
 
 
 def test_footer_keeps_l_while_the_log_is_hidden():
-    """l is the only way back to a hidden log: with the log off it outlasts c (with it on, c stays
-    longer); the arrows, ? and q are never dropped."""
-    def keys(w, shown):
+    """l is the only way back to a hidden log and d out of the table: both outlast c and keep their
+    labels like the arrows, ? and q. The layout reads the width only: at 120x40 a click on l moved
+    its cap from x=44 to x=48 (the log shown changed which labels fit), so a second click on the
+    same cell missed it; d's cap moved the same way with the table on."""
+    def keys(w, shown, table=False):
         con = Console(file=io.StringIO(), width=w, color_system=None)
-        con.print(bd.footer_row(3, w, log_shown=shown))
-        return re.sub(" +", " ", con.file.getvalue())          # (unpadded caps when every key fits)
+        con.print(bd.footer_row(3, w, log_shown=shown, table=table))
+        return con.file.getvalue()
     for w in range(70, 200, 5):
-        on, off = keys(w, True), keys(w, False)
-        assert all(x in on and x in off for x in ("← → dive", "↑ ↓ row", "? help", "q quit")), w
-        if "c chart" in off:
-            assert "l log" in off, w
-        if "l log" in on:
-            assert "c chart" in on, w
-    assert any("l log" in keys(w, False) and "l log" not in keys(w, True) for w in range(70, 200, 5))
+        on = keys(w, True)
+        assert on == keys(w, False) == keys(w, True, True) == keys(w, False, True), w    # pre-fix: differed at 120
+        on = re.sub(" +", " ", on)                              # (unpadded caps when every key fits)
+        assert all(x in on for x in ("← → dive", "↑ ↓ row", "? help", "q quit", "l log", "d table")), w
 
 
 def test_history_scans_are_cached_on_disk(tmp_path, monkeypatch):
@@ -2554,11 +2573,12 @@ def test_histograms_log_and_even_bins_selected_and_median(tmp_path):
         con.print(bd.hist_panel(s, 120, 8, sel=sel, log=log))
         return con.file.getvalue()
     lg, ev = text(True), text(False)
-    assert "dive durations" in lg and "log bins (b)" in lg and "even bins (b)" in ev and lg != ev
+    assert "dive durations" in lg and "log bins" in lg and "even bins" in ev and lg != ev
+    assert "(b)" not in lg and " b  bins " in lg                           # the key: a keycap in the border, not prose
     assert "median 2m30s" in lg and "▲ 5m00s" in lg and "◆" in lg          # league median; the selected dive's time
     assert "Ultra" in lg and "predicted" in lg                              # waiting dives counted (faintly)
     out = render_text(s, 190, 88, ui=bd.UI(sel=sel, hist_log=False))
-    assert "even bins (b)" in out
+    assert "even bins" in out
 
 
 def test_league_hist_bins_markers_predicted_and_slept():
@@ -2572,7 +2592,7 @@ def test_league_hist_bins_markers_predicted_and_slept():
     assert wide.startswith("Great  4 done + 1 predicted") and "2 slept left out" in wide
     rows = [r.plain for r in bd.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 12, 3, "d")]
     assert rows[1:4] == ["3|    ::    ", " |    ##    ", " |  ####  ##"], rows    # bins 1, 2 (+1 predicted), 4
-    assert rows[4] == "  ----*---^-", rows[4]                                     # median 120 s at col 4; dive d's bin 4
+    assert rows[4] == " +----*---^-", rows[4]           # the axes meet ('+'); median 120 s at col 4; dive d's bin 4
     info = bd.league_hist("Great", fin, pred, 2, (0.0, 300.0), False, 80, 3, "d")[6].plain
     assert "* median 2m00s" in info and "^ 4m00s" in info
     assert rows[6].strip() in ("", "...")                                          # 12 wide: whole pieces drop
@@ -2609,13 +2629,13 @@ def test_vs_last_panel_only_when_unusual(tmp_path):
     s = state(tmp_path)
     assert not bd.vs_unusual(s)
     out = render_text(s, 190, 88)
-    assert "╭─  vs last cold bake" not in out and "vs last" in out          # one throughput line instead
+    assert "─  vs last cold bake" not in out and "vs last" in out          # one throughput line instead
     root2 = tmp_path / "fast"
     root2.mkdir()
     write_history(root2, "20260920_164044", {x: 10.0 for x in slugs()})
     make_bake(root2, done=4, durations=[2.0] * 4)
     s2 = state(root2)
-    assert bd.vs_unusual(s2) and "╭─  vs last cold bake" in render_text(s2, 190, 88)
+    assert bd.vs_unusual(s2) and "┬─  vs last cold bake" in render_text(s2, 190, 88)   # (a compartment of the band)
 
 
 def test_finished_dive_prediction_reads_at_todays_ratio(tmp_path):
@@ -2625,6 +2645,34 @@ def test_finished_dive_prediction_reads_at_todays_ratio(tmp_path):
     d = next(x for x in s["dives"] if x.state == "done")
     line = bd.dive_time_line(d, s).plain
     assert "at today's ratio" in line and "predicted" not in line, line
+    # the printed product of the printed operands: last cold 10m00s x the ratio as printed
+    r = float(re.search(r"last cold x([\d.]+)", line)[1])
+    assert f"~{bd.fmt_secs(600 * r)}" in line, line
+
+
+def test_todays_ratio_line_is_the_product_of_its_printed_operands(tmp_path):
+    """16m42s x 0.338 printed '~5m39s (last cold x0.34)': the printed operands give 5m41s."""
+    write_history(tmp_path, "20260920_164044", {x: 16.7 for x in slugs()})
+    make_bake(tmp_path, done=4, durations=[5.65, 5.65, 5.65, 5.65])
+    s = state(tmp_path)
+    d = s["dives"][0]
+    s["thr"]["lg_ratio"] = {d.league: (0.338, 4)}
+    s["thr"]["pred"][d.slug] = (16.7 * 0.338, "last cold x ratio")
+    line = bd.dive_time_line(d, s).plain
+    assert "x0.34" in line and "~5m41s" in line, line
+    assert "16m42s" in bd.vs_last_line(d, s).plain
+
+
+def test_dive_duration_comes_from_the_log_stamps(tmp_path):
+    """'Done in 2.9 min' (6 s steps) vs stamps 176 s apart: "took", the milestones and the time
+    buckets all say 2m56s (pre-fix: took 2m54s = 2.9 x 60 over buckets summing to 2m56s)."""
+    make_bake(tmp_path, done=2, durations=[176 / 60, 2.0])
+    s = state(tmp_path)
+    d = s["dives"][0]
+    assert d.logged_min == 2.9 and bd.dive_secs(d) == 176
+    assert "took 2m56s" in bd.dive_time_line(d, s).plain
+    assert round(sum(bd.breakdown(d, s["now"]).values())) == 176
+    assert (d.end - d.start).total_seconds() == 176
     w = next(x for x in s["dives"] if x.state == "waiting")
     assert "predicted" in bd.dive_time_line(w, s).plain
 
@@ -2723,7 +2771,7 @@ def test_sp_gap_columns_strip_and_dots(tmp_path, blob_file):
     great = next(x for x in led.split("\n") if "Great" in x and "/" in x)
     assert great.split()[3][:4] == "░◆░░" and "largest +220.0 pts" in led and "◆ marked" in led
     ui = bd.UI()
-    assert [ui := bd.handle_key(ui, "v", s) for _ in range(5)][-1].strip == "time"     # time, avg, wins, miss, fit
+    assert [ui := bd.handle_key(ui, "v", s) for _ in range(6)][-1].strip == "time"     # time, avg, wins, rank, miss, fit
     assert bd.handle_key(bd.UI(), "v", s).strip == "avg"
 
 
@@ -2749,10 +2797,10 @@ def test_sort_cycles_keeps_the_selection_and_the_strip_order(tmp_path, blob_file
     s, d = _gap_bake(tmp_path, blob_file)
     ui = bd.UI(sel=s["dives"][0].slug, table=True)
     seen = []
-    for _ in range(4):
+    for _ in range(5):
         ui = bd.handle_key(ui, "s", s)
         seen.append(ui.sort)
-    assert seen == ["time", "avg", "wins", "bake"] and ui.sel == s["dives"][0].slug
+    assert seen == ["time", "avg", "wins", "rank", "bake"] and ui.sel == s["dives"][0].slug
     by_time = bd.sort_dives(s, "time")
     done = [x for x in by_time if x.state == "done"]
     assert [x.minutes for x in done] == sorted((x.minutes for x in done), reverse=True)
@@ -2899,7 +2947,7 @@ def test_browse_lists_newest_blob_per_key_sorts_by_gap_and_prints(tmp_path, blob
     assert bd.handle_key(ui, "up", s).sel == order[0]
     ui = bd.handle_key(ui, "g", s)
     assert ui.sel == order[0] and bd.handle_key(ui, "j", s).sel == order[1]
-    assert [ui := bd.handle_key(ui, "s", s) for _ in range(4)][-1].sort == "avg" and bd.handle_key(ui, "s", s).sort == "wins"
+    assert [ui := bd.handle_key(ui, "s", s) for _ in range(5)][-1].sort == "avg" and bd.handle_key(ui, "s", s).sort == "wins"
     assert bd.handle_key(ui, "x", s).marks == {order[0]}
     assert bd.main(["--browse", "--root", str(tmp_path), "--replay-dir", str(rd), "--width", "170"]) == 0
     out = capsys.readouterr().out
@@ -2911,6 +2959,7 @@ def test_browse_lists_newest_blob_per_key_sorts_by_gap_and_prints(tmp_path, blob
                     "--select", "melmetal-great"]) == 0
     out = capsys.readouterr().out
     assert "chart 1/2: avg battle score" in out and "SP gap" in out
+    assert re.search(r"╭─  melmetal-great .*compare", out)            # the gap lines in a frame, not bare
     # the full-screen view: the table, the chart beside it, no timing panels
     for w, h in ((190, 50), (100, 30)):
         txt = render_text(s, w, h, ui=bd.UI(sel=order[0], sort="avg"), watch=True)
@@ -3125,7 +3174,7 @@ def test_review3_layout_labels_and_navigation(tmp_path):
         con = Console(file=io.StringIO(), width=75, color_system=None)
         con.print(bd.footer_row(3, 75, **kw))
         return con.file.getvalue()
-    assert " table " in foot(table=True) and " table " not in foot()
+    assert " table " in foot(table=True) and foot(table=True) == foot()     # (d's cap never moves on its own click)
     # navigation: a j / k move forgets the column Up / Down kept (was: up returned to the old column)
     ui = bd.handle_key(bd.UI(sel=sl[2]), "down", s, 200)
     ui = bd.handle_key(ui, "j", s, 200)
@@ -3413,6 +3462,61 @@ def test_real_frame_table_header_sort_and_bin_click(tmp_path):
     assert any(f"{len(ids)} dive" in x for x in text)
 
 
+@pytest.mark.parametrize("lg", ["Great", "Ultra"])
+def test_real_frame_bin_reclick_cycles(tmp_path, lg):
+    """Click a histogram bar, re-render (the list opens), click the SAME cell again: the next dive
+    of that bar, on a real 190x88 frame each time. (It used to re-lay the panel out when the list
+    opened, so the second click hit another bar, or none, and only the third cycled.)"""
+    make_bake(tmp_path, done=13, durations=[2.0, 2.05, 2.1, 5.0, 9.0, 2.0, 3.0, 4.0, 2.0, 2.02, 2.04, 6.0, 8.0],
+              running=False)
+    s = state(tmp_path)
+    ui = bd.UI()
+    _, hits = _frame(s, 190, 88, ui)
+    cells = [(y, x0, t) for y, row in hits.items() for x0, x1, t in row if t[0] == "bin" and t[1] == lg
+             and len(bd._FRAME["bins"][t[1:]][2] + bd._FRAME["bins"][t[1:]][3]) >= 2]
+    assert cells, lg
+    y, x0, t = max(cells, key=lambda c: c[0])                # the bar's bottom cell
+    u1 = bd.handle_event(ui, bd.MouseEv("click", x0, y), s, hits)
+    ids = u1.hbin[3]
+    assert len(ids) >= 2 and u1.sel == ids[0]
+    _, hits2 = _frame(s, 190, 88, u1)                         # the list is open now
+    u2 = bd.handle_event(u1, bd.MouseEv("click", x0, y), s, hits2)
+    assert u2.hbin is not None and u2.hbin[3] == ids and u2.sel == ids[1], (u2.hbin, ids)
+    _, hits3 = _frame(s, 190, 88, u2)
+    u3 = bd.handle_event(u2, bd.MouseEv("click", x0, y), s, hits3)
+    assert u3.sel == ids[2 % len(ids)]
+    # the hover readout: the bar's range and count in its league's title row; the clicked bar's too
+    lo, hi = bd._FRAME["bins"][t[1:]][:2]
+    want = f"{bd.fmt_tick(lo)}-{bd.fmt_tick(hi)}  {len(ids)} dives"
+    hv = bd.handle_event(ui, bd.MouseEv("move", x0, y), s, hits)
+    assert hv.hover == t
+    text, _ = _frame(s, 190, 88, hv)
+    assert any(want in x for x in text)
+    text0, _ = _frame(s, 190, 88, ui)
+    assert not any(want in x for x in text0)
+    text1, _ = _frame(s, 190, 88, u1)
+    assert any(want in x for x in text1)                               # the clicked bar's list heading
+
+
+def test_real_frame_bin_reclick_one_league(tmp_path):
+    """One league on screen: its plot keeps its full width when the list opens (the list covers the
+    half away from the bar), so the second click on the same cell cycles."""
+    sl = [f"{x}-great-league" for x in GREAT]
+    make_bake(tmp_path, done=8, durations=[2.0, 2.05, 2.1, 5.0, 9.0, 2.0, 3.0, 4.0], running=False, sl=sl)
+    s = state(tmp_path)
+    for pick in (min, max):                                  # a bar on the left, then on the right
+        ui = bd.UI()
+        _, hits = _frame(s, 190, 88, ui)
+        cells = [(y, x0, t) for y, row in hits.items() for x0, x1, t in row if t[0] == "bin"
+                 and len(bd._FRAME["bins"][t[1:]][2] + bd._FRAME["bins"][t[1:]][3]) >= 2]
+        y, x0, t = pick(cells, key=lambda c: (c[1], c[0]))
+        u1 = bd.handle_event(ui, bd.MouseEv("click", x0, y), s, hits)
+        ids = u1.hbin[3]
+        _, hits2 = _frame(s, 190, 88, u1)
+        u2 = bd.handle_event(u1, bd.MouseEv("click", x0, y), s, hits2)
+        assert u2.hbin is not None and u2.sel == ids[1], pick
+
+
 def test_zoom_maths():
     geo = {"sx": 1, "PX": 101, "rlo": 1, "rhi": 101}
     lo, hi = bd.zoom_from(geo, 0, 50)                     # x is reversed: column 0 is the worst rank
@@ -3516,6 +3620,53 @@ def test_watch_writes_mouse_on_and_off_and_takes_mouse_events(tmp_path):
     assert out2.getvalue().endswith(bd.MOUSE_OFF)
 
 
+def test_ctrl_z_gives_the_terminal_back_and_fg_takes_it_again(tmp_path, monkeypatch):
+    """SIGTSTP (Ctrl-Z): mouse off, the normal screen and the cursor back BEFORE the process stops;
+    SIGCONT (fg): the alternate screen and mouse reporting again, and the handlers restored on exit.
+    Pre-fix: no handler, so the shell was left on the alternate screen with mouse reporting on."""
+    make_bake(tmp_path, done=3)
+    snap = lambda: dict(state(tmp_path), at=time.time())                                  # noqa: E731
+    con = Console(file=io.StringIO(), width=130, height=50, force_terminal=True, color_system=None)
+    out = io.StringIO()
+    kills = []
+    monkeypatch.setattr(bd.os, "kill", lambda pid, sig: kills.append((pid, sig, out.getvalue())))
+    before = signal.getsignal(signal.SIGTSTP), signal.getsignal(signal.SIGCONT)
+    step = iter(["z", "q"])
+
+    def src():
+        e = next(step)
+        if e == "z":
+            signal.getsignal(signal.SIGTSTP)(signal.SIGTSTP, None)
+            signal.getsignal(signal.SIGCONT)(signal.SIGCONT, None)
+            return ""
+        return e
+    bd.watch(con, every=3600, snap_now=snap, event_source=src, charts=False, mouse_out=out, clock=lambda: 0.0)
+    assert kills and kills[0][:2] == (os.getpid(), signal.SIGTSTP)
+    at_stop = kills[0][2]
+    assert at_stop.endswith(bd.MOUSE_OFF + bd.ALT_OFF)                                     # given back, then stopped
+    w = out.getvalue()
+    assert w[len(at_stop):].startswith(bd.ALT_ON + bd.MOUSE_ON)                            # fg: taken again
+    assert w.endswith(bd.MOUSE_OFF)
+    assert (signal.getsignal(signal.SIGTSTP), signal.getsignal(signal.SIGCONT)) == before
+
+
+def test_chip_without_a_slug_selects_its_dive(tmp_path):
+    """'sprite fetch failed: 1x' names no dive: a click on it selects the dive whose log had the
+    failure (pre-fix: nothing happened); a sleep chip, the dive that slept; a failed step, its log."""
+    make_bake(tmp_path, done=5, warnings=True, gap_min=20)
+    s = state(tmp_path)
+    _, hits = _frame(s, 190, 88)
+    chips_ = {t[1]: (x0, y) for y, row in hits.items() for x0, x1, t in row if t[0] == "chip"}
+    key = next(k for k in chips_ if k.startswith("sprite fetch failed"))
+    ui = bd.handle_event(bd.UI(), bd.MouseEv("click", *chips_[key]), s, hits)
+    assert ui.sel == slugs()[1]
+    assert bd.chip_dive(s, next(m for _, m in s["alerts"] if m.startswith("sleep?"))) == slugs()[1]
+    make_bake(tmp_path / "f", done=3, fail_at=2)
+    sf = state(tmp_path / "f")
+    hit = bd.chip_dive(sf, next(m for _, m in sf["alerts"] if m.startswith("step FAILED")))
+    assert hit == ("step", DIVE_STEP)
+
+
 def test_benign_warning_only_dive_is_not_warned(tmp_path):
     make_bake(tmp_path, done=5)
     s = state(tmp_path)
@@ -3542,6 +3693,23 @@ def test_benign_warning_only_dive_is_not_warned(tmp_path):
     assert bd.real_warnings(d) == [] and bd.warn_notes(d)
     d.cmd = "python scripts/deep_dive.py Forretress --league great --fast VOLT_SWITCH"
     assert bd.real_warnings(d) == [msg]
+
+
+def test_help_overlay_lists_a_benign_warning_as_a_note(tmp_path):
+    """The help's 'alerts and recent exceptions' list: a known-benign warning reads as a note (no
+    warning glyph), as on the LED and in the details (pre-fix: listed with the warning glyph)."""
+    make_bake(tmp_path, done=5)
+    s = state(tmp_path)
+    d = s["dives"][1]
+    msg = "--split-movesets: only one moveset surviving - writing one page"
+    d.cmd = "python scripts/deep_dive.py Mimikyu --league great --fast CHARM --charged PLAY_ROUGH,SHADOW_BALL"
+    s["events"] = [(s["now"], "warn", f"{d.slug}: {msg}"), (s["now"], "warn", f"{s['dives'][2].slug}: {msg}")]
+    con = Console(file=io.StringIO(), width=190, color_system=None)
+    con.print(bd.help_panel(bd.UI(helping=True), s, 190))
+    out = con.file.getvalue()
+    assert f"note: {bd.short_slug(d.slug)}: single moveset (pinned), one page" in out
+    assert f"{bd.G_WARN} {s['dives'][2].slug}: {msg}" in out                  # not pinned there: still a warning
+    assert f"{bd.G_WARN} {d.slug}" not in out
 
 
 def test_k_eff_and_ultra_ratio_at_n12_near_its_own(tmp_path):
@@ -3779,15 +3947,17 @@ def test_details_say_each_thing_once_gameplay_above_bake_rows(tmp_path, blob_fil
     L = colour_text(s, 190, 88, bd.UI(sel=d.slug)).split("\n")
     det = [x[115:] for x in L]
     chart = [x[:115] for x in L]
-    i_gap = next(i for i, x in enumerate(det) if "SP gap, moveset 1" in x)
-    i_rule = next(i for i, x in enumerate(det) if "────────────" in x and i > i_gap)
-    i_took = next(i for i, x in enumerate(det) if "took " in x)
+    i_gap = next(i for i, x in enumerate(det) if "SP gap ─" in x and "moveset 1 (primary)" in x)   # the gap card
+    i_rule = next(i for i, x in enumerate(det) if x.strip("│ ").startswith("time ────") and i > i_gap)   # (the bake rows' rule)
     i_name = next(i for i, x in enumerate(det) if "Mimikyu" in x)
-    assert i_name < i_gap < i_rule < i_took
+    assert i_name < i_gap < i_rule and f"took {bd.fmt_secs(bd.dive_secs(d))} ─" in det[i_rule]   # (took: on the rule)
     assert not any("best avg IVs" in x or "SP#1 IVs" in x for x in det)
-    assert any("● best avg" in x for x in chart) and any("◆ SP rank 1" in x for x in chart)   # (the legend has them)
+    # the card beside is the markers' key: the chart keeps a one-line key (no IVs) and no title row
+    # ('moveset 1/N' in its border; the identity card names the moves)
+    assert any("◆ SP#1" in x and "● best" in x and "★ most" in x for x in chart)
+    assert not any("◆ SP rank 1" in x or "● best avg" in x for x in chart)
     top = next(i for i, x in enumerate(chart) if "chart 1/2" in x)
-    assert chart[top + 1].strip("│ ").startswith("moveset 1/")
+    assert "moveset 1/" in chart[top] and chart[top + 1].strip("│ ").startswith("y ")
     took = bd.fmt_secs(bd.dive_secs(d))
     assert took not in chart[top] and bd.short_slug(d.slug) in chart[top]
     # no identity card (--ascii): the chart keeps the species; the IVs rows stay where no legend is drawn
@@ -3797,8 +3967,9 @@ def test_details_say_each_thing_once_gameplay_above_bake_rows(tmp_path, blob_fil
     assert bd.chart_title(sm, 0, 1, bare=True).plain.startswith("moveset 1/")
     assert any("best avg IVs" in r.plain for r in bd.gap_rows(s, d, 60)) and \
         not any("best avg IVs" in r.plain for r in bd.gap_rows(s, d, 60, ivs=False))
-    short = colour_text(s, 190, 50, bd.UI(sel=d.slug)).split("\n")                  # a short chart: no full legend,
-    assert not any("● best avg" in x for x in short) and any("best avg IVs" in x for x in short)   # so the IVs stay
+    for h in (50, 26):                                                             # a short chart (no card): the IVs
+        short = colour_text(s, 190, h, bd.UI(sel=d.slug)).split("\n")             # are in the full legend or the
+        assert any("● best avg  0/6/4" in x for x in short) != any("best avg IVs" in x for x in short), h   # details
 
 
 def test_big_eta_on_a_tall_screen_never_costs_the_chart(tmp_path, monkeypatch, blob_file):
@@ -4215,6 +4386,79 @@ def test_marker_click_opens_the_popup_and_a_double_click_keeps_it(tmp_path):
     assert bd.handle_event(ui, bd.MouseEv("click", *out[0]), s, phits).popup is None   # a click outside closes it
 
 
+def _popup_text(s, ui, w, h):
+    con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system=None)
+    lines, _, _ = bd.popup_render(s, con, ui)
+    return ["".join(seg.text for seg in ln) for ln in lines]
+
+
+def test_popup_for_any_spread_runs_the_helper_and_caches(tmp_path, monkeypatch):
+    """A spread that is not one of the three highlights (idx 300: wins only (1v0, Foe) with 650):
+    the popup says "comparing...", the next tick starts the --_spread helper for (blob, moveset,
+    spread), its file is cached, and the popup then lists the gained and lost matchups against SP
+    rank 1 (idx 6, wins only (1v0, Bar)). Pre-fix: "only between the three highlighted spreads"."""
+    st = _varied_state()
+    st["moveset_data"][0]["scores"]["pvpoke"][300 * NS * NO + 3 * NO + 0] = 650
+    s, d = _chart_bake(tmp_path, st)
+    blob = bd.dive_blob(s, d)
+    bd._JOBS["on"] = True
+    ui = bd.open_popup(bd.UI(sel=d.slug), s, d, 0, 300)
+    assert ui.popup == (d.slug, 0, 300, 6, 0)
+    assert bd._JOBS["cmpq"] == [(str(blob), 0, (300,))]
+    for w, h in ((190, 88), (80, 24)):
+        txt = _popup_text(s, ui, w, h)
+        assert any("comparing..." in x for x in txt), txt
+        assert not any("…" in x for x in txt), txt                           # never cut while rows are blank
+    started = []
+    bd.jobs_tick(s, want=None, launch=lambda c: (started.append(c), _FakeProc(c))[1], explicit=False)
+    assert len(started) == 1 and started[0][2:4] == ["--_spread", str(blob)]
+    assert started[0][started[0].index("--_mi") + 1] == "0" and started[0][started[0].index("--_idx") + 1] == "300"
+    assert any("helper reading" in x for x in _popup_text(s, ui, 190, 88))
+    monkeypatch.setattr(bd.os, "nice", lambda n: 0)                        # (the helper's own renice: not pytest's)
+    assert bd.main(started[0][2:]) == 0                                     # the helper, run here
+    assert bd.spread_path(blob, 0, 300).exists() and bd.CHART_CACHE in bd.spread_path(blob, 0, 300).parents
+    bd._JOBS["proc"].rc = 0
+    bd.jobs_tick(s, want=None, launch=lambda c: (started.append(c), _FakeProc(c))[1], explicit=False)
+    assert bd._JOBS["cur_cmp"] is None and not bd._JOBS["cmp_failed"]
+    page = "\n".join(_popup_text(s, ui, 190, 88))
+    assert "gains 1" in page and "losses 1" in page and "Foe" in page and "Bar" in page and "comparing" not in page
+    cl = bd.compare_lists(bd.load_summary(blob), 0, 300, 6, {300: bd.load_spread(blob, 0, 300)})
+    assert cl["gains"] == [("Foe", "1v0", 480, 650)] and cl["losses"] == [("Bar", "1v0", 520, 480)]
+    n = len(started)
+    bd.open_popup(bd.UI(sel=d.slug), s, d, 0, 300)                          # cached: no second helper
+    assert bd._JOBS["cmpq"] == []
+    bd.jobs_tick(s, want=None, launch=lambda c: (started.append(c), _FakeProc(c))[1], explicit=False)
+    assert all(c[2] != "--_spread" for c in started[n:])
+
+
+def test_popup_spread_helper_failure_is_said(tmp_path):
+    s, d = _chart_bake(tmp_path, _varied_state())
+    bd._JOBS["on"] = True
+    ui = bd.open_popup(bd.UI(sel=d.slug), s, d, 0, 300)
+    bd.jobs_tick(s, want=None, launch=lambda c: _FakeProc(c), explicit=False)
+    bd._JOBS["proc"].rc = 1
+    bd.jobs_tick(s, want=None, launch=lambda c: _FakeProc(c), explicit=False)
+    page = "\n".join(_popup_text(s, ui, 190, 88))
+    assert "comparison helper exited rc=1" in page and "comparing" not in page
+
+
+def test_slayer_legend_entry_is_a_hit_target(tmp_path):
+    """The slayer legend line: a click flashes the slayer cells, a double-click lists the slayer
+    spreads in the details column (pre-fix: only sp1 / best / most were targets)."""
+    s, d = _chart_bake(tmp_path)
+    ui = bd.UI(sel=d.slug)
+    _, hits = _frame(s, 190, 88, ui)
+    leg = [(x0, y) for y, row in hits.items() for x0, x1, t in row if t == ("legend", "slayer")]
+    assert leg
+    u1 = bd.handle_event(ui, bd.MouseEv("click", *leg[0]), s, hits, now=100.0)
+    assert u1.flash == ("slayer", 100.0 + bd.FLASH_S)
+    u2 = bd.handle_event(ui, bd.MouseEv("double", *leg[0]), s, hits)
+    sm = bd.load_summary(bd.dive_blob(s, d))
+    assert u2.cell is not None and u2.cell[3] == -1 and set(u2.cell[5]) == {int(i) for i in sm["arrays"]["slayer0"]}
+    text, _ = _frame(s, 190, 88, u2)
+    assert any(f"slayer IVs: {len(u2.cell[5])} spreads" in x for x in text)
+
+
 def test_footer_click_while_searching_acts_not_types(tmp_path):
     make_bake(tmp_path, done=3)
     s = state(tmp_path)
@@ -4292,8 +4536,10 @@ def test_printed_durations_add_up_and_one_duration_per_dive(tmp_path):
     con.print(Group(*left, *right))
     out = con.file.getvalue()
     took = re.search(r"took (\S+)", out)[1]
-    went = re.search(r"where its time went\s+(\S+)", out)
-    assert took == "2m48s" and (went is None or went[1] == took)
+    went = re.search(r"where its time went[ \t]+(\S+)", out)
+    assert took == "2m48s" and went is None
+    assert out.count("2m48s") == 1, out                     # once: "took" (pre-fix: also "-> 2m48s" and the heading)
+    assert "21m58s" in out and "saved 19m10s" in out and "7.8x" in out      # 1318 s / 168 s, the printed seconds
     assert bd.fmt_secs(11.6 * 60) == "11m36s" and bd.fmt_secs(2 * 3600 + 5) == bd.fmt_dur(2 * 3600 + 5)
 
 
@@ -4605,6 +4851,29 @@ def test_finish_banner_carries_the_warm_caveat(tmp_path):
     con.print(bd.finish_panel(s, 190))
     out = con.file.getvalue()
     assert "faster" in out and "WARM bake (100% cache hits): speed-up mostly cache, not engine" in " ".join(out.split())
+    # its own row, one piece: never wrapped mid-phrase (pre-fix at 190: "...cache hits):" / "speed-up mostly...")
+    assert any("WARM bake (100% cache hits): speed-up mostly cache, not engine" in ln for ln in out.split("\n"))
+    # no chart summary cached (print-once builds none): the leaders row says so instead of being absent
+    assert "SP-gap leaders  none yet: no chart summary cached" in out
+
+
+def test_finish_banner_total_says_it_includes_sleep(tmp_path):
+    """'1d06h in all' beside a ~12h03m clock-jump chip: the wall-clock total includes the sleep, said
+    beside it (one-line and tall banners); a bake that never slept says nothing."""
+    make_bake(tmp_path, finished=True, gap_min=30)
+    s = state(tmp_path)
+    assert bd.finish_info(s)["asleep"] == 30 * 60
+    con = Console(file=io.StringIO(), width=190, color_system=None)
+    con.print(bd.finish_panel(s, 190))
+    assert "in all incl. ~30m asleep" in " ".join(con.file.getvalue().split())
+    tall = colour_text(s, 190, 88, bd.UI(fin_up=True), watch=True)
+    assert "incl. ~30m asleep" in tall
+    root = tmp_path / "awake"
+    make_bake(root, finished=True)
+    s2 = state(root)
+    con = Console(file=io.StringIO(), width=190, color_system=None)
+    con.print(bd.finish_panel(s2, 190))
+    assert "asleep" not in con.file.getvalue() and " in all" in con.file.getvalue()
 
 
 def test_popup_sp_rank_delta_is_a_minus_b(tmp_path):
@@ -4632,8 +4901,8 @@ def test_now_panel_dive_row_drops_whole_pieces_beside_the_screening(tmp_path):
         con = Console(file=io.StringIO(), width=w, color_system=None)
         con.print(bd.now_panel(s, w, screen=True))
         row = next(x for x in con.file.getvalue().split("\n") if "│    dive" in x)
-        head = row.split("Phase 1")[0]
-        assert "ninetales" in head and "…" not in head                     # pre-fix: "[5/…]  Ul" at 190
+        head = row.split("screening")[0]                                   # (the screening column's rule)
+        assert "screening ─" in row and "ninetales" in head and "…" not in head   # pre-fix: "[5/…]  Ul" at 190
         assert re.search(r"\]\s+(Ultra\s|\s{2})", head + "  "), head      # the league word whole, or gone
 
 
@@ -4644,7 +4913,8 @@ def test_focus_took_milestones_ribbon_chip_and_finish_dups(tmp_path):
     out = render_text(s, 190, 88, ui=bd.UI(sel=d.slug, focus=True), watch=True)
     assert f"took {bd.fmt_secs(bd.dive_secs(d))}" in out and " min" not in out.split("took")[1][:12]
     # the milestones list says how many it left out
-    assert bd.mil_head(8).plain.startswith("milestones   +8 earlier") and "earlier" not in bd.mil_head(0).plain
+    assert bd.mil_head(8).plain.startswith("milestones ─") and " +8 earlier " in bd.mil_head(8).plain
+    assert "earlier" not in bd.mil_head(0).plain and " +8 earlier " in bd.mil_head(8, 30).plain   # (the count stays)
     # the ribbon's chip: the dive the details show (no selection: the newest finished), not only ui.sel
     shown = bd.block_pick(s, None)
     bd.configure(True)
@@ -4719,6 +4989,8 @@ def test_beat_counts_are_strict_and_reach_details_and_legend():
     assert "3 spreads have a higher average (38%)" in leg
     assert "2 spreads have more matchups won" in "\n".join(t.plain for t in bd.chart_legend(sm, 0, 200, kind=2))
     assert "8 spreads" not in leg and "of 8" in "\n".join(t.plain for t in bd.chart_legend(sm, 0, 200, kind=1, zoom=True))
+    one = _tiny_sm([500, 510, 499, 500], [40, 39, 41, 40])          # one spread: "1 spread has", not "1 spreads have"
+    assert "1 spread has a higher average" in bd.chart_legend(one, 0, 200, kind=1)[0].plain
     top = _tiny_sm([520, 500, 510], [40, 30, 39])                   # SP rank 1 is the best: said, not "0 spreads"
     assert "nothing beats it" in bd.chart_legend(top, 0, 200, kind=1)[0].plain
 
@@ -4763,7 +5035,7 @@ def test_sp1_rule_fills_only_empty_cells_of_its_row(monkeypatch):
     assert diff and len({y for y, _ in diff}) == 1                 # one row: SP rank 1's
     y = diff[0][0]
     assert a[y].rstrip().endswith("◆") and all(a[y][x] == "⠒" for _, x in diff)
-    assert all(b[y][x] in " ⠈⡀" or ord(b[y][x]) in (0x2808, 0x2840) for _, x in diff)   # only blank / gridline cells
+    assert all(b[y][x] in " " + bd.G_GRID for _, x in diff)                                   # only blank / gridline cells
     assert all(x < a[y].index("◆") for _, x in diff)                  # left of the marker only
 
 
@@ -4814,9 +5086,9 @@ def test_gap_board_order_fold_and_hunt_keys(tmp_path, monkeypatch):
     hits = bd.hit_map(lines)
     targets = [t for row in hits.values() for _, _, t in row]
     text = ["".join(x.text for x in ln) for ln in lines]
-    assert "8 of 8 summarised" in text[1] and ("board", order[0]) in targets    # rows are board targets
+    assert "8 of 8 summarised" in text[-1] and ("board", order[0]) in targets   # (the count: the bottom border)
     assert ("board", order[-1]) in targets and ("board", order[2]) not in targets  # below the fold: its own row
-    last = next(t for t in text if bd.short_slug(order[-1]) in t)
+    last = next(t for t in text if bd.short_slug(order[-1]).rsplit("-", 1)[0] in t)   # (the league word may go: the bar's hue)
     assert last.strip("│ ").startswith(f"{len(order)} ")                      # with its true rank
     ui = bd.UI(sel=None)
     ui = bd.handle_key(ui, "]", s)
@@ -5136,8 +5408,8 @@ def test_v_cycles_five_modes_and_miss_orders_the_board(tmp_path, monkeypatch):
         G[sl].update(top_hit=50 + 10 * i if i < 5 else None, top_n=100 if i < 5 else None)
     monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
     ui = bd.UI()
-    modes = [(ui := bd.handle_key(ui, "v", s)).strip for _ in range(5)]
-    assert modes == ["avg", "wins", "miss", "fit", "time"] and bd.board_kind("miss") == "miss"
+    modes = [(ui := bd.handle_key(ui, "v", s)).strip for _ in range(6)]
+    assert modes == ["avg", "wins", "rank", "miss", "fit", "time"] and bd.board_kind("miss") == "miss"
     order = [d.slug for d in bd.board_order(s, "miss")]
     assert order[:5] == done[:5] and order[-1] == done[5]           # most misses first, no figure last
     shade, top = bd.gap_shade(s, "miss")
@@ -5406,9 +5678,9 @@ def test_identity_card_gap_by_moveset_strip_is_clickable(monkeypatch):
     bd.MONO = False
     sm = _multi_sm([6.8, 6.0, 8.0, 0.0, 0.4])
     rows = bd.moveset_strip(sm, 0, "avg", 70)
-    assert [r.plain for r in rows] == ["avg gap by moveset  (click: show it)",
-                                       " 1 +6.8   2 +6.0  3 +8.0  4 +0.0  5 +0.4",
-                                       "largest: moveset 3 (click it, or m)"]
+    assert [r.plain for r in rows] == ["avg gap by moveset",              # (one cell width each: even gutters)
+                                       " 1 +6.8   2 +6.0   3 +8.0   4 +0.0   5 +0.4 ",
+                                       "largest: moveset 3"]
     assert any(rows[1].plain[sp.start:sp.end] == "+8.0" and bd.ACC_BRIGHT in str(sp.style) and "bold" in str(sp.style)
                for sp in rows[1].spans)                              # the largest: bold
     assert any(rows[1].plain[sp.start:sp.end] == "+0.0" and bd.FAINT in str(sp.style) for sp in rows[1].spans)
@@ -5487,3 +5759,784 @@ def test_footer_lights_modes_dims_inert_keys_and_flashes_pressed_ones(tmp_path, 
              clock=lambda: float(next(ticks)) * 0.2)
     flashed = [d for n, d in started if n == "click"]
     assert flashed[:2] == [("key", "c"), ("key", "d")] and flashed.count(("key", "d")) == 1   # the second d: too soon
+
+
+def test_big_eta_keeps_the_attention_chips_detail(tmp_path):
+    """190x88 --watch in colour: the 3-row ETA digits take the header's right side; the chips then
+    use rows 2 and 3 beside them with their detail (pre-fix: shortened to fit row 2, row 3 blank)."""
+    make_bake(tmp_path, done=5, warnings=True, gap_min=20)
+    s = state(tmp_path)
+    yellow = [m for v, m in s["alerts"] if v == "yellow"]
+    assert len(yellow) >= 2
+    con = Console(file=io.StringIO(), width=190, height=88, force_terminal=True, color_system="truecolor", record=True)
+    con.print(bd.render(s, con, bd.UI(), refresh_in=3, fit=True))
+    head = con.export_text().split("\n")[:4]
+    assert any("█" in x for x in head[:3])                                  # the big digits are there
+    joined = "\n".join(head[:3])
+    for m in yellow:                                                        # (a chip draws "a: b" as "a  b")
+        assert "  ".join(m.split(": ", 1)) in joined, (m, head)
+
+
+def test_gap_board_labels_its_columns_and_keeps_them_consistent(tmp_path, monkeypatch):
+    """The second figure on each board row (the wins gap under 'by avg gap') had no label, and in a
+    narrow mono board it was dropped on long names only, so rows disagreed. Now: a column-label row
+    (avg+ / won+ / dive), and the second figure on every row or on none."""
+    sl = slugs()
+    sl[1] = "shadow-alolan-ninetales-galarian-form-great-league"            # one long name
+    make_bake(tmp_path, done=6, sl=sl)
+    s = state(tmp_path)
+    done = [d.slug for d in s["dives"] if d.state == "done"]
+    G = _fake_gaps(s, {x: (float(6 - i), 10 + i) for i, x in enumerate(done)})
+    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+
+    def board(w):
+        con = Console(file=io.StringIO(), width=w, color_system=None)
+        con.print(bd.gap_board(s, w, 8, None))
+        return [ln.strip("│ ") for ln in con.file.getvalue().split("\n")]
+    wide = board(70)
+    head = next(x for x in wide if x.lstrip().startswith("#"))
+    assert "avg+" in head and "won+" in head and "dive" in head
+    rows = [x for x in wide if re.match(r"\s*\d+ \S*█", x)]
+    assert len(rows) == 6 and all(re.search(r"\+1\d ", x) for x in rows)  # every row: its wins gap
+    narrow = board(40)
+    rows = [x for x in narrow if re.match(r"\s*\d+ \S*█", x)]
+    with_ = [bool(re.search(r"\+1\d ", x)) for x in rows]
+    assert rows and len(set(with_)) == 1, rows                              # all or none
+    if not with_[0]:
+        assert "won+" not in "\n".join(narrow)
+
+
+def test_a_mark_never_adds_a_legend_row():
+    """At 190x88 marking a dive added "marked (...)" to the LED legend, which then wrapped: the page
+    grew a row and lost its footer (every footer key, "mouse on", the countdown) for as long as a
+    mark existed. Pre-fix: 193 columns in one 186-wide row, so 2 rows. Now entries take shorter
+    words before the legend wraps, and a mark costs no row at the three usual widths."""
+    rows = lambda strip, marks, w: bd.legend_row(strip, 12.0 if strip != "fit" else 0.3, marks, width=w).plain.count("\n") + 1  # noqa: E731
+    for strip in bd.STRIP_NAMES:
+        for w in (186, 116, 76):
+            assert rows(strip, True, w) == rows(strip, False, w), (strip, w)
+        assert rows(strip, True, 186) == 1
+    one = bd.legend_row("time", None, True, width=186).plain
+    assert "marked (a warned / failed / live one: underlined)" in one          # the long words while they fit
+    for w in (186, 116, 76):                                                  # never cut, never past the width
+        for strip in bd.STRIP_NAMES:
+            t = bd.legend_row(strip, 12.0, True, width=w).plain
+            assert all(len(x) <= w for x in t.split("\n")) and "…" not in t
+
+
+def test_layout_key_sees_marks_and_strip_mode(tmp_path):
+    """A mark or a strip mode can change the LED legend's height; the cached layout was keyed
+    without them, so the page was not re-measured (a row cut from the bottom: the footer)."""
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    con = Console(file=io.StringIO(), width=120, height=40, force_terminal=True, color_system=None)
+    shapes = []
+    for ui in (bd.UI(), bd.UI(marks=frozenset({slugs()[0]})), bd.UI(strip="avg")):
+        bd.render(s, con, ui, fit=True)
+        shapes.append(bd._LAYOUT["last"][0])
+    assert len(set(shapes)) == 3
+
+
+@pytest.mark.parametrize("size", [(190, 88), (120, 40)])
+def test_watch_footer_survives_every_toggle(tmp_path, size):
+    """--watch with the mouse on: the footer is the toolbar, so a toggle clicked there must leave
+    it on screen to be clicked back. At 120x40, i (the histograms in the chart's place) made the
+    layout pick a level that filled the screen exactly, so the footer (spare-row only) went."""
+    sl = [f"g{i:02d}-great-league" for i in range(70)] + [f"u{i:02d}-ultra-league" for i in range(78)]
+    make_bake(tmp_path, done=90, durations=[1.0 + (i % 7) for i in range(90)], sl=sl, warnings=True)
+    s = state(tmp_path)
+    w, h = size
+    sel = sl[3]
+    for ui in (bd.UI(sel=sel), bd.UI(sel=sel, swap=True), bd.UI(sel=sel, table=True), bd.UI(sel=sel, log_mode="large"),
+               bd.UI(sel=sel, log_mode="off"), bd.UI(sel=sel, marks=frozenset({sel})), bd.UI(sel=sel, strip="avg"),
+               bd.UI(sel=sel, show_thr=False)):
+        bd._LAYOUT.clear()
+        lines = render_text(s, w, h, ui=ui, watch=True).rstrip("\n").split("\n")
+        assert len(lines) <= h and "mouse on" in lines[-1] and "quit" in lines[-1], (size, ui)
+
+
+@pytest.mark.parametrize("size", [(190, 88), (120, 40)])
+def test_table_row_stays_under_the_pointer_after_a_click(tmp_path, size):
+    """dive_table re-centred its window on the selection every frame, so a clicked row slid out
+    from under the pointer: two clicks on one cell selected two dives (pre-fix at 190x88: dondozo
+    then empoleon). Now the window holds still while the selection is inside it."""
+    sl = [f"g{i:02d}-great-league" for i in range(70)] + [f"u{i:02d}-ultra-league" for i in range(78)]
+    make_bake(tmp_path, done=90, durations=[1.0 + (i % 7) for i in range(90)], sl=sl)
+    s = state(tmp_path)
+    ui = bd.UI(table=True, sel=sl[40])
+    text, hits = _frame(s, *size, ui=ui)
+    rows = sorted((y, x0, t[1]) for y, row in hits.items() for x0, x1, t in row if t[0] == "row")
+    ys = sorted({y for y, _, _ in rows})
+    assert len(ys) >= 3
+    for y in (ys[0], ys[-1], ys[1]):                   # the window's edges too
+        x, want = next((x0, t) for yy, x0, t in rows if yy == y)
+        for _ in range(2):
+            ui = bd.handle_event(ui, bd.MouseEv("click", x, y), s, hits)
+            assert ui.sel == want, (size, y, ui.sel, want)
+            text, hits = _frame(s, *size, ui=ui)
+            assert bd.hit_at(hits, x, y) == ("row", want), (size, y)
+
+
+def test_cell_list_note_for_an_older_summary_wraps(tmp_path, monkeypatch):
+    """A clicked chart cell of a v2 summary (no IVs per spread): the note under the list was one
+    no-wrap line, cut to '(IVs of other spreads come with a newer summary: p or a click rebuilds …'
+    in the details column at 190. Now it wraps."""
+    s, d = _chart_bake(tmp_path)
+    sm = dict(bd.chart_state(s, d)[1])
+    sm["arrays"] = {k: v for k, v in sm["arrays"].items() if not k.startswith("ivs")}
+    monkeypatch.setattr(bd, "chart_state", lambda s_, d_: ("ok", sm))
+    ui = bd.UI(sel=d.slug, cell=(d.slug, 0, 1, 0, 0, [0, 1]))
+    for w in (60, 40):
+        rows = bd.cell_rows(s, d, ui, w, 12)
+        note = [r for r in rows if r.plain.startswith("(IVs") or "rebuilds" in r.plain]
+        assert "rebuilds it)" in " ".join(r.plain for r in note)
+        assert all(r.cell_len <= w for r in note), [r.plain for r in note]     # (no-wrap rows: a longer one is cut)
+
+
+def test_popup_of_an_older_summary_says_what_it_lacks_without_squeezing_the_grid(tmp_path, monkeypatch):
+    """Two v2-summary popup problems. At 80x24 the '(rebuilding it in the background)' note sat in
+    the stats grid's narrow delta column, which squeezed the others into ellipses ('IVs @ lev…',
+    SP rank 1's level hidden) beside ~27 blank columns. And with no opponent names in the summary the
+    lists read 'opp 18' with nothing saying why. Now one wrapped line under the grid says both."""
+    s, d = _chart_bake(tmp_path, _varied_state())
+    sm = dict(bd.chart_state(s, d)[1])
+    sm["arrays"] = {k: v for k, v in sm["arrays"].items() if not k.startswith("ivs")}
+    sm.pop("opp_names", None)
+    monkeypatch.setattr(bd, "chart_state", lambda s_, d_: ("ok", sm))
+    ms = sm["movesets"][0]
+    ui = bd.UI(sel=d.slug, popup=(d.slug, 0, ms["most"], ms["sp1"], 0))
+    for jobs in (True, False):
+        monkeypatch.setitem(bd._JOBS, "on", jobs)
+        con = Console(file=io.StringIO(), width=78, color_system=None)
+        con.print(bd.popup_panel(s, ui, 78, 22))
+        out = con.file.getvalue()
+        assert "…" not in out, out                                        # pre-fix: 'IVs @ lev…'
+        flat = re.sub(r"[│\s]+", " ", out)
+        assert "IVs @ level" in out and "CP and stats" in flat and "opponent names (shown as opp 1" in flat, out
+        assert ("rebuilding it in the background" if jobs else "--watch or --chart rebuilds it") in flat
+        assert "opp 1" in out                                             # (the lists, by number)
+
+
+def test_browse_print_uses_its_width_and_honours_height(tmp_path, monkeypatch, capsys):
+    """--browse print-once capped the moveset column at 40 and names at 28 even with ~40 blank
+    columns ('Thunder Shock / Double Iron Bash, Dynam…', 'shadow-giratina-altered-ult…'); and it
+    ignored --height (157 lines at --height 24). Now the whole table uses the width, and a forced
+    height cuts the table to the rows that fit (its note says which)."""
+    rd = tmp_path / "replay"
+    rd.mkdir()
+    names = ["melmetal", "mimikyu", "clefable", "altaria", "florges", "quagsire", "registeel", "snorlax"]
+    for i, x in enumerate(names * 4):
+        (rd / f"20261205_1{i:02d}000_{x.title()}{i}_great.replay.pkl.gz").write_bytes(b"x")
+    s = bd.collect_browse(tmp_path, rd, probes=False)
+    long_name = "shadow-giratina-altered-forme-great-league"
+    s["dives"][0].slug = long_name
+    G = _fake_gaps(s, {d.slug: (float(i), i) for i, d in enumerate(s["dives"])})
+    long_ms = "Thunder Shock / Double Iron Bash, Dynamic Punch"
+    G[long_name]["moveset"] = long_ms
+    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug))
+    con = Console(file=io.StringIO(), width=190, color_system=None)
+    con.print(bd.render(s, con, bd.UI(sort="avg"), fit=False))
+    out = con.file.getvalue()
+    assert bd.short_slug(long_name) in out and long_ms in out and "…" not in out          # pre-fix: both cut
+    assert len(out.rstrip("\n").split("\n")) > 24
+    monkeypatch.setattr(bd, "collect_browse", lambda *a, **k: s)
+    for h in (24, 12):
+        capsys.readouterr()
+        assert bd.main(["--browse", "--root", str(tmp_path), "--width", "190", "--height", str(h)]) == 0
+        lines = capsys.readouterr().out.rstrip("\n").split("\n")
+        assert len(lines) <= h and re.search(r"1-\d+ of 32", lines[1]), (h, lines[:2])   # pre-fix: every row
+
+
+def test_chart_message_wraps_instead_of_being_cut(tmp_path):
+    """'no chart cached; --chart builds it (or --watch, in the background)' was cut mid-word in the
+    empty plot frame at 120x40 ('...in the backgr', no ellipsis) and to '...(or --watch, i…' above an
+    empty row in the plain panel at 80x24. Both now wrap at word boundaries."""
+    msg = "no chart cached; --chart builds it (or --watch, in the background)"
+    rows = bd.chart_skeleton(60, 14, msg, "a hint that is long enough to wrap onto a line of its own too")
+    flat = " ".join(" ".join(re.sub(r"[\u2800-\u28ff]", " ", r.plain.replace(bd.VBAR, " ")).split()) for r in rows)
+    assert msg in flat and "a hint that is long enough to wrap onto a line of its own too" in flat, flat
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    d = s["dives"][1]
+    _write_blob(bd.dive_blob(s, d))                                       # (a blob, no summary built)
+    assert bd.chart_state(s, d)[0] == "missing"
+    con = Console(file=io.StringIO(), width=60, color_system=None)
+    con.print(bd.chart_panel(s, d, 60, 8, times=False))
+    out = con.file.getvalue()
+    assert "…" not in out and "(or --watch, in the background)" in " ".join(re.sub(r"[│╭╮╰╯─]", " ", out).split())
+
+
+def test_league_eta_row_shows_a_ratio_only_where_it_entered(tmp_path):
+    """'Ultra 15 x 5m08s = 1h17m x0.34 n=59 (all 15 with no history at the league estimate)': the
+    5m08s was this bake's mean, unscaled, so the ratio entered nothing and read as a product. Now a
+    league's ratio is shown as the basis of the dives that have a last cold time, in parentheses."""
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    t = dict(s["thr"], calibrated=True, lg_ratio={"Great": (0.18, 58), "Ultra": (0.34, 59)},
+             eta_parts=[("Great", 4, 3.0, "last cold bake"),
+                        ("Ultra", 15, 5.13, "this bake's mean (n=62, its own)"),
+                        ("Master", 6, 9.0, "2 by last cold bake, 4 by this bake's mean (n=3, its own)")])
+    if t["eta_s"] is None:
+        t["eta_s"] = 3600.0
+    con = Console(file=io.StringIO(), width=190, color_system=None)
+    con.print(bd.throughput_panel(dict(s, thr=t), 190))
+    out = con.file.getvalue()
+    row = lambda lg: next(x for x in out.split("\n") if f" {lg} " in x and " x " in x)    # noqa: E731
+    assert "last cold x0.18 n=58" in row("Great") and "(" not in row("Great").split("Great")[1]   # (a note, no parentheses)
+    assert "x0.34" not in row("Ultra") and "no history: league estimate" in row("Ultra")   # pre-fix: x0.34 n=59
+    assert "Master" in out and "2 at last cold" in out and "4 with no history: league estimate" in out
+
+
+def test_histogram_says_when_its_league_estimate_count_holds_the_live_dive(tmp_path):
+    """The histogram said '+16 not drawn (league est.)' beside the throughput's 'all 15 with no history
+    at the league estimate': the histogram's count held the live dive, the throughput's (waiting
+    dives) did not, and neither said so. Now the histogram names the live one in its count."""
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    live = s["live"]
+    vals = bd.hist_values(s)
+    fin, pr, slept, n_est = vals[live.league]
+    assert n_est >= 1 and (s["thr"]["pred"][live.slug][1] or "").startswith("this bake")   # (no history: estimate)
+    for w in (190, 120):
+        con = Console(file=io.StringIO(), width=w, color_system=None)
+        con.print(bd.hist_panel(s, w, 8))
+        out = con.file.getvalue()
+        assert re.search(rf"\+{n_est}( incl\. the live one at the league estimate|.*1 live)", out), out
+    s2 = dict(s, live=None)                                                 # no live dive: no such words
+    con = Console(file=io.StringIO(), width=190, color_system=None)
+    con.print(bd.hist_panel(s2, 190, 8))
+    assert "live" not in con.file.getvalue()
+
+
+def test_whole_bake_rate_range_leaves_out_degenerate_rounds(tmp_path):
+    """The totals row's range was set by degenerate rounds: '0.0k-568k/s' from a 9-sim round in
+    0.3 s ('31 sims/s', printed as 0.0k = none) and a 0.1 s round (568,447 sims/s). Now a rate needs
+    a round of RATE_MIN_S or more (the sims still count), a 0-sim cache serve has no rate, and a rate
+    under 50/s prints as itself."""
+    lines = MIRROR_DIVE[:9] + ["[14:00:04]       sim done in 0.3s (31 sims/s)",
+                               "[14:00:05]       sim done in 0.1s (568,447 sims/s)",
+                               "[14:00:09]       sim done in 4.0s (100,000 sims/s)",
+                               "[14:00:12]     0 sims in 1.1s (0 sims/s)"]
+    write_log(tmp_path, lines)
+    s = state(tmp_path)
+    d = s["dives"][0]
+    assert sorted(d.rates) == [100_000]                                    # pre-fix: [0, 31, 35,765, 100,000, 568,447]
+    assert d.sims >= 400_000 + 9 + 56_844                                  # (every round's sims still counted)
+    assert bd.fmt_rate_k(31) == "31" and bd.fmt_rate_k(7303) == "7.3k" and bd.fmt_rate_k(402_000) == "402k"
+    con = Console(file=io.StringIO(), width=150, color_system=None)
+    con.print(bd.throughput_panel(s, 150))
+    assert "100k-100k/s (whole bake, rounds >= 1 s)" in con.file.getvalue()
+
+
+def test_printed_differences_add_up(tmp_path):
+    """'elapsed 5m19s of ~5m08s predicted ... running long (+10s)' and 'over by 10s': each figure
+    was rounded on its own (5m19s - 5m08s is 11s). The burn-down's '20:56 (dive 2) -> Sun 00:41
+    +3h46m' printed ends 3h45m apart (fmt_when truncates, fmt_dur rounded the true 3h45m33s)."""
+    assert bd.fmt_dur_diff(318.6, 308.4) == "11s"                          # pre-fix: fmt_min(10.2 / 60) = "10s"
+    assert bd.fmt_dur_diff(1190, 590) == "10m10s" and bd.fmt_dur_diff(1200, 600) == "10m"
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    el = (s["now"] - s["live"].start).total_seconds()
+    est = (el - 10.4) / 60                                                  # 10.4 s over, both operands rounding
+    t = dict(s["thr"], live_est=est, overshoot=True)
+    con = Console(file=io.StringIO(), width=150, color_system=None)
+    con.print(bd.now_panel(dict(s, thr=t), 150))
+    out = con.file.getvalue()
+    m = re.search(r"(\d+)m(\d\d)s +of ~(\d+)m(\d\d)s predicted .*running long \(\+(\d+)s\)", out)
+    assert m, out
+    a, b = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+    assert int(m[5]) == a - b and f"over by {a - b}s" in out
+    # the burn-down's drift: two ends 3h45m33s apart print 20:56 and 00:41, so +3h45m
+    t0 = datetime(2026, 12, 5, 20, 56, 10)
+    t1 = t0 + timedelta(hours=3, minutes=45, seconds=33)
+    t = dict(s["thr"], drift=[(0, t0, 2, True), (1, t1, 136, True)])
+    con = Console(file=io.StringIO(), width=150, color_system=None)
+    con.print(bd.burndown_panel(dict(s, thr=t), 150))
+    out = con.file.getvalue()
+    assert "20:56 (dive 2)" in out and "00:41 (dive 136) +3h45m" in out, out   # pre-fix: "+3h46m", no dive number
+
+
+def test_last_cold_time_comes_from_the_old_logs_stamps(tmp_path):
+    """'last cold bake 16m48s (2026-09-20) 8.8x saved 14m53s': 16m48s was the 0.1-min 'Done in 16.8
+    min' printed to the second; that log's stamps say 04:01:15 -> 04:18:01 = 16m46s. The history scan
+    now takes a dive's minutes from its stamps (the live parser's rule), 'Done in' when they do not
+    cover it; a midnight inside the dive is counted."""
+    month = tmp_path / "userdata" / "logs" / "2026-09"
+    month.mkdir(parents=True)
+    log = month / "overnight_20260920_030000.log"
+    log.write_text("\n".join([
+        "2026-09-20 03:00:00 === overnight chain start ===",
+        "[1/3] charjabug-great-league", "[04:01:15] Log file: /x/20260920_040115_charjabug_great.log",
+        "[04:10:00]       sweep cache: 0/68 opponent columns hit", "[04:18:01]   Writing HTML", "  Done in 16.8 min",
+        "[2/3] tackler-great-league", "[23:55:00] Log file: /x/y.log", "[00:03:30]   Writing HTML", "  Done in 8.5 min",
+        "[3/3] slacker-great-league", "[00:04:00] Log file: /x/z.log", "  Done in 3.0 min"]) + "\n")
+    h = bd._scan_history(log)
+    assert bd.fmt_secs(h["slugs"]["charjabug-great-league"][0] * 60) == "16m46s"     # pre-fix: 16m48s
+    assert h["slugs"]["tackler-great-league"][0] == pytest.approx(8.5)               # 23:55 -> 00:03:30, over midnight
+    assert h["slugs"]["slacker-great-league"][0] == 3.0                              # one stamp: "Done in"
+
+
+def test_chart_title_never_runs_into_the_corner(tmp_path):
+    """At 120x40 (chart 72 wide) the chart's top border read '... c: wins  m: moveset─╮': the note
+    was kept when the title and note fit with 8 cells to spare, but the border needs 10 around them
+    (corner, rule, Rich's spaces), so the gap before the rule went. Every width: a space, then rule."""
+    s, d = _chart_bake(tmp_path)
+    for w in range(44, 130):
+        con = Console(file=io.StringIO(), width=w, color_system=None)
+        con.print(bd.chart_panel(s, d, w, 20, times=False))
+        top = con.file.getvalue().split("\n")[0]
+        assert re.search(r"\S {1,2}─+╮$", top), (w, top)
+
+
+def test_folded_leagues_bars_share_one_length(tmp_path):
+    """A finished bake at 80x24: Ultra 60/60 got a 21-cell bar and Great 76/76 a 39-cell one (each
+    bar shrank to its own note: '3 slept left out'), so a 100 % league looked less finished. Now
+    every folded bar has the longest note's room."""
+    make_bake(tmp_path, finished=True, log_age=600, gap_min=30, warnings=True)
+    s = state(tmp_path)
+    assert any(d.slept for d in s["dives"])
+    for w in (80, 120):
+        con = Console(file=io.StringIO(), width=w, color_system=None)
+        con.print(bd.leds_panel(s, w, fold=True, legend=False))
+        rows = [r for r in con.file.getvalue().split("\n") if "all done" in r]
+        assert len(rows) == 2 and len({r.index("  all done") for r in rows}) == 1, rows    # pre-fix: differed
+
+
+# ---- encore round 1: the SP rank metric, the gap card, the bottom band, the gap ruler, browse -------
+def _tied_sm():
+    """Spread 0 (SP rank 2) and spread 1 (SP rank 1) tie on the top average: summary_arrays'
+    np.argmax picks spread 0, the one with the worse SP rank."""
+    import numpy as np
+    sm = _tiny_sm([510, 510, 500, 490, 480, 470], [45, 41, 39, 30, 20, 10], sp1=1)
+    sm["arrays"]["rank0"] = np.array([2, 1, 3, 4, 5, 6])
+    return sm
+
+
+def test_best_spread_sp_rank_is_tie_safe():
+    sm = _tied_sm()
+    assert sm["movesets"][0]["best"] == 0                         # as built: the first tied spread (SP rank 2)
+    g = bd.sp_gap(sm)
+    assert g["rows"]["best"][1] == 1 and bd.gap_val(g, "rank") == 1 and bd.fmt_gap(g, "rank") == "1"   # was 2
+    assert g["avg_gap"] == 0.0 and g["rows"]["best"][0] == "0/0/1@20"
+    ms = sm["movesets"][0]
+    assert ms["best"] == 1 and bd.hl_ids(ms) == [1, 0, 0]          # the summary's hl rows stay the built spreads'
+    leg = "\n".join(t.plain for t in bd.chart_legend(sm, 0, 200, kind=1))
+    assert "SP rank 1 = best avg" in leg                           # one spread, one glyph, one legend entry
+    assert bd.popup_cands(ms) == [0]                               # p: only the most-won spread differs from SP#1
+    # an older summary without the IVs: the moved highlight is labelled '?', never another spread's IVs
+    old = _tied_sm()
+    old["movesets"][0]["labels"] = {"0": "1/2/3@20", "1": "0/0/1@20"}
+    del old["movesets"][0]["labels"]["1"]
+    assert bd.sp_gap(old)["rows"]["best"][0] == "?"
+
+
+def _rank_gaps(s):
+    """slug -> a fake gap: (best spread's SP rank, avg gap) per finished dive, in bake order."""
+    done = [d.slug for d in s["dives"] if d.state == "done"]
+    spec = [(1243, 2.8), (692, 6.8), (548, 0.1), (1, 0.0), (50, 3.0), (146, 4.8)]
+    G = {}
+    for sl, (rk, gap) in zip(done, spec):
+        G[sl] = {"avg_gap": gap, "wins_gap": 5, "moveset": "Tackle / Swift",
+                 "rows": {"sp1": ("0/15/15@20", 1, 500.0, 40), "best": (f"1/2/{rk % 16}@20", rk, 500.0 + gap, 41),
+                          "most": ("1/2/3@20", 9, 500.0, 45)}}
+    return done, G
+
+
+def test_rank_metric_orders_shades_and_boards_with_a_noise_floor(tmp_path, monkeypatch):
+    import math
+    make_bake(tmp_path, done=6)
+    s = state(tmp_path)
+    done, G = _rank_gaps(s)
+    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    order = [d.slug for d in bd.board_order(s, "rank")]
+    # deepest first; a best spread under RANK_NOISE pts above SP#1 after the rest (548 for +0.1 pt is noise)
+    assert order == [done[0], done[1], done[5], done[4], done[2], done[3]]
+    assert [d.slug for d in bd.sort_dives(s, "rank") if d.slug in G] == order and bd.board_kind("rank") == "rank"
+    shade, top = bd.gap_shade(s, "rank")                           # log-scaled: SP rank 1 dark, the deepest full
+    assert top == 1243 and shade[done[0]] == 1.0 and shade[done[3]] == 0.0
+    assert shade[done[4]] == pytest.approx(math.log(50) / math.log(1243))
+    leg = bd.legend_row("rank", 1243.0, width=186).plain
+    assert "\n" not in leg and "best at SP#1 (v)" in leg and "deepest SP#1243" in leg
+    bd.MONO = False
+    p = bd.gap_board(s, 63, 9, None, "rank")
+    con = Console(file=io.StringIO(), width=63, color_system=None)
+    con.print(p)
+    out = con.file.getvalue()
+    assert "by best spread's SP rank" in out and "dim: gap under 1.0 pt" in out.split("\n")[-2]
+    rows = {r.plain.split()[-1]: r for r in p.renderable.renderables[1:]}
+    rib = lambda slug: re.sub(r"-(great|ultra|master)$", "", bd.short_slug(slug))   # noqa: E731  (the ribbon's names)
+    noisy = rows[rib(done[2])]
+    keep = rows[rib(done[0])]
+    name_st = lambda r: next(str(sp.style) for sp in r.spans if r.plain[sp.start:sp.end] == r.plain.split()[-1])   # noqa: E731
+    assert name_st(noisy) == bd.FAINT and name_st(keep) != bd.FAINT
+    assert keep.plain.split()[1] == "█" * 8 and "1243" in keep.plain              # the deepest: a full bar
+    assert "█" not in rows[rib(done[3])].plain                                    # SP rank 1: an empty bar
+    # the dive table sorted by it: SP# in won+'s place; the browse sort cycle has it
+    con = Console(file=io.StringIO(), width=150, color_system=None)
+    con.print(bd.dive_table(s, 150, 12, None, "rank"))
+    assert "SP#" in con.file.getvalue() and "won+" not in con.file.getvalue()
+    assert "rank" in bd.BROWSE_SORTS and "rank" in bd.SORTS and bd.SORT_COLS["SP#"] == "rank"
+
+
+def test_gap_card_has_one_hero_and_the_charts_markers(tmp_path, blob_file, monkeypatch):
+    s, d = _gap_bake(tmp_path, blob_file)
+    bd.MONO = False
+    card = bd.gap_card(s, d, 72, 40)
+    txt = [r.plain for r in card]
+    assert txt[0].startswith("SP gap ─") and txt[0].rstrip().endswith("moveset 1 (primary) ─")
+    assert "pts avg" in txt[1] and "+18 won" in txt[2] and "▀█▀" in txt[2]          # the big '+' of the hero
+    assert "● best" in txt[1] and "◆ SP#1" in txt[2] and "★ most" in txt[3] and "SP#1 " in txt[2]
+    assert txt[4].startswith("beat SP#1") and txt[5].startswith("SP top") and txt[6].startswith("SP fit")
+    assert all(r.cell_len <= 72 for r in card)
+    hero = f"bold {bd.ACC_BRIGHT}"
+    lit = [(i, r.plain[sp.start:sp.end]) for i, r in enumerate(card) for sp in r.spans if str(sp.style) == hero]
+    assert lit and {i for i, _ in lit} <= {1, 2, 3} and all(set(x) <= set("▀▄█ ") for _, x in lit)   # only the big digits
+    assert not any("bold" in str(sp.style) for r in card[4:] for sp in r.spans)      # the meters: no second hero
+    assert bd.gap_card(s, d, 59, 40) is None and bd.gap_card(s, d, 72, 29) is None    # narrow / short: the text lines
+    took = bd.dive_time_line(d, s)
+    assert took.plain.startswith("took") and "bold" not in str(took.spans[0].style)
+    # a +0.0 dive looks boring: INK, not ACC_BRIGHT
+    g0 = dict(bd.dive_gap(s, d), avg_gap=0.0)
+    monkeypatch.setattr(bd, "dive_gap", lambda s_, d_: g0)
+    zero = bd.gap_card(s, d, 72, 40)
+    assert not any(bd.ACC_BRIGHT in str(sp.style) for sp in zero[1].spans[:1]) and str(zero[1].spans[0].style) == bd.INK
+    bd.configure(True)
+    try:
+        a = bd.gap_card(s, d, 72, 40)
+        assert all(r.plain.isascii() for r in a) and "+0.0" in a[1].plain
+    finally:
+        bd.configure(False)
+
+
+def test_bottom_band_folds_vs_last_and_never_pads_the_throughput(tmp_path, blob_file, monkeypatch):
+    s, d = _gap_bake(tmp_path, blob_file)
+    monkeypatch.setattr(bd, "vs_unusual", lambda s_: True)
+    monkeypatch.setattr(bd, "vs_last", lambda s_: (0.26, 5, 10.0, 2.6))
+
+    def band(text):
+        L = text.split("\n")
+        top = next(i for i, x in enumerate(L) if "throughput" in x and "SP gap board" in x)
+        x0 = L[top].index("┬─  throughput")                        # (one frame per band: the seams are ┬ / ┴)
+        x1 = L[top].index("┬", x0 + 1) + 1
+        bot = next(i for i in range(top + 1, len(L)) if L[i][x0:x0 + 1] == "┴")
+        return [x[x0:x1] for x in L[top + 1:bot]], L
+    body, L = band(render_text(s, 190, 88, ui=bd.UI(sel=d.slug)))
+    assert "vs last cold bake" not in "\n".join(L)                 # no panel of its own: folded into the throughput
+    assert any(x.strip("│ ").startswith("vs last") for x in body)
+    assert all(x.strip("│ ") for x in body), body                   # every throughput row holds something
+    # (positive control: with the histograms allowed to grow as before, the throughput pads)
+    bd._LAYOUT.clear()
+    monkeypatch.setattr(bd, "band_hist_max", lambda *a: bd.HIST_MAX)
+    old, _ = band(render_text(s, 190, 88, ui=bd.UI(sel=d.slug)))
+    assert any(not x.strip("│ ") for x in old)
+    hw, tw, bw = bd.band_widths(190)
+    assert hw + tw + bw == 190 and 60 <= bw <= 63 and 66 <= hw <= 72
+
+
+def _ruler_sm():
+    """SP rank 1 (index 0) averages 500; the rest alternate 510 / 490 across the SP ranks, so a cell
+    above the line and one below hold the same number of spreads."""
+    import numpy as np
+    n = 400
+    avg = np.where(np.arange(n) % 2 == 0, 510.0, 490.0)
+    avg[0] = 500.0
+    return _tiny_sm(avg, np.where(np.arange(n) % 2 == 0, 50, 30), sp1=0)
+
+
+def test_chart_lifts_the_cloud_above_sp1_and_draws_the_gap_ruler():
+    bd.MONO = False
+    sm = _ruler_sm()
+    rows, _ = bd.scatter_rows(sm, 0, 1, 70, 16)
+    plot = rows[:-1]
+    lab_w = next(r.plain.index(ch) for r in plot for ch in "│┤┃┫" if ch in r.plain)
+    r_best = next(i for i, r in enumerate(plot) if "●" in r.plain)
+    r_sp1 = next(i for i, r in enumerate(plot) if "◆" in r.plain)
+    ruled = [i for i, r in enumerate(plot) if r.plain[lab_w] in "┃┫"]
+    assert ruled == list(range(r_best, r_sp1 + 1))                # exactly rows(best) .. rows(SP#1)
+    lab = [i for i, r in enumerate(plot) if r.plain[:lab_w].strip() == "+10.0"]
+    assert len(lab) == 1 and r_best <= lab[0] < r_sp1              # the gap's value, never on SP#1's row
+
+    def cell_colour(i):                                            # a braille cell's colour on plot row i
+        r = plot[i]
+        sp = next(sp for sp in r.spans if 0x2801 <= ord(r.plain[sp.start]) <= 0x28ff and sp.style)
+        return str(sp.style.color.triplet.hex if hasattr(sp.style, "color") else sp.style)
+    up, dn = cell_colour(r_best), cell_colour(max(i for i, r in enumerate(plot) if any(0x2801 <= ord(c) <= 0x28ff for c in r.plain)))
+    assert bd.contrast(up if up.startswith("#") else "#" + up, bd.BG) > bd.contrast(dn if dn.startswith("#") else "#" + dn, bd.BG)
+    assert "above SP#1" in "\n".join(t.plain for t in bd.chart_legend(sm, 0, 120))
+    # no gap (SP rank 1 is the best average): no ruler
+    flat = _tiny_sm([520.0] + [500.0] * 99, [50] * 100, sp1=0)
+    assert not any("┃" in r.plain or "┫" in r.plain for r in bd.scatter_rows(flat, 0, 1, 70, 16)[0])
+    bd.configure(True)
+    try:
+        a = bd.scatter_rows(sm, 0, 1, 70, 16)[0]
+        assert all(r.plain.isascii() for r in a) and any("+10.0|" in r.plain for r in a)
+    finally:
+        bd.configure(False)
+
+
+def test_browse_selected_panel_has_the_identity_and_gap_cards(tmp_path, blob_file, monkeypatch):
+    s, d = _gap_bake(tmp_path, blob_file)
+    fake_gm(tmp_path)
+    monkeypatch.setitem(bd.SCREEN, "w", 190)
+    bd.MONO = False
+    con = Console(file=io.StringIO(), width=94, color_system="truecolor", force_terminal=True)
+    lines = con.render_lines(bd.browse_selected(s, d, 94, bd.UI(), 80), con.options.update(width=94))
+    text = ["".join(sg.text for sg in ln) for ln in lines]
+    assert text[0].startswith("╭─  ") and bd.short_slug(d.slug) in text[0] and "compare" in text[0] and text[-1].startswith("╰")
+    body = "\n".join(text)
+    assert "Mimikyu" in body and "GREAT" in body and "avg gap by moveset" in body and "SP gap ─" in body
+    tg = [t for row in bd.hit_map(lines).values() for _, _, t in row]
+    assert ("ms", 0) in tg and ("ms", 1) in tg                     # a click on a moveset cell shows it
+    # a short body: the text lines, no identity card (the title names the dive)
+    short = Console(file=io.StringIO(), width=94, color_system=None)
+    short.print(bd.browse_selected(s, d, 94, bd.UI(), 30))
+    out = short.file.getvalue()
+    assert "SP gap, moveset 1" in out and "Mimikyu" not in out and "avg gap by moveset" not in out
+
+
+def test_gains_for_a_tied_best_moved_off_the_summary_rows_asks_the_helper(tmp_path, blob_file):
+    """tie_safe can move the best-avg highlight to a tied spread the v3 summary keeps no scores for:
+    the + list then asks the --_spread helper (as p does), never 'needs a newer summary'."""
+    s, d = _gap_bake(tmp_path, blob_file)
+    sm = bd.load_summary(bd.dive_blob(s, d))
+    ms = sm["movesets"][0]
+    assert "hl0" in sm["arrays"] and 7 not in bd.hl_ids(ms)
+    ms["best"] = 7                                                 # (as tie_safe leaves it: off the hl rows)
+    try:
+        rows = "\n".join(r.plain for r in bd.gains_rows(s, d, bd.UI(sel=d.slug, gains="best"), 80, 20))
+        assert "comparing" in rows and "newer summary" not in rows
+        assert any(k[2] == (7,) for k in bd._JOBS["cmpq"])
+    finally:
+        bd._JOBS["cmpq"].clear()
+        bd._SUMS.clear()
+
+
+# ---- design encore 2: one frame per band, chart chrome, details headings, hue discipline, text hygiene ----
+
+def _frame_text(s, w, h, ui, ascii_=False, color_system=None):
+    bd.configure(ascii_)
+    try:
+        con = Console(file=io.StringIO(), width=w, height=h, force_terminal=True, color_system=color_system)
+        lines, hits = bd.frame(s, con, ui, refresh_in=3, fit=True)
+        return lines, ["".join(seg.text for seg in ln) for ln in lines]
+    finally:
+        bd.configure(False)
+
+
+def test_side_by_side_panels_share_one_frame(tmp_path, blob_file, monkeypatch):
+    """Each row band is one frame: no doubled '╮╭' / '││' / '╯╰' seams (was 4 bands of them at
+    190 wide), the joints are '┬' / '┴', the line widths do not move, and --ascii stays ASCII."""
+    s, d = _gap_bake(tmp_path, blob_file)
+    for ui in (bd.UI(sel=d.slug), bd.UI(sel=d.slug, table=True)):
+        lines, text = _frame_text(s, 190, 88, ui)
+        assert all(sum(g.cell_length for g in ln) == 190 for ln in lines)
+        assert not [x for x in text if "╮╭" in x or "││" in x or "╯╰" in x], ui
+        assert sum("┬" in x for x in text) >= 2 and sum("┴" in x for x in text) >= 2      # (positive control)
+    _, a = _frame_text(s, 190, 88, bd.UI(sel=d.slug), ascii_=True)
+    assert all(x.isascii() for x in a)
+    tops = [x for x in a if x.startswith("+-")]
+    assert tops and not [x for x in tops if "++" in x] and any("-+-" in x for x in tops)
+    # the divider: one '│' in TROUGH, the left border's cell a blank; positive control: unfused, the double seam
+    con = Console(file=io.StringIO(), width=40, force_terminal=True, color_system="truecolor")
+    g = bd.Table.grid(padding=0)
+    g.add_column(width=20)
+    g.add_column(width=20)
+    g.add_row(bd.panel("a", Text("x")), bd.panel("b", Text("y")))
+    raw = ["".join(x.text for x in ln) for ln in con.render_lines(g)]
+    assert "╮╭" in raw[0] and "││" in raw[1] and "╯╰" in raw[2]
+    fused = con.render_lines(bd.Fused(g, [19]))
+    t = ["".join(x.text for x in ln) for ln in fused]
+    assert t[0][19:21] == "─┬" and t[1][19:21] == " │" and t[2][19:21] == "─┴"
+    seam = next(x for x in fused[1] if x.text == "│" and x.style and x.style.color
+                and x.style.color.triplet.hex == bd.TROUGH)
+    assert seam
+    # browse: the table | chart seam too
+    (tmp_path / "b").mkdir()
+    sb = _browse_state(tmp_path / "b", monkeypatch)
+    _, bt = _frame_text(sb, 190, 40, bd.UI(sort="avg", sel=sb["dives"][1].slug))
+    assert not [x for x in bt if "╮╭" in x or "││" in x or "╯╰" in x]
+
+
+
+def test_chart_beside_the_gap_card_drops_the_duplicate_legend_and_keys_go_in_the_border(tmp_path, blob_file):
+    """With the SP gap card (moveset 1's IVs, ranks, scores) beside the chart, the chart keeps a
+    one-line key (no IVs), one subtitle row and no title row (the identity card names the moves):
+    the rows go to the plot. Key hints are keycaps in the top borders (chart: c, m; histograms: b),
+    each a click target, not prose in the title; 4 of 4096 reads '<1%', not '0%'."""
+    s, d = _gap_bake(tmp_path, blob_file)
+    fake_gm(tmp_path)
+    tiny_png(bd.SPRITE_DIR / "mimikyu.png", size=64)
+    bd.MONO = False
+    sm = bd.load_summary(bd.dive_blob(s, d))
+    full = [r.plain for r in bd.chart_body(sm, 0, 1, 108, 50)]
+    card = [r.plain for r in bd.chart_body(sm, 0, 1, 108, 50, card=True)]
+    assert len(full) == len(card) == 50
+    assert sum("0/0/6@20" in x for x in full) == 1 and not any("0/0/6@20" in x for x in card)   # IVs: the card's
+    assert card[-1].startswith("◆ SP#1") and "● best" in card[-1] and "★ most" in card[-1] and "slayer (2)" in card[-1]
+    assert "density" in bd.chart_key(sm, 0, 120)[0].plain                       # (the ramp when it fits)
+    assert not card[1].startswith("x SP rank")                                  # one subtitle row
+    plot = sum(1 for x in card if "┤" in x or "┫" in x or "│" in x[:8] or "┃" in x[:8])
+    assert plot >= sum(1 for x in full if "┤" in x or "┫" in x or "│" in x[:8] or "┃" in x[:8]) + 4   # (+1: no title row)
+    lines, text = _frame_text(s, 190, 88, bd.UI(sel=d.slug), color_system="truecolor")
+    top = next(x for x in text if "chart 1/2" in x)
+    assert " c  wins " in top and " m  moveset " in top and "moveset 1/2" in top and "c: wins" not in top
+    i = text.index(top)
+    assert text[i + 1].split("│")[1].strip().startswith("y ")                  # no title row: the identity card has it
+    assert any(" b  bins " in x for x in text) and not any("(b)" in x for x in text)
+    hits = bd.hit_map(lines)
+    keys = {t[1] for row in hits.values() for _, _, t in row if t[0] == "key"}
+    assert {"c", "m", "b"} <= keys
+    assert any("4 of 4096 (<1%)" in x for x in text)
+    assert [bd.share(*x) for x in ((0, 9), (2, 4096), (1, 2), (4095, 4096), (5, 5))] == ["0%", "<1%", "50%", ">99%", "100%"]
+    # moveset 2 on screen: the card (moveset 1) is not its key, so the full legend stays
+    _, t2 = _frame_text(s, 190, 88, bd.UI(sel=d.slug, ms=1), color_system="truecolor")
+    assert any("◆ SP rank 1" in x for x in t2)
+
+
+def _styles_of(renderable, w, needle):
+    """The styles of the rendered segments whose text holds `needle` (truecolour)."""
+    con = Console(file=io.StringIO(), width=w, color_system="truecolor", force_terminal=True)
+    return [g.style for ln in con.render_lines(renderable, con.options.update(width=w)) for g in ln
+            if needle in g.text and g.style is not None]
+
+
+def _hex(c):
+    return c.triplet.hex if c is not None and c.triplet is not None else None
+
+
+def test_yellow_means_warning_and_buckets_ride_one_accent_ramp(tmp_path, monkeypatch):
+    """WARN (yellow) is for warnings only: 'excl. Master', the steps' unmeasured '?' and its note,
+    the vs-last 'slept, left out' lines and the milestones' '+N earlier' are notes (italic DIM /
+    FAINT; was WARN, the same yellow as the sprite chip). The time-bucket bar and its legend paint
+    from the ACC_DARK -> ACC_BRIGHT ramp, largest brightest, html / other in BORDER (was six hues)."""
+    write_history(tmp_path, "20260920_164044", {slugs()[0]: 10.0}, warm=True,
+                  extra=["2026-09-20 11:00:00 [DONE] ML IV guides (204s)", "=== overnight chain SUCCESS ==="])
+    write_pool(tmp_path, [f"Mon{i}" for i in range(65)])
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    bd.MONO = False
+    assert s["thr"]["eta_excl_ml"]
+    warn = bd.WARN.lower()
+    head = _styles_of(Group(*bd.header(s, 190, None)), 190, "excl. Master")
+    assert head and all(_hex(st.color) != warn for st in head)
+    steps = _styles_of(bd.steps_panel(s), 60, "?") + _styles_of(bd.steps_panel(s), 60, "unmeasured")
+    assert steps and all(_hex(st.color) != warn for st in steps)
+    assert all(_hex(sp.style.color if isinstance(sp.style, Style) else Style.parse(str(sp.style)).color) != warn
+               for sp in bd.mil_head(8, 60).spans)
+    monkeypatch.setattr(bd, "slept_out", lambda pairs: ["2 whose last cold run slept, left out"])
+    sl = [x for x in bd.vs_lines(s)[0] if "left out" in x.plain]
+    assert sl and all(bd.WARN not in str(x.style) for x in sl)
+    # the buckets: one ramp, largest brightest; html / other grey; the legend's chips the same colours
+    parts = {"mirror": 100.0, "scen": 10.0, "pop": 15.0, "screen": 3.0, "html": 5.0, "other": 1.0}
+    col = bd.bucket_colours(parts)
+    ramp = {bd.mix(bd.ACC_DARK, bd.ACC_BRIGHT, i / 1000) for i in range(1001)}
+
+    def near(c):
+        r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
+        return min(abs(r - int(x[1:3], 16)) + abs(g - int(x[3:5], 16)) + abs(b - int(x[5:7], 16)) for x in ramp) <= 3
+    assert col["html"][0] == col["other"][0] == bd.BORDER
+    assert all(near(col[k][0]) for k in ("mirror", "scen", "pop", "screen"))
+    assert col["mirror"][0] == bd.ACC_BRIGHT.lower() and col["screen"][0] == bd.ACC_DARK.lower()
+    bar = bd.stack_bar(parts, 60)
+    fills = {str(sp.style.bgcolor.triplet.hex) for sp in bar.spans if isinstance(sp.style, Style) and sp.style.bgcolor}
+    assert fills and all(c == bd.BORDER.lower() or near(c) for c in fills)
+    old = {"#c678dd", "#ab9df2", "#98c379", "#61afef", "#e5a5c5", "#d19a66"}
+    leg = {_hex(st.bgcolor) for st in _styles_of(Group(*bd.bucket_legend(parts, 80)), 80, "") if st.bgcolor}
+    assert leg and not (leg | fills) & old
+
+
+def test_details_sections_share_one_heading_grammar(tmp_path, blob_file):
+    """The details column's sections (SP gap, time, screening, milestones) each open with a
+    section_rule (a FAINT label, a TROUGH rule; was four styles: bold ACCENT sentences, a bare
+    rule, a bold WARN count), with no blank row before them; the identity card's place is '#i/N'
+    (bold numerator, DIM denominator) and a plain 'done' is DIM with only its glyph in OK."""
+    s, d = _gap_bake(tmp_path, blob_file)
+    fake_gm(tmp_path)
+    tiny_png(bd.SPRITE_DIR / "mimikyu.png", size=64)
+    d.screens = [{"secs": 2.7, "pruned": 135, "label": "", "rows": [(i, "Tackle / Swift", 497 - i) for i in range(1, 6)]}]
+    bd.MONO = False
+    bd.SCREEN.update(w=190, tc=True)
+    con = Console(file=io.StringIO(), width=190, height=88, color_system="truecolor", force_terminal=True)
+    cw = bd.chart_width(190)
+    lines = con.render_lines(bd.dive_chart_slot(s, d, 190, 70, ui=bd.UI(sel=d.slug)), con.options.update(width=190))
+    trough = bd.TROUGH.lower()
+    det = []
+    for ln in lines[1:-1]:
+        x, segs = 0, []
+        for g in ln:
+            if x >= cw + 2 and x < 190 - 2:
+                segs.append(g)
+            x += g.cell_length
+        det.append(segs)
+    text = ["".join(g.text for g in r).strip() for r in det]
+    heads = [i for i, x in enumerate(text) if re.match(r"(SP gap|time|screening|milestones) ─", x)]
+    assert [text[i].split()[0] for i in heads] == ["SP", "time", "screening", "milestones"], text
+    for i in heads:
+        assert any(g.style and g.style.color and g.style.color.triplet.hex == trough and "─" in g.text for g in det[i])
+        assert text[i - 1] != ""                                        # (the rule is the separator)
+    assert f"took {bd.fmt_secs(bd.dive_secs(d))}" in text[heads[1]] and "2.7s · 135 more pruned" in text[heads[2]]
+    last = max(i for i, x in enumerate(text) if x)
+    assert not any(text[i] == text[i + 1] == "" for i in range(last))
+    assert not any(x.startswith(("where its time went", "Phase 1 screening", "in the queue")) for x in text)
+    ident = next(r for r in det if "#2/13" in "".join(g.text for g in r))
+    num = next(g for g in ident if g.text == "2")
+    den = next(g for g in ident if g.text.startswith("/13"))
+    done = next(g for g in ident if "done" in g.text)
+    assert num.style.bold and den.style.color.triplet.hex == bd.DIM.lower() and done.style.color.triplet.hex == bd.DIM.lower()
+    assert bd.screening_rows(d, 60)[0].plain.startswith("screening ─")
+
+
+def test_text_hygiene_board_names_league_row_sims_row_and_help_columns(tmp_path, monkeypatch):
+    """The board names every row the ribbon's way (no league word; a long one cut at a hyphen, no
+    ellipsis); a one-dive league row has no '1 x 4m55s = 4m55s' arithmetic and its basis is a whole
+    note, never wrapped mid-parenthesis; the sims row drops its '(4s ago)' clause whole before it
+    would end in an ellipsis; the help's two key columns are separate grids, so a wrapped line on
+    one side opens no blank row inside a family on the other."""
+    sl = slugs()
+    sl[1] = "zygarde-complete-forme-great-league"
+    sl[2] = "giratina-altered-forme-great-league"
+    make_bake(tmp_path, done=6, sl=sl)
+    s = state(tmp_path)
+    done = [d.slug for d in s["dives"] if d.state == "done"]
+    G = _fake_gaps(s, {x: (float(i + 1), i) for i, x in enumerate(done)})
+    monkeypatch.setattr(bd, "dive_gap", lambda s_, d: G.get(d.slug) if d.state == "done" else None)
+    bd.MONO = False
+    con = Console(file=io.StringIO(), width=48, color_system=None)
+    con.print(bd.gap_board(s, 48, 10, None))
+    board = con.file.getvalue()
+    names = [ln.strip("│ ").split()[-1] for ln in board.split("\n")[2:-2] if ln.strip("│ ")[:2].strip().isdigit()]
+    assert names and not any(x.endswith(("-great", "-ultra")) for x in names), names
+    assert "…" not in board and "..." not in board
+    assert any(x in ("zygarde", "zygarde-complete", "zygarde-complete-forme") for x in names), names
+    assert bd.cut_at_hyphen("zygarde-complete-forme", 17) == "zygarde-complete"
+    assert bd.cut_at_hyphen("shadow-kingdra", 10) == "shadow-kin"       # (never a bare 'shadow': another dive's name)
+    # the league row
+    t = dict(s["thr"], eta_parts=[("Ultra", 1, 295 / 60, "this bake's mean (n=3, its own)"),
+                                   ("Great", 3, 2.0, "this bake's mean (n=3, its own)")])
+    t["eta_s"] = t["eta_s"] or 600.0
+    for w in (60, 190):
+        con = Console(file=io.StringIO(), width=w, color_system=None)
+        con.print(bd.throughput_panel(dict(s, thr=t), w))
+        out = con.file.getvalue()
+        assert "Ultra 4m55s" in out and "1 x" not in out and "Great 3 x 2m00s = 6m00s" in out
+        assert "no history: league estimate" in out and "estimate)" not in out and not re.search(r"\($", out, re.M)
+    # the now panel's screening column: as wide as its rows (its rule stretches to fit, never sets the width)
+    d = s["live"]
+    d.screens = [{"secs": 2.7, "pruned": 135, "label": "", "rows": [(i, "Tackle / Swift", 497 - i) for i in range(1, 4)]}]
+    con = Console(file=io.StringIO(), width=150, color_system=None)
+    con.print(bd.now_panel(s, 150, screen=True))
+    rule = next(x for x in con.file.getvalue().split("\n") if "screening ─" in x)
+    assert 30 <= len(rule[rule.index("screening"):].rstrip("│ ")) <= 46, rule
+    # the sims row
+    d.progress = (42, 100, 42, 10.0, 14, s["now"] - timedelta(seconds=4))
+    wide, narrow = bd.sims_text(d, s["now"], 80).plain, bd.sims_text(d, s["now"], 40).plain
+    assert "(4s ago)" in wide and "ago" not in narrow and "eta 14s" in narrow and "…" not in narrow
+    # the help: no blank row inside the left column's 'move' family (190 wide, two columns)
+    con = Console(file=io.StringIO(), width=190, color_system=None)
+    con.print(bd.help_panel(bd.UI(), s, 190))
+    rows = con.file.getvalue().split("\n")
+    left = [r[1:95].rstrip() for r in rows[1:]]
+    a = next(i for i, x in enumerate(left) if x.strip() == "move")
+    b = next(i for i, x in enumerate(left) if x.strip() == "view")
+    fam = left[a + 1:b - 1]                                             # (one spacing row before the next family)
+    assert fam and all(x.strip() for x in fam), fam
