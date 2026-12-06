@@ -206,7 +206,10 @@ SHOWCASES = [
     # site and are out until PvPoke fixes that. Candidate scan:
     # userdata/analysis/2026-09-12_cramorant_showcase_audit/
     # scan_candidates_faithful.py.
-    ('great', 'Toxapex', '0-0', ''),
+    # 2026-12-06: Toxapex 0-0 lost its premise at the December move update
+    # (615 both ways); replaced by the largest GL swing that passes every
+    # gate below. Still a proposal awaiting Michael's editorial pick.
+    ('great', 'Stunfisk (Galarian)', '1-1', ''),
     ('great', 'Feraligatr', '1-1', ''),
     ('ultra', 'Feraligatr (Shadow)', '2-2', ''),
     ('ultra', 'Talonflame', '1-2',
