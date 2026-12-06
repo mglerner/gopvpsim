@@ -3915,8 +3915,9 @@ def test_stub_sprites_raise_a_chip_and_list_their_paths(tmp_path, monkeypatch):
     msg = [m for sev, m in s["alerts"] if "sprite cache" in m]
     assert msg and msg[0].startswith("sprite cache: 2 stub files (malamar.png, mr.-odd.png)")
     assert ("yellow", msg[0]) in s["alerts"]
-    con = Console(file=io.StringIO(), width=160, record=True)
-    con.print(bd.help_panel(bd.UI(), s, width=160))
+    wide = len(str(d)) + 80                                # the help trims a path to its width
+    con = Console(file=io.StringIO(), width=wide, record=True)
+    con.print(bd.help_panel(bd.UI(), s, width=wide))
     assert "stub sprite: " + str(d / "malamar.png") in con.export_text()
     b = {"dives": [], "probes": pr}
     con = Console(file=io.StringIO(), width=190, record=True)
