@@ -2,6 +2,52 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-06 -- Cold bake on the December move update; Wartortle; bake dashboard
+
+**Cold bake.** Launched 2026-12-05 14:43 at a587b45 (engine
+`88dc5358afe2`, pvpoke `25cfce538`, sweep cache cold): 148 dives, no
+failure, dive step 35,180 s against 108,358 s for the last cold bake
+(different pools and machine load; confounds and where the timing data
+lives: `docs/perf/2026-12-05_cold_bake_provenance.md`). The Master guide
+step ran cold in 126 s. Its ship gate failed only on tests of
+`scripts/bake_dashboard.py`, which was being edited at the time.
+
+**Wartortle.** Plain Wartortle pinned into the Great League pool
+(`CURATED_INCLUSIONS`, 3092707; Michael: "kinda meta actually"), pool 69,
+dive list 149. One warm re-dive (Furret) took 64 s. The whole chain was
+then re-run warm (2026-12-06 00:48 to 04:00, dive step 11,166 s):
+149 dives and 65 guides fresh, `verify_overnight.py` clean apart from one
+dashboard test that depended on the temp path's length (fixed, 13c91b7).
+The re-run also replaced the six Shadow Malamar Ultra pages that had
+embedded a test-stub sprite (a dashboard test had written stubs into the
+real sprite cache; tests now redirect `SPRITE_DIR`).
+
+**Scores before and after.** 98,846 sweep-cache columns compared with
+the September cache: 79% bit-identical, the rest attributed to changed
+moves, stat-changing moves and form changers, 10 columns unexplained by
+those and one of them traced to agree with PvPoke
+(`docs/validations/sweep_before_after_2026_12_06.md`, e8d57f5; limits
+stated there).
+
+**Cramorant.** Certification on the new pages: 0 bar failures and 0
+exemption violations over 792 cells, both leagues, including the Peck /
+Surf + Fly page (PvPoke's Great League default since the update; the
+lab's default-IV reading of -0.080 mean at 1v1 does not show in the
+full tensor, min slice mean +2.7). This also clears the Ultra re-dive
+owed since 2026-10-24. The strategy article was NOT re-rendered: its
+Toxapex 0-0 showcase lost its premise (replaced by Galarian Stunfisk
+1-1, fa95314) and its fixed prose needs Michael (TODO "Cramorant").
+
+**Not published.** The site is local only; blockers are in the TODO
+Resume block.
+
+**Bake dashboard.** `scripts/bake_dashboard.py` (`--watch`, `--browse`):
+a Rich terminal view of a running chain, built in seven agent-workflow
+passes during the bake (f1171b2, 3e591f5, 17f14b9, c2a3b51, d2accf1 and
+earlier): per-dive progress and ETA, score histograms, SP-gap board,
+mouse and keyboard navigation, sprites, comparison popups. Open items:
+TODO "Bake dashboard".
+
 ## 2026-12-05 -- All threshold files marked stale; dives no longer load them
 
 **What.** Michael: after this year's move updates every hand-authored

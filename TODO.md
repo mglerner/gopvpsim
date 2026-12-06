@@ -12,35 +12,33 @@ detail lives in the sections below.
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete).
 - CPM 52.5-55 experiment from the removed agent worktree:
   `userdata/hygiene/agent-worktree-cpm-52.5-55.patch` (TODO "Minior").
-- Cramorant's PvPoke GL default is now Peck / Surf + Fly (UL unchanged);
-  Michael accepted it as the GL page default at the next bake.
-- Publishing waits on Michael's go: Tinkaton GL + UL and the Minior pages
-  are local only ("PvPoke sync 2026-11-17", "Minior -- open items"); a
-  Cramorant UL re-dive is owed before any Cramorant publish.
-- Cold dives: second auto-optimize search merged 2026-12-05 (`060285a`;
-  CHANGELOG 2026-12-05, two entries): benchmark 239.0 -> 168.7 s on top of
-  12-03; Cramorant GL 1288 -> 337 s caches off, 570 s (one run) with the
-  sweep cache on, as bakes run (tier probe is cache-off only; Michael:
-  leave it). Slow tier 2026-12-05: red only on the second containment test.
-- PvPoke `a8d512b52` (early self-buff throw) ported. Data cache refreshed
-  to pvpoke `25cfce538` (December move update, 13 moves) and the 29 red
-  tests re-pinned from PvPoke (CHANGELOG 2026-12-05 "December move
-  update"). Fast tier STILL RED on 2, both expected: pool containment
-  (pages predate the 11-17 pools; clears at the next bake) and
-  test_ml_guide_progress (sandbox only, `ps` blocked; passes outside).
-- COLD BAKE RUNNING since 2026-12-05 14:43 (engine `88dc5358afe2`, 148
-  dives + 65 ML guides; log `userdata/logs/2026-12/overnight_20261205_144334.log`,
-  launched outside the sandbox). After it: `verify_overnight.py`; compare
-  against `~/.cache/gopvpsim/sweep_pre_rebalance_20261205`, then delete it;
-  fill the TBDs in `docs/perf/2026-12-05_cold_bake_provenance.md`.
-- AFTER the bake (not during: dives read the pool at start): add plain
-  Wartortle to `CURATED_INCLUSIONS` (Michael: "kinda meta"), regenerate the
-  GL pool (69), time ONE warm re-dive, then re-run the GL dives + tail.
-- BEFORE PUBLISH: re-render `shadow-malamar-ultra-league` from its replay
-  blob; its 6 pages embed an 8x8 test-stub sprite (a dashboard test wrote
-  stubs into the real sprite cache at 21:03; removed 22:55, tests fixed).
-- `scripts/bake_dashboard.py` (`--watch`, `--browse`): fourth pass in
-  flight. ASK before its refactor. Reddit: `docs/reddit/post_b/notes.md`.
+- Cold bake finished 2026-12-06 on the December move update (engine
+  `88dc5358afe2`, pvpoke `25cfce538`), then a warm re-run with plain
+  Wartortle in the GL pool (69): 149 dives + 65 ML guides, all fresh,
+  `verify_overnight.py` clean, ship gates green (CHANGELOG 2026-12-06).
+  Site is LOCAL ONLY, not published.
+- PUBLISH IS BLOCKED on two things that are Michael's:
+  1. The Cramorant article (`articles/cramorant-pogodives-strategy`) is
+     still the September render. A rehearsal render passes its gates,
+     but fixed prose is now wrong: see "Cramorant -- open items", first
+     bullet. Fix the prose and render, or take the page down.
+  2. The four Minior pages would ship with any push (whole-site rsync
+     `--delete`); they need his go or moving aside ("Minior -- open
+     items").
+  Ready otherwise: Cramorant certification 0 bar failures over 792 cells
+  (`userdata/certify/cramorant_record.json`); Tinkaton re-dived. Owed at
+  publish time: one real-browser check of a pvpoke.com sandbox link, then
+  `scripts/publish_website.sh` (dry run, then `--push`, outside the sandbox).
+- Score check vs the September cache:
+  `docs/validations/sweep_before_after_2026_12_06.md`. The snapshot
+  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB) is Michael's to
+  delete.
+- Next sessions: (a) optimization post-mortem, a NEW session starting from
+  `docs/perf/2026-12-05_cold_bake_provenance.md`; (b) Reddit Post B
+  (`docs/reddit/post_b/notes.md`; sort dives by SP gap in
+  `bake_dashboard.py --browse`).
+- `scripts/bake_dashboard.py`: ASK before its refactor ("Bake dashboard").
+- Fast tier green outside the sandbox (inside: test_ml_guide_progress red).
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
@@ -97,45 +95,6 @@ port is PvPoke-exact on its 90 oracle cells; these are the loose ends.
 Re-vetted at pvpoke `d02018eb6` (DEVELOPER_NOTES "PvPoke re-vetting log"):
 engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
 
-- **Tinkaton GL page has a stale Mega Sableye moveset.** The mega rankings
-  were refreshed 11-17 15:03 (verified 2026-11-19: all three
-  `rankings_mega_*.json` equal pvpoke `d02018eb6`), but the Tinkaton GL
-  re-dive ran 13:50-14:37, before it, so Mega Sableye there resolves to
-  Shadow Claw / Foul Play + Dazzling Gleam (upstream GL adds Night Shade+).
-  Re-dive Tinkaton GL before publishing it (UL has no mega opponents).
-- **Publish Tinkaton GL + UL on Michael's go** (re-dived 11-17 on the
-  current pools, local only, probe-verified; GL carries the Mega Sableye
-  caveat above). `scripts/publish_website.sh` (dry run), then `--push`,
-  outside the sandbox. It mirrors the WHOLE `userdata/website/` tree with
-  rsync `--delete` and rebuilds the index itself, so the push also
-  (a) ships the four local, unpublished Minior pages ("Minior -- open
-  items" -- needs his go too, or move them aside first) and (b) removes
-  the pruned diggersby / snorlax / shadow-snorlax GL pages from the live
-  site. UL Snorlax pages stay.
-- **Every other page is opponents short until re-dived.** The shipped pages
-  were baked 09-27 at the 09-17 pools (68b7f1a), so they miss every pool change
-  since (99e1219, 9a762de, e7478a5; `git diff 68b7f1a -- opponent_pools/`):
-  e.g. UL lacks Golisopod (Shadow), Kingdra, Malamar, Toucannon (Shadow),
-  Togekiss; GL top50 lacks Dunsparce, Dragonair (Shadow), Kingdra (Shadow) and
-  still sims Diggersby / Snorlax / Snorlax (Shadow). Unbuilt registry slugs
-  include dunsparce-great-league and togekiss-ultra-league
-  (`dive_registry.all_dives()`).
-- **The next bake is effectively COLD.** Every cached column is at engine
-  `4b42f9d83690` (slayer `3a2ed21a79ce`) / gamemaster `6d6e9a7bc32d`, the
-  09-28 bake (`migrate_cache.py --list-stamps`). The old migration plan
-  (from 9856aa366b5d / 3d125a0e165f / 03e7b77024e9) matches zero columns,
-  and each migrate mode needs the OTHER stamp current, so it cannot bless
-  a column stale on both. Warm-serving would need a combined
-  engine+gamemaster mode plus a predicate covering the whole
-  `4b42f9d83690 -> a6dffb536332` delta (Minior port + Mega Level 4) -- a
-  "tractable migration?" call (CLAUDE.md) before the next cold re-dive.
-  Such a predicate must cover the Minior port: Minior on either side OR a
-  SUPER_POWER / PSYCHO_BOOST user OR either side's frozen post-shuffle
-  charged order != its LISTED order (not ascending-energy: Cramorant UL vs
-  Dusknoir 470 -> 487,
-  docs/validations/2026-10-24_cramorant_strat_recheck.md), plus a proof that
-  fix 1's queue-order change is a no-op without a same-turn form flip. Not
-  implemented.
 - Headless mega ML batches: pin `--pN-level` or `initialize(10000)` without
   IV edits (DEVELOPER_NOTES PvPoke bug 12).
 - **Thievul/Tinkaton candidate cull (Michael):** Nickit, Tinkatink and
@@ -192,22 +151,25 @@ engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
 
 ## Cramorant -- open items (record: CHANGELOG 2026-08-24..27, 2026-09-10..12, 2026-09-12, 2026-09-15, 2026-09-27)
 
-**PUBLISH GUARD: a Cramorant UL re-dive is owed before ANY Cramorant
-publish.** The shipped UL page predates the Minior-port TTL-order fix
-(Dusknoir / Shadow Dusknoir / Seaking cells; CHANGELOG 2026-10-24 "PoGoDives
-strat re-checked"). `--check-record` is sha256-only and would pass it:
-before the next publish make it re-sim an opponent-stratified sample, or
-raise `--selftest` N.
+**PUBLISH GUARD:** `cramorant_certify.py --check-record` is sha256-only:
+it passes any page that matches the record, however old the record's
+engine. Before relying on it after an engine change, re-run the
+certification (runbook below).
 
+- **Article prose is stale against the 2026-12-06 bake (blocks publish).**
+  `render_pogodives_strategy_article.py --out <scratch>` passes its gates
+  with the Galarian Stunfisk 1-1 showcase (proposal, replaces Toxapex 0-0),
+  but the fixed prose now misreads the data: "from 5/9 scenarios won to
+  5/9 - flipping the 0-0 and 2-1 starts" (mirror build no longer gains
+  a scenario); "picks up the Talonflame boundary"; "Fly on the standard
+  build" and the "(Great League, Peck / Dive + Fly)" plot headings (the GL
+  main page is now Peck / Dive + Surf; PvPoke's default Peck / Surf + Fly
+  is the m5 page); "(360 cells in total)" (792 now). Plus the older
+  flags in "Article prose pass" below. The Talonflame blurb still matches
+  its fight (109 / 67 / 139). Ship-mode prose: Michael's.
 - After any bake touching Cramorant: run docs/cramorant_policy_plan.md
   "Post-bake certification runbook" (certify -> rehearse -> render ->
   `--check-record`; `publish_website.sh` enforces the last step).
-- **Surf + Fly GL 1v1 after the December move update:** the lab
-  (`--pogodives-verify --focal-moveset PECK:SURF,FLY`, default IVs) reads
-  mean -0.080 vs plain (+4.347 on the pre-update data; win cells still
-  +6), all of it Marowak (869 -> 611, still a win). Surf + Fly becomes
-  the GL page default at the next bake: check that slice in the tensor
-  certification, and decide exempt / re-tune if it fails there.
 
 **Michael's open decisions** (leave as-is until answered):
 
@@ -431,6 +393,23 @@ legality-filter eval, app-side cup toggles (needs a coordinated
   `userdata/website/morpeko-full-belly-great-league/` (rendered 2026-09-27)
   WITHOUT the note (`_FORM_CHANGE_NOTES` has no Morpeko entry). Add the
   entry and re-render from replay; publish-blocking if the page is live.
+
+## Bake dashboard -- open items (record: CHANGELOG 2026-12-06)
+
+- **Ask Michael before the refactor.** Referee advice (pass 7): first pin
+  frame snapshots, the hit map and an event transcript; seams are input,
+  logparse, model, summary, theme, panels, layout, events; `frame()`
+  should return `(lines, hits, frame_tables)`; the module-level mutable
+  state is the hard part.
+- First use of some layouts (`d`, `/`, `l`, `i`, `v`, `x`) paints an
+  approximate frame, then the exact one 100-280 ms later; `v` / `x` are
+  never prewarmed.
+- The header counts one failed sprite fetch where the log has two (the
+  snorlax rename line has no WARNING prefix); 80x24 is one row off.
+- Never tried in a real terminal: Ctrl-Z / fg, mouse mode 1003,
+  Terminal.app draw cost, shell state after quit.
+- `scripts/overnight_eta.py` should read the chain log's `timing:` /
+  `ML timing:` lines.
 
 ## Site polish
 
