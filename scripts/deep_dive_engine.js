@@ -3037,6 +3037,16 @@ function buildTraces() {
     traces.push(_hiTrace);
   }
 
+  // Stat-product rank-1 reference ring, on top of everything (after the
+  // highlight dimming, so it is never dimmed): see sp1RingTraces.
+  for (var _s1 = 0; _s1 < nIvs; _s1++) {
+    if (DATA.spRanks[_s1] !== 1) continue;
+    if (isFinite(yValues[_s1])) {
+      traces = traces.concat(sp1RingTraces(1, yValues[_s1], 'SP rank 1'));
+    }
+    break;
+  }
+
   return traces;
 }
 
@@ -4656,7 +4666,7 @@ function _wbScen(root, pay) {
 // tests/test_which_build_section.py so the two cannot drift.
 var WB_FALLBACK = {
   '--wb-line': '#7a4fc0', '--wb-below': '#7f858f', '--wb-alt': '#a63089',
-  '--wb-mark1': '#16706a', '--wb-mark2': '#2f5fd0'
+  '--wb-mark1': '#16706a', '--wb-mark2': '#2f5fd0', '--wb-mirror': '#0e7fa3'
 };
 // The rung ramp has exactly as many steps as the page prints rungs, emitted
 // as --wb-r0..--wb-r(n-1) by deep_dive_which_build.ramp_css (and repeated in
@@ -4689,6 +4699,7 @@ function _wbColors(root, pay) {
     alt: v('--wb-alt'),
     mark1: v('--wb-mark1'),
     mark2: v('--wb-mark2'),
+    mirror: v('--wb-mirror'),
     rungs: ramp,
     scenRungs: sramp
   };
@@ -4822,6 +4833,23 @@ function _wbAtkSizes(L, ivs) {
   return ivs.map(function (iv) {
     return 2.5 + 5.5 * ((L.ivAtk[iv] - lo) / span);
   });
+}
+
+// The stat-product rank-1 reference ring: a white ring with a transparent
+// centre, drawn LAST so it sits on top of every other mark on that spread
+// without hiding them. Two one-point traces: a slightly wider ink ring under
+// the white one, because white alone disappears on a light plot fill.
+// `name` puts the white ring in the legend; without it neither has a key.
+function sp1RingTraces(x, y, name) {
+  function ring(color, width, key) {
+    return { type: 'scattergl', mode: 'markers', x: [x], y: [y],
+             hoverinfo: 'skip', name: key || 'SP1 ring', showlegend: !!key,
+             marker: { size: 19, symbol: 'circle', color: 'rgba(0,0,0,0)',
+                       opacity: 1, line: { width: width, color: color } } };
+  }
+  // Fixed white on purpose (Michael, 2026-12-06), in every theme: the ink
+  // ring under it is what carries the contrast, and that one IS themed.
+  return [ring(plotChrome().ink, 4.5, null), ring('white', 2.5, name)];
 }
 
 function _wbTrace(name, color, symbol, size, opacity) {
@@ -5789,6 +5817,9 @@ function _wbBuildGroups(pay, L, wins, colors, den, root, scen) {
 // starts as `legendonly`: an empty promise is not drawn by default.
 var WB_MIRROR_SYMBOL = 'triangle-up-open';
 var WB_MIRROR_SIZE = 8;
+// Its own hue (--wb-mirror), not --wb-alt: the cohort is most of the grid on
+// some pages, and in --wb-alt's magenta it could not be told from Build 1's
+// purple dots and ring under it.
 
 function _wbMirrorTrace(pay, L, wins, colors, den) {
   var m = pay.bp && pay.bp.mirror;
@@ -5796,7 +5827,7 @@ function _wbMirrorTrace(pay, L, wins, colors, den) {
   var bits = _wbMask(m.mask);
   var t = _wbTrace(wrapLegendName('Attack at or above ' + m.cut +
                                   ' (' + m.n + ')', 34),
-                   colors.alt, WB_MIRROR_SYMBOL, WB_MIRROR_SIZE, 0.9);
+                   colors.mirror, WB_MIRROR_SYMBOL, WB_MIRROR_SIZE, 0.55);
   var side = 'attack at or above ' + m.cut + ': wins charge-move priority ' +
              'against at least half the mirror cohort';
   for (var i = 0; i < DATA.nIvs; i++) {
@@ -5828,6 +5859,7 @@ function _wbBuildMarks(pay, pblock, L, wins, colors, den, scen, root, mini) {
                                        _wbBuildOf(pay.bp, pblock, br1), scen),
                           den, mini);
   if (br1t) out.push(br1t);
+  var br1ring = br1t ? sp1RingTraces(br1t.x[0], br1t.y[0], null) : [];
   for (var mb = 0; mb < pblock.builds.length; mb++) {
     // The wide region gets no triangle: the caption calls each triangle "a
     // build's most-winning member", and it is not a build -- it is the
@@ -5879,6 +5911,8 @@ function _wbBuildMarks(pay, pblock, L, wins, colors, den, scen, root, mini) {
     if (bst) out.push(bst);
   }
   _wbStaggerLabels(out);
+  // The reference ring goes on after every other mark (see sp1RingTraces).
+  out = out.concat(br1ring);
   return out;
 }
 

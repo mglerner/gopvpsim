@@ -1701,11 +1701,11 @@ CSS = """
 #dd-which-build { background: var(--surface); padding: 14px 18px;
   border-radius: 8px; margin: 16px 0; border: 1px solid var(--border);
   --wb-line: #7a4fc0; --wb-below: #7f858f; --wb-alt: #a63089;
-  --wb-mark1: #16706a; --wb-mark2: #2f5fd0; }
+  --wb-mark1: #16706a; --wb-mark2: #2f5fd0; --wb-mirror: #0e7fa3; }
 [data-theme="gruvbox-dark"] #dd-which-build,
 [data-theme="pokemon-dark"] #dd-which-build {
   --wb-line: #b18cf0; --wb-below: #9aa3ad; --wb-alt: #ec93d6;
-  --wb-mark1: #55d9c9; --wb-mark2: #8fb4ff; }
+  --wb-mark1: #55d9c9; --wb-mark2: #8fb4ff; --wb-mirror: #6fd0ee; }
 #dd-which-build > summary { cursor: pointer; font-size: 1.05rem;
   color: var(--title); list-style: revert; padding: 2px 0; }
 #dd-which-build > summary b { color: var(--title); margin-right: 6px; }

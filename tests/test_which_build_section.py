@@ -6959,3 +6959,29 @@ def test_real_section_mirror_drops_the_readings_it_still_computes(
     # Positive control: a scan that stopped finding the paragraph would pass
     # every absence above, so the paragraph is asserted present here too.
     assert html.count('<p class="wb-mirror">') == 3
+
+
+def test_mirror_cohort_has_its_own_hue_and_sp1_gets_a_reference_ring():
+    """Post B chart pass (2026-12-06).
+
+    Before: the mirror-cohort triangles were drawn in --wb-alt (#a63089),
+    which on Shadow Vigoroth (3579 of 4096 spreads) could not be told from
+    Build 1's purple; and no chart marked stat-product rank-1 with anything
+    that survives other marks landing on the same spread.
+    """
+    light, dark = _palette_blocks()
+    assert light['--wb-mirror'] != light['--wb-alt']
+    assert dark['--wb-mirror'] != dark['--wb-alt']
+    src = strip_js(ENGINE_JS.read_text())
+    mirror = src[src.index('function _wbMirrorTrace('):
+                 src.index('function _wbBuildMarks(')]
+    assert 'colors.mirror' in mirror and 'colors.alt' not in mirror
+    # The ring is appended by both chart builders, after their other marks.
+    marks = src[src.index('function _wbBuildMarks('):]
+    marks = marks[:marks.index('\n}\n')]
+    assert marks.rindex('sp1RingTraces(') > marks.index('_wbMarkTrace(')
+    assert marks.rindex('out.concat(br1ring)') > marks.rindex('out.push(')
+    main = src[src.index('function buildTraces('):]
+    main = main[:main.index('\n}\n')]
+    assert main.rindex('sp1RingTraces(') > main.rindex('_buildHighlightTrace(')
+    assert src.count('sp1RingTraces(') >= 3      # the helper + two callers
