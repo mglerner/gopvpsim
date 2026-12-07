@@ -76,21 +76,16 @@ def load_meta(path):
         raise MetaError(f'{path.name}: needs at least one [[entries]]')
     out, seen = [], set()
     for i, e in enumerate(entries):
-        if set(e) - {'species', 'shadow', 'usage'} or not isinstance(e.get('species'), str):
-            raise MetaError(f'{path.name}: entry {i}: keys are species (required), shadow, usage')
+        if set(e) - {'species', 'shadow'} or not isinstance(e.get('species'), str):
+            raise MetaError(f'{path.name}: entry {i}: keys are species (required), shadow')
         shadow = e.get('shadow', False)
-        usage = e.get('usage')
         if not isinstance(shadow, bool):
             raise MetaError(f'{path.name}: entry {i}: shadow must be true or false')
-        if usage is not None and (isinstance(usage, bool) or not isinstance(usage, (int, float))
-                                  or usage < 0):
-            raise MetaError(f'{path.name}: entry {i}: usage must be a non-negative number')
         key = (e['species'], shadow)
         if key in seen:
             raise MetaError(f'{path.name}: entry {i}: {key} listed twice')
         seen.add(key)
-        out.append({'species': e['species'], 'shadow': shadow, 'usage': usage,
-                    'mon': mon_id(e['species'], shadow)})
+        out.append({'species': e['species'], 'shadow': shadow, 'mon': mon_id(e['species'], shadow)})
     meta = {'id': d['id'], 'title': d['title'], 'league': d['league'], 'entries': out}
     if 'source' in d:
         meta['source'] = d['source']
@@ -136,17 +131,18 @@ PAGE_CSS = """
   h3 { color: var(--heading); font-size: 1.02em; margin: 18px 0 4px; }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  .authorship-banner { padding: 8px 12px; margin: 10px 0 16px; font-size: 14px;
-       background: var(--callout-bg); color: var(--callout-fg);
-       border: 1px solid var(--callout-auto); }
   .breadcrumb { font-size: 14px; color: var(--text-muted); }
-  .picker { background: var(--surface); padding: 10px 14px; border-radius: 2px; }
+  .picker { background: var(--surface); padding: 4px 10px; border-radius: 2px; margin: 6px 0; }
+  .picker > summary { background: none; padding: 2px 0; line-height: 1.7; }
+  .picker[open] > summary .chips { display: none; }
+  .chip { display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 6px; margin: 1px 0;
+       background: var(--surface-2); border: 1px solid var(--border-2); border-radius: 9px; }
+  .pk-edit { font-size: 13px; color: var(--accent); text-decoration: underline; margin-left: 4px; }
   .picker select, .picker input, .picker button, .check input, .check button {
        font: inherit; font-size: 14px; color: var(--text); background: var(--surface-2);
        border: 1px solid var(--border-2); border-radius: 2px; padding: 2px 6px; }
   .mon-row { margin: 4px 0; }
   .mon-id { width: 16em; max-width: 100%; }
-  .mon-usage { width: 7em; }
   .check input { width: 4em; }
   .check { margin: 8px 0 4px; padding: 8px 10px; background: var(--surface); }
   table.t { border-collapse: collapse; font-size: 13px; margin: 6px 0 10px; width: 100%; }
@@ -167,11 +163,19 @@ PAGE_CSS = """
   details > summary { cursor: pointer; padding: 4px 6px; background: var(--surface); border-radius: 2px; }
   details[open] > summary { margin-bottom: 6px; }
   .gl { text-decoration: underline dotted var(--text-muted); text-underline-offset: 2px; cursor: help; }
-  /* at a glance: headline strip */
-  .hl { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 10px 0 6px; }
-  .hl-item { background: var(--surface); padding: 10px 12px; border-radius: 2px; }
-  .hl-num { font-size: 2.1em; font-weight: 600; color: var(--title); line-height: 1.1; }
-  .hl-cap { font-size: 13px; color: var(--text); }
+  .headline { font-size: 16px; margin: 10px 0 4px; }
+  .headline b { color: var(--title); }
+  h3#findings { margin-top: 10px; }
+  table.finds td { white-space: nowrap; }
+  .sbar { display: inline-block; position: relative; width: 60px; height: 8px; vertical-align: middle;
+       background: var(--bar-track); border-radius: 1px; }
+  .sbar span { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--accent); }
+  .tag { font-size: 11px; padding: 0 4px; border: 1px solid var(--border-2); border-radius: 2px; color: var(--text-muted);
+       white-space: nowrap; }
+  details.quiet > summary { color: var(--text-muted); font-size: 14px; }
+  details.quiet table.finds { color: var(--text-muted); }
+  ul.shared { margin: 4px 0; padding-left: 1.2em; font-size: 14px; }
+  ul.shared li { margin: 2px 0; }
   /* matchup grid: mini-cells, one class each, hue + glyph (+ hatch) */
   .mc { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px;
         font: bold 10px/1 ui-monospace, Menlo, Consolas, monospace; border-radius: 1px; }
@@ -195,38 +199,8 @@ PAGE_CSS = """
   .vt { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: 12px; }
   .mg-row { position: sticky; left: 0; z-index: 1; background: var(--bg); text-align: left; font-weight: normal;
         white-space: nowrap; padding-right: 8px; }
-  .mg-key { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: flex-start; margin: 6px 0; }
-  .mg-key-layout { display: flex; gap: 10px; align-items: center; max-width: 30em; }
-  .mg-key-layout p { margin: 0; }
-  .mg-key-grid { display: grid; grid-template-columns: repeat(3, 26px); gap: 2px; flex: none; }
-  .kc { background: var(--bar-track); font: 10px/18px ui-monospace, Menlo, Consolas, monospace; text-align: center; }
-  .mg-key-classes { list-style: none; padding: 0; margin: 0; font-size: 13px; columns: 2 16em; }
-  .mg-key-classes li { margin: 1px 0; }
-  /* stat targets: one shared axis per stat, one lane per opponent */
-  .dp { margin: 6px 0 14px; }
-  .dp h4 { margin: 8px 0 2px; }
-  .dp-row, .dp-lane { display: grid; grid-template-columns: minmax(11em, 38%) 1fr; column-gap: 10px; }
-  .dp-lane { border-top: 1px solid var(--border); padding: 3px 0; }
-  .dp-lab { grid-column: 1; font-size: 13px; padding: 1px 0; }
-  .dp-track { grid-column: 2; position: relative; min-height: 18px; }
-  .dp-axis .dp-track { height: 18px; border-bottom: 1px solid var(--border); }
-  .dp-tick { position: absolute; bottom: 2px; transform: translateX(-50%); font-size: 11px; color: var(--text-muted);
-        font-variant-numeric: tabular-nums; }
-  .dp-guide { grid-column: 2; position: relative; pointer-events: none; }
-  .dp-band { position: absolute; top: 0; bottom: 0; min-width: 2px;
-        background: color-mix(in srgb, var(--title) 28%, transparent); border-left: 1px solid var(--title);
-        border-right: 1px solid var(--title); }
-  .dp-seg { position: absolute; top: 50%; height: 2px; margin-top: -1px; background: var(--text-muted); }
-  .dp-mk { position: absolute; top: 50%; width: 10px; height: 12px; margin-top: -6px; z-index: 1; }
-  .dp-mk.ge { clip-path: polygon(0 0, 100% 50%, 0 100%); margin-left: -2px; }
-  .dp-mk.le { clip-path: polygon(100% 0, 0 50%, 100% 100%); margin-left: -8px; }
-  /* per-Pokemon cards */
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-  .card { background: var(--surface); padding: 8px 12px; border-radius: 2px; }
-  .card h4 { margin: 2px 0 4px; }
-  .card p { margin: 4px 0; }
-  ul.finds { margin: 4px 0; padding-left: 0; list-style: none; font-size: 13px; }
-  ul.finds li { margin: 3px 0; }
+  .mg-key { margin: 4px 0; }
+  .kk { white-space: nowrap; margin-right: 10px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
        overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 """
@@ -255,11 +229,7 @@ def render_page(metas, dives, engine_js, exceptions, moves=None):
 {theme_picker_html()}
 <p class="breadcrumb"><a href="../index.html">pogo-dives</a> / meta report</p>
 <h1>Meta report</h1>
-<div class="authorship-banner auto">Auto-generated from simulation data.</div>
-<p class="muted small">Pick a named meta or enter a league and a list of Pokemon (optionally
-with usage percentages). The report lists the single-stat thresholds that decide matchups
-inside that meta, computed in your browser from the exported simulation files. The address
-bar always holds the current meta: copy it to share the report.</p>
+<p class="muted small">Auto-generated from simulation data.</p>
 <noscript><p class="err">This page needs JavaScript.</p></noscript>
 <div id="meta-app"></div>
 <div id="meta-status" class="muted" role="status" aria-live="polite"></div>

@@ -156,23 +156,21 @@ def robustness(cell_modes, modes):
     return out
 
 
-def compile_meta_report(files, opponents, usage=None):
+def compile_meta_report(files, opponents):
     """Meta report over decoded CORE files.
 
     ``files``: list of ``read_core`` results (one per focal / moveset /
     variant). ``opponents``: the meta's opponent names, in display order.
-    ``usage``: optional {name: weight}, passed through to the report for both
-    focals and opponents (looked up by display name). Raises ValueError when
-    the files must not be combined (``compatibility_problems``)."""
+    Raises ValueError when the files must not be combined
+    (``compatibility_problems``)."""
     headers = [f['header'] for f in files]
     probs = compatibility_problems(headers)
     if probs:
         raise ValueError('incompatible export files: ' + '; '.join(probs))
-    usage = usage or {}
     report = {'format': REPORT_FORMAT, 'version': REPORT_VERSION,
               'league': headers[0]['league'] if headers else None,
               'stamps': headers[0]['stamps'] if headers else None,
-              'opponents': [{'name': o, 'usage': usage.get(o)} for o in opponents],
+              'opponents': [{'name': o} for o in opponents],
               'rules': {'win': 'score > 500', 'contested': '50*wins >= n and 50*wins <= 49*n',
                         'robust_min_pct': ROBUST_MIN_PCT, 'stats': dict(STAT_COLUMN)},
               'focals': []}
@@ -185,7 +183,7 @@ def compile_meta_report(files, opponents, usage=None):
                  'sp_rank': None if r['row'] is None else int(sp['sp_rank'][r['row']]),
                  'raw_atk': None if r['row'] is None else float(sp['raw_atk'][r['row']])}
                 for r in h['references']]
-        foc = {'name': name, 'slug': h['slug'], 'usage': usage.get(name),
+        foc = {'name': name, 'slug': h['slug'],
                'moveset_index': h['moveset']['index'], 'moveset_label': h['moveset']['label'],
                'level_cap_variant': h['level_cap']['variant'],
                'form_change': h['focal']['form_change'], 'references': refs,

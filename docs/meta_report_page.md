@@ -1,7 +1,7 @@
 # Meta-report page
 
-A static page where a reader enters a meta (a league and a list of Pokemon,
-optionally with usage percentages) and gets the report that
+A static page where a reader enters a meta (a league and a list of Pokemon)
+and gets the report that
 `scripts/meta_analysis.py` `compile_meta_report` produces: which single-stat
 thresholds decide matchups inside that meta. The page computes it in the
 browser from the `.pgdx` export files (format: `docs/meta_export_format.md`);
@@ -74,15 +74,15 @@ The address bar is the state: editing the picker rewrites it with
 `history.replaceState`, so copying the URL always reproduces the report.
 
 - `?meta=<id>`: a named meta from `metas/<id>.toml`.
-- `?league=<great|ultra|master>&mons=<mon>,<mon>,...&usage=<n>,<n>,...`: an
-  ad-hoc meta. `usage` is optional; an empty value (`usage=40,,30`) means no
-  usage for that mon.
+- `?league=<great|ultra|master>&mons=<mon>,<mon>,...`: an ad-hoc meta. The
+  order of `mons` is the order of every list and table on the page. A `usage`
+  parameter (links from before usage was dropped) is ignored, without a
+  message, and is not written back.
 - A mon id is the export slug without its league token, lower-cased:
   `Quagsire_great_shadow` -> `quagsire_shadow`, `Corsola_Galarian_great` ->
   `corsola_galarian`. Append `:m<k>` for moveset k of the dive (`m0`, the
   primary moveset, is the default and is never written).
-- Nothing is dropped silently. A malformed token, a usage list of the wrong
-  length, an unknown league, an id with no export file, and an unknown
+- Nothing is dropped silently. A malformed token, an unknown league, an id with no export file, and an unknown
   moveset each show a message. A mon with no export file of its own is still
   used as an opponent when a loaded file's opponent table has it (its status
   says "shown as an opponent only"); otherwise it is reported as unknown.
@@ -100,68 +100,81 @@ source = "Top 12 Pokemon, ..."  # optional, one short factual line
 [[entries]]
 species = "Quagsire"            # gamemaster species name, e.g. "Corsola (Galarian)"
 shadow = true                   # optional, default false
-usage = 25.04                   # optional, non-negative (percent of teams)
 ```
 
-One entry per (species, shadow) pair; a species with a shadow share is two
-entries (usage x share, usage x (1 - share)). The builder adds each entry's
-mon id (`mon_id(species, shadow)`, the same rule as the export slug).
+One entry per (species, shadow) pair, in the order the page lists them; any
+other key (including the old `usage`) is refused. The builder adds each
+entry's mon id (`mon_id(species, shadow)`, the same rule as the export slug).
 
 ## What the page shows
 
-All text is fixed UI wording or templated from data; the page carries the
-"Auto-generated from simulation data." banner. Under the picker the report
-is answer first, detail second.
+All text is fixed UI wording or templated from data; a small muted line under
+the title says "Auto-generated from simulation data.". The first screen is
+findings, the detail is below.
+
+**Picker.** A `<details>` (`renderPickerHtml`, pure). Its summary is one
+line: the named meta's title (or "Custom meta"), the league, the Pokemon as
+chips (display names: the named meta's entries, else the report's names,
+else the export index, else the id) and "edit". It starts open when the URL
+holds no Pokemon and collapsed when it does; a re-render keeps whatever the
+reader set. The body holds the instructions, the named-meta and league
+selects, one id box per Pokemon, and the Source line of a named meta.
 
 **At a glance** (`renderGlance`), computed by one pure function,
 `summariseReport(report)`, a view over the compiled report (no new
 analysis; the parity-pinned report structure is unchanged):
 
-1. Headline strip, four numbers, each caption naming its denominator:
-   matchups simulated (focal x opponent x 9 shield scenarios, simulated pairs
-   only; pairs outside a focal's opponent pool are stated and not counted);
-   of those, how many are IV-decided (the cell has a robust threshold row);
-   of those, how many have a CMP-labelled attack row (CMP "both" or "one");
-   of those, how many have SP rank 1 losing under both opponent-IV settings.
-2. Matchup grid: focals down, opponents across, both in usage order. Each
-   square is a 3x3 of the nine shield scenarios (focal shields down, opponent
-   shields across); each mini-cell is one class, shown by theme colour plus
-   a glyph: rank 1 wins (+), loses (-), ties (=, exactly 500), depends on
-   opponent IVs (~, the two settings differ), depends on baiting (b, the
-   focal-baits yes / no rows differ; shown in the key only when it occurs),
-   rank 1 not in the export (?, likewise), not IV-decided (plain track),
-   not simulated (hatched, never a loss). Rank 1's result is read from the
-   reference scores of the modes the cell's robust rows use. A square links
-   to that focal's first detail row for the opponent (`#f<focal>-o<opp>`),
-   or to the focal's section when it has none. The table has a caption with
-   the class counts, an aria-label per square, a sticky row-label column and
-   scrolls sideways in its own container; a key explains the 3x3 layout.
-3. Stat targets: one shared axis per stat with rows (pre-shadow attack,
-   then defense and HP when they have rows), one lane per opponent, one line
-   per (focal, threshold pair, rank 1 result) with its shield scenarios. A
-   triangle pointing right means at-or-above wins, left at-or-below; two
-   triangles joined by a line are the threshold under the two opponent-IV
-   settings. For attack, a shaded band spans the opponent's own pre-shadow
-   attack under the two settings. Lanes are ordered by the number of
-   (focal, scenario) pairs they hold; the first 8 are drawn and the rest are
-   counted ("8 of 13 opponents shown") with a link to the tables.
-4. One card per focal (usage order): IV-decided matchups out of those
-   simulated, and up to three findings (rank-1-loses first, then the lowest
-   share of winning spreads), e.g. `Attack >= 116.64 (115.35 if the opponent
-   has rank 1 IVs): wins vs Clefable 0v0 | 8.4-23.0% of spreads win | rank 1:
-   loses`. A finding merges rows of one opponent with the same stat, rule,
-   thresholds and rank 1 results across scenarios and baiting; its share is
-   the range over every merged simulation. "all N threshold rows" links to
-   the focal's table.
-
-Jargon on the surface carries a hover gloss (`title`) on first use; a
-one-line pointer at the top links to the full glossary.
+1. Headline, one sentence with four numbers and their denominators:
+   IV-decided matchups (the cell has a robust threshold row) of those
+   simulated (focal x opponent x 9 shield scenarios, simulated pairs only;
+   pairs outside a focal's opponent pool are stated and not counted), how
+   many are on charge-move priority (an attack row with CMP "both" or "one"),
+   and in how many SP rank 1 loses under both opponent-IV settings.
+2. The lead table, "Where the SP rank 1 spread loses and another spread
+   wins": one row per merged finding whose rank 1 result is a loss under
+   both settings. Columns: Pokemon (links to its detail row), needs (e.g.
+   `Attack >= 116.64 (115.35 vs rank 1-IV opponent)`), wins vs (opponent and
+   shield scenarios), spreads that win (the share of the focal's spreads that
+   win, lowest to highest, with a small bar), and a CMP tag ("CMP" or "CMP,
+   one setting"). Rows are ordered by Pokemon in list order, then by the
+   lowest share. A finding merges rows of one focal and opponent with the
+   same stat, rule, thresholds and rank 1 results across scenarios and
+   baiting; its share is the range over every merged simulation. The table
+   counts findings, the headline counts matchups, so the two numbers can
+   differ.
+3. The other IV-decided findings (rank 1 wins, ties, depends on opponent IVs,
+   depends on baiting, not in the export), in the same format plus an SP rank
+   1 column, in a `<details>` collapsed by default with its count.
+4. Shared targets: each opponent that two or more differently named focals
+   must out-attack (a robust attack rule "at or above wins"), one line: its
+   pre-shadow attack under both settings, then each focal with its shield
+   scenarios, CMP-tagged where the threshold is a priority one. Opponents
+   with a CMP threshold come first, then more focals first. Moveset variants
+   of one species count once. Omitted when nothing is shared. A focal's
+   mirror match counts like any other opponent.
+5. Matchup grid: focals down, opponents across, in list order, showing only
+   rows and columns with at least one IV-decided square (the rest are named
+   below the grid). Each square is a 3x3 of the nine shield scenarios (focal
+   shields down, opponent shields across); each mini-cell is one class, shown
+   by theme colour plus a glyph: rank 1 wins (+), loses (-), ties (=, exactly
+   500), depends on opponent IVs (~, the two settings differ), depends on
+   baiting (b, the focal-baits yes / no rows differ; in the key only when it
+   occurs), rank 1 not in the export (?, likewise), not IV-decided (plain
+   track), not simulated (hatched, never a loss). Rank 1's result is read
+   from the reference scores of the modes the cell's robust rows use. A square
+   links to that focal's first detail row for the opponent
+   (`#f<focal>-o<opp>`), or to the focal's section when it has none. The
+   table has a caption with the class counts, an aria-label per square, a
+   sticky row-label column and scrolls sideways in its own container; the key
+   sits below it on two lines.
+6. The terms pointer (SP, CMP, focal; a link to the glossary) and the
+   league / bake line. Jargon on the surface carries a hover gloss (`title`).
 
 **Details**, each a `<details>` collapsed by default whose summary says what
 it holds and how many rows (a link into one, from the glance or a shared
 URL hash, opens it):
 
-- The meta as entered: species, shadow, usage, the moveset used as focal,
+- The meta as entered: species, shadow, the moveset used as focal,
   the moveset the opponent tables use (move display names from the
   gamemaster, embedded at build time by `move_names()`; a move the map lacks
   shows as its tidied id), a link to the dive page when it exists, and a
@@ -186,14 +199,14 @@ whose shown numbers are all identical is one row, "bait or no bait"; pairs
 that differ keep both rows. The glossary (How to read this) stays open at
 the end of the page.
 
-Editing a named meta (a Pokemon id or a usage value) turns it into a custom
+Editing a named meta (a Pokemon id) turns it into a custom
 meta: the picker switches to "(custom)" and drops the named meta's Source
 line, so edited numbers are never attributed to that source. Each table
 scrolls sideways on its own on a narrow screen. The status line and the
 spread-check output are `aria-live` regions.
 
-Usage orders focals and opponents (most used first) and is displayed; it does
-not change any computed number. Files whose league, cup or bake stamps differ,
+There is no usage weighting anywhere: focals and opponents are in the order
+the meta lists them. Files whose league, cup or bake stamps differ,
 or whose opponent tables disagree, are refused with the reasons
 (`compatibility_problems`). Without `DecompressionStream` the page says the
 browser is too old.
@@ -228,8 +241,12 @@ and dive slugs, the pipeline on a synthetic export (incl. stale manifest
 entries and an outdated run racing the current one), the page controller
 through a small fake DOM (named-meta edit, spread-check input), the built
 page, and the at-a-glance layer on a hand-built report (`summariseReport`
-against hand-computed output covering every cell class, the bait-row
-collapse, glance-before-details ordering, move names with fallback).
+against hand-computed output covering every cell class, the findings and
+their order, shared targets needing two different focals; the bait-row
+collapse; headline and lead table before the grid and every detail section;
+the grid dropping empty rows and columns and naming them; the picker
+collapsed with a meta and open without; old `usage=` links; move names with
+fallback).
 Tests on the real export are marked `local_artifacts`.
 
 ## Deliberately not on the page

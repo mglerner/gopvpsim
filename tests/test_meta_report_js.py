@@ -93,12 +93,11 @@ async function domScenario(j) {
       cacheHtml = root.innerHTML;
       const lg = /<select id="pick-league">[\s\S]*?<option value="(\w+)" selected/.exec(cacheHtml);
       cache = { ids: [...cacheHtml.matchAll(/<input class="mon-id"[^>]*value="([^"]*)"/g)].map(m => input('mon-id', m[1])),
-        us: [...cacheHtml.matchAll(/<input class="mon-usage"[^>]*value="([^"]*)"/g)].map(m => input('mon-usage', m[1])),
         league: { id: 'pick-league', value: lg ? lg[1] : '', classList: { contains: () => false } } };
     }
     return cache;
   };
-  root.querySelectorAll = s => (s === '.mon-id' ? picker().ids : s === '.mon-usage' ? picker().us : []);
+  root.querySelectorAll = s => (s === '.mon-id' ? picker().ids : []);
   root.querySelector = s => (s === '#pick-league' ? picker().league : null);
   const els = { 'meta-config': Object.assign(el('meta-config'), { textContent: JSON.stringify(j.config) }),
     'meta-app': root, 'meta-status': status, 'meta-report': report };
@@ -110,13 +109,17 @@ async function domScenario(j) {
       arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
   };
   MR.startPage(global.document, global.window);
+  if (j.picker_only) {
+    await until(() => root.innerHTML !== '', 'the picker');
+    return { picker: root.innerHTML };
+  }
   const ready = () => report.innerHTML.includes('data-action="check"');
   await until(ready, 'the first report');
   const out = { named_before: root.innerHTML.includes(`<option value="${j.meta_id}" selected`),
-    source_before: root.innerHTML.includes('Source:') };
+    source_before: root.innerHTML.includes('Source:'), picker_before: root.innerHTML };
   const p = picker();
-  p.us[0].value = '50';
-  root.listeners.change({ target: p.us[0] });
+  p.ids[0].value = j.edit_id;
+  root.listeners.change({ target: p.ids[0] });
   out.url_after_edit = urls[urls.length - 1];
   out.named_after = root.innerHTML.includes(`<option value="${j.meta_id}" selected`);
   out.source_after = root.innerHTML.includes('Source:');
@@ -147,7 +150,7 @@ async function run(j) {
   if (j.op === 'report') {
     const cores = [];
     for (const p of j.cores) cores.push(await MR.readCore(fs.readFileSync(p)));
-    const r = await attempt(async () => { j.result = MR.compileMetaReport(cores, j.opponents, j.usage); });
+    const r = await attempt(async () => { j.result = MR.compileMetaReport(cores, j.opponents); });
     return r.ok ? { ok: true, report: j.result } : r;
   }
   if (j.op === 'calls') {
@@ -583,11 +586,10 @@ def synth_cores(tmp_path_factory):
     return out
 
 
-def _report_parity(node_run, paths, opponents, usage):
+def _report_parity(node_run, paths, opponents):
     cores = [ME.read_core(p.read_bytes()) for p in paths]
-    py = _jsonable(MA.compile_meta_report(cores, opponents, usage))
-    js = node_run({'op': 'report', 'cores': [str(p) for p in paths], 'opponents': opponents,
-                   'usage': usage})
+    py = _jsonable(MA.compile_meta_report(cores, opponents))
+    js = node_run({'op': 'report', 'cores': [str(p) for p in paths], 'opponents': opponents})
     assert js['ok'], js
     strict_equal(py, js['report'])
     return py
@@ -607,8 +609,7 @@ def _nontrivial(rep):
 
 
 def test_analysis_matches_python_on_synthetic_cores(node_run, synth_cores):
-    rep = _report_parity(node_run, synth_cores, ['Registeel', 'Medicham', 'Azumarill'],
-                         {'Registeel': 30.5, 'Azumarill': 12.0})
+    rep = _report_parity(node_run, synth_cores, ['Registeel', 'Medicham', 'Azumarill'])
     k = _nontrivial(rep)
     assert k['cells'] == 3 * 2 * len(SCEN) and k['missing'] == 3
     assert k['contested'] >= 10 and k['uncontested'] >= 1 and k['robust'] >= 5
@@ -641,7 +642,7 @@ def test_mix_refusal_matches_python(node_run, synth_cores, tmp_path):
         with pytest.raises(ValueError) as ei:
             MA.compile_meta_report([ME.read_core(base), ME.read_core(b)], ['Registeel'])
         js = node_run({'op': 'report', 'cores': [str(synth_cores[0]), str(p)],
-                       'opponents': ['Registeel'], 'usage': {}})
+                       'opponents': ['Registeel']})
         assert js['ok'] is False and js['message'] == str(ei.value), (name, js)
     calls.append({'fn': 'compatibilityProblems', 'args': [[h, copy.deepcopy(h)]]})
     expect.append([])
@@ -667,7 +668,7 @@ def test_display_rounding_matches_python(node_run):
 
 def test_url_round_trip_and_unknown_tokens(node_run):
     qs = ['?meta=vegas-2027-day2',
-          '?league=great&mons=quagsire_shadow,corsola_galarian:m2,melmetal&usage=25.04,,75',
+          '?league=great&mons=quagsire_shadow,corsola_galarian:m2,melmetal',
           '?league=ultra&mons=malamar_shadow:m1',
           '?league=great&mons=no_such_mon,melmetal:m7']
     calls = [{'fn': 'parseQuery', 'args': [q]} for q in qs]
@@ -676,7 +677,7 @@ def test_url_round_trip_and_unknown_tokens(node_run):
     m = parsed[1]['mons']
     assert [(x['id'], x['moveset']) for x in m] == [('quagsire_shadow', 0), ('corsola_galarian', 2),
                                                     ('melmetal', 0)]
-    assert parsed[1]['usage'] == [25.04, None, 75] and parsed[1]['errors'] == []
+    assert parsed[1]['errors'] == [] and 'usage' not in parsed[1]
     assert [(x['id'], x['moveset']) for x in parsed[3]['mons']] == [('no_such_mon', 0), ('melmetal', 7)]
     ser = [g['value'] for g in node_run({'op': 'calls', 'calls': [
         {'fn': 'serializeQuery', 'args': [p]} for p in parsed]})]
@@ -684,16 +685,21 @@ def test_url_round_trip_and_unknown_tokens(node_run):
     again = [g['value'] for g in node_run({'op': 'calls', 'calls': [
         {'fn': 'parseQuery', 'args': [s]} for s in ser]})]
     assert again == parsed
+    # an old link's usage= is ignored: the same meta, serialised without it, no error
+    old = node_run({'op': 'calls', 'calls': [{'fn': 'parseQuery', 'args': [qs[1] + '&usage=25.04,,75']},
+                                             {'fn': 'parseQuery', 'args': ['?league=great&mons=melmetal&usage=x,-3']}]})
+    assert old[0]['value'] == parsed[1] and old[1]['value']['errors'] == []
+    assert node_run({'op': 'calls', 'calls': [{'fn': 'serializeQuery', 'args': [old[0]['value']]}]})[0]['value'] == qs[1]
     # malformed input: kept and reported, never silently dropped
     bad = node_run({'op': 'calls', 'calls': [
-        {'fn': 'parseQuery', 'args': ['?league=great&mons=melmetal,,a:b:c&usage=1,2']},
-        {'fn': 'parseQuery', 'args': ['?league=little&mons=Melmetal&usage=-3']}]})
+        {'fn': 'parseQuery', 'args': ['?league=great&mons=melmetal,,a:b:c']},
+        {'fn': 'parseQuery', 'args': ['?league=little&mons=Melmetal']}]})
     b0, b1 = bad[0]['value'], bad[1]['value']
     assert len(b0['mons']) == 3 and b0['mons'][1]['error'] == 'empty mon id'
     assert 'not a valid mon id' in b0['mons'][2]['error']
-    assert b0['errors'] == ['usage has 2 value(s) for 3 mon(s)']
+    assert b0['errors'] == []
     assert b1['league'] is None and b1['errors'][0] == 'unknown league "little"'
-    assert b1['mons'][0]['id'] == 'melmetal' and b1['usage'] == [None]
+    assert b1['mons'][0]['id'] == 'melmetal'
     rt = node_run({'op': 'calls', 'calls': [{'fn': 'serializeQuery', 'args': [b0]}]})[0]['value']
     assert rt.startswith('?league=great&mons=melmetal,,a%3Ab%3Ac')
 
@@ -768,15 +774,14 @@ def test_pipeline_on_a_synthetic_export(node_run, synth_export):
     assert mons['registeel']['name'] == 'Registeel' and not mons['registeel']['focal']
     assert mons['bogus_mon']['unknown'] and 'no export file' in mons['bogus_mon']['note']
     assert 'no moveset m9' in mons['azumarill:m9']['note'] and mons['azumarill:m9']['name'] == 'Azumarill'
-    assert js['opponents'] == ['Azumarill', 'Registeel']         # usage order, names deduped
-    # the report is compile_meta_report's on the same files / opponents / usage
+    assert js['opponents'] == ['Azumarill', 'Registeel']         # list order, names deduped
+    # the report is compile_meta_report's on the same files / opponents (usage= ignored)
     man = json.loads((out / 'manifest.json').read_text())
     by_mi = {f['moveset_index']: f['file'] for f in man['files']
              if f['kind'] == 'core' and f['variant'] == 'default'}
     assert js['files'] == [by_mi[0], by_mi[1]]
     cores = [ME.read_core((out / by_mi[k]).read_bytes()) for k in (0, 1)]
-    py = _jsonable(MA.compile_meta_report(cores, ['Azumarill', 'Registeel'],
-                                          {'Azumarill': 40, 'Registeel': 30}))
+    py = _jsonable(MA.compile_meta_report(cores, ['Azumarill', 'Registeel']))
     strict_equal(py, js['report'])
     # spread check: exact scores of spread (5, 10, 12) in every listed cell
     sc = {k: ME.read_scores((out / next(f['file'] for f in man['files'] if f['kind'] == 'scores'
@@ -872,20 +877,25 @@ def test_stale_run_does_not_overwrite_the_current_runs_scores(node_run, synth_ex
 
 
 def test_page_controller_named_meta_edit_and_spread_check(node_run, synth_export, tmp_path):
-    """Drives startPage through a fake DOM: editing a named meta turns the
-    picker to "(custom)" and drops its Source line; the spread check refuses
-    blank IV boxes (they used to read as 0) and names the spread it checked."""
+    """Drives startPage through a fake DOM: with a named meta loaded the
+    picker is collapsed to its one-line summary; editing a Pokemon id turns
+    the picker to "(custom)" and drops its Source line; the spread check
+    refuses blank IV boxes (they used to read as 0) and names the spread it
+    checked."""
     md = tmp_path / 'metas'
     md.mkdir()
     (md / 'test-meta.toml').write_text('id = "test-meta"\ntitle = "Test meta"\nleague = "great"\n'
                                        'source = "a test source"\n[[entries]]\nspecies = "Azumarill"\n'
-                                       'usage = 40\n[[entries]]\nspecies = "Registeel"\nusage = 30\n')
+                                       '[[entries]]\nspecies = "Registeel"\n')
     cfg = {'dataPath': 'data/', 'metas': BP.load_metas(md), 'existingDives': [], 'slugExceptions': {}}
     js = node_run({'op': 'dom', 'data': str(synth_export), 'config': cfg, 'query': '?meta=test-meta', 'meta_id': 'test-meta',
+                   'edit_id': 'azumarill:m1',
                    'iv_inputs': [['', '', ''], ['5', '10', ''], [' ', '10', '12'], ['5', '10', '12'],
                                  ['1.5', '2', '3']]})
     assert js['named_before'] and js['source_before']                  # positive control
-    assert js['url_after_edit'].startswith('?league=great&mons=azumarill,registeel&usage=50,30')
+    assert js['picker_before'].startswith('<details class="picker"><summary><b>Test meta</b>')
+    assert '<span class="chip">Azumarill</span> <span class="chip">Registeel</span>' in js['picker_before']
+    assert js['url_after_edit'] == '?league=great&mons=azumarill:m1,registeel'
     assert not js['named_after'] and not js['source_after']
     ch = js['checks']
     for bad in (['', '', ''], ['5', '10', ''], [' ', '10', '12'], ['1.5', '2', '3']):
@@ -923,23 +933,24 @@ def test_named_meta_schema(tmp_path):
     vegas = BP.load_meta(REPO_ROOT / 'metas' / 'vegas-2027-day2.toml')
     assert vegas['league'] == 'great' and len(vegas['entries']) == 14
     by = {(e['species'], e['shadow']): e for e in vegas['entries']}
-    assert by[('Quagsire', True)]['usage'] == 25.04 and by[('Quagsire', False)]['usage'] == 43.76
-    assert by[('Ninetales', True)]['usage'] == 25.01 and by[('Ninetales', False)]['usage'] == 18.79
+    assert [(e['species'], e['shadow']) for e in vegas['entries']][:4] == [
+        ('Melmetal', False), ('Quagsire', False), ('Quagsire', True), ('Lopunny', False)]
+    assert all(set(e) == {'species', 'shadow', 'mon'} for e in vegas['entries'])
     assert ('Hydreigon', False) not in by and by[('Hydreigon', True)]['mon'] == 'hydreigon_shadow'
     assert by[('Corsola (Galarian)', False)]['mon'] == 'corsola_galarian'
     bad = {
         'id': 'id = "other"\ntitle = "t"\nleague = "great"\n[[entries]]\nspecies = "A"\n',
         'league': 'id = "x"\ntitle = "t"\nleague = "little"\n[[entries]]\nspecies = "A"\n',
         'dup': 'id = "x"\ntitle = "t"\nleague = "great"\n[[entries]]\nspecies = "A"\n[[entries]]\nspecies = "A"\n',
-        'usage': 'id = "x"\ntitle = "t"\nleague = "great"\n[[entries]]\nspecies = "A"\nusage = -1\n',
+        'usage': 'id = "x"\ntitle = "t"\nleague = "great"\n[[entries]]\nspecies = "A"\nusage = 2.5\n',
         'key': 'id = "x"\ntitle = "t"\nleague = "great"\n[[entries]]\nspecies = "A"\nnote = "n"\n',
     }
     for k, text in bad.items():
         (tmp_path / 'x.toml').write_text(text)
         with pytest.raises(BP.MetaError):
             BP.load_meta(tmp_path / 'x.toml')
-    (tmp_path / 'x.toml').write_text(bad['usage'].replace('-1', '2.5'))
-    assert BP.load_meta(tmp_path / 'x.toml')['entries'][0]['usage'] == 2.5      # positive control
+    (tmp_path / 'x.toml').write_text(bad['usage'].replace('usage = 2.5', 'shadow = true'))
+    assert BP.load_meta(tmp_path / 'x.toml')['entries'][0]['shadow'] is True      # positive control
 
 
 def test_built_page_has_engine_metas_and_no_outside_urls(synth_export, tmp_path):
@@ -1007,7 +1018,7 @@ def test_analysis_matches_python_on_real_quagsire_melmetal(node_run):
     if not {'Quagsire_great', 'Melmetal_great'} <= set(fs):
         pytest.skip('Quagsire_great / Melmetal_great not exported')
     rep = _report_parity(node_run, [EXPORT_DIR / fs[s]['file'] for s in ('Quagsire_great', 'Melmetal_great')],
-                         ['Quagsire', 'Melmetal'], {'Melmetal': 75.0, 'Quagsire': 43.76})
+                         ['Quagsire', 'Melmetal'])
     k = _nontrivial(rep)
     assert k['cells'] == 2 * 2 * 9 and k['contested'] >= 1
 
@@ -1022,8 +1033,7 @@ def test_analysis_matches_python_on_all_real_exports(node_run, league):
         pytest.skip(f'no {league} exports')
     names = [f['species'] + (' (Shadow)' if f['shadow'] else '') for f in fs]
     opponents = list(dict.fromkeys(names)) + ['Lopunny', 'Not A Pokemon']
-    rep = _report_parity(node_run, [EXPORT_DIR / f['file'] for f in fs], opponents,
-                         {names[0]: 50.0, 'Lopunny': 62.5})
+    rep = _report_parity(node_run, [EXPORT_DIR / f['file'] for f in fs], opponents)
     k = _nontrivial(rep)
     assert k['cells'] >= len(fs) * 9 and k['missing'] >= len(fs)
     if league == 'great':
@@ -1089,32 +1099,49 @@ def glance_report():
                 m['ref_scores']['sp_rank_1'] = None
     refs = [{'name': 'sp_rank_1', 'ivs': [0, 15, 15], 'row': 1, 'sp_rank': 1, 'raw_atk': 99.0},
             {'name': 'pvpoke_default', 'ivs': [4, 15, 15], 'row': 2, 'sp_rank': 9, 'raw_atk': 101.0}]
-    foc = lambda name, usage, cells, missing: {
-        'name': name, 'slug': name + '_great', 'usage': usage, 'moveset_index': 0,
+    foc = lambda name, cells, missing: {
+        'name': name, 'slug': name + '_great', 'moveset_index': 0,
         'moveset_label': 'MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE', 'level_cap_variant': 'default',
         'form_change': False, 'references': refs, 'missing_opponents': missing, 'cells': cells}
     return {'format': 'pgdx-meta-report', 'version': 1, 'league': 'great',
             'stamps': {'engine_hash': 'e0', 'gamemaster_hash': 'g0'},
-            'opponents': [{'name': 'A', 'usage': 50}, {'name': 'B', 'usage': 30}, {'name': 'C', 'usage': None}],
-            'rules': {}, 'focals': [foc('F1', 50, f1, ['C']),
-                                    foc('F2', None, [_gcell('A', s) for s in SCEN9], ['B', 'C'])]}
+            'opponents': [{'name': 'A'}, {'name': 'B'}, {'name': 'C'}],
+            'rules': {}, 'focals': [foc('F1', f1, ['C']), foc('F2', [_gcell('A', s) for s in SCEN9], ['B', 'C'])]}
 
 
 def glance_model(report):
     atk = {'raw_atk': [95 + 0.1 * i for i in range(100)]}
     hdr = {'n_spreads': 100, 'opponents': [{'name': 'A', 'moveset': ['MUD_SHOT', ['WEATHER_BALL_FIRE']]}]}
     entry = {'species': 'F1', 'shadow': False, 'label': 'MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE', 'moveset': 0}
-    mons = [{'token': 'f1', 'id': 'f1', 'name': 'F1', 'entry': entry, 'usage': 50},
-            {'token': 'f2', 'id': 'f2', 'name': 'F2', 'entry': dict(entry, species='F2'), 'usage': None}]
+    mons = [{'token': 'f1', 'id': 'f1', 'name': 'F1', 'entry': entry},
+            {'token': 'f2', 'id': 'f2', 'name': 'F2', 'entry': dict(entry, species='F2')}]
     return {'league': 'great', 'errors': [], 'refusal': None, 'report': report, 'mons': mons,
             'files': [{'core': {'header': hdr, 'spreads': atk}}, {'core': {'header': hdr, 'spreads': atk}}],
-            'opponents': ['A', 'B', 'C'], 'usageByName': {'A': 50, 'B': 30}}
+            'opponents': ['A', 'B', 'C']}
+
+
+def with_f2_beating_a(report, name='F2'):
+    """The report with F2 (renamed ``name``) also needing to out-attack A in 0v0."""
+    rep = copy.deepcopy(report)
+    f2 = rep['focals'][1]
+    f2['name'] = name
+    f2['cells'][0] = _gcell('A', '0v0', wins={'pvpoke': 50, 'rank1': 50}, r1={'pvpoke': 600, 'rank1': 600},
+                            robust=[_grob(True, 'atk', (99.6, 99.6), 'both')])
+    return rep
+
+
+def _find(focal, fi, opp, oi, stat, t, cmp, sc, r1, o, lo, hi, direction=1):
+    return {'focal': focal, 'focal_index': fi, 'opponent': opp, 'opponent_index': oi, 'stat': stat,
+            'direction': direction, 'thresholds': t, 'cmp': cmp, 'scenarios': sc, 'rank1': r1,
+            'rank1_outcomes': o, 'win_lo': [lo, 100], 'win_hi': [hi, 100]}
 
 
 def test_summarise_report_on_a_hand_built_report(node_run):
-    got = node_run({'op': 'calls', 'calls': [{'fn': 'summariseReport', 'args': [glance_report()]}]})[0]
-    assert got['ok'], got
-    s = got['value']
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'summariseReport', 'args': [glance_report()]},
+                                             {'fn': 'summariseReport', 'args': [with_f2_beating_a(glance_report())]},
+                                             {'fn': 'summariseReport', 'args': [with_f2_beating_a(glance_report(), 'F1')]}]})
+    assert all(g['ok'] for g in got), got
+    s, s2, s3 = (g['value'] for g in got)
     assert s['headline'] == {'focals': 2, 'opponents': 3, 'scenarios': 9, 'possible': 54, 'simulated': 27,
                              'not_simulated_pairs': 3, 'decided': 6, 'cmp': 3, 'rank1_loses': 1}
     assert s['counts'] == {'win': 1, 'loss': 1, 'tie': 1, 'depends': 1, 'bait': 1, 'na': 1, 'none': 21, 'nosim': 27}
@@ -1129,34 +1156,35 @@ def test_summarise_report_on_a_hand_built_report(node_run):
             {'opponent': 'A', 'simulated': True, 'classes': [N] * 9},
             {'opponent': 'B', 'simulated': False, 'classes': [X] * 9},
             {'opponent': 'C', 'simulated': False, 'classes': [X] * 9}]}]
-    mark = lambda t, r1, o, sc, **kw: dict({'focal': 'F1', 'focal_index': 0, 'direction': 1, 'thresholds': t,
-                                            'rank1': r1, 'rank1_outcomes': o, 'scenarios': sc}, **kw)
-    assert s['targets'] == [
-        {'stat': 'atk', 'lanes': [{'opponent': 'A', 'opp_atk': [99.5, 98.5], 'pairs': 4, 'marks': [
-            mark([100, 101], 'win', ['win', 'win'], ['0v0', '1v0'], cmp='both'),
-            mark([104, 104], 'depends', ['win', 'loss'], ['0v1'], cmp='one'),
-            mark([100, 101], 'loss', ['loss', 'loss'], ['1v0'], cmp='both'),
-            mark([102, 103], 'loss', ['loss', 'loss'], ['1v1'], cmp='none')]}]},
-        {'stat': 'def', 'lanes': [{'opponent': 'A', 'opp_atk': None, 'pairs': 1, 'marks': [
-            mark([80, 81], 'tie', ['tie', 'tie'], ['2v2'])]}]},
-        {'stat': 'hp', 'lanes': [{'opponent': 'B', 'opp_atk': None, 'pairs': 1, 'marks': [
-            mark([150, 150], 'na', [None, None], ['2v0'], direction=-1)]}]}]
-    find = lambda opp, st, t, r1, o, sc, lo, hi: {'opponent': opp, 'stat': st, 'direction': 1, 'thresholds': t,
-                                                  'scenarios': sc, 'rank1': r1, 'rank1_outcomes': o,
-                                                  'win_lo': [lo, 100], 'win_hi': [hi, 100]}
-    # rank 1 loses first, then the share of spreads that win (lowest first)
-    assert s['cards'] == [
-        {'focal': 'F1', 'focal_index': 0, 'usage': 50, 'simulated': 18, 'decided': 6, 'rows': 7, 'n_findings': 6,
-         'findings': [find('A', 'atk', [100, 101], 'loss', ['loss', 'loss'], ['1v0'], 10, 15),
-                      find('A', 'atk', [102, 103], 'loss', ['loss', 'loss'], ['1v1'], 50, 70),
-                      find('A', 'atk', [100, 101], 'win', ['win', 'win'], ['0v0', '1v0'], 20, 60)]},
-        {'focal': 'F2', 'focal_index': 1, 'usage': None, 'simulated': 9, 'decided': 0, 'rows': 0, 'n_findings': 0,
-         'findings': []}]
+    # merged findings (the 1v0 bait-yes row joins 0v0's; 1v0 bait-no stays apart),
+    # by focal in list order, then lowest share of winning spreads first
+    ww, ll = ['win', 'win'], ['loss', 'loss']
+    f1 = [_find('F1', 0, 'A', 0, 'atk', [100, 101], 'both', ['1v0'], 'loss', ll, 10, 15),
+          _find('F1', 0, 'A', 0, 'atk', [100, 101], 'both', ['0v0', '1v0'], 'win', ww, 20, 60),
+          _find('F1', 0, 'A', 0, 'atk', [104, 104], 'one', ['0v1'], 'depends', ['win', 'loss'], 30, 35),
+          _find('F1', 0, 'A', 0, 'def', [80, 81], None, ['2v2'], 'tie', ['tie', 'tie'], 45, 45),
+          _find('F1', 0, 'A', 0, 'atk', [102, 103], 'none', ['1v1'], 'loss', ll, 50, 70),
+          _find('F1', 0, 'B', 1, 'hp', [150, 150], None, ['2v0'], 'na', [None, None], 90, 95, direction=-1)]
+    assert s['findings'] == f1
+    assert s2['findings'] == f1 + [_find('F2', 1, 'A', 0, 'atk', [99.6, 99.6], 'both', ['0v0'], 'win', ww, 50, 50)]
+    # shared targets need two differently named focals: F1 alone in four
+    # scenarios is none, and neither is a second F1 (another moveset)
+    assert s['shared'] == [] and s3['shared'] == []
+    assert s2['shared'] == [{'opponent': 'A', 'opp_atk': [99.5, 98.5], 'cmp': True, 'focals': [
+        {'focal': 'F1', 'focal_index': 0, 'scenarios': [{'scenario': '0v0', 'cmp': True}, {'scenario': '0v1', 'cmp': True},
+                                                       {'scenario': '1v0', 'cmp': True}, {'scenario': '1v1', 'cmp': False}]},
+        {'focal': 'F2', 'focal_index': 1, 'scenarios': [{'scenario': '0v0', 'cmp': True}]}]}]
 
 
 def _tbody_rows(html):
     import re
     return re.findall(r'<tr[^>]*>(.*?)</tr>', html.split('<tbody>', 1)[1].split('</tbody>', 1)[0])
+
+
+def _cells(row):
+    import re
+    return [re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', c)).replace('&gt;', '>').replace('&lt;', '<').strip()
+            for c in re.findall(r'<td[^>]*>(.*?)</td>', row)]
 
 
 def test_identical_bait_pairs_collapse_to_one_row(node_run):
@@ -1170,53 +1198,108 @@ def test_identical_bait_pairs_collapse_to_one_row(node_run):
     assert cols[0] == ['<td>A', '0v0', 'bait or no bait'] and sum('bait or no bait' in r for r in rows) == 1
     assert [c[2] for c in cols if c[1] == '1v0'] == ['yes', 'no']
     # the same pair with one score changed no longer collapses
-    for m in ('pvpoke:nobait',):
-        rep['focals'][0]['cells'][0]['modes'][m]['wins'] = 41
+    rep['focals'][0]['cells'][0]['modes']['pvpoke:nobait']['wins'] = 41
     rows = _tbody_rows(node_run({'op': 'calls', 'calls': [
         {'fn': 'renderFocal', 'args': [glance_model(rep), 0, 'loading', {'moveNames': {}}]}]})[0]['value'])
     assert len(rows) == 8 and not any('bait or no bait' in r for r in rows)
 
 
-def test_report_puts_at_a_glance_first_and_details_in_details(node_run):
+GLANCE_CTX = {'existingDives': None, 'slugExceptions': {},
+              'moveNames': {'MUD_SHOT': 'Mud Shot', 'WEATHER_BALL_FIRE': 'Weather Ball (Fire)'}}
+
+
+def _render(node_run, *reports):
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'renderReport', 'args': [glance_model(r), GLANCE_CTX, ['loading', 'loading']]}
+                                             for r in reports]})
+    assert all(g['ok'] for g in got), got
+    return [g['value'] for g in got]
+
+
+def test_report_leads_with_headline_and_findings(node_run):
     import re
-    ctx = {'existingDives': None, 'slugExceptions': {},
-           'moveNames': {'MUD_SHOT': 'Mud Shot', 'WEATHER_BALL_FIRE': 'Weather Ball (Fire)'}}
-    got = node_run({'op': 'calls', 'calls': [
-        {'fn': 'renderReport', 'args': [glance_model(glance_report()), ctx, ['loading', 'loading']]},
-        {'fn': 'movesetName', 'args': ['MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE', {}]}]})
-    html = got[0]['value']
-    assert 'undefined' not in html and 'NaN' not in html
-    g, d = html.index('<section id="at-a-glance"'), html.index('<h2 id="details">')
-    assert g < html.index('class="hl"') < html.index('<table class="mgrid">') < html.index('id="cards"') < d
-    for sec in ('<details id="detail-meta">', '<details id="detail-targets">',
-                '<details class="focal" id="focal-0">', '<details class="focal" id="focal-1">'):
-        assert d < html.index(sec), sec
-    assert '<summary>The meta as entered: 2 Pokemon, 2 with an export file</summary>' in html
-    assert '<summary><b>F1</b> <span class="muted">(50%)</span>: 7 threshold rows</summary>' in html
-    assert '<summary><b>F2</b>: no robust threshold</summary>' in html
-    assert 'Charge-move-priority attack thresholds, by opponent: ' in html
+    html, = _render(node_run, glance_report())
+    assert 'undefined' not in html and 'NaN' not in html and '%)' not in html.split('<h2 id="details">')[0]
+    order = ['<section id="at-a-glance"', '<p class="headline">', '<h3 id="findings">', '<table class="t finds">',
+             '<details class="quiet" id="findings-other">', '<h3 id="mgrid">', 'href="#how-to-read"', '<h2 id="details">',
+             '<details id="detail-meta">', '<details id="detail-targets">', '<details class="focal" id="focal-0">']
+    pos = [html.index(x) for x in order]
+    assert pos == sorted(pos), list(zip(order, pos))
+    assert html.count('<details') == 5          # quiet findings, meta, targets, two focals
+    # headline: the four numbers with their denominators, one paragraph
+    hl = re.sub(r'<[^>]+>', '', re.search(r'<p class="headline">(.*?)</p>', html).group(1))
+    assert hl == ('6 of 27 simulated matchups in this meta are decided by IVs (2 focal Pokemon x 3 opponents x 9 '
+                  'shield scenarios; 3 focal-opponent pairs not in an opponent pool, not counted) - 3 on charge-move '
+                  'priority. In 1 of those 6 the SP rank 1 spread loses under both opponent-IV settings.')
+    # the lead table: rank 1 loses, by Pokemon then share of winning spreads
+    assert 'spread loses and another spread wins (2)</h3>' in html
+    lead = html[html.index('<table class="t finds">'):]
+    assert [_cells(r) for r in _tbody_rows(lead)] == [
+        ['F1', 'Attack >= 100.00 (101.00 vs rank 1-IV opponent)', 'A 1v0', '10.0-15.0%', 'CMP'],
+        ['F1', 'Attack >= 102.00 (103.00 vs rank 1-IV opponent)', 'A 1v1', '50.0-70.0%', '']]
+    assert '<a href="#f0-o0">F1</a>' in lead and '<tr id="f0-o0">' in html and '<tr id="f0-o1">' in html
+    quiet = html[html.index('<details class="quiet"'):]
+    assert re.match(r'<details class="quiet" id="findings-other"><summary>[^<]*\(4\)</summary>', quiet)
+    assert [_cells(r) for r in _tbody_rows(quiet)] == [
+        ['F1', 'Attack >= 100.00 (101.00 vs rank 1-IV opponent)', 'A 0v0 1v0', '20.0-60.0%', '+ wins', 'CMP'],
+        ['F1', 'Attack >= 104.00', 'A 0v1', '30.0-35.0%', '~ wins vs PvPoke IVs, loses vs rank 1 IVs', 'CMP, one setting'],
+        ['F1', 'Defense >= 80.00 (81.00 vs rank 1-IV opponent)', 'A 2v2', '45.0%', '= ties', ''],
+        ['F1', 'HP <= 150.00', 'B 2v0', '90.0-95.0%', '? not in the export', '']]
+    # one focal in several scenarios is not a shared target: no section
+    assert 'id="shared"' not in html and 'id="cards"' not in html and 'class="dp' not in html
+    # move names from the embedded map, tidied ids where the map has none
+    assert 'Mud Shot / Weather Ball (Fire), Zzz Unknown Move' in html
+    assert 'WEATHER BALL FIRE' not in html and 'WEATHER_BALL_FIRE' not in html
+    assert node_run({'op': 'calls', 'calls': [{'fn': 'movesetName', 'args': [
+        'MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE', {}]}]})[0]['value'] == 'Mud Shot / Weather Ball Fire, Zzz Unknown Move'
     # every table after the glance sits inside a <details>
-    depth, after = 0, html[d:html.index('id="how-to-read"')]
-    tables = 0
-    for m in re.finditer(r'<(/?)(details|table)\b', after):
+    d = html.index('<h2 id="details">')
+    depth, tables = 0, 0
+    for m in re.finditer(r'<(/?)(details|table)\b', html[d:html.index('id="how-to-read"')]):
         if m.group(2) == 'details':
             depth += -1 if m.group(1) else 1
         elif not m.group(1):
             tables += 1
-            assert depth > 0, after[max(0, m.start() - 200):m.start()]
+            assert depth > 0
     assert tables >= 3
-    # grid links land on detail rows; not simulated is its own visible class
-    assert 'href="#f0-o0"' in html and '<tr id="f0-o0">' in html and 'href="#focal-1"' in html
-    assert 'aria-label="F1 vs C: not simulated (not in the opponent pool)"' in html
-    assert html.count('class="mc c-nosim"') >= 27 and 'class="mc c-bait"' in html and 'class="mc c-na"' in html
-    # headline numbers state their denominators
-    assert re.search(r'<div class="hl-num">6</div><div class="hl-cap">of those 27 are', html)
-    assert re.search(r'<div class="hl-num">1</div><div class="hl-cap">of those 6: the', html)
-    # the F1 card: its first finding is the rank-1-loses one with the lowest win share
-    first = re.search(r'<ul class="finds"><li>(.*?)</li>', html).group(1)
-    assert first.endswith('Attack &gt;= 100.00 (101.00 if the opponent has rank 1 IVs): wins vs A 1v0 | '
-                          '10.0-15.0% of spreads win | rank 1: loses')
-    # move names from the embedded map, tidied ids where the map has none
-    assert 'Mud Shot / Weather Ball (Fire), Zzz Unknown Move' in html
-    assert 'WEATHER BALL FIRE' not in html and 'WEATHER_BALL_FIRE' not in html
-    assert got[1]['value'] == 'Mud Shot / Weather Ball Fire, Zzz Unknown Move'
+
+
+def test_shared_targets_and_trimmed_grid(node_run):
+    import re
+    base, two, same = _render(node_run, glance_report(), with_f2_beating_a(glance_report()),
+                              with_f2_beating_a(glance_report(), 'F1'))
+    # the grid drops focal rows and opponent columns with no IV-decided square, and names them
+    grid = base[base.index('<h3 id="mgrid">'):base.index('href="#how-to-read"')]
+    assert '<th scope="row" class="mg-row">F1</th>' in grid and '>F2</th>' not in grid
+    assert '<span class="vt">A</span>' in grid and '<span class="vt">B</span>' in grid and '>C</span>' not in grid
+    assert ('Not shown, no square decided by IVs: 1 of 2 focal Pokemon (F2); 1 of 3 opponents (C).') in grid
+    assert grid.index('</table>') < grid.index('class="mg-key small"')          # the key sits below the grid
+    assert 'class="mc c-bait"' in grid and 'class="mc c-na"' in grid
+    # with F2 decided vs A, its row is back and its unsimulated B square is hatched, not a loss
+    g2 = two[two.index('<h3 id="mgrid">'):]
+    assert '>F2</th>' in g2 and 'aria-label="F2 vs B: not simulated (not in the opponent pool)"' in g2
+    assert 'Not shown, no square decided by IVs: 1 of 3 opponents (C).' in g2
+    # shared targets: two different focals out-attack A; one focal twice (F1, F1) is not shared
+    assert 'id="shared"' not in same
+    line = re.sub(r'<[^>]+>', '', re.search(r'<ul class="shared"><li>(.*?)</li></ul>', two).group(1))
+    assert line == ('A (pre-shadow attack 99.50 / 98.50, PvPoke IVs / rank 1 IVs) - F1: 0v0 CMP, 0v1 CMP, 1v0 CMP, '
+                    '1v1; F2: 0v0 CMP')
+    assert two.index('id="shared"') < two.index('<h3 id="mgrid">')
+    # the quiet group ends with F2's finding (list order before share)
+    quiet = two[two.index('<details class="quiet"'):]
+    assert _cells(_tbody_rows(quiet)[-1])[:3] == ['F2', 'Attack >= 99.60', 'A 0v0']
+
+
+def test_picker_collapses_with_a_meta_and_opens_without(node_run, synth_export):
+    cfg = {'dataPath': 'data/', 'metas': [], 'existingDives': [], 'slugExceptions': {}}
+    st = {'meta': None, 'league': 'great', 'errors': [], 'mons': [
+        {'token': 'quagsire_shadow', 'id': 'quagsire_shadow', 'moveset': 0, 'error': None},
+        {'token': 'melmetal:m1', 'id': 'melmetal', 'moveset': 1, 'error': None}]}
+    got = node_run({'op': 'calls', 'calls': [
+        {'fn': 'renderPickerHtml', 'args': [{'state': st, 'metas': [], 'known': [], 'moveNames': {},
+                                             'names': ['Quagsire (Shadow)', None], 'open': False}]}]})[0]['value']
+    assert got.startswith('<details class="picker"><summary><b>Custom meta</b> <span class="muted">great league</span> '
+                          '<span class="chips"><span class="chip">Quagsire (Shadow)</span> <span class="chip">melmetal:m1</span>')
+    assert 'usage' not in got and 'class="mon-id"' in got and 'The address bar always holds the current meta' in got
+    # the controller: no meta in the URL -> open; a named meta -> collapsed (test above)
+    js = node_run({'op': 'dom', 'data': str(synth_export), 'config': cfg, 'query': '', 'picker_only': True})
+    assert js['picker'].startswith('<details class="picker" open><summary><b>Custom meta</b>')

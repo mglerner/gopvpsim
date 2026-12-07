@@ -117,12 +117,12 @@ def _threshold_core():
 
 def test_compile_meta_report_on_a_constructed_core():
     core, st = _threshold_core()
-    rep = MA.compile_meta_report([core], ['Registeel', 'Medicham'], usage={'Registeel': 30.0})
+    rep = MA.compile_meta_report([core], ['Registeel', 'Medicham'])
     json.dumps(rep, allow_nan=False)                 # plain, JSON-serialisable
     (foc,) = rep['focals']
     assert foc['missing_opponents'] == ['Medicham'] and foc['name'] == 'Azumarill'
-    assert rep['opponents'] == [{'name': 'Registeel', 'usage': 30.0},
-                                {'name': 'Medicham', 'usage': None}]
+    assert rep['opponents'] == [{'name': 'Registeel'}, {'name': 'Medicham'}]
+    assert 'usage' not in foc
     assert len(foc['cells']) == len(SCEN)
     for cell in foc['cells']:
         assert cell['opponent'] == 'Registeel' and cell['form_change_caveat'] is False
