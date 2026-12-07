@@ -19,6 +19,7 @@ node on the same bytes:
 * the built page: engine inlined, named metas embedded, no absolute or
   outside-site URL besides the fixed attribution links.
 """
+import bisect
 import copy
 import json
 import shutil
@@ -177,6 +178,13 @@ async function run(j) {
     for (const p of j.cores) cores.push(await MR.readCore(fs.readFileSync(p)));
     return MR.cmpPairs(cores);
   }
+  if (j.op === 'damage') {
+    const cores = [];
+    for (const p of j.cores) cores.push(await MR.readCore(fs.readFileSync(p)));
+    const t0 = process.hrtime.bigint();
+    const out = MR.damageSteps(cores, j.static);
+    return { out, ms: Number(process.hrtime.bigint() - t0) / 1e6 };
+  }
   if (j.op === 'calls') {
     return j.calls.map(c => {
       try { return { ok: true, value: MR[c.fn].apply(null, c.args) }; }
@@ -184,7 +192,7 @@ async function run(j) {
     });
   }
   if (j.op === 'pipeline') {
-    const session = MR.createSession({ dataPath: j.data + '/',
+    const session = MR.createSession({ dataPath: j.data + '/', damageData: j.damage_data,
       fetchBytes: async p => new Uint8Array(fs.readFileSync(p)),
       fetchJson: async p => JSON.parse(fs.readFileSync(p, 'utf8')) });
     await session.loadManifest();
@@ -196,7 +204,8 @@ async function run(j) {
     const out = { events, refusal: model.refusal, report: model.report,
       mons: model.mons.map(m => ({ token: m.token, id: m.id, name: m.name || null, focal: !!m.entry,
         unknown: !!m.unknown, note: m.note || null, error: m.error, loadError: m.loadError || null })),
-      files: model.files.map(m => m.entry.core.file), opponents: model.opponents };
+      files: model.files.map(m => m.entry.core.file), opponents: model.opponents,
+      damage: model.damage === undefined ? 'unset' : model.damage, damage_error: model.damageError || null };
     if (model.report) {
       out.checks = model.files.map((m, i) => { const r = MR.checkModelSpread(model, i, j.ivs); return r && checkRows(r); });
       const ctx = { existingDives: new Set(), slugExceptions: {} };
@@ -1494,3 +1503,233 @@ def test_cmp_section_matrix_and_lazy_panel(node_run):
                     'Rank 1 F1 vs rank 1 H: wins; PvPoke default F1 vs PvPoke default H: loses.')
     # the glossary entry
     assert '<dt>Charge-move priority between Pokemon</dt>' in html and 'independent of the simulated matchups' in html
+
+
+# ------------------------------------------------------------- damage steps
+
+from tests.test_meta_analysis import DS_STATIC, _ds_files  # noqa: E402
+from gopvpsim import moves as MV  # noqa: E402
+
+
+def _ds_json(f):
+    """A hand-built damage-steps file as plain JSON (lists for the spread columns)."""
+    return dict(f, spreads={k: [float(x) if k != 'sp_rank' else int(x) for x in v] for k, v in f['spreads'].items()})
+
+
+def _ds_nontrivial(out, no_step=True):
+    """Guard against 'both empty': entries in both views, steps with three or
+    more values (and, unless told otherwise, cells with no step)."""
+    rs = [r for e in out['entries'] for r in e['by_setting'].values()]
+    assert {e['view'] for e in out['entries']} == {'bulk', 'break'}
+    assert sum(len(r['damage']) >= 3 for r in rs) >= 1
+    assert not no_step or sum(len(r['damage']) == 1 for r in rs) >= 1
+    return rs
+
+
+def test_damage_steps_match_python_on_hand_built_tables(node_run):
+    files = list(_ds_files())
+    py = _jsonable(MA.damage_steps(files, DS_STATIC))
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'damageSteps', 'args': [[_ds_json(f) for f in files], DS_STATIC]}]})[0]
+    assert got['ok'], got
+    strict_equal(py, got['value'])
+    rs = _ds_nontrivial(py)
+    assert any(r['pvpoke_default'] is None for r in rs)
+
+
+# real species and moves (a Mega Level 4 attacker with its mega-exclusive move,
+# a shadow, super-effective and resisted moves); opponent stats are arbitrary
+DS_MONS = [  # species, shadow, dive moveset, opponent moveset, {setting: (atk, def)}
+    ('Clefable (Mega)', False, 'FAIRY_WIND / MOONBLAST_PLUS, PSYCHIC', ['CHARM', ['MOONBLAST_PLUS', 'METEOR_MASH']],
+     {'pvpoke': (131.20718, 118.3301), 'rank1': (128.80551, 121.04402)}),
+    ('Altaria', False, 'DRAGON_BREATH / SKY_ATTACK, MOONBLAST', ['DRAGON_BREATH', ['SKY_ATTACK', 'MOONBLAST']],
+     {'pvpoke': (103.41226, 136.0715), 'rank1': (101.44083, 139.67252)}),
+    ('Quagsire', True, 'MUD_SHOT / AQUA_TAIL, STONE_EDGE', ['MUD_SHOT', ['AQUA_TAIL', 'MUD_BOMB']],
+     {'pvpoke': (127.9473, 96.87411), 'rank1': (124.31962, 99.80733)}),
+]
+
+
+def _ds_boundary_files():
+    """Per Pokemon, defense and attack columns made of the exact floor
+    boundaries (and +-1, +2 ulps) of every (opponent, setting, move) cell it
+    is the varied side of: K * atk / D for defense, (D - 1) * def / K for
+    attack (gopvpsim.breakpoints' solvers)."""
+    from gopvpsim.pokemon import mega_level
+    st = MA.damage_static_data([m[0] for m in DS_MONS],
+                               {x for m in DS_MONS for x in [*MA.parse_moveset_label(m[2])[0:1],
+                                                             *MA.parse_moveset_label(m[2])[1], m[3][0], *m[3][1]]})
+    types = {m[0]: st['species'][m[0]]['types'] for m in DS_MONS}
+
+    def K(att, mid, dfn):
+        mv = st['moves'][mid]
+        mm = MV.mega_multiplier({'moveId': mid, 'isMegaMove': mv['mega_move']}, mega_level(att))
+        return MV.damage_constant(mv['power'], mv['type'], types[att], types[dfn], mm)
+
+    def around(x):
+        lo, hi = np.nextafter(x, -np.inf), np.nextafter(x, np.inf)
+        return [float(lo), float(x), float(hi), float(np.nextafter(hi, np.inf))]
+    opps = [{'name': sp + (' (Shadow)' if sh else ''), 'species': sp, 'shadow': sh, 'variant': None,
+             'form_change': False, 'moveset': oms,
+             'by_iv_setting': {s: {'atk': a, 'def': d} for s, (a, d) in stats.items()}}
+            for sp, sh, _, oms, stats in DS_MONS]
+    rng = np.random.default_rng(5)
+    files = []
+    for k, (sp, sh, label, _, _) in enumerate(DS_MONS):
+        dfs, ats = [], []
+        for asp, _, alabel, aoms, astats in DS_MONS:             # bulk: everyone's opponent moves into sp
+            for a, _ in astats.values():
+                for mid in [aoms[0], *aoms[1]]:
+                    k_ = K(asp, mid, sp)
+                    d0 = int(np.floor(k_ * a / 110.0)) + 1
+                    for d in range(max(d0 - 1, 1), d0 + 2):
+                        dfs += around(k_ * a / d)
+        fast, ch = MA.parse_moveset_label(label)
+        for dsp, _, _, _, dstats in DS_MONS:                   # break: sp's dive moves into everyone
+            for _, d_ in dstats.values():
+                for mid in [fast, *ch]:
+                    k_ = K(sp, mid, dsp)
+                    d0 = int(np.floor(k_ * 110.0 / d_)) + 1
+                    for d in range(d0, d0 + 3):
+                        ats += around((d - 1) * d_ / k_)
+        n = max(len(dfs), len(ats))
+        dfs = (dfs * 2)[:n]
+        ats = (ats * 2)[:n]
+        rank = (rng.permutation(n) + 1).tolist()
+        files.append({'header': {'format': 'pgdx-core', 'version': 1, 'league': 'great', 'cup': None,
+                                 'stamps': {'engine_hash': 'e', 'gamemaster_hash': 'g'}, 'slug': sp,
+                                 'species': sp, 'shadow': sh, 'focal': {'form_change': False},
+                                 'moveset': {'label': label},
+                                 'references': [{'name': 'sp_rank_1', 'row': rank.index(1)},
+                                                {'name': 'pvpoke_default', 'row': None if k == 1 else 7}],
+                                 'opponents': opps},
+                      'spreads': {'atk': ats, 'def': dfs, 'raw_atk': ats, 'sp_rank': rank}})
+    return files, st
+
+
+def test_damage_steps_match_python_and_gopvpsim_on_floor_boundaries(node_run):
+    files, st = _ds_boundary_files()
+    py_out = MA.damage_steps([dict(f, spreads={c: np.array(v) for c, v in f['spreads'].items()}) for f in files], st)
+    py = _jsonable(py_out)
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'damageSteps', 'args': [files, st]}]})[0]
+    assert got['ok'], got
+    strict_equal(py, got['value'])
+    rs = _ds_nontrivial(py, no_step=False)          # every column is made of boundaries
+    assert all(m['n'] > 200 and m['top_n'] == 200 for m in py['pokemon'])
+    assert any(r['n_top'] != r['n_all'] for r in rs)
+    # every spread's damage, read off the runs, is gopvpsim.moves.damage; and
+    # the columns really sit on boundaries (K * atk / def an exact integer)
+    from gopvpsim.pokemon import mega_level
+    exact = 0
+    for e in py['entries']:
+        A, B = py['pokemon'][e['attacker']], py['pokemon'][e['defender']]
+        mv = st['moves'][e['move']]
+        mm = MV.mega_multiplier({'moveId': e['move'], 'isMegaMove': mv['mega_move']}, mega_level(A['species']))
+        Kc = MV.damage_constant(mv['power'], mv['type'], A['types'], B['types'], mm)
+        col = files[e['defender'] if e['view'] == 'bulk' else e['attacker']]['spreads'][e['stat_column']]
+        for s, r in e['by_setting'].items():
+            for v in col:
+                a, d = (r['fixed_stat'], v) if e['view'] == 'bulk' else (v, r['fixed_stat'])
+                want = MV.damage(mv['power'], a, d, mv['type'], A['types'], B['types'], mm)
+                assert r['damage'][bisect.bisect_right(r['min_stat'], v) - 1] == want
+                exact += (Kc * a / d) == int(Kc * a / d)
+    assert exact >= 50
+    assert any(e['move'] == 'MOONBLAST_PLUS' and e['attacker'] == 0 for e in py['entries'])
+
+
+def test_damage_steps_match_python_on_decoded_cores(node_run, synth_cores):
+    cores = [ME.read_core(p.read_bytes()) for p in synth_cores]
+    st = MA.damage_static_for_headers([c['header'] for c in cores])
+    py = _jsonable(MA.damage_steps(cores, st))
+    js = node_run({'op': 'damage', 'cores': [str(p) for p in synth_cores], 'static': st})
+    strict_equal(py, js['out'])
+    assert len(py['entries']) == 2 * 3 and py['pokemon'][0]['n'] == 7     # Azumarill mirror, first file
+    assert len(MA.damage_steps(cores[1:], st)['entries']) == 6           # the 300-row file
+
+
+def _vegas_paths(man):
+    import tomllib
+    meta = tomllib.loads((REPO_ROOT / 'metas' / 'vegas-2027-day2.toml').read_text())
+    fs = {(f['species'], f['shadow']): f for f in _real_cores(man, meta['league'])}
+    keys = [(e['species'], e.get('shadow', False)) for e in meta['entries']]
+    if not all(k in fs for k in keys):
+        pytest.skip('the vegas-2027-day2 exports are not all present')
+    return [EXPORT_DIR / fs[k]['file'] for k in keys]
+
+
+@pytest.mark.local_artifacts
+def test_damage_steps_match_python_on_the_vegas_meta(node_run):
+    paths = _vegas_paths(_real_manifest())
+    cores = [ME.read_core(p.read_bytes()) for p in paths]
+    st = MA.damage_static_for_headers([c['header'] for c in cores])
+    py = _jsonable(MA.damage_steps(cores, st))
+    js = node_run({'op': 'damage', 'cores': [str(p) for p in paths], 'static': st})
+    strict_equal(py, js['out'])
+    _ds_nontrivial(py)
+    assert len(py['pokemon']) == 14 and len(py['entries']) == 14 * 14 * 6
+    assert js['ms'] < 2000          # measured ~15-20 ms in node; a per-spread loop would be ~100x
+
+
+@pytest.mark.local_artifacts
+@pytest.mark.slow                  # grows with the export: every m0 file x every m0 file
+@pytest.mark.parametrize('league', ['great', 'ultra'])
+def test_damage_steps_match_python_on_all_real_exports(node_run, league):
+    fs = _real_cores(_real_manifest(), league)
+    if len(fs) < 2:
+        pytest.skip(f'fewer than two {league} exports')
+    paths = [EXPORT_DIR / f['file'] for f in fs]
+    cores = [ME.read_core(p.read_bytes()) for p in paths]
+    st = MA.damage_static_for_headers([c['header'] for c in cores])
+    py = _jsonable(MA.damage_steps(cores, st))
+    js = node_run({'op': 'damage', 'cores': [str(p) for p in paths], 'static': st})
+    strict_equal(py, js['out'])
+    _ds_nontrivial(py)
+    assert any(e['form_change_status'] == 'not_dealt_at_start' for e in py['entries']) or league != 'great'
+
+
+def test_pipeline_stores_damage_steps_on_the_model(node_run, synth_export):
+    man = json.loads((synth_export / 'manifest.json').read_text())
+    core_files = [f['file'] for f in man['files'] if f['kind'] == 'core' and f['variant'] == 'default']
+    cores = {f: ME.read_core((synth_export / f).read_bytes()) for f in core_files}
+    st = MA.damage_static_for_headers([c['header'] for c in cores.values()])
+    query = '?league=great&mons=azumarill,azumarill:m1,registeel'
+    js = node_run({'op': 'pipeline', 'data': str(synth_export), 'ivs': [5, 10, 12], 'query': query,
+                   'damage_data': st})
+    py = _jsonable(MA.damage_steps([cores[f] for f in js['files']], st))
+    strict_equal(py, js['damage'])
+    assert js['damage_error'] is None and len(py['entries']) == 6
+    assert py['pokemon'][0]['n'] > 200 and py['pokemon'][0]['top_n'] == 200
+    # without the static table the model says so (null), and a table missing a move is an error, not a crash
+    js = node_run({'op': 'pipeline', 'data': str(synth_export), 'ivs': [5, 10, 12], 'query': query})
+    assert js['damage'] is None and js['damage_error'] is None and js['report'] is not None
+    bad = copy.deepcopy(st)
+    del bad['moves']['ICE_BEAM']
+    js = node_run({'op': 'pipeline', 'data': str(synth_export), 'ivs': [5, 10, 12], 'query': query,
+                   'damage_data': bad})
+    assert js['damage'] is None and js['damage_error'] == 'no move data for "ICE_BEAM"' and js['report'] is not None
+
+
+def test_built_page_embeds_the_damage_static_data(synth_export, tmp_path):
+    import re
+    page, _ = BP.build(tmp_path / 'site', data_dir=synth_export, link=True, metas_dir=REPO_ROOT / 'metas',
+                       website_dir=tmp_path / 'nosite')
+    html = page.read_text()
+    cfg = json.loads(re.search(r'<script type="application/json" id="meta-config">(.*?)</script>', html, re.S).group(1))
+    man = json.loads((synth_export / 'manifest.json').read_text())
+    heads = [ME.read_core((synth_export / f['file']).read_bytes())['header'] for f in man['files']
+             if f['kind'] == 'core' and f['variant'] == 'default' and f['cup'] is None]
+    assert cfg['damageData'] == _jsonable(MA.damage_static_for_headers(heads))
+    assert set(cfg['damageData']['species']) == {'Azumarill', 'Registeel'}
+    assert {'BUBBLE', 'ICE_BEAM', 'PLAY_ROUGH', 'HYDRO_PUMP', 'LOCK_ON', 'FLASH_CANNON',
+            'ZAP_CANNON'} == set(cfg['damageData']['moves'])
+    page2, _ = BP.build(tmp_path / 'site2', metas_dir=REPO_ROOT / 'metas', website_dir=tmp_path / 'nosite')
+    cfg2 = json.loads(re.search(r'id="meta-config">(.*?)</script>', page2.read_text(), re.S).group(1))
+    assert cfg2['damageData'] is None
+
+
+def test_form_change_status_matches_python(node_run):
+    trig = [None, 'charged_move', 'activate_charged', 'activate_shield', 'battle_start', 'hp',
+            'charged_move_damage', 'none']
+    args = [[f, a, b, k] for f in (False, True) for a in trig for b in trig for k in ('fast', 'charged')]
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'formChangeStatus', 'args': x} for x in args]})
+    want = [MA.form_change_status(*x) for x in args]
+    assert [g['value'] for g in got] == want
+    assert {'not_dealt_at_start', 'starting_form', None} == set(want)

@@ -291,3 +291,223 @@ def cmp_pairs(files):
                           'form_change': A['form_change'] or B['form_change'], 'bins': bins})
     return {'format': CMP_FORMAT, 'version': CMP_VERSION, 'top_n': CMP_TOP_N,
             'pokemon': [m[0] for m in mons], 'pairs': pairs}
+
+
+# ------------------------------------------------------------- damage steps
+#
+# Per-hit damage arithmetic over the CORE files' spread tables, independent
+# of every simulated score. Damage per hit is a whole number,
+# floor(K * atk / def) + 1 (gopvpsim.moves), so across one side's spreads it
+# takes a few distinct values; a "step" is where it changes. Two views per
+# ordered pair (attacker X, defender Y):
+#
+# * bulk (bulkpoint): Y's spreads vary, X fixed at each opponent-IV setting
+#   of the opponent table; X's moves are its opponent-table moveset. Stat:
+#   Y's effective defense (spread.def).
+# * break (breakpoint): X's spreads vary, Y fixed likewise; X's moves are
+#   its dive moveset (CORE header). Stat: X's EFFECTIVE attack (spread.atk,
+#   shadow-adjusted) -- not raw_atk, the pre-shadow attack CMP compares.
+#
+# Damage is monotone in the varied stat (correctly rounded float * and / are
+# monotone), so every damage value is one contiguous run of the spreads in
+# stat order.
+
+DAMAGE_FORMAT, DAMAGE_VERSION = 'pgdx-damage-steps', 1
+DAMAGE_STATIC_FORMAT, DAMAGE_STATIC_VERSION = 'pgdx-damage-static', 1
+DAMAGE_VIEWS = {'bulk': {'varied': 'defender', 'stat': 'effective_def', 'stat_column': 'def'},
+                'break': {'varied': 'attacker', 'stat': 'effective_atk', 'stat_column': 'atk'}}
+
+
+def form_change_status(flag, trigger_a, trigger_b, kind):
+    """Form-change status of one entry. ``flag``: either side's CORE
+    ``form_change`` flag; ``trigger_a`` / ``trigger_b``: the attacker's /
+    defender's gamemaster formChange trigger (None when it has none).
+
+    None: neither side changes form. 'not_dealt_at_start': the stored stats
+    cannot give the damage the battle deals at its start: an attacker that
+    changes form as it throws (activate_charged: Aegislash (Shield), whose
+    charged moves resolve in Blade form), a side that starts the battle in
+    another form (battle_start: Minior (Core) starts as Meteor), or a
+    charged move into a defender whose first charged hit is absorbed and
+    whose later hits land at a lowered defense (charged_move_damage:
+    Mimikyu). 'starting_form': otherwise; the number holds for the stored
+    forms until a form change."""
+    if not flag:
+        return None
+    if 'battle_start' in (trigger_a, trigger_b) or (kind == 'charged' and (
+            trigger_a == 'activate_charged' or trigger_b == 'charged_move_damage')):
+        return 'not_dealt_at_start'
+    return 'starting_form'
+
+
+def parse_moveset_label(label):
+    """'FAST / C1, C2' -> ['FAST', ['C1', 'C2']] (the CORE header's moveset label)."""
+    parts = label.split(' / ')
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        raise ValueError(f'moveset label {label!r} is not "FAST / CHARGED, ..."')
+    return [parts[0], parts[1].split(', ')]
+
+
+def damage_static_data(species, move_ids):
+    """The static move and type data damage steps need, from gopvpsim's own
+    loaders: per species its types and Mega Level (None: not a mega), per
+    move its kind, type, power, turns (fast moves; None for charged) and
+    isMegaMove flag, the type-effectiveness chart and the float32 damage
+    constants. Per species also its gamemaster formChange trigger (None when
+    it has none; see form_change_status). JSON-serializable; the page embeds
+    it as config."""
+    from gopvpsim import moves as MV
+    from gopvpsim.pokemon import get_pokemon_entry, mega_level
+    fast, charged = MV.get_moves()
+    mv = {}
+    for mid in sorted(set(move_ids)):
+        m = fast.get(mid) or charged[mid]
+        mv[mid] = {'kind': 'fast' if mid in fast else 'charged', 'type': m['type'], 'power': m['power'],
+                   'turns': m['turns'] if mid in fast else None, 'mega_move': bool(m.get('isMegaMove'))}
+    return {'format': DAMAGE_STATIC_FORMAT, 'version': DAMAGE_STATIC_VERSION,
+            'constants': {'bonus': MV.BONUS, 'stab': MV.STAB_MULTIPLIER, 'mega_bonus': list(MV.MEGA_BONUS)},
+            'effectiveness': {a: dict(row) for a, row in MV.EFFECTIVENESS.items()},
+            'species': {s: {'types': MV.parse_types(get_pokemon_entry(s)), 'mega_level': mega_level(s),
+                            'form_change_trigger': (get_pokemon_entry(s).get('formChange') or {}).get('trigger')}
+                        for s in sorted(set(species))},
+            'moves': mv}
+
+
+def damage_static_for_headers(headers):
+    """damage_static_data for every species and move CORE ``headers`` name:
+    focals, their dive movesets, every opponent and its opponent-table moveset."""
+    species, moves = set(), set()
+    for h in headers:
+        species.add(h['species'])
+        fast, ch = parse_moveset_label(h['moveset']['label'])
+        moves.update([fast, *ch])
+        for o in h.get('opponents', ()):
+            species.add(o['species'])
+            if o['moveset']:
+                moves.update([o['moveset'][0], *o['moveset'][1]])
+    return damage_static_data(species, moves)
+
+
+def _segments(x, dmg, top, check):
+    """Distinct damage values in order of increasing stat ``x``: damage,
+    smallest stat, count over all spreads and over the top spreads.
+    ``check(i, d)`` confirms the damage of spread i at each run's two ends."""
+    o = np.argsort(x, kind='stable')
+    ds = dmg[o]
+    starts = np.flatnonzero(np.r_[True, ds[1:] != ds[:-1]])
+    ends = np.r_[starts[1:], len(ds)]
+    if len(set(ds[starts].tolist())) != len(starts):
+        raise AssertionError('damage is not monotone in the varied stat')
+    topc = np.concatenate([[0], np.cumsum(top[o])])
+    rec = {'damage': [], 'min_stat': [], 'n_all': [], 'n_top': []}
+    for a, b in zip(starts, ends):
+        d = int(ds[a])
+        check(int(o[a]), d)
+        check(int(o[b - 1]), d)
+        rec['damage'].append(d)
+        rec['min_stat'].append(float(x[o[a]]))
+        rec['n_all'].append(int(b - a))
+        rec['n_top'].append(int(topc[b] - topc[a]))
+    return rec
+
+
+def damage_steps(files, static=None):
+    """Damage steps between every ordered pair of the files' Pokemon.
+
+    ``files``: ``read_core`` results; one Pokemon per display name (its first
+    file, as in ``cmp_pairs``). ``static``: ``damage_static_data`` output (the
+    page's embedded table); built from the gamemaster when None. A Pokemon's
+    opponent record (stats per opponent-IV setting, moveset) is the first
+    plain (no variant) entry of that name in any file's opponent table; one
+    that no file lists as an opponent is never the fixed side.
+
+    Per entry (view, attacker, defender, move) and opponent-IV setting:
+    ``damage`` (distinct values in order of increasing varied stat: bulk high
+    -> low, break low -> high), ``min_stat`` (the smallest varied-side stat,
+    over its actual spreads, at which each value is dealt: exact floats; the
+    first is the population minimum), ``n_all`` / ``n_top`` (varied-side
+    spreads at each value, over all spreads and the CMP_TOP_N lowest sp_rank,
+    ties by row), ``sp_rank_1`` / ``pvpoke_default`` (damage of the varied
+    side's reference spreads, None when the row is absent) and
+    ``fixed_stat`` (the fixed side's effective atk (bulk) or def (break))."""
+    from gopvpsim.moves import (damage as calc_damage, damage_constant, mega_multiplier,
+                                type_effectiveness)
+    headers = [f['header'] for f in files]
+    probs = compatibility_problems(headers)
+    if probs:
+        raise ValueError('incompatible export files: ' + '; '.join(probs))
+    if static is None:
+        static = damage_static_for_headers(headers)
+    SP, MVS = static['species'], static['moves']
+    opp = {}
+    for h in headers:
+        for o in h['opponents']:
+            if o['variant'] is None:
+                opp.setdefault(o['name'], o)
+    mons, seen = [], set()
+    for f in files:
+        h = f['header']
+        name = h['species'] + (' (Shadow)' if h['shadow'] else '')
+        if name in seen:
+            continue
+        seen.add(name)
+        sp = f['spreads']
+        n = len(sp['def'])
+        rank = np.asarray(sp['sp_rank'], np.int64)
+        top = np.zeros(n, np.int64)
+        top[np.lexsort((np.arange(n), rank))[:CMP_TOP_N]] = 1
+        o = opp.get(name)
+        refs = {r['name']: r['row'] for r in h['references']}
+        info = {'name': name, 'slug': h['slug'], 'species': h['species'], 'shadow': bool(h['shadow']),
+                'types': list(SP[h['species']]['types']), 'form_change': bool(h['focal']['form_change']),
+                'n': n, 'top_n': int(top.sum()), 'moveset': parse_moveset_label(h['moveset']['label']),
+                'opponent_moveset': (o['moveset'] if o and o['moveset'] else None),
+                'opponent_stats': (None if o is None else
+                                   {s: {'atk': v['atk'], 'def': v['def']} for s, v in o['by_iv_setting'].items()})}
+        cols = {'atk': np.asarray(sp['atk'], np.float64), 'def': np.asarray(sp['def'], np.float64)}
+        mons.append((info, cols, top, refs))
+    entries = []
+    for i, (A, colA, topA, refA) in enumerate(mons):
+        ml = SP[A['species']]['mega_level']
+        for j, (B, colB, topB, refB) in enumerate(mons):
+            for view, ms, fixed, (cols, top, refs) in (
+                    ('bulk', A['opponent_moveset'], A['opponent_stats'], (colB, topB, refB)),
+                    ('break', A['moveset'], B['opponent_stats'], (colA, topA, refA))):
+                if ms is None or fixed is None:
+                    continue
+                vw = DAMAGE_VIEWS[view]
+                x = cols[vw['stat_column']]
+                for mid in [ms[0], *ms[1]]:
+                    mv = MVS[mid]
+                    mm = mega_multiplier({'moveId': mid, 'isMegaMove': mv['mega_move']}, ml)
+                    K = damage_constant(mv['power'], mv['type'], A['types'], B['types'], mm)
+                    e = {'view': view, 'attacker': i, 'defender': j, 'move': mid, 'kind': mv['kind'],
+                         'turns': mv['turns'], 'type': mv['type'], 'power': mv['power'],
+                         'stab': mv['type'] in A['types'],
+                         'effectiveness': type_effectiveness(mv['type'], B['types']),
+                         'stat': vw['stat'], 'stat_column': vw['stat_column'], 'varied': vw['varied'],
+                         'form_change': A['form_change'] or B['form_change'],
+                         'form_change_status': form_change_status(
+                             A['form_change'] or B['form_change'], SP[A['species']]['form_change_trigger'],
+                             SP[B['species']]['form_change_trigger'], mv['kind']),
+                         'by_setting': {}}
+                    for s, st in fixed.items():
+                        if view == 'bulk':
+                            fs = st['atk']
+                            dmg = (np.floor(K * fs / x) + 1).astype(np.int64)
+                        else:
+                            fs = st['def']
+                            dmg = (np.floor(K * x / fs) + 1).astype(np.int64)
+
+                        def check(r, d):
+                            a, b = (fs, float(x[r])) if view == 'bulk' else (float(x[r]), fs)
+                            if calc_damage(mv['power'], a, b, mv['type'], A['types'], B['types'], mm) != d:
+                                raise AssertionError(f'{mid}: vectorized damage differs from gopvpsim')
+                        rec = {'fixed_stat': fs, **_segments(x, dmg, top, check)}
+                        for k in ('sp_rank_1', 'pvpoke_default'):
+                            rec[k] = None if refs.get(k) is None else int(dmg[refs[k]])
+                        e['by_setting'][s] = rec
+                    entries.append(e)
+    return {'format': DAMAGE_FORMAT, 'version': DAMAGE_VERSION, 'top_n': CMP_TOP_N,
+            'views': {k: dict(v) for k, v in DAMAGE_VIEWS.items()}, 'pokemon': [m[0] for m in mons],
+            'entries': entries}

@@ -115,6 +115,20 @@ def move_names():
     return {m['moveId']: move_display(m['moveId']) for m in load_gamemaster()['moves'] if m.get('moveId')}
 
 
+def damage_data(data_dir):
+    """The static move and type data the page's damage steps need
+    (meta_analysis.damage_static_for_headers), for the species and moves
+    named by the CORE files the page can load from ``data_dir`` (plain league
+    dives, default level-cap variant: the files indexManifest keeps)."""
+    import meta_analysis
+    from meta_export import unpack
+    data_dir = Path(data_dir)
+    manifest = json.loads((data_dir / 'manifest.json').read_text())
+    headers = [unpack((data_dir / f['file']).read_bytes())[0] for f in manifest['files']
+               if f['kind'] == 'core' and f['variant'] == 'default' and f['cup'] is None]
+    return meta_analysis.damage_static_for_headers(headers)
+
+
 def slug_exceptions():
     """dive_registry.SLUG_EXCEPTIONS keyed the way the engine's diveSlug looks them up."""
     return {f'{sp}|{lg}|{int(sh)}': slug for (sp, lg, sh), slug in
@@ -240,14 +254,14 @@ PAGE_CSS = """
 """
 
 
-def render_page(metas, dives, engine_js, exceptions, moves=None):
+def render_page(metas, dives, engine_js, exceptions, moves=None, damage=None):
     """The page's HTML. The engine is inlined; the config (named metas, the
-    dive directories to link, the data path, move display names) is embedded
-    as JSON."""
+    dive directories to link, the data path, move display names, the damage
+    steps' static move / type data or null) is embedded as JSON."""
     if re.search(r'</script', engine_js, re.I):
         raise ValueError('engine source contains "</script"; it cannot be inlined')
     cfg = {'dataPath': DATA_PATH, 'metas': metas, 'existingDives': dives,
-           'slugExceptions': exceptions, 'moveNames': moves or {}}
+           'slugExceptions': exceptions, 'moveNames': moves or {}, 'damageData': damage}
     cfg_json = json.dumps(cfg, sort_keys=True, ensure_ascii=True,
                           separators=(',', ':')).replace('<', '\\u003c')
     return f"""<!DOCTYPE html>
@@ -318,7 +332,8 @@ def build(out, data_dir=None, link=False, metas_dir=METAS_DIR, website_dir=WEBSI
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     page = render_page(load_metas(metas_dir), existing_dives(website_dir),
-                       ENGINE.read_text(), slug_exceptions(), move_names())
+                       ENGINE.read_text(), slug_exceptions(), move_names(),
+                       damage_data(data_dir) if data_dir else None)
     tmp = out / '.index.html.tmp'
     tmp.write_text(page)
     os.replace(tmp, out / 'index.html')

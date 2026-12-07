@@ -800,6 +800,134 @@
   }
   MR.cmpPairs = cmpPairs;
 
+  // ---- damage steps ---------------------------------------------------
+  // Per-hit damage arithmetic, independent of every simulated score.
+  // Mirrors meta_analysis.damage_steps exactly (parity-tested): damage =
+  // floor(K * atk / def) + 1 with K = 0.5 * bonus * power * stab * eff * mega
+  // in gopvpsim.moves.damage_constant's operand order (float multiplication
+  // is not associative; do not reorder). Damage is monotone in the varied
+  // stat, so each Pokemon's stat column is sorted once and every damage
+  // value's run of spreads is found by binary search.
+  const DAMAGE_VIEWS = {
+    bulk: { varied: 'defender', stat: 'effective_def', stat_column: 'def' },
+    break: { varied: 'attacker', stat: 'effective_atk', stat_column: 'atk' } };
+
+  /** meta_analysis.form_change_status (see its docstring). */
+  function formChangeStatus(flag, trigA, trigB, kind) {
+    if (!flag) return null;
+    if (trigA === 'battle_start' || trigB === 'battle_start' ||
+        (kind === 'charged' && (trigA === 'activate_charged' || trigB === 'charged_move_damage'))) return 'not_dealt_at_start';
+    return 'starting_form';
+  }
+
+  function parseMovesetLabel(label) {
+    const parts = String(label).split(' / ');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) throw new Error(`moveset label "${label}" is not "FAST / CHARGED, ..."`);
+    return [parts[0], parts[1].split(', ')];
+  }
+
+  /** Stat column sorted ascending (stable), with prefix counts of top spreads. */
+  function sortedStat(x, top) {
+    const n = x.length, o = new Int32Array(n);
+    for (let i = 0; i < n; i++) o[i] = i;
+    o.sort((p, q) => (x[p] - x[q]) || (p - q));
+    const xs = new Float64Array(n), topc = new Int32Array(n + 1);
+    for (let k = 0; k < n; k++) { xs[k] = x[o[k]]; topc[k + 1] = topc[k] + top[o[k]]; }
+    return { xs, topc };
+  }
+
+  /** Damage runs over a sorted stat column; dmgAt(v) is the damage at stat v. */
+  function damageRuns(col, dmgAt) {
+    const xs = col.xs, n = xs.length;
+    const rec = { damage: [], min_stat: [], n_all: [], n_top: [] };
+    let i = 0;
+    while (i < n) {
+      const d = dmgAt(xs[i]);
+      let lo = i + 1, hi = n;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (dmgAt(xs[m]) === d) lo = m + 1; else hi = m; }
+      rec.damage.push(d); rec.min_stat.push(xs[i]);
+      rec.n_all.push(lo - i); rec.n_top.push(col.topc[lo] - col.topc[i]);
+      i = lo;
+    }
+    return rec;
+  }
+
+  /** Damage steps between every ordered pair of the cores' Pokemon (first
+   *  file per display name). staticData: the page config's damageData
+   *  (meta_analysis.damage_static_data). Pure; same output as
+   *  meta_analysis.damage_steps. */
+  function damageSteps(cores, staticData) {
+    const SP = staticData.species, MV = staticData.moves, C = staticData.constants, EFF = staticData.effectiveness;
+    const spOf = s => { if (!Object.prototype.hasOwnProperty.call(SP, s)) throw new Error(`no type data for "${s}"`); return SP[s]; };
+    const mvOf = m => { if (!Object.prototype.hasOwnProperty.call(MV, m)) throw new Error(`no move data for "${m}"`); return MV[m]; };
+    const opp = new Map();
+    for (const f of cores) {
+      for (const o of f.header.opponents) if (o.variant === null && !opp.has(o.name)) opp.set(o.name, o);
+    }
+    const mons = [], seen = new Set();
+    for (const f of cores) {
+      const h = f.header, name = focalName(h);
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const sp = f.spreads, n = sp.def.length, rank = sp.sp_rank;
+      const order = Array.from({ length: n }, (_, i) => i).sort((p, q) => (rank[p] - rank[q]) || (p - q));
+      const top = new Uint8Array(n);
+      for (const i of order.slice(0, CMP_TOP_N)) top[i] = 1;
+      const o = opp.get(name);
+      const refs = new Map(h.references.map(r => [r.name, r.row]));
+      const stats = o ? {} : null;
+      if (o) for (const s of Object.keys(o.by_iv_setting)) stats[s] = { atk: o.by_iv_setting[s].atk, def: o.by_iv_setting[s].def };
+      const info = { name, slug: h.slug, species: h.species, shadow: !!h.shadow,
+        types: spOf(h.species).types.slice(), form_change: !!h.focal.form_change,
+        n, top_n: Math.min(n, CMP_TOP_N), moveset: parseMovesetLabel(h.moveset.label),
+        opponent_moveset: o && o.moveset ? o.moveset : null, opponent_stats: stats };
+      const atk = Float64Array.from(sp.atk), def = Float64Array.from(sp.def);
+      mons.push({ info, x: { atk, def }, sorted: { atk: sortedStat(atk, top), def: sortedStat(def, top) }, refs });
+    }
+    const entries = [];
+    mons.forEach((PA, i) => {
+      const A = PA.info, ml = spOf(A.species).mega_level;
+      mons.forEach((PB, j) => {
+        const B = PB.info;
+        const views = [['bulk', A.opponent_moveset, A.opponent_stats, PB], ['break', A.moveset, B.opponent_stats, PA]];
+        for (const [view, ms, fixed, V] of views) {
+          if (ms === null || fixed === null) continue;
+          const vw = DAMAGE_VIEWS[view], colName = vw.stat_column, x = V.x[colName], col = V.sorted[colName];
+          for (const mid of [ms[0]].concat(ms[1])) {
+            const mv = mvOf(mid);
+            let eff = 1.0;
+            for (const t of B.types) eff *= EFF[mv.type][t];
+            const stab = A.types.indexOf(mv.type) >= 0;
+            const mm = (ml !== null && mv.mega_move) ? C.mega_bonus[ml - 1] : 1.0;
+            const K = 0.5 * C.bonus * mv.power * (stab ? C.stab : 1.0) * eff * mm;
+            const e = { view, attacker: i, defender: j, move: mid, kind: mv.kind, turns: mv.turns, type: mv.type,
+              power: mv.power, stab, effectiveness: eff, stat: vw.stat, stat_column: colName, varied: vw.varied,
+              form_change: A.form_change || B.form_change,
+              form_change_status: formChangeStatus(A.form_change || B.form_change, spOf(A.species).form_change_trigger,
+                spOf(B.species).form_change_trigger, mv.kind),
+              by_setting: {} };
+            for (const s of Object.keys(fixed)) {
+              const fs = view === 'bulk' ? fixed[s].atk : fixed[s].def;
+              const dmgAt = view === 'bulk' ? (v => Math.floor(K * fs / v) + 1) : (v => Math.floor(K * v / fs) + 1);
+              const rec = Object.assign({ fixed_stat: fs }, damageRuns(col, dmgAt));
+              for (const k of ['sp_rank_1', 'pvpoke_default']) {
+                const r = V.refs.get(k);
+                rec[k] = (r === undefined || r === null) ? null : dmgAt(x[r]);
+              }
+              e.by_setting[s] = rec;
+            }
+            entries.push(e);
+          }
+        }
+      });
+    });
+    return { format: 'pgdx-damage-steps', version: 1, top_n: CMP_TOP_N, views: JSON.parse(JSON.stringify(DAMAGE_VIEWS)),
+      pokemon: mons.map(m => m.info), entries };
+  }
+  MR.damageSteps = damageSteps;
+  MR.parseMovesetLabel = parseMovesetLabel;
+  MR.formChangeStatus = formChangeStatus;
+
   /** compileMetaReport, yielding to the event loop every ~budgetMs (P6). */
   async function compileMetaReportAsync(files, opponents, budgetMs, isStale) {
     const it = compileSteps(files, opponents);
@@ -928,7 +1056,7 @@
   function createSession(opts) {
     const fetchBytes = opts.fetchBytes, fetchJson = opts.fetchJson;
     const dataPath = opts.dataPath === undefined ? 'data/' : opts.dataPath;
-    const S = { manifest: null, index: null, cores: new Map() };
+    const S = { manifest: null, index: null, cores: new Map(), damageData: opts.damageData || null };
 
     S.loadManifest = async function () {
       S.manifest = await fetchJson(dataPath + 'manifest.json');
@@ -1069,6 +1197,11 @@
       model.report = await compileMetaReportAsync(files.map(m => m.core), names, 30, stale);
       if (model.report === null || stale()) return null;
       model.cmp = cmpPairs(files.map(m => m.core));
+      // damage steps need the page's static move / type table (config damageData)
+      model.damage = null;
+      if (session.damageData) {
+        try { model.damage = damageSteps(files.map(m => m.core), session.damageData); } catch (e) { model.damageError = e.message; }
+      }
     }
     if (hooks.onReport) hooks.onReport(model);
     for (let i = 0; i < files.length; i++) {
@@ -1940,7 +2073,7 @@
       return;
     }
     const session = createSession({
-      dataPath: cfg.dataPath,
+      dataPath: cfg.dataPath, damageData: cfg.damageData || null,
       fetchJson: async p => { const r = await fetch(p, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${p}: HTTP ${r.status}`); return r.json(); },
       fetchBytes: async p => {
         const r = await fetch(p);

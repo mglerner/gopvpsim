@@ -59,6 +59,14 @@ python scripts/build_meta_report_page.py --data-dir userdata/meta_export --link
   pages get a link: only directories that exist there are linked.
 - Rebuilding replaces `<out>/index.html` and `<out>/data`; it never writes
   inside the export directory.
+- With `--data-dir` the page config also carries `damageData`, the static
+  move and type table the damage steps need (see Damage steps), for the
+  species and moves the directory's CORE files name (about 27 KB for the
+  whole current export). Without `--data-dir` it is `null` and the page
+  computes no damage steps. A page built against one export and served with
+  another may lack a move or species: the damage steps then stay off
+  (`model.damageError` names the missing entry); the rest of the report is
+  unaffected.
 
 ## Staging data
 
@@ -278,6 +286,63 @@ decoded whole (its CRC32 and class checks need every score), then only the
 cells the per-focal tables list are kept, in that run's own model: a run made
 outdated by an edit cannot overwrite the current run's cells.
 
+## Damage steps (analysis layer; no page UI yet)
+
+`meta_analysis.damage_steps(files, static)` and its port
+`damageSteps(cores, staticData)` (stored as `model.damage` by `runMeta`,
+after `cmpPairs`) give, for every ordered pair of the meta's Pokemon (one per
+display name, its first file, as for CMP) and each move, the distinct damage
+values per hit across one side's spreads. It is per-hit arithmetic,
+`floor(K * atk / def) + 1` with gopvpsim's float32 constants and operand
+order (`gopvpsim.moves.damage_constant`), independent of the simulated
+battles: a damage step does not imply that any battle outcome changes.
+
+- bulk (bulkpoint) view: the defender's spreads vary; the attacker is fixed
+  at each opponent-IV setting of the opponent table and uses its
+  opponent-table moveset. The stat is effective defense (`spread.def`).
+- break (breakpoint) view: the attacker's spreads vary and it uses its dive
+  moveset (the CORE header's moveset label); the defender is fixed at each
+  opponent-IV setting. The stat is EFFECTIVE attack (`spread.atk`,
+  shadow-adjusted), not the pre-shadow `raw_atk` that CMP compares. Every
+  entry carries `stat` (`effective_def` / `effective_atk`) and
+  `stat_column` so the two cannot be confused.
+
+Per entry and setting: `damage` (in order of increasing varied stat),
+`min_stat` (the smallest stat among the varied side's actual spreads at
+which each value is dealt, exact floats; the first is the population
+minimum), `n_all` / `n_top` (spreads at each value, over all and over the
+top 200 by stat-product rank, the CMP rule), the damage of the SP rank 1 and
+PvPoke-default spreads (`null` when the row is absent) and `fixed_stat`. A
+Pokemon that no file lists as a plain opponent has no fixed-side stats or
+opponent moveset, so it is only ever the varied side. Shadow multipliers are
+already inside the stored effective stats (checked against gopvpsim's
+`Pokemon` and `BattlePokemon` in `tests/test_meta_analysis.py`).
+
+The static table (`damage_static_data`): per species its types, Mega Level
+and gamemaster form-change trigger; per move its kind, type, power, turns
+and mega-move flag; the type chart and the damage constants. Python computes
+from the same table so the parity tests cover it.
+
+Form changers (`form_change` true on the entry when either side's export
+flag is set, the CMP convention): every number uses the stored form's stats
+and types and the listed moves, at stat stage 0. Not covered: Cramorant's
+Gulp Missile, Morpeko's Aura Wheel after its first throw (the type
+toggles), Aegislash's stats after a form swap, Minior's other form,
+Mimikyu's Disguise and its lowered defense after it breaks, and stat stages
+for everyone. `form_change_status` says how far a flagged entry holds:
+
+- `starting_form`: the number is what the battle deals until a form change.
+- `not_dealt_at_start`: the stored stats cannot give the damage dealt at
+  the start of a battle: Aegislash (Shield)'s charged moves (they resolve
+  in Blade form, with Blade attack), anything involving Minior (Core) (it
+  starts the battle as Meteor) and charged moves into Mimikyu (the first
+  unshielded one is absorbed, later ones land at a lowered defense). A page
+  must not show these as plain values.
+
+The export's `form_change` flag is true for Minior (Core only) too (its
+entry has a `formChange` key with no trigger); its status is
+`starting_form`, which is right: it stays in Core form.
+
 ## Testing locally
 
 The page must be served over HTTP: opened as a file, it cannot fetch its
@@ -307,7 +372,10 @@ hover / pin / Escape / close behavior through the fake DOM; headline and the mer
 rank-1-loses rows) before the grid and every detail section;
 the grid dropping empty rows and columns and naming them; the picker
 collapsed with a meta and open without; old `usage=` links; move names with
-fallback).
+fallback; the damage steps vs `meta_analysis.damage_steps` on hand-built
+tables, on columns made of exact floor boundaries (with a Mega Level 4
+attacker's mega move), on decoded synthetic cores, through the pipeline, in
+the built page's config and on the real exports).
 Tests on the real export are marked `local_artifacts`.
 
 ## Deliberately not on the page
