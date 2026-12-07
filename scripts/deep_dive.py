@@ -3727,6 +3727,19 @@ def _which_build_sections(state):
 VINTAGE_FILE = 'vintage.toml'
 
 
+def bake_stamp():
+    """Engine + gamemaster hashes of this (simulating) process.
+
+    Stored as ``state['bake_stamp']`` in the replay blob so a reader knows
+    what the blob's scores were BAKED under; vintage.toml is a render-time
+    stamp and a replay re-render rewrites it. scripts/meta_export.py stamps
+    its exports from this (falling back to ``state['mirror_population']``).
+    """
+    import sweep_cache
+    return {'engine_hash': sweep_cache.engine_hash(),
+            'gamemaster_hash': sweep_cache.gamemaster_hash()}
+
+
 def write_vintage_stamp(html_path, league, cup=None, mirror_population=None):
     """Record WHICH DATA this page was rendered against, beside the page.
 
@@ -6080,6 +6093,7 @@ def main():
             # (threshold export routes cup blobs to a non-*_great.toml name).
             'cup': args.cup,
             'cup_label': cup_pretty_name(args.cup),
+            'bake_stamp': bake_stamp(),
         }
         # The mirror population (docs/expert_verdict_plan.md "Mirror
         # population: decision of record"):
