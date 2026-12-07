@@ -27,14 +27,14 @@ detail lives in the sections below.
   `~/coding/reports/gopvpsim-optimization-postmortem-2026-12-06.html`).
   Michael's call: next search targets WARM bakes, just before the next warm
   bake ("OPEN: Bake speed", NEXT SEARCH). numba is now 0.68.1 via `uv sync`.
-- META EXPLORER built 2026-12-07 (`docs/meta_report_page.md`; page in
-  `userdata/website/meta/`, index section under the Matchup Web, chain step
-  "Building Meta Explorer"). NOT PUBLISHED: Michael publishes himself. The
-  2026-12-07 warm bake finished (149 dives, export verified, 65 ML guides,
-  index; link, dash and dev-count gates pass). Before publishing, run
-  `python scripts/run_ship_gates.py` outside the sandbox. Never tried
-  with a real pointer or on a phone by Claude. Open: `MR.quotableLines` is
-  unused by the page; index reorg (Michael: "prob want a real reorg soon").
+- META EXPLORER published 2026-12-07 (CHANGELOG; `docs/meta_report_page.md`).
+  Never tried with a real pointer or on a phone by Claude. Open:
+  `MR.quotableLines` is unused by the page.
+- NEW SITE INDEX (league board, a958f06) is built locally, NOT PUBLISHED:
+  Michael publishes himself. Find box and phone layout untested by hand.
+  Three mockups it was chosen from: `userdata/dives/index_reorg/`.
+- First real run still owed for: the chain's Cramorant certification inside
+  the index step, `--since $TS` export, publish_website.sh's meta rebuild.
 - Then: Reddit Post B (`docs/reddit/post_b/notes.md`; lead Shadow Vigoroth
   GL; the dive pages now carry the white SP-rank-1 ring, also unpublished).
 - Dashboard refactored into `scripts/bake_dashboard_lib/`; Michael should

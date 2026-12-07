@@ -2,6 +2,35 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-07 -- Meta Explorer published; league-board index; chain and publish builds
+
+**Meta Explorer** (`meta/` on the site; `docs/meta_report_page.md`). A
+reader picks a meta (league + Pokemon list) and the browser computes, from
+per-dive `.pgdx` exports, where IVs matter inside it: who wins CAP, damage
+steps, shield scenarios one stat decides. Redesigned around the pairing
+matrix (hover previews, click pins); commits 0a0b7da..bb77e3b, named and
+wired in 11349ab. Published by Michael with the day's warm bake (149 dives,
+all sweep-cache hits; 2,012 export files verified against their blobs).
+
+**Bake chain** (`overnight_redive.sh`). New "Building Meta Explorer" step
+(export + page build). Its first run failed after exporting everything:
+`--all` also picked up September blobs of 17 dives no longer on the site,
+which carry no bake stamp; fixed with `--since $TS` (83613d1). The publish
+then stopped at the Cramorant certification gate because the chain never
+ran the post-bake runbook; the runbook now runs inside the index step
+(f29513e; one step, because a new step row breaks the bake dashboard's
+layout tests). `publish_website.sh` rebuilds the Meta Explorer page from
+the existing export.
+
+**Sprites** (5c61944). They shared the 24 h data TTL and ignored
+`GOPVPSIM_PIN_DATA_CACHE`, so every bake refetched each one (576 warning
+lines in a sandboxed chain). Now 90 days, and the pin covers them.
+
+**Site index** (a958f06). League board (Great | Ultra | Master | reading)
+replacing the 760 px column with the five-row scroll box; picked by Michael
+from three agent-built mockups. Built locally, not yet published at the
+time of this entry.
+
 ## 2026-12-06 -- bake_timing_report fixed; numba 0.68.1; bare `uv sync` is safe
 
 **Timing report.** `scripts/bake_timing_report.py` read the 2026-12-05 cold
