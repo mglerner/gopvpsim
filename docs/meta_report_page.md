@@ -31,7 +31,7 @@ Terms used here:
 | `tests/test_meta_report_js.py`      | node-run parity tests against the Python references   |
 
 The engine is one dependency-free file. Its parts (a) decoder, (b) analysis,
-(c) URL parsing / serialising, and the pipeline and HTML renderers of (d)
+(c) URL parsing / serializing, and the pipeline and HTML renderers of (d)
 are pure functions on one namespace object, exported for node with
 `module.exports`; the DOM controller (`startPage`) only starts when a
 document with the page's `meta-config` block exists.
@@ -122,7 +122,7 @@ reader set. The body holds the instructions, the named-meta and league
 selects, one id box per Pokemon, and the Source line of a named meta.
 
 **At a glance** (`renderGlance`), computed by one pure function,
-`summariseReport(report)`, a view over the compiled report (no new
+`summarizeReport(report)`, a view over the compiled report (no new
 analysis; the parity-pinned report structure is unchanged):
 
 1. Headline, one sentence with four numbers and their denominators:
@@ -190,7 +190,7 @@ analysis; the parity-pinned report structure is unchanged):
 
    On the page: a matrix of row vs column Pokemon (only those with a CORE
    file; any others are named below it). Each square is a button showing
-   the top-200 class by colour plus glyph (+ always first, - never first,
+   the top-200 class by color plus glyph (+ always first, - never first,
    ~ depends on IVs), for "depends" the share (%, integer, half up) of the
    row's top 200 spreads strictly above the column's rank 1 attack, and a
    raised glyph with the all-spreads class where it differs; the caption
@@ -199,7 +199,7 @@ analysis; the parity-pinned report structure is unchanged):
    shown): an inline SVG with both attack distributions on one axis and the
    same bins, row Pokemon filled (`--opp-8`), column Pokemon hatched and
    outlined (`--opp-2`); each bar stacked, top 200 strongly shaded, all
-   other spreads lightly shaded; the rank 1 and default markers as labelled
+   other spreads lightly shaded; the rank 1 and default markers as labeled
    vertical lines (row solid above the plot, column dashed below); then one
    templated paragraph of the numbers for both populations and both
    reference match-ups. Hover or focus shows a pair, click pins it (the
@@ -213,7 +213,7 @@ analysis; the parity-pinned report structure is unchanged):
    rows and columns with at least one IV-decided square (the rest are named
    below the grid). Each square is a 3x3 of the nine shield scenarios (focal
    shields down, opponent shields across); each mini-cell is one class, shown
-   by theme colour plus a glyph: rank 1 wins (+), loses (-), ties (=, exactly
+   by theme color plus a glyph: rank 1 wins (+), loses (-), ties (=, exactly
    500), depends on opponent IVs (~, the two settings differ), depends on
    baiting (b, the focal-baits yes / no rows differ; in the key only when it
    occurs), rank 1 not in the export (?, likewise), not IV-decided (plain
@@ -297,13 +297,13 @@ types checked), the mix refusal, display rounding, the URL round trip, mon ids
 and dive slugs, the pipeline on a synthetic export (incl. stale manifest
 entries and an outdated run racing the current one), the page controller
 through a small fake DOM (named-meta edit, spread-check input), the built
-page, and the at-a-glance layer on a hand-built report (`summariseReport`
+page, and the at-a-glance layer on a hand-built report (`summarizeReport`
 against hand-computed output covering every cell class, the findings and
 their order, shared targets needing two different focals; the bait-row
 collapse; the CMP pairs vs `meta_analysis.cmp_pairs` on hand-built tables,
 decoded synthetic cores and the real exports; the CMP matrix, its placement
 and the lazy pair panel's shared bins, stacking and numbers; the panel's
-hover / pin / Escape / close behaviour through the fake DOM; headline and the merged findings tables (highlight on exactly the
+hover / pin / Escape / close behavior through the fake DOM; headline and the merged findings tables (highlight on exactly the
 rank-1-loses rows) before the grid and every detail section;
 the grid dropping empty rows and columns and naming them; the picker
 collapsed with a meta and open without; old `usage=` links; move names with

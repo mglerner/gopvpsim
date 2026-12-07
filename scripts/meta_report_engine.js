@@ -627,8 +627,8 @@
       threshold: r[1], threshold_display: displayFixed(r[1]), direction: r[2] };
   }
 
-  /** meta_analysis.analyse_cell. */
-  function analyseCell(core, mi, oi, si) {
+  /** meta_analysis.analyze_cell. */
+  function analyzeCell(core, mi, oi, si) {
     const h = core.header, n = h.n_spreads, mode = h.modes[mi];
     const wOff = rowOffset(core, 0, mi, oi, si), nlOff = rowOffset(core, 1, mi, oi, si);
     const nw = countBits(core.bits, wOff, core.rb);
@@ -651,7 +651,7 @@
     }
     return rec;
   }
-  MR.analyseCell = analyseCell;
+  MR.analyzeCell = analyzeCell;
 
   /** meta_analysis.robustness. */
   function robustness(cellModes, modes) {
@@ -708,7 +708,7 @@
         const caveat = h.focal.form_change || h.opponents[oi].form_change;
         h.scenarios.forEach((sc, si) => {
           const modes = {};
-          for (const m of h.modes) modes[m.name] = analyseCell(f, m.index, oi, si);
+          for (const m of h.modes) modes[m.name] = analyzeCell(f, m.index, oi, si);
           foc.cells.push({ opponent: o, scenario: sc.label, form_change_caveat: caveat,
             modes, robust: robustness(modes, h.modes) });
         });
@@ -1238,7 +1238,7 @@
   MR.focalRows = focalRows;
   function baitText(b) { return b === null ? 'bait or no bait' : (b ? 'yes' : 'no'); }
 
-  /** Section 2 rows: CMP-labelled robust attack thresholds, by opponent. */
+  /** Section 2 rows: CMP-labeled robust attack thresholds, by opponent. */
   function attackTargets(model) {
     const byOpp = new Map();
     model.report.focals.forEach((foc, fi) => {
@@ -1453,7 +1453,7 @@
    *  of winning spreads; and
    *  the shared attack targets (opponents that two or more differently named
    *  focals must out-attack). */
-  function summariseReport(report) {
+  function summarizeReport(report) {
     const opps = report.opponents.map(o => o.name);
     const oppIx = new Map(opps.map((o, i) => [o, i]));
     const head = { focals: report.focals.length, opponents: opps.length, scenarios: 9,
@@ -1525,7 +1525,7 @@
         (oppIx.get(a.opponent) - oppIx.get(b.opponent)));
     return { headline: head, counts, opponents: opps, grid, findings, shared: sharedOut };
   }
-  MR.summariseReport = summariseReport;
+  MR.summarizeReport = summarizeReport;
 
   // ---- at a glance: renderers (pure strings) -----------------------------
   const CLASS_INFO = {
@@ -1816,7 +1816,7 @@
       `<br>Strong shade: top ${T} by stat product; light shade: all other spreads. Bar height: spreads per ` +
       `${trimNum(b.width)} of attack.</p>`;
     const vsRef = (st, who) => st.above_b_rank1 === null ? `rank 1 ${B.name} is not in the export`
-      : `${st.above_b_rank1} of ${who} ${A.name} spreads out-prioritise rank 1 ${B.name} (${st.tie_b_rank1} tie)`;
+      : `${st.above_b_rank1} of ${who} ${A.name} spreads out-prioritize rank 1 ${B.name} (${st.tie_b_rank1} tie)`;
     const ref = (o, what) => o === null ? `${what}: not in the export` : `${what}: ${CMP_OUT[o]}`;
     const sentence = `<p class="small">All spreads: ${esc(vsRef(p, A.n))}; ${esc(A.name)}: ${esc(CMP_CLASS[p.class][2])}. ` +
       `Top ${T} by stat product: ${esc(vsRef(p.top, A.top_n))}; ${esc(A.name)}: ${esc(CMP_CLASS[p.top.class][2])}. ` +
@@ -1833,7 +1833,7 @@
    *  findings (rank-1-loses rows highlighted), shared targets, the trimmed
    *  grid, then the terms pointer. */
   function renderGlance(model) {
-    const sum = summariseReport(model.report);
+    const sum = summarizeReport(model.report);
     const st = model.report.stamps;
     const nHi = sum.findings.filter(f => f.highlight).length;
     return '<section id="at-a-glance" class="glance">' + renderHeadline(sum) +
@@ -2053,7 +2053,7 @@
       scoresStates = [];
       const res = await runMeta(session, meta, {
         isStale: stale,
-        onCores: () => { if (!stale()) status.textContent = 'Analysing...'; },
+        onCores: () => { if (!stale()) status.textContent = 'Analyzing...'; },
         onReport: m => {
           if (stale()) return;
           model = m; scoresStates = m.files.map(() => 'loading'); status.textContent = ''; paint();

@@ -6,7 +6,7 @@ reference spreads' scores, and -- for contested cells -- the best
 single-stat threshold for pre-shadow attack, defense and HP, plus the
 charge-move-priority (CMP) label. CMP = charge-move priority: when both
 sides throw a charged move on the same turn, the higher pre-shadow attack
-goes first. ``compile_meta_report`` returns plain JSON-serialisable data;
+goes first. ``compile_meta_report`` returns plain JSON-serializable data;
 rendering is someone else's job.
 
 Pinned rules (a JavaScript port must reproduce them exactly):
@@ -106,7 +106,7 @@ def _split_record(correct, t, d, n):
             'threshold_display': display_fixed(t), 'direction': d}
 
 
-def analyse_cell(core, mode_index, opp_index, scen_index):
+def analyze_cell(core, mode_index, opp_index, scen_index):
     """Per-(mode, opponent, scenario) record for one decoded CORE file."""
     h, sp = core['header'], core['spreads']
     n = h['n_spreads']
@@ -194,7 +194,7 @@ def compile_meta_report(files, opponents):
             oi = idx[o]
             caveat = h['focal']['form_change'] or h['opponents'][oi]['form_change']
             for si, sc in enumerate(h['scenarios']):
-                modes = {m['name']: analyse_cell(f, m['index'], oi, si) for m in h['modes']}
+                modes = {m['name']: analyze_cell(f, m['index'], oi, si) for m in h['modes']}
                 foc['cells'].append({'opponent': o, 'scenario': sc['label'],
                                      'form_change_caveat': caveat, 'modes': modes,
                                      'robust': robustness(modes, h['modes'])})

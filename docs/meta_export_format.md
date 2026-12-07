@@ -20,7 +20,7 @@ Terms used below:
   pre-shadow attack separately.
 - Score: PvPoke's battle rating, an integer 0..1000 (PvPoke is the reference
   web simulator, pvpoke.com). `> 500` win, `== 500` tie, `< 500` loss.
-- Scenario: a shield pair (focal shields, opponent shields), labelled `"1v2"`.
+- Scenario: a shield pair (focal shields, opponent shields), labeled `"1v2"`.
 - Mode: an opponent-IV setting plus whether the focal baits shields:
   `pvpoke`, `pvpoke:nobait`, `rank1`, `rank1:nobait`. `pvpoke` opponents use
   PvPoke's default IVs, `rank1` opponents their SP rank 1 IVs.

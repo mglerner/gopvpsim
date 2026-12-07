@@ -81,14 +81,14 @@ def test_robustness_floor_direction_and_cmp_labels():
     assert MA.robustness({'pvpoke': _cell(1000), 'rank1': lone}, MODES2) == []
 
 
-def test_analyse_cell_counts_ties_at_exactly_500():
+def test_analyze_cell_counts_ties_at_exactly_500():
     st = make_state()                              # spread row 0 scores exactly 500 everywhere
     core = ME.read_core(ME.build_core(st, 0))
     n = len(core['spreads']['hp'])
     S = np.asarray(st['moveset_data'][0]['scores']['pvpoke']).reshape(n, len(SCEN), len(OPPS))
     for oi in range(len(OPPS)):
         for si in range(len(SCEN)):
-            rec = MA.analyse_cell(core, 0, oi, si)
+            rec = MA.analyze_cell(core, 0, oi, si)
             col = S[:, si, oi]
             assert rec['ties'] == int((col == 500).sum()) >= 1
             assert rec['wins'] == int((col > 500).sum())
@@ -118,7 +118,7 @@ def _threshold_core():
 def test_compile_meta_report_on_a_constructed_core():
     core, st = _threshold_core()
     rep = MA.compile_meta_report([core], ['Registeel', 'Medicham'])
-    json.dumps(rep, allow_nan=False)                 # plain, JSON-serialisable
+    json.dumps(rep, allow_nan=False)                 # plain, JSON-serializable
     (foc,) = rep['focals']
     assert foc['missing_opponents'] == ['Medicham'] and foc['name'] == 'Azumarill'
     assert rep['opponents'] == [{'name': 'Registeel'}, {'name': 'Medicham'}]

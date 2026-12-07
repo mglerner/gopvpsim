@@ -705,11 +705,11 @@ def test_url_round_trip_and_unknown_tokens(node_run):
     assert [(x['id'], x['moveset']) for x in parsed[3]['mons']] == [('no_such_mon', 0), ('melmetal', 7)]
     ser = [g['value'] for g in node_run({'op': 'calls', 'calls': [
         {'fn': 'serializeQuery', 'args': [p]} for p in parsed]})]
-    assert ser == qs                                   # canonical strings serialise to themselves
+    assert ser == qs                                   # canonical strings serialize to themselves
     again = [g['value'] for g in node_run({'op': 'calls', 'calls': [
         {'fn': 'parseQuery', 'args': [s]} for s in ser]})]
     assert again == parsed
-    # an old link's usage= is ignored: the same meta, serialised without it, no error
+    # an old link's usage= is ignored: the same meta, serialized without it, no error
     old = node_run({'op': 'calls', 'calls': [{'fn': 'parseQuery', 'args': [qs[1] + '&usage=25.04,,75']},
                                              {'fn': 'parseQuery', 'args': ['?league=great&mons=melmetal&usage=x,-3']}]})
     assert old[0]['value'] == parsed[1] and old[1]['value']['errors'] == []
@@ -1237,10 +1237,10 @@ def _find(focal, fi, opp, oi, stat, t, cmp, sc, r1, o, lo, hi, direction=1):
             'rank1_outcomes': o, 'highlight': r1 == 'loss', 'win_lo': [lo, 100], 'win_hi': [hi, 100]}
 
 
-def test_summarise_report_on_a_hand_built_report(node_run):
-    got = node_run({'op': 'calls', 'calls': [{'fn': 'summariseReport', 'args': [glance_report()]},
-                                             {'fn': 'summariseReport', 'args': [with_f2_beating_a(glance_report())]},
-                                             {'fn': 'summariseReport', 'args': [with_f2_beating_a(glance_report(), 'F1')]}]})
+def test_summarize_report_on_a_hand_built_report(node_run):
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'summarizeReport', 'args': [glance_report()]},
+                                             {'fn': 'summarizeReport', 'args': [with_f2_beating_a(glance_report())]},
+                                             {'fn': 'summarizeReport', 'args': [with_f2_beating_a(glance_report(), 'F1')]}]})
     assert all(g['ok'] for g in got), got
     s, s2, s3 = (g['value'] for g in got)
     assert s['headline'] == {'focals': 2, 'opponents': 3, 'scenarios': 9, 'possible': 54, 'simulated': 27,
@@ -1489,8 +1489,8 @@ def test_cmp_section_matrix_and_lazy_panel(node_run):
     for words in ('F1 rank 1 50', 'F1 default 40', 'H rank 1 45', 'H default 55'):
         assert words in panel, words
     text = re.sub(r'<[^>]+>', '', panel[panel.rindex('<p class="small">'):])
-    assert text == ('All spreads: 203 of 208 F1 spreads out-prioritise rank 1 H (0 tie); F1: depends on IVs. '
-                    'Top 200 by stat product: 200 of 200 F1 spreads out-prioritise rank 1 H (0 tie); F1: depends on IVs. '
+    assert text == ('All spreads: 203 of 208 F1 spreads out-prioritize rank 1 H (0 tie); F1: depends on IVs. '
+                    'Top 200 by stat product: 200 of 200 F1 spreads out-prioritize rank 1 H (0 tie); F1: depends on IVs. '
                     'Rank 1 F1 vs rank 1 H: wins; PvPoke default F1 vs PvPoke default H: loses.')
     # the glossary entry
     assert '<dt>Charge-move priority between Pokemon</dt>' in html and 'independent of the simulated matchups' in html
