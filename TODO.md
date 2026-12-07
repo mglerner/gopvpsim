@@ -29,11 +29,17 @@ detail lives in the sections below.
   `~/coding/reports/gopvpsim-optimization-postmortem-2026-12-06.html`).
   Michael's call: next search targets WARM bakes, just before the next warm
   bake ("OPEN: Bake speed", NEXT SEARCH). numba is now 0.68.1 via `uv sync`.
-- Next session: Reddit Post B (`docs/reddit/post_b/notes.md`; sort dives by
-  SP gap in `bake_dashboard.py --browse`).
-- Dashboard refactored into `scripts/bake_dashboard_lib/` (CHANGELOG
-  2026-12-06); Michael should restart `--watch` and try it in a real
-  terminal (nothing here could: "Bake dashboard").
+- META EXPLORER built 2026-12-07 (`docs/meta_report_page.md`; page in
+  `userdata/website/meta/`, index section under the Matchup Web, chain step
+  "Building Meta Explorer"). NOT PUBLISHED: needs Michael's go. A warm chain
+  was started 2026-12-07 08:25 (log `userdata/logs/2026-12/overnight_20261207_082556.log`);
+  check it finished and that the gates pass outside the sandbox. Never tried
+  with a real pointer or on a phone by Claude. Open: `MR.quotableLines` is
+  unused by the page; index reorg (Michael: "prob want a real reorg soon").
+- Then: Reddit Post B (`docs/reddit/post_b/notes.md`; lead Shadow Vigoroth
+  GL; the dive pages now carry the white SP-rank-1 ring, also unpublished).
+- Dashboard refactored into `scripts/bake_dashboard_lib/`; Michael should
+  restart `--watch` and try it in a real terminal ("Bake dashboard").
 - Fast tier green outside the sandbox (inside: test_ml_guide_progress red).
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
