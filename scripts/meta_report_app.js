@@ -162,22 +162,33 @@
       // left = selection bar + matrix (+ the ladder once a pair is pinned), right = the side panel
       return `<div class="pp${hasPair() ? ' has-pair' : ''}"><div class="pp-bar">${MRV.renderSelectionBar(ctx)}</div>` +
         `<div class="pp-card" id="pp-side">${sideHtml(ctx)}</div>` +
-        `<div class="pp-nav">${MRV.renderMatrix(ctx)}${hasPair() ? MRV.renderLadder(ctx, ladderWidth(true)) : ''}</div></div>` +
+        `<div class="pp-nav">${MRV.renderMatrix(ctx)}<div id="pp-ladder">${navLadderHtml(ctx)}</div></div></div>` +
         (hasPair() ? '' : MRV.renderTiles(ctx) + MRV.renderStorylines(ctx));
+    }
+    /** ctx for the pair under the pointer when it is not the pinned one, else null. */
+    function previewCtx(ctx) {
+      if (!hover || (hasPair() && hover[0] === view.pair[0] && hover[1] === view.pair[1])) return null;
+      return Object.assign({}, ctx, { view: Object.assign({}, view, { pair: hover, cell: null }) });
     }
     /** The right-hand panel: the card of the pair under the pointer (a
      *  preview), else of the pinned pair, else the attack ladder. */
     function sideHtml(ctx) {
-      const pinned = hasPair();
-      if (hover && !(pinned && hover[0] === view.pair[0] && hover[1] === view.pair[1])) {
-        const pv = Object.assign({}, ctx, { view: Object.assign({}, view, { pair: hover, cell: null }) });
-        return '<p class="pp-preview">Preview: click the cell to keep this pair open.</p>' + MRV.renderPairCard(pv);
-      }
-      return pinned ? MRV.renderPairCard(ctx) : MRV.renderLadder(ctx, ladderWidth(false));
+      const pv = previewCtx(ctx);
+      if (pv) return '<p class="pp-preview">Preview: click the cell to keep this pair open.</p>' + MRV.renderPairCard(pv);
+      return hasPair() ? MRV.renderPairCard(ctx) : MRV.renderLadder(ctx, ladderWidth(false));
+    }
+    /** Under the matrix: the ladder for the pair the side panel shows (the
+     *  panel holds the ladder itself when it shows no pair). */
+    function navLadderHtml(ctx) {
+      const pv = previewCtx(ctx);
+      return pv || hasPair() ? MRV.renderLadder(pv || ctx, ladderWidth(true)) : '';
     }
     function paintSide() {
-      const el = doc.getElementById('pp-side');
-      if (el && model && index) el.innerHTML = sideHtml(ctxNow());
+      const el = doc.getElementById('pp-side'), lad = doc.getElementById('pp-ladder');
+      if (!model || !index) return;
+      const ctx = ctxNow();
+      if (el) el.innerHTML = sideHtml(ctx);
+      if (lad) lad.innerHTML = navLadderHtml(ctx);
     }
 
     /** A selector that finds "the same" control after a re-render. */

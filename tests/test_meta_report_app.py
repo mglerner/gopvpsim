@@ -239,6 +239,14 @@ async function controller() {
   const PN = load('?meta=test-meta');
   await PN.report();
   const mc = PN.q('table.mx [data-pair="0,1"]');
+  // hover: the side panel previews the pair and the ladder moves under the matrix; leaving the matrix undoes both
+  const side0 = PN.q('#pp-side').innerHTML.includes('class="lad"');
+  PN.doc.dispatch('mouseover', mc);
+  out.hover = { side0, url: PN.url(), preview: PN.q('#pp-side').innerHTML.includes('pp-preview'), card: !!PN.q('#pp-side #pair'),
+    ladder: PN.q('#pp-ladder').innerHTML.includes('class="lad"'), side_ladder: PN.q('#pp-side').innerHTML.includes('class="lad"') };
+  PN.doc.dispatch('mouseout', mc, { relatedTarget: PN.doc.body });
+  out.hover_out = { card: !!PN.q('#pp-side #pair'), ladder: PN.q('#pp-ladder').innerHTML.includes('class="lad"'),
+    side_ladder: PN.q('#pp-side').innerHTML.includes('class="lad"') };
   mc.focus();
   PN.click(mc);
   const fa = PN.doc.activeElement;
@@ -402,6 +410,10 @@ def test_matrix_click_pins_keeps_focus_and_second_click_releases(walk):
     """The pinned cell keeps the focus (before the fix the focus went to the
     first other element with the same data-pair, a rule row in the card, and
     the page scrolled there). The headline tiles are never above the matrix."""
+    # hovering previews without touching the URL; the ladder is under the matrix while a card shows
+    assert walk['hover'] == {'side0': True, 'url': '?meta=test-meta', 'preview': True, 'card': True, 'ladder': True,
+                             'side_ladder': False}
+    assert walk['hover_out'] == {'card': False, 'ladder': False, 'side_ladder': True}
     p = walk['pin']
     assert p['url'] == '?meta=test-meta&pair=azumarill,registeel'
     assert p['others'] > 1                      # the selector alone is ambiguous: the control is real
