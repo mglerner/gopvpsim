@@ -154,13 +154,6 @@
     function waiting() { return '<p class="muted" aria-busy="true">Loading the simulation results...</p>'; }
 
     function bodyHtml(ctx) {
-      if (view.stream) {
-        const dlg = '<dialog id="mx-dialog" class="mx-dlg" aria-labelledby="mx-h">' + MRV.renderMatrix(ctx) +
-          '<button type="button" class="mh-btn" data-action="dialog-close">Close</button></dialog>';
-        return '<div class="st">' + MRV.renderSelectionBar(ctx) +
-          '<button type="button" class="mh-btn st-change" data-action="change-pair">Change pair</button>' +
-          (hasPair() ? MRV.renderPairCard(ctx) : MRV.renderStorylines(ctx)) + dlg + '</div>';
-      }
       if (view.mode === 'mine') {
         if (view.mon !== null && !model.report) return waiting();
         return MRV.renderMine(ctx);
@@ -206,9 +199,8 @@
       pendingFocus = null;
       const ctx = ctxNow();
       // the matrix leads: the headline tiles sit under the board (bodyHtml); My Pokemon keeps their one-line form
-      head.innerHTML = MRV.renderMasthead(ctx) + (view.mode === 'mine' && !view.stream ? MRV.renderTiles(ctx) : '');
+      head.innerHTML = MRV.renderMasthead(ctx) + (view.mode === 'mine' ? MRV.renderTiles(ctx) : '');
       main.innerHTML = bodyHtml(ctx) + MRV.renderDetail(ctx);
-      if (doc.body && doc.body.classList) doc.body.classList.toggle('stream', !!view.stream);
       renderPicker();
       showStatus();
       if (fk) {
@@ -230,7 +222,6 @@
         msg += '<p class="muted">No Pokemon in this meta has an export file, so there is no report.</p>';
       }
       main.innerHTML = m ? msg + MRV.renderDetail({ model: m, index: null, summary: null, cfg }) : '';
-      if (doc.body && doc.body.classList) doc.body.classList.remove('stream');
       renderPicker();
     }
     function showStatus() {
@@ -309,7 +300,7 @@
     }
     function openMine(i) {
       resetMine();
-      setView({ mode: 'mine', mon: i, ivs: [], cmp: null, stream: false, pair: [null, null] });
+      setView({ mode: 'mine', mon: i, ivs: [], cmp: null, pair: [null, null] });
     }
     function copyText(text, done) {
       const nav = win.navigator;
@@ -373,11 +364,10 @@
           case 'mode':
             if (el.getAttribute('data-mode') === 'mine') {
               resetMine();
-              setView({ mode: 'mine', mon: null, stream: false, pair: [null, null] });
+              setView({ mode: 'mine', mon: null, pair: [null, null] });
             }
             else setView({ mode: 'board', mon: null });
             return;
-          case 'stream': setView({ stream: !view.stream, mode: 'board', mon: null }); return;
           case 'copy-link':
             copyText(win.location.href, () => { status.textContent = 'Link copied.'; });
             return;
@@ -394,18 +384,6 @@
             return;
           }
           case 'clear': setView({ pair: [null, null], cell: null }); return;
-          case 'change-pair': {
-            const d = doc.getElementById('mx-dialog');
-            if (d && d.showModal) d.showModal();
-            return;
-          }
-          case 'dialog-close': {
-            const d = doc.getElementById('mx-dialog');
-            if (d && d.close) d.close();
-            const b = doc.querySelector && doc.querySelector('[data-action="change-pair"]');
-            if (b && b.focus) b.focus();
-            return;
-          }
           case 'add-ivs': addIvs(); return;
           case 'remove-copy': {
             const k = copy.charCodeAt(0) - 65;
@@ -435,9 +413,6 @@
         return;
       }
       if (el.getAttribute('data-pair') !== null) {
-        const d = doc.getElementById('mx-dialog');
-        const fromDialog = d && el.closest('#mx-dialog');
-        if (fromDialog && d.close) { d.close(); pendingFocus = '[data-action="change-pair"]'; }
         // a second click on the pinned matrix cell releases it
         if (el.closest('.mx') && hasPair() && el.getAttribute('data-pair') === view.pair.join(',')) {
           setView({ pair: [null, null], cell: null });
@@ -475,7 +450,7 @@
       act(el);
     });
     // matrix hover previews a pair in the side panel; only the panel is redrawn
-    const canHover = () => width() >= 1000 && !view.stream && view.mode !== 'mine';
+    const canHover = () => width() >= 1000 && view.mode !== 'mine';
     doc.addEventListener('mouseover', ev => {
       const c = ev.target && ev.target.closest && ev.target.closest('.mx [data-pair]');
       if (!c || !canHover()) return;

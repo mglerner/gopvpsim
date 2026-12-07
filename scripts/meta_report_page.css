@@ -99,12 +99,6 @@
     /* the site theme picker scrolls away instead of covering the sticky selection bar */
     .theme-picker { position: absolute; }
   }
-  /* stream view: one pair, large type; the matrix in a dialog */
-  body.stream { max-width: 1600px; }
-  .st-change { margin: 8px 0; }
-  .mx-dlg { max-width: min(96vw, 900px); max-height: 90vh; overflow: auto; background: var(--bg); color: var(--text);
-            border: 1px solid var(--border-2); border-radius: 6px; }
-  .mx-dlg::backdrop { background: rgba(0, 0, 0, 0.5); }
   /* the "?" glossary popover */
   #meta-pop { position: fixed; z-index: 20; width: 320px; max-width: calc(100vw - 16px); }
   .gpop { background: var(--surface); color: var(--text); border: 1px solid var(--border-2); border-radius: 6px;

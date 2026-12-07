@@ -37,7 +37,7 @@
 
   /** (ctx) -> the masthead: breadcrumb, title, league line with the
    *  "Change meta" button (it shows the app's meta picker, #meta-app,
-   *  ctx.pickerOpen), the setting switch and the mode / stream / copy-link
+   *  ctx.pickerOpen), the setting switch and the mode / copy-link
    *  buttons (a "More" disclosure on phones). */
   function renderMasthead(ctx) {
     const { model, view, cfg } = ctx;
@@ -46,7 +46,6 @@
     const n = model.cmp ? model.cmp.pokemon.length : ctx.index.mons.length;
     const mine = view.mode === 'mine';
     const tools = `<button type="button" class="mh-btn" data-action="mode" data-mode="${mine ? 'board' : 'mine'}">${mine ? 'Board' : 'My Pokemon'}</button>` +
-      `<button type="button" class="mh-btn" data-action="stream" aria-pressed="${!!view.stream}">Stream view</button>` +
       '<button type="button" class="mh-btn" data-action="copy-link">Copy link</button>';
     return '<header class="mh compact">' +
       '<p class="mh-crumb"><a href="../index.html">pogodives</a> / meta report</p>' +

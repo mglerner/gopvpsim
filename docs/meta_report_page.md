@@ -126,7 +126,6 @@ Then the view keys (`parseView` / `serializeView`), all optional:
 | `cell`    | `0v0` .. `2v2`        | selected shield scenario, A's shields first (needs `pair`) |
 | `setting` | `rank1`               | opponent-IV setting; absent = PvPoke default IVs           |
 | `hist`    | `top`                 | CAP chart population; absent = all 4096 spreads            |
-| `view`    | `stream`              | stream view                                                |
 | `mode`    | `mine`                | My Pokemon                                                 |
 | `mon`     | `<id>`                | the My Pokemon subject (implies `mode=mine`)               |
 | `ivs`     | `a-d-h,a-d-h,...`     | copies (needs `mon`); at most 6                            |
@@ -174,7 +173,7 @@ opponent-IV setting names it ("vs PvPoke-default ..." / "vs SP-rank-1-IV
 ..."). The page has four states, chosen by the URL:
 
 **Landing** (a meta, no `pair`, no `mon`): the masthead (title, league,
-"Change meta", the setting switch, My Pokemon, stream view, copy link), four
+"Change meta", the setting switch, My Pokemon, copy link), four
 headline tiles (`headlineCounts`), the attack ladder (one row per Pokemon:
 the pre-shadow attack of every spread, top 200 strong, coin-flip partners,
 attack-threshold marks), the n x n matrix (each cell a button: CAP race,
@@ -198,10 +197,6 @@ per-opponent table. Copies are also kept in `localStorage`
 (`pogo-meta-ivs`, keyed by league and mon); they are restored only by the
 "Restore saved copies" button, never silently. "Show exact scores" fetches
 that Pokemon's SCORES file (the only time the page loads one).
-
-**Stream view** (`view=stream`): one pair at a time in large type for a
-video overlay; "Change pair" opens the matrix in a dialog, and focus returns
-to the button when it closes. Without a pair it shows the storylines.
 
 Under every state the detail section (`renderDetail`): the IV threshold
 tables ("Attack thresholds", "Defense / HP thresholds"; rows where SP rank 1
@@ -318,7 +313,7 @@ The tests run under node (they skip without it):
   synthetic export) driven through `tests/meta_report_fakedom.js`: first
   paint before the report and without SCORES, matrix tap, arrow keys, shield
   cell and swap, setting switch, histogram toggle, the popover and Escape,
-  typeahead, SVG rows on Enter, stream view and its dialog, My Pokemon
+  typeahead, SVG rows on Enter, My Pokemon
   copies and `localStorage`, "Show exact scores" (exactly one SCORES
   file), the picker, reloads from each URL, old hash links, invalid view
   keys and the sprite fallback; sprite staging; the public-text pin, no

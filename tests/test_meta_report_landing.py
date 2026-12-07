@@ -224,7 +224,7 @@ function ctxFor(model, view, extra, real) {
   const fx = fxInstall(MR, MRV, model, real);
   MRV.sprites = extra && extra.sprites || {};
   return Object.assign({ model, index: fx.index, facts: fx.facts, summary: model.report ? MR.summarizeReport(model.report) : null,
-    view: Object.assign({ pair: [null, null], cell: null, setting: 'pvpoke', hist: 'top', stream: false, mode: null, mon: null, ivs: [], cmp: null }, view),
+    view: Object.assign({ pair: [null, null], cell: null, setting: 'pvpoke', hist: 'top', mode: null, mon: null, ivs: [], cmp: null }, view),
     cfg: { metas: extra && extra.metas || [], moveNames: extra && extra.moveNames || {} } }, extra && extra.query ? { query: extra.query } : {});
 }
 function renderAll(ctx, width) {

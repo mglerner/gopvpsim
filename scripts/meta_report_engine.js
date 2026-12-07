@@ -1928,7 +1928,7 @@
   const COMPARE_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'R1', 'PD'];
 
   function emptyView() {
-    return { pair: [null, null], cell: null, setting: 'pvpoke', hist: 'all', stream: false, mode: 'board',
+    return { pair: [null, null], cell: null, setting: 'pvpoke', hist: 'all', mode: 'board',
       mon: null, ivs: [], cmp: null };
   }
   MR.emptyView = emptyView;
@@ -1965,7 +1965,6 @@
     };
     enumKey('setting', ['pvpoke', 'rank1'], v => { view.setting = v; });
     enumKey('hist', ['top', 'all'], v => { view.hist = v; });
-    enumKey('view', ['stream'], () => { view.stream = true; });
     enumKey('mode', ['board', 'mine'], v => { view.mode = v; });
     if (q.has('mon')) {
       const m = mon(q.get('mon'), 'mon');
@@ -2002,7 +2001,6 @@
     if (view.cell && pair.length === 2) parts.push('cell=' + view.cell);
     if (view.setting === 'rank1') parts.push('setting=rank1');
     if (view.hist === 'top') parts.push('hist=top');
-    if (view.stream) parts.push('view=stream');
     if (view.mode === 'mine') parts.push('mode=mine');
     if (view.mon !== null && view.mon !== undefined) {
       parts.push('mon=' + id(view.mon));

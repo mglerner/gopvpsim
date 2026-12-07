@@ -2131,12 +2131,12 @@ def _view_model():
 
 
 def test_view_url_round_trip_errors_and_old_hashes(node_run):
-    V = lambda **kw: dict({'pair': [None, None], 'cell': None, 'setting': 'pvpoke', 'hist': 'all', 'stream': False,
+    V = lambda **kw: dict({'pair': [None, None], 'cell': None, 'setting': 'pvpoke', 'hist': 'all',
                            'mode': 'board', 'mon': None, 'ivs': [], 'cmp': None}, **kw)
-    rounds = [V(), V(pair=[0, None]), V(pair=[0, 2], cell='1v2', setting='rank1', hist='top', stream=True),
+    rounds = [V(), V(pair=[0, None]), V(pair=[0, 2], cell='1v2', setting='rank1', hist='top'),
               V(pair=[3, 3], cell='0v0'), V(mode='mine'), V(mode='mine', mon=1, ivs=[[2, 14, 7], [0, 15, 15]], cmp='B'),
               V(mode='mine', mon=2, cmp='R1')]
-    parse = ['', '?meta=x&pair=quagsire,clefable&cell=2v1&setting=rank1&hist=top&view=stream',
+    parse = ['', '?meta=x&pair=quagsire,clefable&cell=2v1&setting=rank1&hist=top',
              '?pair=quagsire:m1,quagsire_shadow',                          # a second moveset file: same Pokemon
              '?pair=quagsire,nope', '?pair=quagsire,clefable,clefable', '?pair=quagsire&cell=1v1', '?pair=quagsire,clefable&cell=3v0',
              '?setting=rank2&hist=some&view=tv&mode=mini', '?ivs=1-2-3', '?mon=clefable&ivs=1-2-3,1-16-3,x,4-5-6&cmp=C',
@@ -2148,19 +2148,19 @@ def test_view_url_round_trip_errors_and_old_hashes(node_run):
     for v, r in zip(rounds, got['round']):
         assert r['back'] == {'view': v, 'errors': []}, (v, r)
     assert [r['q'] for r in got['round']] == [
-        '', '&pair=quagsire', '&pair=quagsire,clefable&cell=1v2&setting=rank1&hist=top&view=stream',
+        '', '&pair=quagsire', '&pair=quagsire,clefable&cell=1v2&setting=rank1&hist=top',
         '&pair=corsola_galarian,corsola_galarian&cell=0v0', '&mode=mine',
         '&mode=mine&mon=quagsire_shadow&ivs=2-14-7,0-15-15&cmp=B', '&mode=mine&mon=clefable&cmp=R1']
     p = got['parse']
     assert p[0] == {'view': V(), 'errors': []}
-    assert p[1] == {'view': V(pair=[0, 2], cell='2v1', setting='rank1', hist='top', stream=True), 'errors': []}
+    assert p[1] == {'view': V(pair=[0, 2], cell='2v1', setting='rank1', hist='top'), 'errors': []}
     assert p[2] == {'view': V(pair=[0, 1]), 'errors': []}
     assert p[3] == {'view': V(pair=[0, None]), 'errors': ['pair: no Pokemon "nope" in this meta']}
     assert p[4] == {'view': V(pair=[0, 2]), 'errors': ['pair: at most two Pokemon, got 3']}
     assert p[5] == {'view': V(pair=[0, None]), 'errors': ['cell: needs a pair of two Pokemon']}
     assert p[6]['errors'] == ['cell: "3v0" is not a shield scenario (0v0 to 2v2)'] and p[6]['view']['cell'] is None
     assert p[7] == {'view': V(), 'errors': ['setting: unknown value "rank2"', 'hist: unknown value "some"',
-                                            'view: unknown value "tv"', 'mode: unknown value "mini"']}
+                                            'mode: unknown value "mini"']}
     assert p[8] == {'view': V(), 'errors': ['ivs: needs mon']}
     assert p[9] == {'view': V(mode='mine', mon=2, ivs=[[1, 2, 3], [4, 5, 6]]),
                     'errors': ['ivs: "1-16-3" is not three IVs from 0 to 15 (like 2-14-7)',

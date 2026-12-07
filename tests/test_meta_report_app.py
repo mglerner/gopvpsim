@@ -10,7 +10,7 @@ What is pinned:
   pair=; header tap -> mode=mine&mon=; typeahead Enter; swap mirrors the
   shield cell; the setting switch rewrites setting=, tile 3 and the matrix
   labels; the hist toggle; the "?" popover and Escape; matrix arrow keys;
-  Enter on an SVG row; stream view and its dialog; the localStorage restore
+  Enter on an SVG row; the localStorage restore
   button; old hash links; invalid view keys; the meta picker; a sprite
   that fails to load;
 * every view state survives a reload from its own URL;
@@ -110,7 +110,7 @@ function load(search, extra) {
   P.report = () => P.until(() => P.main.innerHTML.includes('id="findings"'), 'the report');
   P.focus = () => { const a = P.doc.activeElement; return a ? a.outerHTML.slice(0, a.outerHTML.indexOf('>') + 1) : null; };
   P.state = () => ({ url: P.url(), pair: !!P.q('#pair'), pair_h: txt(P.q('#pair-h')), mine: !!P.q('#meta-report [data-action="add-ivs"]'),
-    chooser: P.qa('#meta-report .mine-tile').length, stream: P.doc.body.classList.contains('stream'),
+    chooser: P.qa('#meta-report .mine-tile').length,
     copies: P.qa('[data-action="remove-copy"]').length,
     hist_all: (P.q('[data-hist="all"]') || { getAttribute: () => null }).getAttribute('aria-checked'),
     setting: (P.q('[data-setting="rank1"]') || { getAttribute: () => null }).getAttribute('aria-pressed'),
@@ -191,15 +191,6 @@ async function controller() {
   P.click('[data-action="clear"]');
   P.key('g[role="button"][data-focus="1"]', 'Enter');
   out.ladder_enter = P.state();
-  // ---- stream view: the matrix in a dialog; picking a pair closes it and returns focus
-  P.click('[data-action="stream"]');
-  out.stream = P.state();
-  P.click('[data-action="change-pair"]');
-  out.dialog_open = P.q('#mx-dialog').open;
-  P.click('#mx-dialog [data-pair="0,1"]');
-  out.stream_pick = Object.assign(P.state(), { focus: P.focus() });
-  const urlStream = P.url();
-  P.click('[data-action="stream"]');
   // ---- header tap -> My Pokemon
   P.click('table.mx [data-mon="1"]');
   out.mine = P.state();
@@ -225,7 +216,7 @@ async function controller() {
   out.custom = { url: P.url(), select: P.q('#pick-meta') ? P.q('#pick-meta').value : null };
   // ---- reloads: each URL gives back the same state
   out.reload = {};
-  for (const [k, u] of [['pair', out.hist.url], ['mine', urlMine], ['stream', urlStream]]) {
+  for (const [k, u] of [['pair', out.hist.url], ['mine', urlMine]]) {
     const R = load(u, { storage: P.store });
     await R.report();
     await R.sleep(10);
@@ -370,17 +361,11 @@ def test_hist_toggle_and_gloss_popover(walk):
 
 
 @pytest.mark.node
-def test_typeahead_ladder_and_stream(walk):
+def test_typeahead_and_ladder(walk):
     assert walk['clear']['url'] == '?meta=test-meta&setting=rank1&hist=top' and not walk['clear']['pair']
     assert walk['ta_list'] and all('Registeel' in x for x in walk['ta_list'])
     assert walk['ta_enter']['url'] == '?meta=test-meta&pair=registeel,azumarill&setting=rank1&hist=top'
     assert walk['ladder_enter']['url'] == '?meta=test-meta&pair=registeel&setting=rank1&hist=top'
-    st = walk['stream']
-    assert st['stream'] and st['url'].endswith('&view=stream')
-    assert walk['dialog_open'] is True
-    sp = walk['stream_pick']
-    assert sp['url'] == '?meta=test-meta&pair=azumarill,registeel&setting=rank1&hist=top&view=stream'
-    assert sp['pair'] and 'data-action="change-pair"' in sp['focus']
 
 
 @pytest.mark.node
@@ -410,7 +395,6 @@ def test_every_state_survives_a_reload(walk):
     assert r['pair']['url'] == walk['hist']['url'] and r['pair']['pair'] and r['pair']['hist_all'] == 'false'
     assert r['pair']['setting'] == 'true'
     assert r['mine']['url'].endswith('&mon=registeel&ivs=5-10-12,15-15-15') and r['mine']['copies'] == 2
-    assert r['stream']['stream'] and r['stream']['pair'] and r['stream']['url'].endswith('&view=stream')
 
 
 @pytest.mark.node
