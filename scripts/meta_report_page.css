@@ -1,7 +1,7 @@
 /* meta_report_page.css -- base layout, masthead, tiles, detail tables.
    Inlined by build_meta_report_page.py after theme_css(); see SPEC.md 4.1. */
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-         max-width: 1320px; margin: 32px auto; padding: 0 16px;
+         max-width: 1680px; margin: 32px auto; padding: 0 16px;
          background: var(--bg); color: var(--text); line-height: 1.45; }
   h1 { color: var(--title); margin-bottom: 4px; }
   h2 { color: var(--heading); border-bottom: 1px solid var(--border); padding-bottom: 4px;

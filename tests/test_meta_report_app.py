@@ -166,10 +166,6 @@ async function controller() {
   const hit = P.qa('#pair .pc-hit')[1];
   P.click(hit);
   out.bin = { want: hit.getAttribute('data-readout'), got: txt(P.q('#pair .pc-readout')) };
-  const cp = P.q('#pair [data-action="copy-line"]');
-  P.click(cp);
-  await P.sleep(5);
-  out.copy_line = { want: cp.getAttribute('data-quote'), copied: P.copied.slice(), note: txt(P.q('#pair .pc-copied')) };
   // ---- an IV-rule row of the pair card: a real button, so Enter (a button's click) opens its scenario
   const rr = P.q('#pair table.pc-thr .rowlink');
   out.rule_row = rr ? { tag: rr.tagName, cell: rr.getAttribute('data-cell') } : null;
@@ -446,8 +442,6 @@ def test_chart_column_copy_line_and_rule_rows(walk):
     clipboard and says "Copied"; an IV-rule row is a button that opens its
     scenario (keyboard users get Enter and Space from the button itself)."""
     assert walk['bin']['want'] and walk['bin']['got'] == walk['bin']['want']
-    c = walk['copy_line']
-    assert c['want'] and c['copied'] == [c['want']] and c['note'] == 'Copied'
     r = walk['rule_row']
     assert r and r['tag'] == 'BUTTON' and r['cell'] and f"cell={r['cell']}" in r['url'] and r['sel'] == r['cell']
 

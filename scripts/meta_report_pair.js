@@ -49,12 +49,11 @@
   function renderHeader(ctx, a, b) {
     const side = (i, slot, extra) => {
       const m = monAt(ctx, i);
-      return `<div class="pc-side pc-${slot}"><span class="pc-bar" aria-hidden="true"></span>${MRV.spriteHtml(m, 92)}` +
-        `<div class="pc-who"><span class="pc-slot">${slot.toUpperCase()}</span>` +
-        `<span class="pc-nm">${esc(m.name)}${extra}</span><span class="pc-ty">${esc((m.types || []).join(' / '))}</span></div></div>`;
+      return `<div class="pc-side pc-${slot}"><span class="pc-bar" aria-hidden="true"></span>${MRV.spriteHtml(m, 44)}` +
+        `<div class="pc-who"><span class="pc-nm">${esc(m.name)}${extra}</span>` +
+        `<span class="pc-ty">${esc((m.types || []).join(' / '))}</span></div></div>`;
     };
-    return `<div class="pc-top">${side(a, 'a', '')}<div class="pc-vs"><span aria-hidden="true">vs</span>` +
-      '<button type="button" class="pc-btn" data-action="swap" aria-label="Swap A and B">swap</button></div>' +
+    return `<div class="pc-top">${side(a, 'a', '')}<span class="pc-vs" aria-hidden="true">vs</span>` +
       `${side(b, 'b', a === b ? ' (other copy)' : '')}</div>`;
   }
 
@@ -66,89 +65,28 @@
 
   const VERDICT = (x, y, v) => (v === 'wins' ? `${x} wins CAP` : v === 'loses' ? `${y} wins CAP` : v === 'ties' ? 'exact tie' : 'not in the export');
 
-  /** One quotableLines record as text (SPEC 2.7 item 3). nums by kind:
-   *  cmp {x, y, p_first, p_tie, n_pairs, r1}; cmp_mirror {p_first, p_tie,
-   *  n_pairs}; cmp_settled {x, y, lo, hi, lo2, hi2}; step {entry, k, reach,
-   *  below, d0, d1, min}; rule {f, o, scenario (f's shields first), stat,
-   *  direction, t, t2 (the other setting's), cmp, r1_loses, baits}. */
-  function quoteText(ctx, q, s) {
-    const nm = i => monAt(ctx, i).name, n = q.nums, T = ctx.model.cmp.top_n;
-    const tt = `top-${T} x top-${T} pairings`;
-    if (q.kind === 'cmp') {
-      return `Charged-move tie: ${nm(n.x)} wins CAP in ${pct(n.p_first, n.n_pairs)} of ${tt}` +
-        (n.p_tie ? ` (exact ties ${pct(n.p_tie, n.n_pairs)})` : '') +
-        `; SP rank 1 vs SP rank 1: ${VERDICT(nm(n.x), nm(n.y), n.r1)}.`;
-    }
-    if (q.kind === 'cmp_mirror') {
-      return `Mirror: either copy wins CAP in ${pct(n.p_first, n.n_pairs)} of ${tt}, exact ties ${pct(n.p_tie, n.n_pairs)}.`;
-    }
-    if (q.kind === 'cmp_settled') {
-      return `${nm(n.x)} wins CAP in every top-${T} x top-${T} pairing (pre-shadow Attack ` +
-        `${fix(n.lo)}-${fix(n.hi)} vs ${fix(n.lo2)}-${fix(n.hi2)}).`;
-    }
-    if (q.kind === 'step') {
-      const e = ctx.model.damage.entries[n.entry], mv = moveName(e.move, ctx.cfg.moveNames);
-      const att = nm(e.attacker), def = nm(e.defender), TV = n.reach + n.below;
-      if (e.view === 'bulk') {
-        return `${def} takes ${n.d1} instead of ${n.d0} per ${mv} from ${att} at Defense >= ${fix(n.min)}: ` +
-          `${n.reach} of its top ${TV} (${settingPhrase(s, att)}).`;
-      }
-      return `${att}'s ${mv} does ${n.d1} instead of ${n.d0} per hit to ${def} at effective Attack >= ${fix(n.min)}: ` +
-        `${n.reach} of its top ${TV} (${settingPhrase(s, def)}).`;
-    }
-    if (q.kind === 'rule') {
-      const F = nm(n.f), O = nm(n.o), [x, y] = scenParts(n.scenario), o = otherSetting(s);
-      return `Fresh 1v1, ${F} ${plural(x, 'shield')}, ${O} ${y}: ${F} wins at ${STAT_NAME[n.stat]} ${OP[n.direction]} ` +
-        `${fix(n.t)} ${settingPhrase(s, O)} (${fix(n.t2)} ${settingPhrase(o, O)})` +
-        (n.cmp === 'both' ? `, the first Attack above ${O}'s (CAP)` : '') +
-        (n.r1_loses ? `; SP rank 1 ${F} loses it` : '') + '.';
-    }
-    throw new Error(`unknown quotable line kind "${q.kind}"`);
-  }
-
-  /** The named meta's title, or "Custom meta"; null when ctx has no query. */
-  function metaTitle(ctx) {
-    const q = ctx.query;
-    if (!q) return null;
-    const m = q.meta ? (ctx.cfg.metas || []).find(x => x.id === q.meta) : null;
-    return m ? m.title : 'Custom meta';
-  }
-
-  function renderQuote(ctx, a, b, s) {
-    const lines = MR.quotableLines(ctx.model, ctx.facts, a, b, s).map(q => quoteText(ctx, q, s));
-    if (!lines.length) return '';
-    const title = metaTitle(ctx), lg = `${leagueName(ctx.model.league)} League`;
-    const clip = `${lines.join(' ')} (${title === null ? '' : title + ', '}${lg}; simulated; pogodives meta report)`;
-    return '<div class="pc-say"><div class="pc-k">From the numbers</div>' +
-      lines.map((t, k) => `<p class="${k ? 'pc-also' : 'pc-line'}">${esc(t)}</p>`).join('') +
-      `<div class="pc-copyrow"><span class="pc-copied" aria-live="polite"></span>` +
-      `<button type="button" class="pc-btn" data-action="copy-line" data-quote="${esc(clip)}">Copy</button></div></div>`;
-  }
-
   // ---- 4: who throws first ------------------------------------------------
   function renderCmpBlock(ctx, a, b, hist) {
     const cmp = ctx.model.cmp, n = cmp.pokemon.length, A = cmp.pokemon[a], B = cmp.pokemon[b];
     const p = cmp.pairs[a * n + b], q = cmp.pairs[b * n + a], t = p.top;
-    const nA = monAt(ctx, a).name, nB = monAt(ctx, b).name, N = t.n_pairs;
-    const big = (cls, k, cap) => `<div class="pc-big pc-${cls}"><span class="pc-p">${MR.displayPct(k, N)}<small>%</small></span>` +
-      `<span class="pc-c">${esc(cap)}</span></div>`;
-    let h = `<section class="pc-blk" aria-labelledby="pc-cmp-h"><h3 id="pc-cmp-h">Who wins CAP ${gq('cmp', 'charged attack priority')}</h3>` +
-      `<p class="pc-lede">If both throw a charged move on the same turn. Shares are over top-${cmp.top_n} x top-${cmp.top_n} pairings. ` +
-      `${gq('top200', 'top 200')}</p>`;
-    h += `<div class="pc-shares">${big('a', t.pairs_first, `${nA} wins CAP`)}${big('t', t.pairs_tie, 'exact tie')}` +
-      `${big('b', q.top.pairs_first, `${nB} wins CAP`)}</div>`;
-    const segs = [['a', t.pairs_first, `A ${pct(t.pairs_first, N)}`, `${nA} wins CAP`],
-      ['t', t.pairs_tie, `tie ${pct(t.pairs_tie, N)}`, 'exact tie'],
-      ['b', q.top.pairs_first, `B ${pct(q.top.pairs_first, N)}`, `${nB} wins CAP`]];
-    const narrow = [];
-    h += `<div class="pc-tug" role="img" aria-label="${esc(`${nA} wins CAP ${pct(t.pairs_first, N)}, exact tie ${pct(t.pairs_tie, N)}, ` +
-      `${nB} wins CAP ${pct(q.top.pairs_first, N)}`)}">` + segs.map(([cls, k, label, long]) => {
-      if (!k) return '';
-      const wide = 100 * k >= 14 * N;
-      if (!wide) narrow.push(`${long} ${pct(k, N)}`);
-      return `<div class="pc-${cls}" style="flex:${k} 1 0">${wide ? esc(label) : ''}</div>`;
-    }).join('') + '</div>';
-    if (narrow.length) h += `<p class="pc-tugkey">${esc(narrow.join(' . '))}</p>`;
+    const nA = monAt(ctx, a).name, nB = monAt(ctx, b).name, N = t.n_pairs, T = cmp.top_n;
+    let h = `<section class="pc-blk" aria-labelledby="pc-cmp-h"><h3 id="pc-cmp-h">CAP ${gq('cmp', 'charged attack priority')}</h3>`;
+    const settled = a !== b && (t.pairs_first === N || q.top.pairs_first === N);
+    if (settled) {
+      // one sentence: a bar with a single segment says nothing more
+      h += `<p class="pc-verdict"><b>${esc(t.pairs_first === N ? nA : nB)}</b> wins CAP in every top-${T} x top-${T} pairing.</p>`;
+    } else {
+      const segs = [['a', t.pairs_first, nA], ['t', t.pairs_tie, 'tie'], ['b', q.top.pairs_first, nB]];
+      const narrow = [];
+      h += `<div class="pc-tug" role="img" aria-label="${esc(`${nA} wins CAP ${pct(t.pairs_first, N)}, exact tie ${pct(t.pairs_tie, N)}, ` +
+        `${nB} wins CAP ${pct(q.top.pairs_first, N)}`)}">` + segs.map(([cls, k, who]) => {
+        if (!k) return '';
+        const wide = 100 * k >= 25 * N;
+        if (!wide) narrow.push(`${who} ${pct(k, N)}`);
+        return `<div class="pc-${cls}" style="flex:${k} 1 0">${wide ? esc(`${who} ${pct(k, N)}`) : ''}</div>`;
+      }).join('') + '</div>' +
+        `<p class="pc-tugkey">${esc((narrow.length ? narrow.join(' . ') + ' . ' : '') + `share of top-${T} x top-${T} pairings`)}</p>`;
+    }
     const vs = (x, y) => `(${x === null ? 'n/a' : fix(x)} vs ${y === null ? 'n/a' : fix(y)})`;
     const all = `${pct(p.pairs_first, p.n_pairs)} / ${pct(q.pairs_first, q.n_pairs)}` +
       (p.pairs_tie ? ` / tie ${pct(p.pairs_tie, p.n_pairs)}` : '');
@@ -395,16 +333,63 @@
     return `<div class="pc-dcol pc-${side}">${head}${h}</div>`;
   }
 
-  /** (ctx, a, b) -> damage per hit, both directions (SPEC 2.9). */
+  /** The fast-move damage steps that split a top 200, one table row each,
+   *  and one line for the fast moves with no step inside the top 200. */
+  function renderDamageKey(ctx, pd, a, b, s) {
+    const D = ctx.model.damage, rows = [], flat = [];
+    const cards = pd.ab.map(c => [c, 'a', 'b']).concat(a === b ? [] : pd.ba.map(c => [c, 'b', 'a']));
+    for (const [mc, attSide, defSide] of cards) {
+      if (mc.kind !== 'fast' || moveStatus(ctx, mc) === 'not_dealt_at_start') continue;
+      const mv = moveName(mc.move, ctx.cfg.moveNames), flatD = [];
+      let any = false;
+      for (const vw of mc.views.slice().sort((x, y) => (x.view === 'break' ? 0 : 1) - (y.view === 'break' ? 0 : 1))) {
+        const e = D.entries[vw.entry], brk = vw.view === 'break';
+        const att = monAt(ctx, e.attacker).name, def = monAt(ctx, e.defender).name;
+        const segs = vw.segments.filter(sg => sg.n_top > 0), T = segs.reduce((k, sg) => k + sg.n_top, 0);
+        const steps = vw.split ? vw.steps.filter(st => st.reach > 0 && st.reach < T) : [];
+        if (!steps.length) { segs.forEach(sg => { if (flatD.indexOf(sg.d) < 0) flatD.push(sg.d); }); continue; }
+        any = true;
+        const ref = (d, st) => (d === null || d === undefined ? 'n/a'
+          : `${d}${(brk ? d < st.d_to : d > st.d_to) ? ' <b class="pc-miss">!</b>' : ''}`);
+        for (const st of steps) {
+          rows.push(`<tr><td><span class="pc-dot pc-${brk ? attSide : defSide}" aria-hidden="true"></span>${esc(brk ? att : def)}</td>` +
+            `<td>${esc(brk ? `${mv} to ${def}` : `${mv} from ${att}`)}</td>` +
+            `<td><b>${st.d_to}</b> instead of ${st.d_from}</td>` +
+            `<td class="num">${brk ? 'effective Attack' : 'Defense'} &gt;= ${fix(st.min)}</td>` +
+            `<td class="num"><b>${st.reach}</b> of ${T}</td><td class="num">${ref(vw.sp_rank_1, st)}</td>` +
+            `<td class="num">${ref(vw.pvpoke_default, st)}</td></tr>`);
+        }
+      }
+      if (!any && flatD.length) {
+        const e = D.entries[mc.views[0].entry];
+        flat.push(`${mv} (${monAt(ctx, e.attacker).name} to ${monAt(ctx, e.defender).name}) ${flatD.sort((x, y) => x - y).join(' or ')}`);
+      }
+    }
+    let h = '';
+    if (rows.length) {
+      h += `<div class="scroll"><table class="t pc-keyt"><thead><tr><th>IVs of</th><th>Fast move</th><th>Damage per hit</th><th>At</th>` +
+        `<th>Top ${ctx.model.cmp.top_n}</th><th>SP rank 1</th><th>PvPoke default</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` +
+        `<p class="pc-lede">${esc(settingAdj(s))} opponent. Last two columns: the damage that spread does or takes; "!" = it is below the step.</p>`;
+    } else {
+      h += `<p class="pc-none">No fast-move damage step inside either top ${ctx.model.cmp.top_n}.</p>`;
+    }
+    if (flat.length) h += `<p class="pc-flatline">Same for every top-${ctx.model.cmp.top_n} spread, per hit: ${esc(flat.join(' . '))}</p>`;
+    return h;
+  }
+
+  /** (ctx, a, b) -> damage steps: the key table, then every move both ways
+   *  behind a disclosure (SPEC 2.9). */
   function renderDamage(ctx, a, b) {
-    let h = '<section class="pc-blk" aria-labelledby="pc-dmg-h"><h3 id="pc-dmg-h">Damage per hit ' + gq('step', 'damage step') + '</h3>' +
-      '<p class="pc-lede">Per-hit damage from stats at the start of battle (no buffs or debuffs); not a simulated battle.</p>';
+    let h = '<section class="pc-blk" aria-labelledby="pc-dmg-h"><h3 id="pc-dmg-h">Damage steps ' + gq('step', 'damage step') + '</h3>';
     if (!ctx.model.damage) {
       return h + `<p class="pc-none">${esc(ctx.model.damageError ? `Damage steps unavailable: ${ctx.model.damageError}` : 'Damage steps unavailable.')}</p></section>`;
     }
     const pd = MR.pairDamage(ctx.model, a, b, viewSetting(ctx));
-    h += '<div class="pc-dcols">' + renderDamageColumn(ctx, pd.ab, a, b, 'a') +
-      (a === b ? '' : renderDamageColumn(ctx, pd.ba, b, a, 'b')) + '</div>';
+    h += renderDamageKey(ctx, pd, a, b, viewSetting(ctx));
+    h += '<details class="pc-alld"><summary>Every move, charged moves and the other opponent-IV setting</summary>' +
+      '<p class="pc-lede">Per-hit damage from stats at the start of battle (no buffs or debuffs); not a simulated battle.</p>' +
+      '<div class="pc-dcols">' + renderDamageColumn(ctx, pd.ab, a, b, 'a') +
+      (a === b ? '' : renderDamageColumn(ctx, pd.ba, b, a, 'b')) + '</div></details>';
     return h + '</section>';
   }
 
@@ -444,19 +429,13 @@
     const nA = monAt(ctx, a).name, nB = monAt(ctx, b).name, s = viewSetting(ctx);
     let h = '<section class="pc-blk" aria-labelledby="pc-sh-h"><h3 id="pc-sh-h">Shield scenarios ' +
       `<span class="pc-pill">Fresh 1v1</span> ${gq('fresh', 'fresh 1v1')}</h3>` +
-      '<p class="pc-lede">Simulated from full HP and zero energy with these shields. After switches, chip damage or banked ' +
-      'energy the game on screen is a different state.</p>';
-    if (!ctx.model.report) return h + '<p class="pc-none" aria-busy="true">Waiting for the simulations...</p></section>';
+      '<p class="pc-lede">Each cell is simulated from full HP and zero energy; a game after switches is a different state. ';
+    if (!ctx.model.report) return h + '</p><p class="pc-none" aria-busy="true">Waiting for the simulations...</p></section>';
     const cells = MR.pairCells(ctx.model, a, b, s);
     const byScen = new Map(cells.map(c => [c.scen, c]));
-    const bOpp = (coreAt(ctx, a).header.opponents || []).find(o => o.name === nB && o.variant === null);
-    const bMs = bOpp && bOpp.moveset ? MRV.oppMovesetLabel(bOpp.moveset, ctx.cfg.moveNames) : null;
-    const seat = cells.some(c => c.seat_checked)
-      ? `"depends on seat" when ${nB}'s own simulations (the same matchup) disagree`
-      : `${nB}'s own simulations are a different matchup here and are not compared`;
-    h += `<p class="pc-lede">${esc(`Rows: ${nA}'s shields. Columns: ${nB}'s shields. Each cell: PvPoke-default ${nA} ` +
-      `(${diveMoveset(ctx, a)}) ${settingPhrase(s, nB)}${bMs ? ` (${bMs})` : ''}; ${seat}.`)} Outlined: one stat decides ` +
-      `it; the chip says whose IVs. "!": that side's SP rank 1 loses where other spreads win. ${gq('decided', 'IV-decided')}</p>`;
+    h += `${esc(`Rows: ${nA}'s shields. Columns: ${nB}'s.`)} Outlined: one stat decides it. "!": that side's SP rank 1 loses.` +
+      (cells.some(c => c.baseline === 'seat') ? ` "depends on seat": ${esc(nB)}'s own simulations of the same matchup disagree.` : '') +
+      ` ${gq('decided', 'IV-decided')}</p>`;
     const names = { a: nA, b: nB };
     let g = `<table class="pc-sgrid"><thead><tr><th scope="col"><span class="sr-only">${esc(nA)}'s shields by ${esc(nB)}'s shields</span></th>` +
       [0, 1, 2].map(j => `<th scope="col">${esc(nB)} ${j}</th>`).join('') + '</tr></thead><tbody>';
@@ -553,11 +532,13 @@
   function renderPairCard(ctx) {
     const pr = ctx.view.pair;
     if (!pr || pr[0] === null || pr[1] === null || pr[0] === undefined || pr[1] === undefined) return '';
-    const a = pr[0], b = pr[1], s = viewSetting(ctx), hist = ctx.view.hist === 'top' ? 'top' : 'all';
+    const a = pr[0], b = pr[1], hist = ctx.view.hist === 'top' ? 'top' : 'all';
     const title = `${monAt(ctx, a).name} vs ${monAt(ctx, b).name}`;
     return `<section id="pair" class="pc" aria-live="polite" aria-labelledby="pair-h"><h2 id="pair-h" class="sr-only">${esc(title)}</h2>` +
-      renderHeader(ctx, a, b) + renderCaveat(ctx, a, b) + renderQuote(ctx, a, b, s) + renderCmpBlock(ctx, a, b, hist) +
-      renderDamage(ctx, a, b) + renderShieldGrid(ctx, a, b, ctx.view.cell || null) + renderPairRules(ctx, a, b) +
+      renderHeader(ctx, a, b) + renderCaveat(ctx, a, b) +
+      renderDamage(ctx, a, b) +
+      `<div class="pc-cols">${renderCmpBlock(ctx, a, b, hist)}${renderShieldGrid(ctx, a, b, ctx.view.cell || null)}</div>` +
+      renderPairRules(ctx, a, b) +
       renderFooter(ctx, a, b) + '</section>';
   }
 

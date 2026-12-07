@@ -127,7 +127,7 @@
     function ladderWidth(inNav) {
       const w = width();
       if (w < 1000) return w - 32;
-      return inNav ? 600 : Math.max(480, Math.min(w, 1352) - 32 - 20 - 620);
+      return inNav ? 600 : Math.max(480, Math.min(w, 1712) - 32 - 20 - 620);
     }
     function savedIvs() {
       if (view.mon === null) return [];
@@ -149,7 +149,7 @@
       const w = width();
       return { model, index, facts, summary, view, cfg, query: state, pickerOpen,
         mine: { error: mine.error, saved: view.ivs.length ? 0 : savedIvs().length, scores: mine.scores, sel: mine.sel,
-          zoom: mine.zoom, width: w < PHONE ? w - 32 : Math.min(w, 1352) - 64 } };
+          zoom: mine.zoom, width: w < PHONE ? w - 32 : Math.min(w, 1712) - 64 } };
     }
     function waiting() { return '<p class="muted" aria-busy="true">Loading the simulation results...</p>'; }
 
@@ -394,16 +394,6 @@
             return;
           }
           case 'clear': setView({ pair: [null, null], cell: null }); return;
-          case 'copy-line': {
-            const row = el.closest('.pc-copyrow');
-            const note = row && row.querySelector('.pc-copied');
-            copyText(el.getAttribute('data-quote'), () => {
-              if (!note) return;
-              note.textContent = 'Copied';
-              setTimeout(() => { note.textContent = ''; }, 2000);
-            });
-            return;
-          }
           case 'change-pair': {
             const d = doc.getElementById('mx-dialog');
             if (d && d.showModal) d.showModal();

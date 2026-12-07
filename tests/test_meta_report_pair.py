@@ -443,9 +443,9 @@ def test_cmp_block_shares_tug_and_chips(node_pair):
     t, N = p['top'], p['top']['n_pairs']
     assert 0 < t['pairs_first'] < N and t['pairs_tie'] > 0          # a real race, with ties
     blk = text_of(section(html, 'pc-cmp-h'))
-    for k, cap in [(t['pairs_first'], 'Cramorant wins CAP'), (t['pairs_tie'], 'exact tie'),
-                   (q['top']['pairs_first'], 'Bb (Shadow) wins CAP')]:
-        assert f'{MA.display_pct(k, N)} % {cap}' in blk
+    # the redundant big share boxes are gone: the bar and its key carry the shares once
+    assert 'pc-shares' not in html and 'pc-big' not in html
+    assert 'share of top-200 x top-200 pairings' in blk
     assert t['pairs_first'] + t['pairs_tie'] + q['top']['pairs_first'] == N
     A, B = cmp['pokemon'][0], cmp['pokemon'][1]
     verdict = {'wins': 'Cramorant wins CAP', 'loses': 'Bb (Shadow) wins CAP', 'ties': 'exact tie'}
@@ -454,63 +454,40 @@ def test_cmp_block_shares_tug_and_chips(node_pair):
     assert f"PvPoke default vs default: {verdict[p['default_vs_default']]}" in blk
     all_ = f"All {A['n']} x {B['n']}: {pct(p['pairs_first'], p['n_pairs'])} / {pct(q['pairs_first'], q['n_pairs'])}"
     assert all_ in blk
-    # tug bar: one segment per non-empty share, flex = the count, text inside only when >= 14% wide
+    # tug bar: one segment per non-empty share, flex = the count, the name and share inside only when >= 25% wide
     tug = re.search(r'<div class="pc-tug".*?</div></div>', html, re.S).group(0)
     segs = re.findall(r'<div class="pc-(\w)" style="flex:(\d+) 1 0">([^<]*)</div>', tug)
     assert [(c, int(k)) for c, k, _ in segs] == [('a', t['pairs_first']), ('t', t['pairs_tie']),
                                                  ('b', q['top']['pairs_first'])]
+    who = {'a': 'Cramorant', 't': 'tie', 'b': 'Bb (Shadow)'}
     for c, k, label in segs:
-        assert bool(label) == (100 * int(k) >= 14 * N)
+        text = f'{who[c]} {pct(int(k), N)}'
+        assert label == (text if 100 * int(k) >= 25 * N else '')
+        assert text in blk                              # a narrow segment's share is in the key line
 
 
-QUOTES = [
-    ([{'kind': 'cmp', 'nums': {'x': 1, 'y': 0, 'p_first': 123, 'p_tie': 7, 'n_pairs': 200, 'r1': 'loses'}},
-      {'kind': 'step', 'nums': {'entry': 3, 'k': 1, 'reach': 18, 'below': 182, 'd0': 2, 'd1': 3, 'min': 103.68}}],
-     ['Charged-move tie: Bb (Shadow) wins CAP in 61.5% of top-200 x top-200 pairings (exact ties 3.5%); '
-      'SP rank 1 vs SP rank 1: Cramorant wins CAP.',
-      "Bb (Shadow)'s Mud Shot does 3 instead of 2 per hit to Cramorant at effective Attack >= 103.68: "
-      '18 of its top 200 (vs PvPoke-default Cramorant).']),
-    ([{'kind': 'cmp_mirror', 'nums': {'p_first': 90, 'p_tie': 20, 'n_pairs': 200}},
-      {'kind': 'step', 'nums': {'entry': 4, 'k': 1, 'reach': 50, 'below': 150, 'd0': 50, 'd1': 49, 'min': 120.08}}],
-     ['Mirror: either copy wins CAP in 45.0% of top-200 x top-200 pairings, exact ties 10.0%.',
-      'Cramorant takes 49 instead of 50 per Earthquake from Bb (Shadow) at Defense >= 120.08: '
-      '50 of its top 200 (vs PvPoke-default Bb (Shadow)).']),
-    ([{'kind': 'cmp_settled', 'nums': {'x': 2, 'y': 0, 'lo': 130.0, 'hi': 131.0, 'lo2': 100.125, 'hi2': 111.875}},
-      {'kind': 'rule', 'nums': {'f': 0, 'o': 1, 'scenario': '1v0', 'stat': 'atk', 'direction': 1, 't': 103.68,
-                                't2': 105.03, 'cmp': 'both', 'r1_loses': True, 'baits': None}}],
-     ['Cc wins CAP in every top-200 x top-200 pairing (pre-shadow Attack 130.00-131.00 vs 100.13-111.88).',
-      "Fresh 1v1, Cramorant 1 shield, Bb (Shadow) 0: Cramorant wins at pre-shadow Attack >= 103.68 "
-      "vs PvPoke-default Bb (Shadow) (105.03 vs SP-rank-1-IV Bb (Shadow)), the first Attack above Bb (Shadow)'s (CAP); "
-      'SP rank 1 Cramorant loses it.']),
-]
+def test_cmp_block_is_one_sentence_when_the_top_200_never_overlap(node_pair):
+    got = node_pair(_job([{'fn': 'renderPairCard', 'view': {'pair': [a, b]}} for a, b in ((0, 2), (2, 0), (1, 2), (2, 1))]))
+    cmp, seen = got['cmp'], 0
+    for (a, b), res in zip(((0, 2), (2, 0), (1, 2), (2, 1)), got['out']):
+        t, u = cmp['pairs'][a * 3 + b]['top'], cmp['pairs'][b * 3 + a]['top']
+        if t['pairs_first'] not in (0, t['n_pairs']) or t['pairs_tie'] or u['pairs_first'] not in (0, t['n_pairs']):
+            continue
+        seen += 1
+        blk = section(res['value'], 'pc-cmp-h')
+        winner = cmp['pokemon'][a if t['pairs_first'] else b]['name']
+        assert f'{winner} wins CAP in every top-200 x top-200 pairing.' in text_of(blk)
+        assert 'pc-tug' not in blk
+    assert seen >= 1                                    # the fixture has a settled pair
 
 
-@pytest.mark.parametrize('case', range(len(QUOTES)))
-def test_quotable_lines_render_each_kind_and_the_clipboard_text(node_pair, case):
-    lines, want = QUOTES[case]
-    got = node_pair(_job([{'fn': 'renderPairCard'}, {'fn': 'renderPairCard', 'view': {'setting': 'rank1'}}],
-                         stubs={'quotableLines': 'function () { return %s; }' % json.dumps(lines)}))
-    html = got['out'][0]['value']
-    _clean(html)
-    say = re.search(r'<div class="pc-say">.*?</button></div></div>', html, re.S).group(0)
-    assert re.findall(r'<p class="pc-(?:line|also)">([^<]*)</p>', say) == [
-        w.replace('&', '&amp;').replace("'", '&#39;').replace('>', '&gt;') for w in want]
-    clip = re.search(r'data-quote="([^"]*)"', say).group(1).replace('&#39;', "'").replace('&gt;', '>')
-    assert clip == ' '.join(want) + ' (Vegas day 2, Great League; simulated; pogodives meta report)'
-    assert 'data-action="copy-line"' in say
-    # quotableLines gets (facts, a, b, setting) and follows the switch
-    calls = [c for c in got['log'] if c[0] == 'quotableLines']
-    assert calls == [['quotableLines', {'tag': 'facts'}, 0, 1, 'pvpoke'], ['quotableLines', {'tag': 'facts'}, 0, 1, 'rank1']]
-    if lines[1]['kind'] == 'step':
-        assert 'vs SP-rank-1-IV' in text_of(got['out'][1]['value'].split('pc-say')[1].split('</div></div>')[0])
-
-
-def test_no_quotable_block_without_lines(node_pair):
+def test_no_quote_box_or_copy_button(node_pair):
+    """The "From the numbers" box and its Copy button were cut (owner: no
+    reason to copy; the box repeated the CAP and damage sections)."""
     html = node_pair(_job([{'fn': 'renderPairCard'}]))['out'][0]['value']
-    assert 'pc-say' not in html and 'data-action="copy-line"' not in html
+    assert not re.search(r'pc-say|copy-line|From the numbers', html)
+    assert 'id="pc-dmg-h"' in html and 'id="pc-cmp-h"' in html      # positive control: the card rendered
 
-
-# -------------------------------------------------------------- damage
 
 def test_damage_numbers_equal_the_views(node_pair):
     got = node_pair(_job([{'fn': 'renderDamage', 'args': [0, 1]},
@@ -520,6 +497,13 @@ def test_damage_numbers_equal_the_views(node_pair):
     _clean(html)
     t = text_of(html)
     assert 'Per-hit damage from stats at the start of battle (no buffs or debuffs); not a simulated battle.' in t
+    key = text_of(html.split('<details class="pc-alld">')[0])
+    # the key table: one row per fast-move step that splits a top 200, whose IVs, the step, the reach, and what
+    # the two reference spreads do ("!" = below the step); steps no top spread straddles get no row
+    assert ('Cramorant Peck to Bb (Shadow) 4 instead of 3 effective Attack >= 121.49 29 of 200 3 ! 3 ! '
+            'Bb (Shadow) Mud Shot to Cramorant 3 instead of 2 effective Attack >= 103.68 18 of 200 2 ! n/a') in key
+    assert key.count(' instead of ') == 2 and 'Surf' not in key and 'Earthquake' not in key
+    assert 'PvPoke-default opponent.' in key and 'SP-rank-1-IV opponent.' in text_of(r1.split('<details class="pc-alld">')[0])
     cols = re.split(r'<div class="pc-dcol ', html)[1:]
     assert len(cols) == 2 and text_of(cols[0]).startswith('a"> Cramorant hits Bb (Shadow)') is False
     assert 'Cramorant hits Bb (Shadow)' in text_of(cols[0]) and 'Bb (Shadow) hits Cramorant' in text_of(cols[1])
@@ -602,7 +586,8 @@ def test_shield_grid_marks_and_rule_cards(node_pair):
     assert 'no score' in words['2v1'] and 'not simulated' in words['2v2'] and 'loses' not in words['2v2']
     assert sum('loses' in w for w in words.values()) == 2           # two "!" cells, as the classes say
     t = text_of(pv)
-    assert "Rows: Cramorant's shields. Columns: Bb (Shadow)'s shields." in t
+    assert "Rows: Cramorant's shields. Columns: Bb (Shadow)'s." in t
+    assert '"depends on seat": Bb (Shadow)\'s own simulations of the same matchup disagree.' in t
     assert ('Cramorant wins at pre-shadow Attack >= 103.68 vs PvPoke-default Bb (Shadow) '
             '(105.03 vs SP-rank-1-IV Bb (Shadow))') in t
     assert 'Sorts 4000 of 4096 spreads correctly (97.7%; best single-stat split)' in t
@@ -614,9 +599,6 @@ def test_shield_grid_marks_and_rule_cards(node_pair):
     assert ('Cramorant wins at pre-shadow Attack >= 105.03 vs SP-rank-1-IV Bb (Shadow) '
             '(103.68 vs PvPoke-default Bb (Shadow))') in tr
     assert 'Sorts 3990 of 4096' in tr and 'Top 200 on the winning side: 31 of 200' in tr
-    # the caption names both movesets: A's dive moveset, B's moveset as A's opponent
-    assert ('Each cell: PvPoke-default Cramorant (Peck / Dive, Surf) vs SP-rank-1-IV Bb (Shadow) (Mud Shot / Earthquake); '
-            '"depends on seat" when Bb (Shadow)\'s own simulations (the same matchup) disagree.') in tr
     tb = text_of(b01)
     assert 'Bb (Shadow) wins at Defense <= 90.50 vs PvPoke-default Cramorant (91.25 vs SP-rank-1-IV Cramorant)' in tb
     assert 'Top 200 on the winning side: 40 of 200' in tb and 'Bb (Shadow) baits' in tb   # focal B's core
@@ -635,8 +617,7 @@ def test_shield_caption_when_the_two_files_hold_different_matchups(node_pair):
     got = node_pair(_job([{'fn': 'renderShieldGrid', 'args': [0, 1, None]}],
                          stubs={'pairCells': 'function () { return %s; }' % json.dumps(cells)}))
     t = text_of(got['out'][0]['value'])
-    assert ("Each cell: PvPoke-default Cramorant (Peck / Dive, Surf) vs PvPoke-default Bb (Shadow) (Mud Shot / Earthquake); "
-            "Bb (Shadow)'s own simulations are a different matchup here and are not compared.") in t
+    assert "Rows: Cramorant's shields. Columns: Bb (Shadow)'s." in t      # positive control: the caption rendered
     assert 'depends on seat' not in t
 
 
@@ -661,15 +642,15 @@ def test_pair_card_header_caveat_rules_and_footer(node_pair):
     assert card.startswith('<section id="pair" class="pc" aria-live="polite" aria-labelledby="pair-h">')
     t = text_of(card)
     top = text_of(re.sub(r'<span class="spr".*?</span></span>|<span class="spr".*?</span>', '', card[:card.index('pc-caveat')]))
-    assert top.startswith('Cramorant vs Bb (Shadow) A Cramorant flying / water vs swap B Bb (Shadow) ground'), top
-    assert 'data-action="swap"' in card and card.count('class="pc-gq" data-action="gloss"') >= 3
+    assert top.startswith('Cramorant vs Bb (Shadow) Cramorant flying / water vs Bb (Shadow) ground'), top
+    assert 'data-action="swap"' not in card and card.count('class="pc-gq" data-action="gloss"') >= 3
     # form caveat: species-keyed note, only for sides that change form
     assert ('Cramorant changes form in battle: its numbers use its starting form. '
             'Gulp Missile damage is not in the damage steps.') in t
     assert 'changes form' not in text_of(other)
     assert 'Cc (other copy)' in text_of(mirror)
     # the order of the blocks
-    order = [card.index(k) for k in ('pc-top', 'pc-caveat', 'pc-cmp-h', 'pc-dmg-h', 'pc-sh-h', 'pc-rules-h', 'pc-foot')]
+    order = [card.index(k) for k in ('pc-top', 'pc-caveat', 'pc-dmg-h', 'pc-cmp-h', 'pc-sh-h', 'pc-rules-h', 'pc-foot')]
     assert order == sorted(order)
     # this pair's threshold rows, both directions, nothing from other pairs
     rules = section(card, 'pc-rules-h')
@@ -773,8 +754,10 @@ def test_vegas_owner_checked_numbers(tmp_path):
     cm, ca, qc = (got[k] for k in ('cm', 'ca', 'qc'))
     for h in (cm, ca, qc):
         _clean(h)
-    assert 'Cramorant wins CAP in 61.5%' in text_of(cm) and 'pc-ovl' in cm
+    assert 'Cramorant 61.5%' in text_of(cm) and 'Melmetal 38.5%' in text_of(cm) and 'pc-ovl' in cm
     tca = text_of(ca)
+    # the key table carries the owner-checked Cramorant bulkpoint
+    assert 'Cramorant Dragon Breath from Altaria 2 instead of 3 Defense >= 121.03 96 of 200 2 2' in tca
     assert 'Gulp Missile damage is not in the damage steps.' in tca
     assert 'takes 2 instead of 3 at Defense >= 121.03: 96 of top 200 (vs SP-rank-1-IV Altaria: 118.70, 169/200)' in tca
     assert 'Altaria wins at pre-shadow Attack >= 103.68 vs PvPoke-default Cramorant (105.03 vs SP-rank-1-IV Cramorant)' in tca
