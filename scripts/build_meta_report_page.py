@@ -111,6 +111,15 @@ def existing_dives(website_dir=WEBSITE_DIR):
                   and re.search(r'-(great|ultra|master)-league$', p.name))
 
 
+def move_names():
+    """{move id: display name} for every gamemaster move, through the dive
+    pages' one rule (auto_gen_narrative.move_display); the page falls back to
+    the same tidied id for a move this map lacks."""
+    from auto_gen_narrative import move_display
+    from gopvpsim.data import load_gamemaster
+    return {m['moveId']: move_display(m['moveId']) for m in load_gamemaster()['moves'] if m.get('moveId')}
+
+
 def slug_exceptions():
     """dive_registry.SLUG_EXCEPTIONS keyed the way the engine's diveSlug looks them up."""
     return {f'{sp}|{lg}|{int(sh)}': slug for (sp, lg, sh), slug in
@@ -154,18 +163,83 @@ PAGE_CSS = """
   .about { color: var(--text-muted); font-size: 13px; margin-top: 30px;
        border-top: 1px solid var(--border); padding-top: 12px; }
   .scroll { overflow-x: auto; }
+  details { margin: 6px 0; }
+  details > summary { cursor: pointer; padding: 4px 6px; background: var(--surface); border-radius: 2px; }
+  details[open] > summary { margin-bottom: 6px; }
+  .gl { text-decoration: underline dotted var(--text-muted); text-underline-offset: 2px; cursor: help; }
+  /* at a glance: headline strip */
+  .hl { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 10px 0 6px; }
+  .hl-item { background: var(--surface); padding: 10px 12px; border-radius: 2px; }
+  .hl-num { font-size: 2.1em; font-weight: 600; color: var(--title); line-height: 1.1; }
+  .hl-cap { font-size: 13px; color: var(--text); }
+  /* matchup grid: mini-cells, one class each, hue + glyph (+ hatch) */
+  .mc { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px;
+        font: bold 10px/1 ui-monospace, Menlo, Consolas, monospace; border-radius: 1px; }
+  .c-win { background: var(--win); color: var(--bg); }
+  .c-loss { background: var(--loss); color: var(--bg); }
+  .c-tie { background: var(--catw-none); color: var(--bg); }
+  .c-depends { background: var(--catw-bulk); color: var(--bg); }
+  .c-bait { background: var(--catw-tilt); color: var(--bg); }
+  .c-na { background: var(--text-muted); color: var(--bg); }
+  .c-none { background: var(--bar-track); }
+  .c-nosim { background: repeating-linear-gradient(45deg, var(--text-muted) 0 1px, transparent 1px 4px);
+        outline: 1px solid var(--border); outline-offset: -1px; }
+  .mg { display: inline-grid; grid-template-columns: repeat(3, 12px); gap: 2px; padding: 3px;
+        border-radius: 2px; text-decoration: none; }
+  a.mg:hover, a.mg:focus-visible { background: var(--surface); outline: 2px solid var(--accent); text-decoration: none; }
+  table.mgrid { border-collapse: separate; border-spacing: 2px; font-size: 13px; }
+  table.mgrid caption { caption-side: top; text-align: left; font-size: 13px; color: var(--text-muted); padding: 4px 0; }
+  table.mgrid td { padding: 0; text-align: center; }
+  .mg-corner { font-size: 12px; font-weight: normal; color: var(--text-muted); text-align: left; vertical-align: bottom; }
+  .mg-col { vertical-align: bottom; font-weight: normal; padding: 0 0 4px; }
+  .vt { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: 12px; }
+  .mg-row { position: sticky; left: 0; z-index: 1; background: var(--bg); text-align: left; font-weight: normal;
+        white-space: nowrap; padding-right: 8px; }
+  .mg-key { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: flex-start; margin: 6px 0; }
+  .mg-key-layout { display: flex; gap: 10px; align-items: center; max-width: 30em; }
+  .mg-key-layout p { margin: 0; }
+  .mg-key-grid { display: grid; grid-template-columns: repeat(3, 26px); gap: 2px; flex: none; }
+  .kc { background: var(--bar-track); font: 10px/18px ui-monospace, Menlo, Consolas, monospace; text-align: center; }
+  .mg-key-classes { list-style: none; padding: 0; margin: 0; font-size: 13px; columns: 2 16em; }
+  .mg-key-classes li { margin: 1px 0; }
+  /* stat targets: one shared axis per stat, one lane per opponent */
+  .dp { margin: 6px 0 14px; }
+  .dp h4 { margin: 8px 0 2px; }
+  .dp-row, .dp-lane { display: grid; grid-template-columns: minmax(11em, 38%) 1fr; column-gap: 10px; }
+  .dp-lane { border-top: 1px solid var(--border); padding: 3px 0; }
+  .dp-lab { grid-column: 1; font-size: 13px; padding: 1px 0; }
+  .dp-track { grid-column: 2; position: relative; min-height: 18px; }
+  .dp-axis .dp-track { height: 18px; border-bottom: 1px solid var(--border); }
+  .dp-tick { position: absolute; bottom: 2px; transform: translateX(-50%); font-size: 11px; color: var(--text-muted);
+        font-variant-numeric: tabular-nums; }
+  .dp-guide { grid-column: 2; position: relative; pointer-events: none; }
+  .dp-band { position: absolute; top: 0; bottom: 0; min-width: 2px;
+        background: color-mix(in srgb, var(--title) 28%, transparent); border-left: 1px solid var(--title);
+        border-right: 1px solid var(--title); }
+  .dp-seg { position: absolute; top: 50%; height: 2px; margin-top: -1px; background: var(--text-muted); }
+  .dp-mk { position: absolute; top: 50%; width: 10px; height: 12px; margin-top: -6px; z-index: 1; }
+  .dp-mk.ge { clip-path: polygon(0 0, 100% 50%, 0 100%); margin-left: -2px; }
+  .dp-mk.le { clip-path: polygon(100% 0, 0 50%, 100% 100%); margin-left: -8px; }
+  /* per-Pokemon cards */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  .card { background: var(--surface); padding: 8px 12px; border-radius: 2px; }
+  .card h4 { margin: 2px 0 4px; }
+  .card p { margin: 4px 0; }
+  ul.finds { margin: 4px 0; padding-left: 0; list-style: none; font-size: 13px; }
+  ul.finds li { margin: 3px 0; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
        overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 """
 
 
-def render_page(metas, dives, engine_js, exceptions):
+def render_page(metas, dives, engine_js, exceptions, moves=None):
     """The page's HTML. The engine is inlined; the config (named metas, the
-    dive directories to link, the data path) is embedded as JSON."""
+    dive directories to link, the data path, move display names) is embedded
+    as JSON."""
     if re.search(r'</script', engine_js, re.I):
         raise ValueError('engine source contains "</script"; it cannot be inlined')
     cfg = {'dataPath': DATA_PATH, 'metas': metas, 'existingDives': dives,
-           'slugExceptions': exceptions}
+           'slugExceptions': exceptions, 'moveNames': moves or {}}
     cfg_json = json.dumps(cfg, sort_keys=True, ensure_ascii=True,
                           separators=(',', ':')).replace('<', '\\u003c')
     return f"""<!DOCTYPE html>
@@ -240,7 +314,7 @@ def build(out, data_dir=None, link=False, metas_dir=METAS_DIR, website_dir=WEBSI
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     page = render_page(load_metas(metas_dir), existing_dives(website_dir),
-                       ENGINE.read_text(), slug_exceptions())
+                       ENGINE.read_text(), slug_exceptions(), move_names())
     tmp = out / '.index.html.tmp'
     tmp.write_text(page)
     os.replace(tmp, out / 'index.html')

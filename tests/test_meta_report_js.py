@@ -797,7 +797,7 @@ def test_pipeline_on_a_synthetic_export(node_run, synth_export):
     assert n_rows >= 1
     html = js['html']
     assert 'undefined' not in html and 'NaN' not in html
-    assert 'Attack targets that recur' in html and 'unknown id "bogus_mon"' in html
+    assert 'Charge-move-priority attack thresholds, by opponent' in html and 'unknown id "bogus_mon"' in html
     assert 'Check a spread' in html and '<td>Registeel</td>' in html
     # every paired column names its opponent-IV setting order; section 2's
     # attack thresholds are in that fixed order (PvPoke IVs first), not sorted
@@ -810,7 +810,7 @@ def test_pipeline_on_a_synthetic_export(node_run, synth_export):
     for a, b in pairs:
         assert f'<td class="num">{MA.display_fixed(a)} / {MA.display_fixed(b)}</td>' in html
     # terms: a pointer before the first section that uses them, the defs at the end
-    assert html.index('href="#how-to-read"') < html.index('Attack targets that recur') \
+    assert html.index('href="#how-to-read"') < html.index('Charge-move-priority attack thresholds') \
         < html.index('id="how-to-read"')
     for term in ('Focal Pokemon', 'PvPoke default (spread)', 'Pre-shadow attack', 'Bake',
                  'Moveset suffix (:m1, :m2, ...)', 'Attack to clear', 'Scenarios won'):
@@ -953,6 +953,8 @@ def test_built_page_has_engine_metas_and_no_outside_urls(synth_export, tmp_path)
     cfg = json.loads(re.search(r'<script type="application/json" id="meta-config">(.*?)</script>',
                                text, re.S).group(1))
     assert cfg['dataPath'] == 'data/'
+    # move display names from the project's gamemaster rule (auto_gen_narrative.move_display)
+    assert cfg['moveNames']['WEATHER_BALL_FIRE'] == 'Weather Ball (Fire)' and len(cfg['moveNames']) >= 300
     assert {m['id'] for m in cfg['metas']} >= {'vegas-2027-day2'}
     assert 'Auto-generated from simulation data.' in text
     assert '<div id="meta-status" class="muted" role="status" aria-live="polite"></div>' in text
@@ -1026,3 +1028,195 @@ def test_analysis_matches_python_on_all_real_exports(node_run, league):
     assert k['cells'] >= len(fs) * 9 and k['missing'] >= len(fs)
     if league == 'great':
         assert k['contested'] >= 10 and k['robust'] >= 1
+
+
+# ------------------------------------------------------------- at a glance
+
+MODES4 = ('pvpoke', 'pvpoke:nobait', 'rank1', 'rank1:nobait')
+GLANCE_OPP_ATK = {'pvpoke': 99.5, 'rank1': 98.5}
+
+
+def _gcell(opp, scen, wins=None, r1=None, robust=()):
+    """A compiled-report cell (only the fields the summary and renderers read):
+    ``wins`` / ``r1`` map mode -> spreads winning of 100 / SP rank 1's score."""
+    wins, r1 = wins or {}, r1 or {}
+    modes = {m: {'mode': m, 'n': 100, 'wins': wins.get(m, 0), 'ties': 0, 'contested': m in wins,
+                 'ref_scores': {'sp_rank_1': r1.get(m, 450), 'pvpoke_default': 450},
+                 'opp_raw_atk': GLANCE_OPP_ATK[m.split(':')[0]]} for m in MODES4}
+    return {'opponent': opp, 'scenario': scen, 'form_change_caveat': False, 'modes': modes, 'robust': list(robust)}
+
+
+def _grob(baits, stat, t, cmp=None, direction=1):
+    m = ['pvpoke', 'rank1'] if baits else ['pvpoke:nobait', 'rank1:nobait']
+    r = {'focal_baits': baits, 'stat': stat, 'direction': direction, 'modes': m, 'thresholds': list(t),
+         'correct': [99, 99], 'n': 100}
+    if stat == 'atk':
+        r['cmp'] = cmp
+    return r
+
+
+SCEN9 = [f'{f}v{o}' for f in range(3) for o in range(3)]
+
+
+def glance_report():
+    """F1 vs A holds one cell of every rank-1 class; F1 vs B one rank-1-not-in-
+    export cell; F1 vs C and F2 vs B / C are not simulated."""
+    a = {
+        # an identical bait pair (collapses to one row); rank 1 wins both settings
+        '0v0': dict(wins={'pvpoke': 40, 'rank1': 60, 'pvpoke:nobait': 40, 'rank1:nobait': 60},
+                    r1={'pvpoke': 600, 'rank1': 610, 'pvpoke:nobait': 600, 'rank1:nobait': 610},
+                    robust=[_grob(True, 'atk', (100, 101), 'both'), _grob(False, 'atk', (100, 101), 'both')]),
+        # the two opponent-IV settings disagree about rank 1
+        '0v1': dict(wins={'pvpoke': 30, 'rank1': 35}, r1={'pvpoke': 600, 'rank1': 400},
+                    robust=[_grob(True, 'atk', (104, 104), 'one')]),
+        # baiting and not baiting disagree about rank 1 (a differing pair: two rows)
+        '1v0': dict(wins={'pvpoke': 20, 'rank1': 25, 'pvpoke:nobait': 10, 'rank1:nobait': 15},
+                    r1={'pvpoke': 600, 'rank1': 600, 'pvpoke:nobait': 400, 'rank1:nobait': 400},
+                    robust=[_grob(True, 'atk', (100, 101), 'both'), _grob(False, 'atk', (100, 101), 'both')]),
+        '1v1': dict(wins={'pvpoke': 50, 'rank1': 70}, r1={'pvpoke': 400, 'rank1': 450},
+                    robust=[_grob(True, 'atk', (102, 103), 'none')]),
+        # exactly 500 is a tie, not a win
+        '2v2': dict(wins={'pvpoke': 45, 'rank1': 45}, r1={'pvpoke': 500, 'rank1': 500},
+                    robust=[_grob(True, 'def', (80, 81))]),
+    }
+    f1 = [_gcell('A', s, **a.get(s, {})) for s in SCEN9]
+    f1 += [_gcell('B', s, **({'wins': {'pvpoke:nobait': 90, 'rank1:nobait': 95},
+                              'robust': [_grob(False, 'hp', (150, 150), direction=-1)]} if s == '2v0' else {}))
+           for s in SCEN9]
+    for c in f1:                      # F1's rank 1 is missing from the B 2v0 cell's export
+        if c['opponent'] == 'B' and c['scenario'] == '2v0':
+            for m in c['modes'].values():
+                m['ref_scores']['sp_rank_1'] = None
+    refs = [{'name': 'sp_rank_1', 'ivs': [0, 15, 15], 'row': 1, 'sp_rank': 1, 'raw_atk': 99.0},
+            {'name': 'pvpoke_default', 'ivs': [4, 15, 15], 'row': 2, 'sp_rank': 9, 'raw_atk': 101.0}]
+    foc = lambda name, usage, cells, missing: {
+        'name': name, 'slug': name + '_great', 'usage': usage, 'moveset_index': 0,
+        'moveset_label': 'MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE', 'level_cap_variant': 'default',
+        'form_change': False, 'references': refs, 'missing_opponents': missing, 'cells': cells}
+    return {'format': 'pgdx-meta-report', 'version': 1, 'league': 'great',
+            'stamps': {'engine_hash': 'e0', 'gamemaster_hash': 'g0'},
+            'opponents': [{'name': 'A', 'usage': 50}, {'name': 'B', 'usage': 30}, {'name': 'C', 'usage': None}],
+            'rules': {}, 'focals': [foc('F1', 50, f1, ['C']),
+                                    foc('F2', None, [_gcell('A', s) for s in SCEN9], ['B', 'C'])]}
+
+
+def glance_model(report):
+    atk = {'raw_atk': [95 + 0.1 * i for i in range(100)]}
+    hdr = {'n_spreads': 100, 'opponents': [{'name': 'A', 'moveset': ['MUD_SHOT', ['WEATHER_BALL_FIRE']]}]}
+    entry = {'species': 'F1', 'shadow': False, 'label': 'MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE', 'moveset': 0}
+    mons = [{'token': 'f1', 'id': 'f1', 'name': 'F1', 'entry': entry, 'usage': 50},
+            {'token': 'f2', 'id': 'f2', 'name': 'F2', 'entry': dict(entry, species='F2'), 'usage': None}]
+    return {'league': 'great', 'errors': [], 'refusal': None, 'report': report, 'mons': mons,
+            'files': [{'core': {'header': hdr, 'spreads': atk}}, {'core': {'header': hdr, 'spreads': atk}}],
+            'opponents': ['A', 'B', 'C'], 'usageByName': {'A': 50, 'B': 30}}
+
+
+def test_summarise_report_on_a_hand_built_report(node_run):
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'summariseReport', 'args': [glance_report()]}]})[0]
+    assert got['ok'], got
+    s = got['value']
+    assert s['headline'] == {'focals': 2, 'opponents': 3, 'scenarios': 9, 'possible': 54, 'simulated': 27,
+                             'not_simulated_pairs': 3, 'decided': 6, 'cmp': 3, 'rank1_loses': 1}
+    assert s['counts'] == {'win': 1, 'loss': 1, 'tie': 1, 'depends': 1, 'bait': 1, 'na': 1, 'none': 21, 'nosim': 27}
+    assert s['opponents'] == ['A', 'B', 'C']
+    N, X = 'none', 'nosim'
+    assert s['grid'] == [
+        {'focal': 'F1', 'cells': [
+            {'opponent': 'A', 'simulated': True, 'classes': ['win', 'depends', N, 'bait', 'loss', N, N, N, 'tie']},
+            {'opponent': 'B', 'simulated': True, 'classes': [N, N, N, N, N, N, 'na', N, N]},
+            {'opponent': 'C', 'simulated': False, 'classes': [X] * 9}]},
+        {'focal': 'F2', 'cells': [
+            {'opponent': 'A', 'simulated': True, 'classes': [N] * 9},
+            {'opponent': 'B', 'simulated': False, 'classes': [X] * 9},
+            {'opponent': 'C', 'simulated': False, 'classes': [X] * 9}]}]
+    mark = lambda t, r1, o, sc, **kw: dict({'focal': 'F1', 'focal_index': 0, 'direction': 1, 'thresholds': t,
+                                            'rank1': r1, 'rank1_outcomes': o, 'scenarios': sc}, **kw)
+    assert s['targets'] == [
+        {'stat': 'atk', 'lanes': [{'opponent': 'A', 'opp_atk': [99.5, 98.5], 'pairs': 4, 'marks': [
+            mark([100, 101], 'win', ['win', 'win'], ['0v0', '1v0'], cmp='both'),
+            mark([104, 104], 'depends', ['win', 'loss'], ['0v1'], cmp='one'),
+            mark([100, 101], 'loss', ['loss', 'loss'], ['1v0'], cmp='both'),
+            mark([102, 103], 'loss', ['loss', 'loss'], ['1v1'], cmp='none')]}]},
+        {'stat': 'def', 'lanes': [{'opponent': 'A', 'opp_atk': None, 'pairs': 1, 'marks': [
+            mark([80, 81], 'tie', ['tie', 'tie'], ['2v2'])]}]},
+        {'stat': 'hp', 'lanes': [{'opponent': 'B', 'opp_atk': None, 'pairs': 1, 'marks': [
+            mark([150, 150], 'na', [None, None], ['2v0'], direction=-1)]}]}]
+    find = lambda opp, st, t, r1, o, sc, lo, hi: {'opponent': opp, 'stat': st, 'direction': 1, 'thresholds': t,
+                                                  'scenarios': sc, 'rank1': r1, 'rank1_outcomes': o,
+                                                  'win_lo': [lo, 100], 'win_hi': [hi, 100]}
+    # rank 1 loses first, then the share of spreads that win (lowest first)
+    assert s['cards'] == [
+        {'focal': 'F1', 'focal_index': 0, 'usage': 50, 'simulated': 18, 'decided': 6, 'rows': 7, 'n_findings': 6,
+         'findings': [find('A', 'atk', [100, 101], 'loss', ['loss', 'loss'], ['1v0'], 10, 15),
+                      find('A', 'atk', [102, 103], 'loss', ['loss', 'loss'], ['1v1'], 50, 70),
+                      find('A', 'atk', [100, 101], 'win', ['win', 'win'], ['0v0', '1v0'], 20, 60)]},
+        {'focal': 'F2', 'focal_index': 1, 'usage': None, 'simulated': 9, 'decided': 0, 'rows': 0, 'n_findings': 0,
+         'findings': []}]
+
+
+def _tbody_rows(html):
+    import re
+    return re.findall(r'<tr[^>]*>(.*?)</tr>', html.split('<tbody>', 1)[1].split('</tbody>', 1)[0])
+
+
+def test_identical_bait_pairs_collapse_to_one_row(node_run):
+    """F1 vs A 0v0: the focal-baits yes and no rows show the same numbers ->
+    one row "bait or no bait"; 1v0: they differ -> two rows (yes, no)."""
+    rep = glance_report()
+    rows = _tbody_rows(node_run({'op': 'calls', 'calls': [
+        {'fn': 'renderFocal', 'args': [glance_model(rep), 0, 'loading', {'moveNames': {}}]}]})[0]['value'])
+    cols = [r.split('</td><td>')[:3] for r in rows]
+    assert len(rows) == 7
+    assert cols[0] == ['<td>A', '0v0', 'bait or no bait'] and sum('bait or no bait' in r for r in rows) == 1
+    assert [c[2] for c in cols if c[1] == '1v0'] == ['yes', 'no']
+    # the same pair with one score changed no longer collapses
+    for m in ('pvpoke:nobait',):
+        rep['focals'][0]['cells'][0]['modes'][m]['wins'] = 41
+    rows = _tbody_rows(node_run({'op': 'calls', 'calls': [
+        {'fn': 'renderFocal', 'args': [glance_model(rep), 0, 'loading', {'moveNames': {}}]}]})[0]['value'])
+    assert len(rows) == 8 and not any('bait or no bait' in r for r in rows)
+
+
+def test_report_puts_at_a_glance_first_and_details_in_details(node_run):
+    import re
+    ctx = {'existingDives': None, 'slugExceptions': {},
+           'moveNames': {'MUD_SHOT': 'Mud Shot', 'WEATHER_BALL_FIRE': 'Weather Ball (Fire)'}}
+    got = node_run({'op': 'calls', 'calls': [
+        {'fn': 'renderReport', 'args': [glance_model(glance_report()), ctx, ['loading', 'loading']]},
+        {'fn': 'movesetName', 'args': ['MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE', {}]}]})
+    html = got[0]['value']
+    assert 'undefined' not in html and 'NaN' not in html
+    g, d = html.index('<section id="at-a-glance"'), html.index('<h2 id="details">')
+    assert g < html.index('class="hl"') < html.index('<table class="mgrid">') < html.index('id="cards"') < d
+    for sec in ('<details id="detail-meta">', '<details id="detail-targets">',
+                '<details class="focal" id="focal-0">', '<details class="focal" id="focal-1">'):
+        assert d < html.index(sec), sec
+    assert '<summary>The meta as entered: 2 Pokemon, 2 with an export file</summary>' in html
+    assert '<summary><b>F1</b> <span class="muted">(50%)</span>: 7 threshold rows</summary>' in html
+    assert '<summary><b>F2</b>: no robust threshold</summary>' in html
+    assert 'Charge-move-priority attack thresholds, by opponent: ' in html
+    # every table after the glance sits inside a <details>
+    depth, after = 0, html[d:html.index('id="how-to-read"')]
+    tables = 0
+    for m in re.finditer(r'<(/?)(details|table)\b', after):
+        if m.group(2) == 'details':
+            depth += -1 if m.group(1) else 1
+        elif not m.group(1):
+            tables += 1
+            assert depth > 0, after[max(0, m.start() - 200):m.start()]
+    assert tables >= 3
+    # grid links land on detail rows; not simulated is its own visible class
+    assert 'href="#f0-o0"' in html and '<tr id="f0-o0">' in html and 'href="#focal-1"' in html
+    assert 'aria-label="F1 vs C: not simulated (not in the opponent pool)"' in html
+    assert html.count('class="mc c-nosim"') >= 27 and 'class="mc c-bait"' in html and 'class="mc c-na"' in html
+    # headline numbers state their denominators
+    assert re.search(r'<div class="hl-num">6</div><div class="hl-cap">of those 27 are', html)
+    assert re.search(r'<div class="hl-num">1</div><div class="hl-cap">of those 6: the', html)
+    # the F1 card: its first finding is the rank-1-loses one with the lowest win share
+    first = re.search(r'<ul class="finds"><li>(.*?)</li>', html).group(1)
+    assert first.endswith('Attack &gt;= 100.00 (101.00 if the opponent has rank 1 IVs): wins vs A 1v0 | '
+                          '10.0-15.0% of spreads win | rank 1: loses')
+    # move names from the embedded map, tidied ids where the map has none
+    assert 'Mud Shot / Weather Ball (Fire), Zzz Unknown Move' in html
+    assert 'WEATHER BALL FIRE' not in html and 'WEATHER_BALL_FIRE' not in html
+    assert got[1]['value'] == 'Mud Shot / Weather Ball Fire, Zzz Unknown Move'

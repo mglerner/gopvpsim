@@ -110,27 +110,81 @@ mon id (`mon_id(species, shadow)`, the same rule as the export slug).
 ## What the page shows
 
 All text is fixed UI wording or templated from data; the page carries the
-"Auto-generated from simulation data." banner.
+"Auto-generated from simulation data." banner. Under the picker the report
+is answer first, detail second.
 
-1. The meta as entered: species, shadow, usage, the moveset used as focal,
-   the moveset the opponent tables use, a link to the dive page when it
-   exists, and a per-mon status.
-2. Attack targets that recur: robust attack thresholds with a CMP label of
-   "both" or "one", grouped by the opponent to out-attack. Each row: the
-   attack threshold under each opponent-IV setting (PvPoke IVs / rank 1
-   IVs, in that order, as every paired column on the page), the shield scenarios
-   the focal wins by clearing it, the share of the focal's spreads that clear
-   it under each setting, and whether SP rank 1 does.
-3. Per focal: every robust single-stat threshold (stat, opponent, scenario,
-   threshold under each opponent-IV setting, direction, share of spreads that
-   win, SP rank 1 and PvPoke-default scores, CMP label, form-change caveat),
-   and the opponents not simulated for that focal (never shown as losses).
-4. Once that focal's SCORES file is in: "check a spread", the exact score of
-   any spread in every cell of (3) beside SP rank 1's. All three IV boxes
-   must hold a whole number 0-15 (an empty box is refused, not read as 0);
-   the result names the spread it checked.
-5. How to read this: fixed definitions of every term, at the end of the
-   page; a one-line pointer above section 2 links to it.
+**At a glance** (`renderGlance`), computed by one pure function,
+`summariseReport(report)`, a view over the compiled report (no new
+analysis; the parity-pinned report structure is unchanged):
+
+1. Headline strip, four numbers, each caption naming its denominator:
+   matchups simulated (focal x opponent x 9 shield scenarios, simulated pairs
+   only; pairs outside a focal's opponent pool are stated and not counted);
+   of those, how many are IV-decided (the cell has a robust threshold row);
+   of those, how many have a CMP-labelled attack row (CMP "both" or "one");
+   of those, how many have SP rank 1 losing under both opponent-IV settings.
+2. Matchup grid: focals down, opponents across, both in usage order. Each
+   square is a 3x3 of the nine shield scenarios (focal shields down, opponent
+   shields across); each mini-cell is one class, shown by theme colour plus
+   a glyph: rank 1 wins (+), loses (-), ties (=, exactly 500), depends on
+   opponent IVs (~, the two settings differ), depends on baiting (b, the
+   focal-baits yes / no rows differ; shown in the key only when it occurs),
+   rank 1 not in the export (?, likewise), not IV-decided (plain track),
+   not simulated (hatched, never a loss). Rank 1's result is read from the
+   reference scores of the modes the cell's robust rows use. A square links
+   to that focal's first detail row for the opponent (`#f<focal>-o<opp>`),
+   or to the focal's section when it has none. The table has a caption with
+   the class counts, an aria-label per square, a sticky row-label column and
+   scrolls sideways in its own container; a key explains the 3x3 layout.
+3. Stat targets: one shared axis per stat with rows (pre-shadow attack,
+   then defense and HP when they have rows), one lane per opponent, one line
+   per (focal, threshold pair, rank 1 result) with its shield scenarios. A
+   triangle pointing right means at-or-above wins, left at-or-below; two
+   triangles joined by a line are the threshold under the two opponent-IV
+   settings. For attack, a shaded band spans the opponent's own pre-shadow
+   attack under the two settings. Lanes are ordered by the number of
+   (focal, scenario) pairs they hold; the first 8 are drawn and the rest are
+   counted ("8 of 13 opponents shown") with a link to the tables.
+4. One card per focal (usage order): IV-decided matchups out of those
+   simulated, and up to three findings (rank-1-loses first, then the lowest
+   share of winning spreads), e.g. `Attack >= 116.64 (115.35 if the opponent
+   has rank 1 IVs): wins vs Clefable 0v0 | 8.4-23.0% of spreads win | rank 1:
+   loses`. A finding merges rows of one opponent with the same stat, rule,
+   thresholds and rank 1 results across scenarios and baiting; its share is
+   the range over every merged simulation. "all N threshold rows" links to
+   the focal's table.
+
+Jargon on the surface carries a hover gloss (`title`) on first use; a
+one-line pointer at the top links to the full glossary.
+
+**Details**, each a `<details>` collapsed by default whose summary says what
+it holds and how many rows (a link into one, from the glance or a shared
+URL hash, opens it):
+
+- The meta as entered: species, shadow, usage, the moveset used as focal,
+  the moveset the opponent tables use (move display names from the
+  gamemaster, embedded at build time by `move_names()`; a move the map lacks
+  shows as its tidied id), a link to the dive page when it exists, and a
+  per-mon status. Open by default when a mon has a problem.
+- Charge-move-priority attack thresholds, by opponent: robust attack
+  thresholds with a CMP label of "both" or "one". Each row: the attack
+  threshold under each opponent-IV setting (PvPoke IVs / rank 1 IVs, in that
+  order, as every paired column on the page), the shield scenarios the focal
+  wins by clearing it, the share of the focal's spreads that clear it under
+  each setting, and whether SP rank 1 does.
+- One per focal: every robust single-stat threshold (stat, opponent,
+  scenario, threshold under each opponent-IV setting, direction, share of
+  spreads that win, SP rank 1 and PvPoke-default scores, CMP label,
+  form-change caveat), and the opponents not simulated for that focal (never
+  shown as losses). Once that focal's SCORES file is in, "check a spread":
+  the exact score of any spread in every row beside SP rank 1's. All three
+  IV boxes must hold a whole number 0-15 (an empty box is refused, not read
+  as 0); the result names the spread it checked.
+
+In every detail table a focal-baits yes / no pair of the same cell and stat
+whose shown numbers are all identical is one row, "bait or no bait"; pairs
+that differ keep both rows. The glossary (How to read this) stays open at
+the end of the page.
 
 Editing a named meta (a Pokemon id or a usage value) turns it into a custom
 meta: the picker switches to "(custom)" and drops the named meta's Source
@@ -151,7 +205,7 @@ differs from the manifest) is a per-mon message; the rest still render. The
 analysis and the SCORES decode both yield to the event loop every ~30 ms;
 each focal's three stat sort orders are computed once; a SCORES file is
 decoded whole (its CRC32 and class checks need every score), then only the
-cells section (3) lists are kept, in that run's own model: a run made
+cells the per-focal tables list are kept, in that run's own model: a run made
 outdated by an edit cannot overwrite the current run's cells.
 
 ## Testing locally
@@ -172,8 +226,10 @@ input), analysis vs `meta_analysis.compile_meta_report` (deep-equal JSON with
 types checked), the mix refusal, display rounding, the URL round trip, mon ids
 and dive slugs, the pipeline on a synthetic export (incl. stale manifest
 entries and an outdated run racing the current one), the page controller
-through a small fake DOM (named-meta edit, spread-check input), and the built
-page.
+through a small fake DOM (named-meta edit, spread-check input), the built
+page, and the at-a-glance layer on a hand-built report (`summariseReport`
+against hand-computed output covering every cell class, the bait-row
+collapse, glance-before-details ordering, move names with fallback).
 Tests on the real export are marked `local_artifacts`.
 
 ## Deliberately not on the page
