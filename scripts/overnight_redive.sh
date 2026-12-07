@@ -276,10 +276,13 @@ step "Building Ultra League matchup web" \
 #     userdata/meta_export (--verify checks each file against its blob; it
 #     re-exports all dives each run, about an hour), then
 #     build_meta_report_page.py writes the page and copies the export files
-#     next to it. Runs after the dives because it reads their blobs. Added
-#     with the Meta Explorer's first publish.
+#     next to it. Runs after the dives because it reads their blobs.
+#     --since TS (this chain's start): only blobs this bake wrote. Without
+#     it --all also picks up old blobs of dives no longer on the site, which
+#     carry no bake stamp and fail the step (17 of them on the first run).
+#     Added with the Meta Explorer's first publish.
 step "Building Meta Explorer" \
-    bash -c 'python scripts/meta_export.py --all --verify && python scripts/build_meta_report_page.py --out userdata/website/meta --data-dir userdata/meta_export'
+    bash -c "python scripts/meta_export.py --all --since $TS --verify && python scripts/build_meta_report_page.py --out userdata/website/meta --data-dir userdata/meta_export"
 
 # 7b. Master-league ML IV guides (run_iv_guides.py, whole master_top60 pool).
 #     Independent COLD job (the float32 engine fix + fresh PvPoke pull orphaned
