@@ -1,8 +1,4 @@
 /* meta_report_landing.css -- masthead, tiles, ladder, matrix, selection bar, storylines. */
-  /* landing board: ladder beside the matrix panel on desktop, stacked below 1000 px
-     (markup expected from the app: .lp-board > .lp-main (ladder) + .lp-side (bar + matrix)) */
-  .lp-board { display: grid; grid-template-columns: minmax(600px, 1fr) fit-content(50%); gap: 20px; align-items: start; }
-  .lp-main, .lp-side { min-width: 0; }
   .gq { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0;
         border-radius: 50%; border: 1px solid var(--border-2); background: var(--surface-2); color: var(--text-muted);
         font: 700 12px/1 system-ui, sans-serif; cursor: pointer; position: relative; vertical-align: middle; }
@@ -63,7 +59,7 @@
   .lad-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-muted); margin: 6px 0 0; }
   .lad-legend span { display: inline-flex; align-items: center; gap: 5px; }
   .lsw { display: inline-block; width: 18px; height: 10px; border-radius: 2px; vertical-align: middle; }
-  .lsw-all { background: color-mix(in srgb, var(--text-muted) 45%, transparent); outline: 1px solid var(--text-muted); outline-offset: -1px; }
+  .lsw-all { background: color-mix(in srgb, var(--text-muted) 20%, transparent); outline: 1px solid var(--text-muted); outline-offset: -1px; }
   .lsw-top { background: var(--cat-anchors); }
   .lad-scroll { overflow-x: auto; }
   .lad-svg { display: block; width: 100%; height: auto; }
@@ -78,7 +74,7 @@
   .lad-row:focus-visible .lad-bg { fill: color-mix(in srgb, var(--text) 8%, transparent); stroke: var(--text); stroke-width: 2; }
   .lad-row.sel .lad-bg { fill: color-mix(in srgb, var(--cat-anchors) 14%, transparent); }
   .lad-base { stroke: var(--border-2); }
-  .lad-all { fill: var(--text-muted); fill-opacity: .45; stroke: var(--text-muted); stroke-width: 1; }
+  .lad-all { fill: var(--text-muted); fill-opacity: .2; stroke: var(--text-muted); stroke-opacity: .45; stroke-width: 1; }
   .lad-top { fill: var(--cat-anchors); }
   .lad-r1 { fill: var(--text); stroke: var(--surface-2); stroke-width: 1.5; }
   .lad-pd { fill: var(--surface-2); stroke: var(--text); stroke-width: 2; }
@@ -131,6 +127,7 @@
   .lsw-mir { background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--text-muted) 3px 4px); }
   .lsw-ns { background-image: repeating-linear-gradient(45deg, transparent 0 3px, var(--text-muted) 3px 4px),
         repeating-linear-gradient(135deg, transparent 0 3px, var(--text-muted) 3px 4px); }
+  .mx-hint { font-size: 13px; color: var(--text-muted); margin: 0 0 6px; }
   .mx-out { font-size: 13px; color: var(--text-muted); margin: 4px 0; }
 
   /* selection bar and typeahead */
@@ -169,7 +166,6 @@
   .story-ln { font-size: 13px; }
 
   @media (max-width: 1000px) {
-    .lp-board { grid-template-columns: minmax(0, 1fr); }
     .story-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 900px) {

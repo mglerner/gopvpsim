@@ -4,10 +4,10 @@ The renderers return strings; they are run under node and the HTML / SVG is
 parsed here. The engine's pair functions they call (quotableLines,
 pairDamage, pairCells, topOnWinSide) are replaced in these tests by
 hand-built results of the documented shapes, so every rendered number can be
-traced to a known input; the CMP data comes from the real ``cmpPairs`` on
+traced to a known input; the CAP data comes from the real ``cmpPairs`` on
 hand-built attack tables. Checked:
 
-* the overlapping CMP histogram: both populations grow up from one axis (no
+* the overlapping CAP histogram: both populations grow up from one axis (no
   bar below it), A filled and B hatched + outlined, the top-200 y-scale in
   "Top 200" mode and the totals with a top-200 sub-rect in "All" mode, the
   top-200 overlap band iff the two top ranges overlap, the mirror's single
@@ -443,12 +443,12 @@ def test_cmp_block_shares_tug_and_chips(node_pair):
     t, N = p['top'], p['top']['n_pairs']
     assert 0 < t['pairs_first'] < N and t['pairs_tie'] > 0          # a real race, with ties
     blk = text_of(section(html, 'pc-cmp-h'))
-    for k, cap in [(t['pairs_first'], 'Cramorant first'), (t['pairs_tie'], 'exact tie'),
-                   (q['top']['pairs_first'], 'Bb (Shadow) first')]:
+    for k, cap in [(t['pairs_first'], 'Cramorant wins CAP'), (t['pairs_tie'], 'exact tie'),
+                   (q['top']['pairs_first'], 'Bb (Shadow) wins CAP')]:
         assert f'{MA.display_pct(k, N)} % {cap}' in blk
     assert t['pairs_first'] + t['pairs_tie'] + q['top']['pairs_first'] == N
     A, B = cmp['pokemon'][0], cmp['pokemon'][1]
-    verdict = {'wins': 'Cramorant first', 'loses': 'Bb (Shadow) first', 'ties': 'exact tie'}
+    verdict = {'wins': 'Cramorant wins CAP', 'loses': 'Bb (Shadow) wins CAP', 'ties': 'exact tie'}
     assert (f"SP rank 1 vs SP rank 1: {verdict[p['rank1_vs_rank1']]} "
             f"({MA.display_fixed(A['sp_rank_1'])} vs {MA.display_fixed(B['sp_rank_1'])})") in blk
     assert f"PvPoke default vs default: {verdict[p['default_vs_default']]}" in blk
@@ -466,21 +466,21 @@ def test_cmp_block_shares_tug_and_chips(node_pair):
 QUOTES = [
     ([{'kind': 'cmp', 'nums': {'x': 1, 'y': 0, 'p_first': 123, 'p_tie': 7, 'n_pairs': 200, 'r1': 'loses'}},
       {'kind': 'step', 'nums': {'entry': 3, 'k': 1, 'reach': 18, 'below': 182, 'd0': 2, 'd1': 3, 'min': 103.68}}],
-     ['Charged-move tie: Bb (Shadow) goes first in 61.5% of top-200 x top-200 pairings (exact ties 3.5%); '
-      'SP rank 1 vs SP rank 1: Cramorant first.',
+     ['Charged-move tie: Bb (Shadow) wins CAP in 61.5% of top-200 x top-200 pairings (exact ties 3.5%); '
+      'SP rank 1 vs SP rank 1: Cramorant wins CAP.',
       "Bb (Shadow)'s Mud Shot does 3 instead of 2 per hit to Cramorant at effective Attack >= 103.68: "
       '18 of its top 200 (vs PvPoke-default Cramorant).']),
     ([{'kind': 'cmp_mirror', 'nums': {'p_first': 90, 'p_tie': 20, 'n_pairs': 200}},
       {'kind': 'step', 'nums': {'entry': 4, 'k': 1, 'reach': 50, 'below': 150, 'd0': 50, 'd1': 49, 'min': 120.08}}],
-     ['Mirror: either copy goes first in 45.0% of top-200 x top-200 pairings, exact ties 10.0%.',
+     ['Mirror: either copy wins CAP in 45.0% of top-200 x top-200 pairings, exact ties 10.0%.',
       'Cramorant takes 49 instead of 50 per Earthquake from Bb (Shadow) at Defense >= 120.08: '
       '50 of its top 200 (vs PvPoke-default Bb (Shadow)).']),
     ([{'kind': 'cmp_settled', 'nums': {'x': 2, 'y': 0, 'lo': 130.0, 'hi': 131.0, 'lo2': 100.125, 'hi2': 111.875}},
       {'kind': 'rule', 'nums': {'f': 0, 'o': 1, 'scenario': '1v0', 'stat': 'atk', 'direction': 1, 't': 103.68,
                                 't2': 105.03, 'cmp': 'both', 'r1_loses': True, 'baits': None}}],
-     ['Cc goes first in every top-200 x top-200 pairing (pre-shadow Attack 130.00-131.00 vs 100.13-111.88).',
+     ['Cc wins CAP in every top-200 x top-200 pairing (pre-shadow Attack 130.00-131.00 vs 100.13-111.88).',
       "Fresh 1v1, Cramorant 1 shield, Bb (Shadow) 0: Cramorant wins at pre-shadow Attack >= 103.68 "
-      "vs PvPoke-default Bb (Shadow) (105.03 vs SP-rank-1-IV Bb (Shadow)), the first Attack above Bb (Shadow)'s (CMP); "
+      "vs PvPoke-default Bb (Shadow) (105.03 vs SP-rank-1-IV Bb (Shadow)), the first Attack above Bb (Shadow)'s (CAP); "
       'SP rank 1 Cramorant loses it.']),
 ]
 
@@ -609,7 +609,7 @@ def test_shield_grid_marks_and_rule_cards(node_pair):
     assert 'Top 200 on the winning side: 30 of 200' in t                    # focal A's core, setting index 0
     assert 'SP rank 1 (0/15/14): 450 (loss) . PvPoke default (4/15/13): 520 (win)' in t
     assert 'with or without baiting' in t and 'SP rank 1 Cramorant loses' in t
-    assert '<span class="pc-tg pc-cmp">CMP</span>' in pv and 'pc-rule pc-r1loss' in pv
+    assert '<span class="pc-tg pc-cmp">CAP</span>' in pv and 'pc-rule pc-r1loss' in pv
     tr = text_of(rk)
     assert ('Cramorant wins at pre-shadow Attack >= 105.03 vs SP-rank-1-IV Bb (Shadow) '
             '(103.68 vs PvPoke-default Bb (Shadow))') in tr
@@ -689,8 +689,8 @@ def test_pair_card_header_caveat_rules_and_footer(node_pair):
     assert ("Simulated with gopvpsim (engine e0, gamemaster g0). Great League, level cap 50, no best buddy. "
             "Each Pokemon uses its dive's primary moveset;") in foot
     assert "Bb (Shadow) uses its dive's primary moveset and Cc its dive's m1 moveset" in text_of(other)
-    # hist: the view's 'all' switches the chart; anything else is the top 200
-    assert 'aria-checked="true" data-hist="top"' in card
+    # hist: the view's 'top' switches the chart; anything else is all spreads
+    assert 'aria-checked="true" data-hist="all"' in card
 
 
 def test_pair_card_without_the_report_yet(node_pair):
@@ -773,7 +773,7 @@ def test_vegas_owner_checked_numbers(tmp_path):
     cm, ca, qc = (got[k] for k in ('cm', 'ca', 'qc'))
     for h in (cm, ca, qc):
         _clean(h)
-    assert 'Cramorant goes first in 61.5%' in text_of(cm) and 'pc-ovl' in cm
+    assert 'Cramorant wins CAP in 61.5%' in text_of(cm) and 'pc-ovl' in cm
     tca = text_of(ca)
     assert 'Gulp Missile damage is not in the damage steps.' in tca
     assert 'takes 2 instead of 3 at Defense >= 121.03: 96 of top 200 (vs SP-rank-1-IV Altaria: 118.70, 169/200)' in tca
@@ -781,7 +781,7 @@ def test_vegas_owner_checked_numbers(tmp_path):
     tqc = text_of(qc)
     assert 'Quagsire wins at pre-shadow Attack >= 115.35 vs SP-rank-1-IV Clefable (116.64 vs PvPoke-default Clefable)' in tqc
     rule = qc[qc.index('pc-sdetail'):]
-    assert 'pc-r1loss' in rule and '<span class="pc-tg pc-cmp">CMP</span>' in rule
+    assert 'pc-r1loss' in rule and '<span class="pc-tg pc-cmp">CAP</span>' in rule
 
 
 @pytest.mark.local_artifacts

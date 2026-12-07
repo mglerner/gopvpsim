@@ -1,5 +1,5 @@
 /* meta_report_pair.js -- the pair card (SPEC.md sections 2.7-2.10): card,
- * CMP chart, damage per hit, shield grid, pair rules.
+ * CAP chart, damage per hit, shield grid, pair rules.
  * Pure string renderers added to MRV; nothing here touches `document`.
  */
 (function (MR, MRV) {
@@ -64,7 +64,7 @@
     return out.length ? `<p class="pc-caveat">${out.join(' ')}</p>` : '';
   }
 
-  const VERDICT = (x, y, v) => (v === 'wins' ? `${x} first` : v === 'loses' ? `${y} first` : v === 'ties' ? 'exact tie' : 'not in the export');
+  const VERDICT = (x, y, v) => (v === 'wins' ? `${x} wins CAP` : v === 'loses' ? `${y} wins CAP` : v === 'ties' ? 'exact tie' : 'not in the export');
 
   /** One quotableLines record as text (SPEC 2.7 item 3). nums by kind:
    *  cmp {x, y, p_first, p_tie, n_pairs, r1}; cmp_mirror {p_first, p_tie,
@@ -75,15 +75,15 @@
     const nm = i => monAt(ctx, i).name, n = q.nums, T = ctx.model.cmp.top_n;
     const tt = `top-${T} x top-${T} pairings`;
     if (q.kind === 'cmp') {
-      return `Charged-move tie: ${nm(n.x)} goes first in ${pct(n.p_first, n.n_pairs)} of ${tt}` +
+      return `Charged-move tie: ${nm(n.x)} wins CAP in ${pct(n.p_first, n.n_pairs)} of ${tt}` +
         (n.p_tie ? ` (exact ties ${pct(n.p_tie, n.n_pairs)})` : '') +
         `; SP rank 1 vs SP rank 1: ${VERDICT(nm(n.x), nm(n.y), n.r1)}.`;
     }
     if (q.kind === 'cmp_mirror') {
-      return `Mirror: either copy goes first in ${pct(n.p_first, n.n_pairs)} of ${tt}, exact ties ${pct(n.p_tie, n.n_pairs)}.`;
+      return `Mirror: either copy wins CAP in ${pct(n.p_first, n.n_pairs)} of ${tt}, exact ties ${pct(n.p_tie, n.n_pairs)}.`;
     }
     if (q.kind === 'cmp_settled') {
-      return `${nm(n.x)} goes first in every top-${T} x top-${T} pairing (pre-shadow Attack ` +
+      return `${nm(n.x)} wins CAP in every top-${T} x top-${T} pairing (pre-shadow Attack ` +
         `${fix(n.lo)}-${fix(n.hi)} vs ${fix(n.lo2)}-${fix(n.hi2)}).`;
     }
     if (q.kind === 'step') {
@@ -100,7 +100,7 @@
       const F = nm(n.f), O = nm(n.o), [x, y] = scenParts(n.scenario), o = otherSetting(s);
       return `Fresh 1v1, ${F} ${plural(x, 'shield')}, ${O} ${y}: ${F} wins at ${STAT_NAME[n.stat]} ${OP[n.direction]} ` +
         `${fix(n.t)} ${settingPhrase(s, O)} (${fix(n.t2)} ${settingPhrase(o, O)})` +
-        (n.cmp === 'both' ? `, the first Attack above ${O}'s (CMP)` : '') +
+        (n.cmp === 'both' ? `, the first Attack above ${O}'s (CAP)` : '') +
         (n.r1_loses ? `; SP rank 1 ${F} loses it` : '') + '.';
     }
     throw new Error(`unknown quotable line kind "${q.kind}"`);
@@ -132,17 +132,17 @@
     const nA = monAt(ctx, a).name, nB = monAt(ctx, b).name, N = t.n_pairs;
     const big = (cls, k, cap) => `<div class="pc-big pc-${cls}"><span class="pc-p">${MR.displayPct(k, N)}<small>%</small></span>` +
       `<span class="pc-c">${esc(cap)}</span></div>`;
-    let h = `<section class="pc-blk" aria-labelledby="pc-cmp-h"><h3 id="pc-cmp-h">Who throws first ${gq('cmp', 'charge-move priority')}</h3>` +
+    let h = `<section class="pc-blk" aria-labelledby="pc-cmp-h"><h3 id="pc-cmp-h">Who wins CAP ${gq('cmp', 'charged attack priority')}</h3>` +
       `<p class="pc-lede">If both throw a charged move on the same turn. Shares are over top-${cmp.top_n} x top-${cmp.top_n} pairings. ` +
       `${gq('top200', 'top 200')}</p>`;
-    h += `<div class="pc-shares">${big('a', t.pairs_first, `${nA} first`)}${big('t', t.pairs_tie, 'exact tie')}` +
-      `${big('b', q.top.pairs_first, `${nB} first`)}</div>`;
-    const segs = [['a', t.pairs_first, `A ${pct(t.pairs_first, N)}`, `${nA} first`],
+    h += `<div class="pc-shares">${big('a', t.pairs_first, `${nA} wins CAP`)}${big('t', t.pairs_tie, 'exact tie')}` +
+      `${big('b', q.top.pairs_first, `${nB} wins CAP`)}</div>`;
+    const segs = [['a', t.pairs_first, `A ${pct(t.pairs_first, N)}`, `${nA} wins CAP`],
       ['t', t.pairs_tie, `tie ${pct(t.pairs_tie, N)}`, 'exact tie'],
-      ['b', q.top.pairs_first, `B ${pct(q.top.pairs_first, N)}`, `${nB} first`]];
+      ['b', q.top.pairs_first, `B ${pct(q.top.pairs_first, N)}`, `${nB} wins CAP`]];
     const narrow = [];
-    h += `<div class="pc-tug" role="img" aria-label="${esc(`${nA} first ${pct(t.pairs_first, N)}, exact tie ${pct(t.pairs_tie, N)}, ` +
-      `${nB} first ${pct(q.top.pairs_first, N)}`)}">` + segs.map(([cls, k, label, long]) => {
+    h += `<div class="pc-tug" role="img" aria-label="${esc(`${nA} wins CAP ${pct(t.pairs_first, N)}, exact tie ${pct(t.pairs_tie, N)}, ` +
+      `${nB} wins CAP ${pct(q.top.pairs_first, N)}`)}">` + segs.map(([cls, k, label, long]) => {
       if (!k) return '';
       const wide = 100 * k >= 14 * N;
       if (!wide) narrow.push(`${long} ${pct(k, N)}`);
@@ -427,7 +427,7 @@
     };
     const bait = baits === null ? 'with or without baiting' : baits ? `${F} baits` : `${F} does not bait`;
     const cmpT = rec.stat === 'atk' && rec.cmp && rec.cmp !== 'none'
-      ? `<span class="pc-tg pc-cmp">${rec.cmp === 'both' ? 'CMP' : 'CMP, one setting'}</span>` : '';
+      ? `<span class="pc-tg pc-cmp">${rec.cmp === 'both' ? 'CAP' : 'CAP, one setting'}</span>` : '';
     const top = MR.topOnWinSide(coreAt(ctx, f), rec, si);
     return `<div class="pc-rule${loses ? ' pc-r1loss' : ''}">` +
       `<p class="pc-rt">${esc(`${F} wins at ${STAT_NAME[rec.stat]} ${OP[rec.direction]} ${fix(rec.thresholds[si])} ${settingPhrase(s, O)}`)} ` +
@@ -553,7 +553,7 @@
   function renderPairCard(ctx) {
     const pr = ctx.view.pair;
     if (!pr || pr[0] === null || pr[1] === null || pr[0] === undefined || pr[1] === undefined) return '';
-    const a = pr[0], b = pr[1], s = viewSetting(ctx), hist = ctx.view.hist === 'all' ? 'all' : 'top';
+    const a = pr[0], b = pr[1], s = viewSetting(ctx), hist = ctx.view.hist === 'top' ? 'top' : 'all';
     const title = `${monAt(ctx, a).name} vs ${monAt(ctx, b).name}`;
     return `<section id="pair" class="pc" aria-live="polite" aria-labelledby="pair-h"><h2 id="pair-h" class="sr-only">${esc(title)}</h2>` +
       renderHeader(ctx, a, b) + renderCaveat(ctx, a, b) + renderQuote(ctx, a, b, s) + renderCmpBlock(ctx, a, b, hist) +

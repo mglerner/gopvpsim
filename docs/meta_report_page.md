@@ -2,7 +2,7 @@
 
 A static page where a reader enters a meta (a league and a list of Pokemon)
 and explores, pair by pair, where IVs (individual values) change something
-inside that meta: charge-move priority, fast-move damage steps and the
+inside that meta: charged attack priority, fast-move damage steps and the
 single-stat thresholds that `scripts/meta_analysis.py`
 `compile_meta_report` finds in the simulated battles. Everything is computed
 in the browser from the `.pgdx` export files (format:
@@ -17,7 +17,7 @@ Terms used here:
 - SP (stat product): attack x defense x HP (hit points). SP rank 1 is the
   spread with the highest SP; "top 200" is the 200 spreads with the highest
   SP.
-- CMP (charge-move priority): on a same-turn charged-move tie the higher
+- CAP (charged attack priority): on a same-turn charged-move tie the higher
   pre-shadow attack goes first.
 - Fresh 1v1: one simulated battle from full HP, zero energy and the stated
   shields; no switching or energy carry-over.
@@ -31,7 +31,7 @@ Terms used here:
 | `scripts/meta_report_engine.js`      | data layer (namespace `MR`): decoder, analysis ports, URL state, pipeline      |
 | `scripts/meta_report_common.js`      | shared view helpers (`MRV`): meta table, threshold tables, glossary, sprites   |
 | `scripts/meta_report_landing.js`     | masthead, headline tiles, attack ladder, matrix, selection bar, storylines     |
-| `scripts/meta_report_pair.js`        | the pair card: CMP chart, damage per hit, shield grid, pair rules              |
+| `scripts/meta_report_pair.js`        | the pair card: CAP chart, damage per hit, shield grid, pair rules              |
 | `scripts/meta_report_mine.js`        | "My Pokemon": copies by IV, copy cards, rulers, per-opponent table             |
 | `scripts/meta_report_app.js`         | the DOM controller (`startPage`): URL state, routing, events, keyboard         |
 | `scripts/meta_report_*.css`          | page, landing, pair and mine styles (after the site theme CSS)                 |
@@ -125,7 +125,7 @@ Then the view keys (`parseView` / `serializeView`), all optional:
 | `pair`    | `<id>` or `<id>,<id>` | slot A (and B)                                             |
 | `cell`    | `0v0` .. `2v2`        | selected shield scenario, A's shields first (needs `pair`) |
 | `setting` | `rank1`               | opponent-IV setting; absent = PvPoke default IVs           |
-| `hist`    | `all`                 | CMP chart population; absent = top 200                     |
+| `hist`    | `top`                 | CAP chart population; absent = all 4096 spreads            |
 | `view`    | `stream`              | stream view                                                |
 | `mode`    | `mine`                | My Pokemon                                                 |
 | `mon`     | `<id>`                | the My Pokemon subject (implies `mode=mine`)               |
@@ -177,7 +177,7 @@ opponent-IV setting names it ("vs PvPoke-default ..." / "vs SP-rank-1-IV
 "Change meta", the setting switch, My Pokemon, stream view, copy link), four
 headline tiles (`headlineCounts`), the attack ladder (one row per Pokemon:
 the pre-shadow attack of every spread, top 200 strong, coin-flip partners,
-attack-threshold marks), the n x n matrix (each cell a button: CMP race,
+attack-threshold marks), the n x n matrix (each cell a button: CAP race,
 fast-move damage steps in the row's top 200, IV-decided scenarios, "!" where
 SP rank 1 loses), the selection bar with a typeahead, and the storylines
 (`selectStorylines`), each a button that opens its pair.
@@ -219,8 +219,8 @@ with `role="button"` act on Enter and Space. The status line is an
 on every pogodives page.
 
 Loading is progressive: the manifest, then every chosen CORE file; the first
-paint (tiles 2 and 3, ladder, matrix CMP and damage dots, the pair card's
-CMP and damage sections) needs only those (`onPairs`); the report (tiles 1
+paint (tiles 2 and 3, ladder, matrix CAP and damage dots, the pair card's
+CAP and damage sections) needs only those (`onPairs`); the report (tiles 1
 and 4, "!", thresholds, storylines, shield grid) paints when the analysis is
 done (`onReport`). A failed or stale fetch (size or header CRC32 differs
 from the manifest) is a per-mon message; the rest still render. A run made
@@ -238,7 +238,7 @@ never attributed to that source. There is no usage weighting anywhere.
 `meta_analysis.damage_steps(files, static)` and its port
 `damageSteps(cores, staticData)` (stored as `model.damage` by `runMeta`,
 after `cmpPairs`) give, for every ordered pair of the meta's Pokemon (one per
-display name, its first file, as for CMP) and each move, the distinct damage
+display name, its first file, as for CAP) and each move, the distinct damage
 values per hit across one side's spreads. It is per-hit arithmetic,
 `floor(K * atk / def) + 1` with gopvpsim's float32 constants and operand
 order (`gopvpsim.moves.damage_constant`), independent of the simulated
@@ -250,7 +250,7 @@ battles: a damage step does not imply that any battle outcome changes.
 - break (breakpoint) view: the attacker's spreads vary and it uses its dive
   moveset (the CORE header's moveset label); the defender is fixed at each
   opponent-IV setting. The stat is EFFECTIVE attack (`spread.atk`,
-  shadow-adjusted), not the pre-shadow `raw_atk` that CMP compares. Every
+  shadow-adjusted), not the pre-shadow `raw_atk` that CAP compares. Every
   entry carries `stat` (`effective_def` / `effective_atk`) and
   `stat_column` so the two cannot be confused.
 
@@ -258,7 +258,7 @@ Per entry and setting: `damage` (in order of increasing varied stat),
 `min_stat` (the smallest stat among the varied side's actual spreads at
 which each value is dealt, exact floats; the first is the population
 minimum), `n_all` / `n_top` (spreads at each value, over all and over the
-top 200 by stat-product rank, the CMP rule), the damage of the SP rank 1 and
+top 200 by stat-product rank, the CAP rule), the damage of the SP rank 1 and
 PvPoke-default spreads (`null` when the row is absent) and `fixed_stat`. A
 Pokemon that no file lists as a plain opponent has no fixed-side stats or
 opponent moveset, so it is only ever the varied side. Shadow multipliers are
@@ -271,7 +271,7 @@ and mega-move flag; the type chart and the damage constants. Python computes
 from the same table so the parity tests cover it.
 
 Form changers (`form_change` true on the entry when either side's export
-flag is set, the CMP convention): every number uses the stored form's stats
+flag is set, the CAP convention): every number uses the stored form's stats
 and types and the listed moves, at stat stage 0. Not covered: Cramorant's
 Gulp Missile, Morpeko's Aura Wheel after its first throw (the type
 toggles), Aegislash's stats after a form swap, Minior's other form,

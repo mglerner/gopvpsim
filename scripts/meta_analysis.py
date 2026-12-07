@@ -4,7 +4,7 @@ Input: CORE files decoded by ``meta_export.read_core``. For every (focal file,
 meta opponent, scenario, mode) cell it reports win / tie counts, the
 reference spreads' scores, and -- for contested cells -- the best
 single-stat threshold for pre-shadow attack, defense and HP, plus the
-charge-move-priority (CMP) label. CMP = charge-move priority: when both
+charge-move-priority (CAP) label. CAP = charged attack priority: when both
 sides throw a charged move on the same turn, the higher pre-shadow attack
 goes first. ``compile_meta_report`` returns plain JSON-serializable data;
 rendering is someone else's job.
@@ -15,7 +15,7 @@ Pinned rules (a JavaScript port must reproduce them exactly):
 * Contested cell: ``50 * wins >= n`` and ``50 * wins <= 49 * n`` (2% .. 98%
   of the n spreads win), integer arithmetic.
 * ``best_split``: see its docstring for the candidate rules and tie-breaks.
-* CMP label: the attack rule is ``atk >= t`` and ``t`` is EXACTLY (float64
+* CAP label: the attack rule is ``atk >= t`` and ``t`` is EXACTLY (float64
   equality, no rounding) the smallest focal pre-shadow attack strictly
   above the opponent's pre-shadow attack under the mode's opponent-IV
   setting.
@@ -202,10 +202,10 @@ def compile_meta_report(files, opponents):
     return report
 
 
-# ------------------------------------------------- charge-move priority pairs
+# ------------------------------------------------- charged attack priority pairs
 #
 # Pure stat arithmetic over the CORE files' spread tables, independent of
-# every simulated score: CMP (charge-move priority) goes to the higher
+# every simulated score: CAP (charged attack priority) goes to the higher
 # pre-shadow attack, an exact tie is decided at random. One entry per meta
 # Pokemon (first file per display name: attack does not depend on the
 # moveset), every ordered pair including the mirror.
@@ -236,7 +236,7 @@ def cmp_bins(xa, xb):
 
 
 def _cmp_stats(xa, xb, rb1, rbd):
-    """CMP of population xa against population xb (and against xb's owner's
+    """CAP of population xa against population xb (and against xb's owner's
     reference attacks rb1 / rbd, None when absent)."""
     xbs = np.sort(xb)
     left, right = np.searchsorted(xbs, xa, 'left'), np.searchsorted(xbs, xa, 'right')
@@ -250,7 +250,7 @@ def _cmp_stats(xa, xb, rb1, rbd):
 
 
 def cmp_pairs(files):
-    """CMP between every ordered pair of the files' Pokemon.
+    """CAP between every ordered pair of the files' Pokemon.
 
     ``files``: ``read_core`` results. Per Pokemon: spread count, pre-shadow
     attack min / max, the SP rank 1 and PvPoke-default spreads' attack (None
@@ -306,7 +306,7 @@ def cmp_pairs(files):
 #   Y's effective defense (spread.def).
 # * break (breakpoint): X's spreads vary, Y fixed likewise; X's moves are
 #   its dive moveset (CORE header). Stat: X's EFFECTIVE attack (spread.atk,
-#   shadow-adjusted) -- not raw_atk, the pre-shadow attack CMP compares.
+#   shadow-adjusted) -- not raw_atk, the pre-shadow attack CAP compares.
 #
 # Damage is monotone in the varied stat (correctly rounded float * and / are
 # monotone), so every damage value is one contiguous run of the spreads in
@@ -797,10 +797,10 @@ def select_storylines(model, facts, setting):
 
 def quotable_lines(model, facts, a, b, setting):
     """The pair card's 'From the numbers' lines (at most 2, numbers only):
-    line 1 the CMP line ('cmp' / 'cmp_mirror' / 'cmp_settled'); line 2 the
+    line 1 the CAP line ('cmp' / 'cmp_mirror' / 'cmp_settled'); line 2 the
     pair's most even fast-move split ('step', when its minority side holds
     >= MIN_QUOTE_MINORITY top spreads), else its top IV rule ('rule': SP rank
-    1 loses first, then CMP tag 'both', then 'one', then report order)."""
+    1 loses first, then CAP tag 'both', then 'one', then report order)."""
     report, cmp, damage, files = model['report'], model['cmp'], model['damage'], model['files']
     n = len(cmp['pokemon'])
     P = cmp['pokemon']
@@ -868,7 +868,7 @@ def top_on_win_side(core, rec, setting_index):
 
 def _line(kind, opponent, name, stat_column, direction, value, x, top, row, strict=False, **kw):
     """One stat line of copy_lines: the copy's side of it and how many top /
-    all spreads clear it (strict: > for CMP, else >= or <= by direction)."""
+    all spreads clear it (strict: > for CAP, else >= or <= by direction)."""
     if strict:
         ok = x > value
         clears = True if x[row] > value else ('tie' if x[row] == value else False)

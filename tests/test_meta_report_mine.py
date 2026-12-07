@@ -14,8 +14,8 @@ same definitions (the per-opponent table, which must add up to the cards):
   scores button / loading / error / loaded states;
 * rulers: a shadow Pokemon gets two Attack rulers and its breakpoints sit
   only on the effective one; a regular Pokemon gets one Attack ruler that
-  carries its breakpoints; CMP and attack rules only on the pre-shadow axis;
-* honesty: breakpoint text says "effective Attack", CMP text "pre-shadow";
+  carries its breakpoints; CAP and attack rules only on the pre-shadow axis;
+* honesty: breakpoint text says "effective Attack", CAP text "pre-shadow";
   setting-dependent blocks name the setting; no stray punctuation in the
   hero; no NaN / undefined; every SVG parses as XML.
 
@@ -196,7 +196,7 @@ def _spreads(shadow):
     rows[0], rows[1], rows[2], rows[3] = (2, 14, 7), (0, 15, 14), (0, 15, 15), (1, 15, 14)
     raw = [100 + 30 * ((i * 37) % N) / N for i in range(N)]
     dfn = [90 + 30 * ((i * 53) % N) / N for i in range(N)]
-    raw[:4], dfn[:4] = [116.0, 111.0, 112.0, 119.0], [105.0, 101.0, 99.0, 106.0]   # R1 ties CMP line 0
+    raw[:4], dfn[:4] = [116.0, 111.0, 112.0, 119.0], [105.0, 101.0, 99.0, 106.0]   # R1 ties CAP line 0
     return {'atk_iv': [r[0] for r in rows], 'def_iv': [r[1] for r in rows], 'hp_iv': [r[2] for r in rows],
             'raw_atk': raw, 'atk': [x * 1.2 if shadow else x for x in raw], 'def': dfn,
             'hp': [100 + i % 50 for i in range(N)], 'sp_rank': _rank_by(raw),
@@ -422,13 +422,13 @@ def test_cards_numerals_compare_hero_and_table(node_run):
     res = [_result(model, 0, ivs, 'pvpoke') for ivs in ([2, 14, 7], [0, 15, 14], [0, 15, 15], [1, 15, 14])]
     for c, r in zip(cards, res):
         C, txt = r['counts'], text_of(c)
-        assert f'{C["cmp"]["first"]} / {C["cmp"]["of"]} goes first (CMP)' in txt, txt
+        assert f'{C["cmp"]["first"]} / {C["cmp"]["of"]} wins CAP' in txt, txt
         assert (f'{C["cmp"]["tie"]} tie' in txt) == (C['cmp']['tie'] > 0), txt
         assert f'{C["fast"]["reached"]} / {C["fast"]["of"]} fast-move steps reached' in txt, txt
         assert f'{C["decided"]["won"]} / {C["decided"]["of"]} IV-decided scenarios won' in txt, txt
         assert f'SP rank {r["sp_rank"]} of {N}' in txt and 'vs PvPoke-default-IV opponents, baiting on' in txt
     assert out['cards'] == section(html, '<div class="mine-cards"', '<section class="mine-cmp"')
-    # the counts differ between copies (else the zip above proves little); R1 has a CMP tie
+    # the counts differ between copies (else the zip above proves little); R1 has a CAP tie
     assert len({json.dumps(r['counts']) for r in res}) >= 3 and res[2]['counts']['cmp']['tie'] == 1
     # baselines labeled; remove only on the reader's copies; compare pressed on SP rank 1 by default
     assert 'SP rank 1' in text_of(cards[2]) and 'PvPoke default' in text_of(cards[3])
@@ -451,7 +451,7 @@ def test_cards_numerals_compare_hero_and_table(node_run):
     T = res[0]['totals']
     ht = text_of(parse(hero).els[0])
     assert f'{T["fast"]["in_top"]} fast-move lines inside the top 200' in ht
-    assert f'{T["cmp"]["in_top"]} of {T["cmp"]["lines"]} CMP lines inside the top 200' in ht
+    assert f'{T["cmp"]["in_top"]} of {T["cmp"]["lines"]} CAP lines inside the top 200' in ht
     assert f'{T["decided"]} IV-decided fresh-1v1 scenarios' in ht and f'! SP rank 1 loses {T["r1_loses"]}' in ht
     assert T['r1_loses'] >= 1 and T['fast']['in_top'] != T['fast']['lines'] and 'vs PvPoke-default-IV opponents' in ht
     assert 'Alpha changes form in battle: its numbers use its starting form.' in ht
@@ -523,7 +523,7 @@ def test_rulers_put_breakpoints_on_the_right_attack_axis(node_run, subject, shad
     # charged-move steps are not on the rulers (FAST only); HP rules are table-only
     every = [k for r in R.values() for k, _ in r['heads']]
     assert all(lines[k]['move'] in (None, 'FAST_A', 'FAST_B') and lines[k]['stat_column'] != 'hp' for k in every)
-    # honesty: breakpoint labels say effective Attack, CMP / attack-rule labels pre-shadow
+    # honesty: breakpoint labels say effective Attack, CAP / attack-rule labels pre-shadow
     for r in R.values():
         for k, label in r['heads']:
             if lines[k]['kind'] == 'break':
@@ -625,7 +625,7 @@ def test_vegas_cramorant_and_shadow_quagsire(node_run):
         assert [c['attrs']['data-copy'] for c in cards] == [e['key'] for e in o['entries']]
         for c, r in zip(cards, o['results']):
             C, txt = r['counts'], text_of(c)
-            assert f'{C["cmp"]["first"]} / {C["cmp"]["of"]} goes first (CMP)' in txt
+            assert f'{C["cmp"]["first"]} / {C["cmp"]["of"]} wins CAP' in txt
             assert f'{C["fast"]["reached"]} / {C["fast"]["of"]} fast-move steps reached' in txt
             assert f'{C["decided"]["won"]} / {C["decided"]["of"]} IV-decided scenarios won' in txt
         # the per-opponent rows add up to each card's IV-decided numeral and fast steps

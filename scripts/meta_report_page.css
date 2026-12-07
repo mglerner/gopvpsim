@@ -83,12 +83,14 @@
   .rowlink:hover, .rowlink:focus-visible { text-decoration: underline; }
   /* pair state (SPEC 1.2): left column = selection bar + matrix + ladder, right = the card */
   .pp { display: grid; grid-template-columns: fit-content(46%) minmax(0, 1fr); grid-template-areas: "bar card" "nav card";
-        gap: 14px 20px; align-items: start; }
+        grid-template-rows: auto 1fr; gap: 6px 20px; align-items: start; }
+  .pp-preview { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--border-2); color: var(--text-muted); font-size: 13px; }
   .pp-bar { grid-area: bar; min-width: 0; }
   .pp-card { grid-area: card; min-width: 0; }
   .pp-nav { grid-area: nav; min-width: 0; }
   @media (max-width: 1000px) {
-    .pp { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "card" "nav"; }
+    .pp { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "bar" "nav" "card"; }
+    .pp.has-pair { grid-template-areas: "bar" "card" "nav"; }
   }
   @media (max-width: 600px) {
     body { margin: 12px auto; }

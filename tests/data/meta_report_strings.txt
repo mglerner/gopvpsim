@@ -13,7 +13,7 @@
 "1v2" means the Pokemon named first has 1 shield and the other 2.
 ": not in the export and not in any loaded opponent table
 "depends on seat" when
-% (top-200 x top-200 pairings). CMP uses pre-shadow Attack.
+% (top-200 x top-200 pairings). CAP uses pre-shadow Attack.
 % of top-200 x top-200 pairings with
 's IVs decide it
 's moveset as an opponent
@@ -25,7 +25,7 @@
 (the Defense at which a move does one less damage per hit). Per-hit arithmetic from stats at the start of battle (no
 (the data may have been updated; reload the page)
 , the first Attack above
-. Counted: CMP order or a fast-move damage step within the top 200,
+. Counted: CAP order or a fast-move damage step within the top 200,
 . Damage steps unavailable: counted without them
 . One marker per line, with the opponent's sprite:
 . SP rank 1 vs SP rank 1:
@@ -50,14 +50,16 @@ A row that holds whether or not the Pokemon uses PvPoke\'s shield-baiting logic,
 A simulated single battle from full HP, zero energy and the stated shields. No 3v3, switching or
 A threshold is listed only when, under both opponent-IV settings, between 2% and 98% of spreads win
 Add Pokemon to build a report.
+Also called CMP. When both Pokemon throw a charged move on the same turn, the one with the higher
 Any current version of Chrome, Edge, Firefox or Safari works.
 Attack (pre-shadow = effective for this Pokemon)
 Attack x Defense x HP of a spread. SP rank 1 is the spread with the highest stat product.
 Attack. For a Pokemon that changes form in battle the Attack of the form named is used; the page says so where
 Bait or no bait
-CMP lines inside the top 200
-CMP numbers use the stats of the form named.
-CMP race in the top 200
+CAP lines inside the top 200
+CAP numbers use the stats of the form named.
+CAP race in the top 200
+Charged attack priority (CAP)
 Could not load the data index (
 Each Pokemon uses its dive's
 Enter three IVs from 0 to 15, like 2/14/7.
@@ -83,7 +85,7 @@ In the threshold tables: the share of all spreads that win the fresh 1v1. A rang
 League, level cap 50, no best buddy.
 Loading the data index...
 Loading the simulation results...
-Mirror: either copy goes first in
+Mirror: either copy wins CAP in
 Most IV-decided shield scenarios
 Most even fast-move split
 Moveset suffix (:m1, :m2, ...)
@@ -104,8 +106,10 @@ Per-hit damage from stats at the start of battle (no buffs or debuffs); not a si
 Pick B in the matrix
 Pick a named meta or add Pokemon to build a report.
 Pick a named meta or enter a league and a list of Pokemon. The report
+Point at a cell to preview the pair. Click to keep it open; click it again to release it.
 Pokemon as a focal; no suffix is the export\'s primary moveset (m0).
 Pre-shadow Attack of every spread, one row per Pokemon
+Preview: click the cell to keep this pair open.
 PvPoke battle rating, 0-1000: above 500 is a win, exactly 500 a tie, below 500 a loss.
 PvPoke default vs default:
 PvPoke default; band = its top 200
@@ -122,7 +126,7 @@ SP rank 1 loses where other spreads win
 SP rank 1 not in the export
 SP rank 1 vs SP rank 1:
 SP rank 1: the spread with the highest stat product. PvPoke default: the spread at
-Shadow and regular form: same CMP
+Shadow and regular form: same CAP
 Simulated from full HP and zero energy with these shields. After switches, chip damage or banked
 Spreads in the chart
 Swap A and B
@@ -146,7 +150,6 @@ Type two Pokemon names
 Type two names, e.g. qua cle
 Under one of the two opponent-IV settings.
 Waiting for the simulations...
-When both Pokemon throw a charged move on the same turn, the one with the higher
 Wins vs (shields, row Pokemon first)
 [data-action],[data-setting],[data-hist],[data-bin],[data-pair],[data-mon],[data-focus]
 a mode references a later mode
@@ -157,13 +160,13 @@ buffs or debuffs), not a simulated battle.
 by SP. Light: the other spreads.
 cell: needs a pair of two Pokemon
 changes form in battle: its numbers use its starting form.
-charge-move priority use it. Effective Attack (shadow-boosted for a shadow Pokemon) is what damage steps use.
+charged attack priority use it. Effective Attack (shadow-boosted for a shadow Pokemon) is what damage steps use.
 clears it; dashed: it does not; dotted: exact tie.
 codes section ends early
 codes section has trailing bytes
 codes table does not follow the mode order
 codes table names an unknown mode
-coin-flip CMP partners (top 200)
+coin-flip CAP partners (top 200)
 copies: remove one to add another.
 counts marked "top 200" use only these spreads.
 data length does not match the file length
@@ -176,7 +179,7 @@ decided by IVs; rank 1 wins
 decoded scores CRC32 mismatch
 decoded scores disagree with the CORE win/tie/loss planes
 default moveset. No 3v3, switching or energy carry-over is simulated. Shares count IV spreads, not what players run.
-diamond = CMP, circle = fast-move damage step, square = fresh 1v1 rule. Solid stem:
+diamond = CAP, circle = fast-move damage step, square = fresh 1v1 rule. Solid stem:
 does not match the header
 either opponent-IV setting; or a fresh-1v1 result one stat decides (all spreads)
 energy carry-over is simulated.
@@ -186,9 +189,8 @@ fast-move damage steps inside a top 200
 fast-move lines inside the top 200
 fast-move steps (damage steps unavailable)
 fixed side; mirrors excluded
-fresh 1v1 won at or above this pre-shadow Attack (pointing left: at or below; filled = CMP tag; '!' = SP rank 1
+fresh 1v1 won at or above this pre-shadow Attack (pointing left: at or below; filled = CAP tag; '!' = SP rank 1
 from the lowest to the highest share over the opponent-IV settings, shield scenarios and baiting the row covers.
-goes first in every top-
 hatched, on one axis.
 header has no section table
 header is not JSON (
@@ -207,7 +209,7 @@ lists the single-stat thresholds that decide matchups inside that meta, computed
 loses it; a number = that many merged);
 manifest.json is not a pgdx-manifest v1
 mixed bake stamps (engine, gamemaster): [
-no CMP race in the top 200
+no CAP race in the top 200
 no SCORES file in the manifest
 no export file for "
 no move data for "
@@ -227,10 +229,10 @@ on the winning side:
 opponent at PvPoke default IVs
 opponent at SP rank 1 IVs
 opponent in its pool. Each Pokemon in the meta that has an export file is a focal; every Pokemon in the meta is an opponent.
-opponent-IV settings ("CMP") or under one of them ("CMP, one setting").
+opponent-IV settings ("CAP") or under one of them ("CAP, one setting").
 pair: at most two Pokemon, got
 pairings where IVs change something
-pairings where who throws first depends on IVs
+pairings where who wins CAP depends on IVs
 palette index out of range
 per attacker, defender and move;
 pick in the matrix
@@ -242,9 +244,9 @@ simulated Pokemon x opponent x shield 1v1s,
 simulation files. The address bar always holds the current meta: copy it to share the report.
 spreads into win / no win, under both opponent-IV settings.
 spreads win, under both opponent-IV settings.
-starts the battle in another form: its CMP numbers use the stats of
+starts the battle in another form: its CAP numbers use the stats of
 that is not the form it starts the battle in.
-this one\'s, so which of the two goes first depends on the IVs of both.
+this one\'s, so which of the two wins CAP depends on the IVs of both.
 top 200 by SP (each row scaled to itself)
 top 200 by SP on both sides; mirrors excluded
 top-200 overlap: IVs decide
@@ -254,6 +256,7 @@ vs SP-rank-1-IV opponent
 vs SP-rank-1-IV opponent)
 vs SP-rank-1-IV opponents
 win bit set where not-loss bit is clear
+wins CAP in every top-
 wins a fresh 1v1 vs
 with an export file
 with or without baiting

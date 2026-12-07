@@ -48,7 +48,7 @@
     const tools = `<button type="button" class="mh-btn" data-action="mode" data-mode="${mine ? 'board' : 'mine'}">${mine ? 'Board' : 'My Pokemon'}</button>` +
       `<button type="button" class="mh-btn" data-action="stream" aria-pressed="${!!view.stream}">Stream view</button>` +
       '<button type="button" class="mh-btn" data-action="copy-link">Copy link</button>';
-    const compact = (view.pair && view.pair[1] !== null && view.pair[1] !== undefined) || mine || view.stream;
+    const compact = mine || view.stream;
     return `<header class="mh${compact ? ' compact' : ''}">` +
       '<p class="mh-crumb"><a href="../index.html">pogodives</a> / meta report</p>' +
       `<h1 class="mh-title">${esc(named ? named.title : 'Custom meta')}</h1>` +
@@ -62,7 +62,7 @@
 
   // ---- matrix glyphs (shared by the tiles and the matrix) ---------------
   /** Inner SVG marks of one matrix cell (viewBox 0 0 34 34): corner
-   *  triangle = CMP race, dots = fast-move steps (3 then "+"), numeral =
+   *  triangle = CAP race, dots = fast-move steps (3 then "+"), numeral =
    *  IV-decided scenarios, "!" + inset bar = SP rank 1 loses. */
   function cellMarks(m) {
     let s = '';
@@ -92,11 +92,10 @@
     const fast = H.fast_entries[s];
     // no damage steps (model.damageError): tile 3 is unknown and tile 1 counts without them, flagged
     const noDmg = fast === null || fast === undefined;
-    const pair = pairOf(ctx);
-    if ((pair[1] !== null && pair[1] !== undefined) || ctx.view.mode === 'mine') {
+    if (ctx.view.mode === 'mine') {
       return `<p class="htiles-line num"${busy || r1busy ? ' aria-busy="true"' : ''}>` +
         `${busy ? '...' : `${H.pairs_any} / ${H.pairs}`} pairings${noDmg ? ' (without damage steps)' : ''} . ` +
-        `${H.cmp_nonmirror} / ${H.nonmirror} CMP races . ` +
+        `${H.cmp_nonmirror} / ${H.nonmirror} CAP races . ` +
         `${noDmg ? 'damage steps unavailable' : `${fast} fast-move steps`} . ` +
         `SP rank 1 loses ${r1busy ? '...' : `${H.r1_loses} / ${H.decided}`}</p>`;
     }
@@ -108,11 +107,11 @@
     return '<div class="htiles" role="list">' +
       tile(glyph({ cmp: true, fast: 1, decided: 'n' }, 26), busy ? null : `${H.pairs_any}<small> / ${H.pairs}</small>`,
         'pairings where IVs change something', 'top200', 'top 200',
-        `${H.nonmirror} ${H.nonmirror === 1 ? 'pairing' : 'pairings'} + ${n} ${n === 1 ? 'mirror' : 'mirrors'}. Counted: CMP order or a fast-move damage step within the top 200, ` +
+        `${H.nonmirror} ${H.nonmirror === 1 ? 'pairing' : 'pairings'} + ${n} ${n === 1 ? 'mirror' : 'mirrors'}. Counted: CAP order or a fast-move damage step within the top 200, ` +
         'either opponent-IV setting; or a fresh-1v1 result one stat decides (all spreads)' +
         (noDmg ? '. Damage steps unavailable: counted without them' : '')) +
       tile(glyph({ cmp: true }, 26), `${H.cmp_nonmirror}<small> / ${H.nonmirror}</small>`,
-        'pairings where who throws first depends on IVs', 'cmp', 'CMP',
+        'pairings where who wins CAP depends on IVs', 'cmp', 'CAP',
         'top 200 by SP on both sides; mirrors excluded') +
       tile(glyph({ fast: 2 }, 26), noDmg ? 'n/a' : `${fast}`, 'fast-move damage steps inside a top 200', 'step', 'damage step',
         noDmg ? 'damage steps unavailable' : `per attacker, defender and move; ${settingAdj(s)} fixed side; mirrors excluded`, ' htile-keep') +
@@ -183,7 +182,7 @@
       const f0 = m.list[0];
       const titles = m.list.map(f => `${f.focal} wins a fresh 1v1 vs ${f.opponent} (${f.scenarios.join(' ')}) at pre-shadow Attack ` +
         `${f.direction === 1 ? '>=' : '<='} ${displayFixed(f.thresholds[si])} ${settingPhrase(s, f.opponent)}` +
-        `${f.cmp && f.cmp !== 'none' ? ' (CMP)' : ''}${f.highlight ? '; ! SP rank 1 loses it' : ''}`);
+        `${f.cmp && f.cmp !== 'none' ? ' (CAP)' : ''}${f.highlight ? '; ! SP rank 1 loses it' : ''}`);
       const j = monIx(ctx.index.byName, f0.opponent);
       return { x: m.x, dir: m.dir, n: m.list.length, cmp: m.list.some(f => f.cmp && f.cmp !== 'none'),
         loss: m.list.some(f => f.highlight), title: titles.join('\n'),
@@ -192,14 +191,14 @@
   }
 
   /** Pokemon stored in a form they do not start the battle in (formChange
-   *  trigger 'battle_start', e.g. Minior (Core)): their CMP numbers are not
+   *  trigger 'battle_start', e.g. Minior (Core)): their CAP numbers are not
    *  the start of a battle; '' when there is none. */
   function startFormNote(ctx, tag) {
     const names = ctx.index.mons.filter(m => m.form_change && MRV.formTrigger(ctx.cfg, m.species) === 'battle_start')
       .map(m => m.name);
     if (!names.length) return '';
     return `<${tag} class="start-form">${esc(names.join(', '))}: ${names.length === 1 ? 'starts' : 'start'} the battle in ` +
-      `another form; ${names.length === 1 ? 'its' : 'their'} CMP numbers use the stats of the form named.</${tag}>`;
+      `another form; ${names.length === 1 ? 'its' : 'their'} CAP numbers use the stats of the form named.</${tag}>`;
   }
 
   function svgSprite(mon, x, y, px) {
@@ -234,8 +233,8 @@
         `<text class="lad-tick" x="${X(v)}" y="${top + n * rowH + 15}" text-anchor="middle">${v}</text>`;
     }
     g += `</g><text class="lad-ax" x="${x0}" y="${top - 10}">pre-shadow Attack -&gt;</text>`;
-    const head = focus === null ? (phone ? 'CMP coin flips' : 'coin-flip CMP partners (top 200)')
-      : `${short(focus)} first in`;
+    const head = focus === null ? (phone ? 'CAP coin flips' : 'coin-flip CAP partners (top 200)')
+      : `${short(focus)} wins CAP in`;
     g += `<text class="lad-rh" x="${W - 4}" y="${top - 10}" text-anchor="end">${esc(head)}</text>`;
     if (focus !== null) {
       const P = cmp.pokemon[focus];
@@ -311,20 +310,20 @@
       '<span><svg width="12" height="12" aria-hidden="true"><rect class="lad-r1" x="2" y="2" width="8" height="8" transform="rotate(45 6 6)"/></svg>SP rank 1</span>' +
       '<span><svg width="12" height="12" aria-hidden="true"><circle class="lad-pd" cx="6" cy="6" r="4"/></svg>PvPoke default</span>' +
       '<span><svg width="12" height="12" aria-hidden="true"><polygon class="lad-tri cmp" points="2,1 2,11 11,6"/></svg>' +
-      `fresh 1v1 won at or above this pre-shadow Attack (pointing left: at or below; filled = CMP tag; '!' = SP rank 1 ` +
+      `fresh 1v1 won at or above this pre-shadow Attack (pointing left: at or below; filled = CAP tag; '!' = SP rank 1 ` +
       `loses it; a number = that many merged); ${tri}</span>` +
       (focus !== null ? `<span><svg width="20" height="10" aria-hidden="true"><line class="lad-fr1" x1="1" x2="19" y1="5" y2="5"/></svg>${esc(short(focus))} SP rank 1` +
         ` <svg width="20" height="10" aria-hidden="true"><line class="lad-fpd" x1="1" x2="19" y1="5" y2="5"/></svg>PvPoke default; band = its top 200</span>` : '') +
       '<span>Rows sorted by top-200 median pre-shadow Attack</span>' + startFormNote(ctx, 'span') + '</div>';
     // the legend sits under the SVG so the rows come first on a small screen
-    return '<section class="lad" aria-labelledby="lad-h"><h2 id="lad-h">Who throws first ' + gloss('cmp', 'CMP') + '</h2>' +
+    return '<section class="lad" aria-labelledby="lad-h"><h2 id="lad-h">Who wins CAP ' + gloss('cmp', 'CAP') + '</h2>' +
       `<div class="lad-scroll">${g}</div>${legend}</section>`;
   }
 
   // ---- matrix (2.4) -------------------------------------------------------
   function cellLabel(ctx, a, b, f, s) {
     const A = ctx.index.mons[a].name, B = ctx.index.mons[b].name, k = f.fast[s];
-    let t = `${A} vs ${B}: ${f.cmp ? 'CMP race in the top 200' : 'no CMP race in the top 200'}; ` +
+    let t = `${A} vs ${B}: ${f.cmp ? 'CAP race in the top 200' : 'no CAP race in the top 200'}; ` +
       (k === null || k === undefined ? 'damage steps unavailable; '
         : `${k} fast-move damage step${k === 1 ? '' : 's'} in ${A}'s top 200 (${settingPhrase(s, B)}); `);
     if (f.simulated === false) t += `not simulated (${B} is not in ${A}'s opponent pool)`;
@@ -370,14 +369,15 @@
     const inMx = new Set(mons.map(m => m.name));
     const out = (model.opponents || []).filter(o => !inMx.has(o));
     h += '<div class="mx-legend">' +
-      `<span>${glyph({ cmp: true }, 18)}CMP race (top 200)</span>` +
+      `<span>${glyph({ cmp: true }, 18)}CAP race (top 200)</span>` +
       `<span>${glyph({ fast: 2 }, 18)}fast-move damage steps in the row's top 200 (${settingAdj(s)} opponent)</span>` +
       `<span>${glyph({ decided: 'n' }, 18)}IV-decided fresh-1v1 scenarios (row Pokemon's IVs)</span>` +
       `<span>${glyph({ loss: true }, 18)}SP rank 1 loses one of them</span>` +
       '<span><i class="lsw lsw-mir"></i>mirror</span><span><i class="lsw lsw-ns"></i>not simulated</span></div>';
     if (out.length) h += `<p class="mx-out">Not in the matrix (no export file): ${esc(out.join(', '))}. They appear as opponents in the threshold tables.</p>`;
     h += startFormNote(ctx, 'p');
-    return '<section class="mxp" aria-labelledby="mx-h"><h2 id="mx-h">Every pairing</h2>' + h + '</section>';
+    return '<section class="mxp" aria-labelledby="mx-h"><h2 id="mx-h">Every pairing</h2>' +
+      '<p class="mx-hint">Point at a cell to preview the pair. Click to keep it open; click it again to release it.</p>' + h + '</section>';
   }
 
   /** Roving tabindex move in an n x n grid: key -> the new [row, col]
@@ -426,7 +426,7 @@
 
   // ---- storylines (2.6) -------------------------------------------------
   const STORY_HEAD = {
-    S1: 'Closest CMP race', S2: 'Shadow and regular form: same CMP', S3: 'Most IV-decided shield scenarios',
+    S1: 'Closest CAP race', S2: 'Shadow and regular form: same CAP', S3: 'Most IV-decided shield scenarios',
     S4: 'SP rank 1 loses where other spreads win', S5: 'Most even fast-move split', S6: 'Opponent IVs move the line',
   };
 
@@ -436,14 +436,14 @@
     const mv = id => MRV.moveName(id, ctx.cfg.moveNames);
     if (st.kind === 'S1') {
       const p = displayPct(u.p_first, u.n_pairs);
-      const v = u.r1 === 'wins' ? `${X} first` : u.r1 === 'loses' ? `${Y} first` : u.r1 === 'ties' ? 'exact tie' : 'SP rank 1 not in the export';
-      return { fig: `${p}%<small> first</small>`, line: `${X} goes first in ${p}% of top-200 x top-200 pairings with ${Y}` +
+      const v = u.r1 === 'wins' ? `${X} wins CAP` : u.r1 === 'loses' ? `${Y} wins CAP` : u.r1 === 'ties' ? 'exact tie' : 'SP rank 1 not in the export';
+      return { fig: `${p}%<small> wins CAP</small>`, line: `${X} wins CAP in ${p}% of top-200 x top-200 pairings with ${Y}` +
         (u.p_tie ? `; exact ties ${displayPct(u.p_tie, u.n_pairs)}%` : '') + `. SP rank 1 vs SP rank 1: ${v}.` };
     }
     if (st.kind === 'S2') {
       const t = displayPct(u.ties, u.n_pairs);
-      return { fig: `${t}%<small> exact ties</small>`, line: `${X} ${displayPct(u.a_first, u.n_pairs)}% first, ${Y} ` +
-        `${displayPct(u.b_first, u.n_pairs)}% first, exact ties ${t}% (top-200 x top-200 pairings). CMP uses pre-shadow Attack.` };
+      return { fig: `${t}%<small> exact ties</small>`, line: `${X} wins CAP in ${displayPct(u.a_first, u.n_pairs)}%, ${Y} in ` +
+        `${displayPct(u.b_first, u.n_pairs)}%, exact ties ${t}% (top-200 x top-200 pairings). CAP uses pre-shadow Attack.` };
     }
     if (st.kind === 'S3') {
       const k = u.ka + u.kb;

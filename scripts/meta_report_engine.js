@@ -7,7 +7,7 @@
  *     the same data structure as meta_analysis.compile_meta_report.
  * (c) URL state: parseQuery / serializeQuery (docs/meta_report_page.md), the
  *     redesign's view keys parseView / serializeView / mapOldHash.
- * (d) pipeline: manifest -> CORE -> CMP pairs and damage steps -> report;
+ * (d) pipeline: manifest -> CORE -> CAP pairs and damage steps -> report;
  *     SCORES on demand (loadFocalScores); the spread check.
  *
  * The page is split by concern; the builder inlines, in this order:
@@ -730,9 +730,9 @@
   }
   MR.compileMetaReport = compileMetaReport;
 
-  // ---- charge-move priority pairs (meta_analysis.cmp_pairs) --------------
+  // ---- charged attack priority pairs (meta_analysis.cmp_pairs) --------------
   // Pure stat arithmetic over the CORE spread tables, independent of every
-  // simulated score: CMP goes to the higher pre-shadow attack, an exact tie
+  // simulated score: CAP goes to the higher pre-shadow attack, an exact tie
   // is random. Mirrors cmp_pairs exactly (parity-tested).
   const CMP_BIN_WIDTHS = [0.25, 0.5, 1.0, 2.0, 5.0, 10.0], CMP_MAX_BINS = 25;
   const CMP_TOP_N = 200;      // the "top spreads": this many lowest stat-product ranks
@@ -769,7 +769,7 @@
       above_b_rank1: above(rb1), tie_b_rank1: equal(rb1), above_b_default: above(rbd), tie_b_default: equal(rbd) };
   }
 
-  /** CMP between every ordered pair of the files' Pokemon (first file per
+  /** CAP between every ordered pair of the files' Pokemon (first file per
    *  display name; attack does not depend on the moveset), all spreads and
    *  top vs top (the CMP_TOP_N lowest sp_rank, ties by row). */
   function cmpPairs(files) {
@@ -1156,7 +1156,7 @@
   MR.listedCells = listedCells;
 
   /** The whole pipeline for one meta (used by the page and by node):
-   *  resolve -> CORE files -> compatibility -> CMP pairs and damage steps
+   *  resolve -> CORE files -> compatibility -> CAP pairs and damage steps
    *  (CORE-only) -> report. Callbacks: onCores(model), onPairs(model) (cmp and
    *  damage set, report not yet), onReport(model), isStale(). SCORES files
    *  load only on demand (loadFocalScores). Returns the model (null when stale). */
@@ -1288,7 +1288,7 @@
   }
 
   /** What a detail row shows besides its focal-baits flag: direction,
-   *  thresholds, CMP label and, per mode, wins / n and every reference score. */
+   *  thresholds, CAP label and, per mode, wins / n and every reference score. */
   function rowSignature(c, r) {
     return JSON.stringify([r.direction, r.thresholds, r.cmp === undefined ? null : r.cmp,
       r.modes.map(m => [c.modes[m].wins, c.modes[m].n, c.modes[m].ref_scores])]);
@@ -1315,7 +1315,7 @@
   }
   MR.focalRows = focalRows;
 
-  /** CMP-labeled robust attack thresholds, by opponent. Unused by the page
+  /** CAP-labeled robust attack thresholds, by opponent. Unused by the page
    *  since the redesign (its table was dropped); kept as an analysis view. */
   function attackTargets(model) {
     const byOpp = new Map();
@@ -1940,7 +1940,7 @@
   const COMPARE_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'R1', 'PD'];
 
   function emptyView() {
-    return { pair: [null, null], cell: null, setting: 'pvpoke', hist: 'top', stream: false, mode: 'board',
+    return { pair: [null, null], cell: null, setting: 'pvpoke', hist: 'all', stream: false, mode: 'board',
       mon: null, ivs: [], cmp: null };
   }
   MR.emptyView = emptyView;
@@ -2013,7 +2013,7 @@
     if (pair.length) parts.push('pair=' + pair.map(id).join(','));
     if (view.cell && pair.length === 2) parts.push('cell=' + view.cell);
     if (view.setting === 'rank1') parts.push('setting=rank1');
-    if (view.hist === 'all') parts.push('hist=all');
+    if (view.hist === 'top') parts.push('hist=top');
     if (view.stream) parts.push('view=stream');
     if (view.mode === 'mine') parts.push('mode=mine');
     if (view.mon !== null && view.mon !== undefined) {

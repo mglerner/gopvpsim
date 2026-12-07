@@ -89,13 +89,13 @@
     '<dt>Focal Pokemon</dt><dd>The Pokemon whose spreads are varied: every spread of it is simulated against every ' +
     'opponent in its pool. Each Pokemon in the meta that has an export file is a focal; every Pokemon in the meta is an opponent.</dd>' +
     '<dt>Pre-shadow Attack</dt><dd>The Attack stat before the shadow Attack multiplier. Attack thresholds and ' +
-    'charge-move priority use it. Effective Attack (shadow-boosted for a shadow Pokemon) is what damage steps use.</dd>' +
-    '<dt>Charge-move priority (CMP)</dt><dd>When both Pokemon throw a charged move on the same turn, the one with the higher ' +
+    'charged attack priority use it. Effective Attack (shadow-boosted for a shadow Pokemon) is what damage steps use.</dd>' +
+    '<dt>Charged attack priority (CAP)</dt><dd>Also called CMP. When both Pokemon throw a charged move on the same turn, the one with the higher ' +
     'pre-shadow Attack goes first; an exact tie is random. A shadow Pokemon and its regular form have the same pre-shadow ' +
     'Attack. For a Pokemon that changes form in battle the Attack of the form named is used; the page says so where ' +
     'that is not the form it starts the battle in.</dd>' +
     '<dt>Coin-flip partners</dt><dd>On the attack ladder: the other Pokemon whose top-200 pre-shadow Attack range overlaps ' +
-    'this one\'s, so which of the two goes first depends on the IVs of both.</dd>' +
+    'this one\'s, so which of the two wins CAP depends on the IVs of both.</dd>' +
     '<dt>Damage step</dt><dd>A breakpoint (the effective Attack at which a move does one more damage per hit) or a bulkpoint ' +
     '(the Defense at which a move does one less damage per hit). Per-hit arithmetic from stats at the start of battle (no ' +
     'buffs or debuffs), not a simulated battle.</dd>' +
@@ -110,8 +110,8 @@
     'from the lowest to the highest share over the opponent-IV settings, shield scenarios and baiting the row covers.</dd>' +
     '<dt>Robust</dt><dd>A threshold is listed only when, under both opponent-IV settings, between 2% and 98% of spreads win ' +
     'and the same-direction rule classifies at least 97% of spreads correctly.</dd>' +
-    '<dt>CMP tag</dt><dd>On an Attack threshold: the threshold equals "out-attack the opponent\'s pre-shadow Attack" under both ' +
-    'opponent-IV settings ("CMP") or under one of them ("CMP, one setting").</dd>' +
+    '<dt>CAP tag</dt><dd>On an Attack threshold: the threshold equals "out-attack the opponent\'s pre-shadow Attack" under both ' +
+    'opponent-IV settings ("CAP") or under one of them ("CAP, one setting").</dd>' +
     '<dt>IV-decided scenario</dt><dd>A Pokemon vs an opponent in one shield scenario where a robust threshold exists ' +
     '(see Robust): which spreads win is decided by one stat, under both opponent-IV settings.</dd>' +
     '<dt>SP rank 1 loses ("!")</dt><dd>In an IV-decided scenario, the SP rank 1 spread loses under both opponent-IV ' +
@@ -145,7 +145,7 @@
       'its SP rank 1 IVs. In damage steps the same two settings fix the side whose IVs do not vary. Numbers that depend ' +
       'on the setting name it.'],
     top200: ['Top 200', 'The 200 spreads of a Pokemon with the highest stat product (Attack x Defense x HP).'],
-    cmp: ['Charge-move priority (CMP)', 'When both Pokemon throw a charged move on the same turn, the one with the higher ' +
+    cmp: ['Charged attack priority (CAP)', 'Also called CMP. When both Pokemon throw a charged move on the same turn, the one with the higher ' +
       'pre-shadow Attack goes first; an exact tie is random.'],
     step: ['Damage step', 'The effective Attack (breakpoint) or Defense (bulkpoint) at which a move does one more or one ' +
       'less damage per hit. Per-hit arithmetic from stats at the start of battle, not a simulated battle.'],
@@ -188,8 +188,8 @@
     return t[0] === t[1] ? rule : `${rule} (${esc(displayFixed(t[1]))} vs SP-rank-1-IV opponent)`;
   }
   function cmpTag(cmp) {
-    if (cmp === 'both') return `<span class="tag" title="${esc(GLOSSARY.cmp[1])}">CMP</span>`;
-    if (cmp === 'one') return `<span class="tag" title="${esc(GLOSSARY.cmp[1] + ' Under one of the two opponent-IV settings.')}">CMP, one setting</span>`;
+    if (cmp === 'both') return `<span class="tag" title="${esc(GLOSSARY.cmp[1])}">CAP</span>`;
+    if (cmp === 'one') return `<span class="tag" title="${esc(GLOSSARY.cmp[1] + ' Under one of the two opponent-IV settings.')}">CAP, one setting</span>`;
     return '';
   }
 
@@ -315,7 +315,7 @@
     if (!mon.form_change) return '';
     const note = FORM_NOTES[mon.species] ? ' ' + FORM_NOTES[mon.species] : '';
     if (formTrigger(cfg, mon.species) === 'battle_start') {
-      return `${mon.name} starts the battle in another form: its CMP numbers use the stats of ${mon.name}, ` +
+      return `${mon.name} starts the battle in another form: its CAP numbers use the stats of ${mon.name}, ` +
         'and damage per hit with it is not shown.' + note;
     }
     return `${mon.name} changes form in battle: its numbers use its starting form.` + note;

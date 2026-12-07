@@ -1,7 +1,7 @@
 """scripts/meta_analysis.py: the reference meta analysis over decoded .pgdx files.
 
-Hand-checkable cases for the threshold finder and its tie-breaks, the CMP
-(charge-move priority) label including the case the prototype's rounded
+Hand-checkable cases for the threshold finder and its tie-breaks, the CAP
+(charged attack priority) label including the case the prototype's rounded
 comparison got wrong, the integer display rounding, and a compiled report
 over a synthetic CORE file whose wins are an exact attack threshold.
 """
@@ -43,7 +43,7 @@ def test_cmp_label_uses_the_unrounded_comparison():
     # pre-fix answer here was False (it flagged 1 of the 53 such cells).
     above = raw[raw > opp]
     assert (round(t, 4) == float(above.min())) is False
-    # not CMP: <= rule; a threshold past the first value above; opponent value itself
+    # not CAP: <= rule; a threshold past the first value above; opponent value itself
     assert MA.cmp_label(raw, t, -1, opp) is False
     assert MA.cmp_label(raw, 101.5, 1, opp) is False
     assert MA.cmp_label(raw, 100.123456789, 1, 100.123456789) is False
@@ -146,7 +146,7 @@ def test_compile_meta_report_refuses_incompatible_files():
         MA.compile_meta_report([core, other], ['Registeel'])
 
 
-# ------------------------------------------------- charge-move priority pairs
+# ------------------------------------------------- charged attack priority pairs
 
 def _cmp_file(species, atk, r1, pd, form_change=False, rank=None):
     """A decoded-CORE stand-in: only what cmp_pairs reads (sp_rank 1..n in row

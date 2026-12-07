@@ -21,7 +21,7 @@
   const MAX_COPIES = 6;
   const IV_ERROR = 'Enter three IVs from 0 to 15, like 2/14/7.';
   const STAT_NAME = { raw_atk: 'pre-shadow Attack', atk: 'effective Attack', def: 'Defense', hp: 'HP' };
-  const KIND_LABEL = { cmp: 'CMP', break: 'Breakpoint', bulk: 'Bulkpoint', threshold: 'Fresh 1v1 rule' };
+  const KIND_LABEL = { cmp: 'CAP', break: 'Breakpoint', bulk: 'Bulkpoint', threshold: 'Fresh 1v1 rule' };
   const BASELINE = { r1: 'SP rank 1', pd: 'PvPoke default' };
 
   // ---- parsing and set logic (pure) ------------------------------------
@@ -46,7 +46,7 @@
     return JSON.stringify([l.kind, l.opponent, l.move, l.stat_column, l.direction, l.value, l.from, l.to, l.scenario]);
   }
 
-  /** Lines one copy clears and the other does not (a CMP tie is not a
+  /** Lines one copy clears and the other does not (a CAP tie is not a
    *  clear), each in its own list order. */
   function compareCopies(linesA, linesB) {
     const clearsIn = list => new Set(list.filter(l => l.clears === true).map(lineKey));
@@ -90,7 +90,7 @@
   }
 
   /** One copy's numbers against one opponent j, with copyLines' own
-   *  definitions: its CMP line, its fast-move steps inside the top 200, and
+   *  definitions: its CAP line, its fast-move steps inside the top 200, and
    *  the IV-decided cells (cellClass !== 'none') of the report won in the
    *  setting's baiting mode (exact outcome) / lost by SP rank 1. */
   function perOpponent(ctx, res, j) {
@@ -110,11 +110,11 @@
     const v = esc(displayFixed(l.value)), o = esc(oppName(ctx, l)), names = ctx.cfg && ctx.cfg.moveNames;
     const mv = l.move ? esc(moveName(l.move, names)) : '';
     const op = l.direction === 1 ? '&gt;=' : '&lt;=';
-    if (l.kind === 'cmp') return `goes first vs ${o} (pre-shadow Attack &gt; ${v})`;
+    if (l.kind === 'cmp') return `wins CAP vs ${o} (pre-shadow Attack &gt; ${v})`;
     if (l.kind === 'bulk') return `takes ${l.to} instead of ${l.from} per ${mv} from ${o} (Defense &gt;= ${v})`;
     if (l.kind === 'break') return `does ${l.to} instead of ${l.from} per ${mv} to ${o} (effective Attack &gt;= ${v})`;
     return `wins vs ${o} ${esc(l.scenario)} at ${STAT_NAME[l.stat_column]} ${op} ${v}` +
-      (l.cmp_tag === 'both' || l.cmp_tag === 'one' ? ' (CMP)' : '');
+      (l.cmp_tag === 'both' || l.cmp_tag === 'one' ? ' (CAP)' : '');
   }
   function glossBtn(key, term) {
     return ` <button type="button" class="gloss" data-action="gloss" data-gloss="${esc(key)}" aria-label="What is ${esc(term)}?">?</button>`;
@@ -152,7 +152,7 @@
       '<div class="mine-blocks">' +
       `<div class="mine-b"><span class="v num">${noDmg ? 'n/a' : num(n && n.steps_n)}</span><span class="l">fast-move lines inside the top 200${glossBtn('damage-step', 'a damage step')}` +
       `${noDmg ? ' (damage steps unavailable)' : ''}</span></div>` +
-      `<div class="mine-b"><span class="v num">${num(n && n.cmp_top)}<small> of ${num(n && n.cmp_n)}</small></span><span class="l">CMP lines inside the top 200${glossBtn('cmp', 'CMP')}</span></div>` +
+      `<div class="mine-b"><span class="v num">${num(n && n.cmp_top)}<small> of ${num(n && n.cmp_n)}</small></span><span class="l">CAP lines inside the top 200${glossBtn('cmp', 'CAP')}</span></div>` +
       `<div class="mine-b"><span class="v num">${num(n && n.decided_n)}</span><span class="l">IV-decided fresh-1v1 scenario${n && n.decided_n === 1 ? '' : 's'}${glossBtn('fresh', 'a fresh 1v1')}</span>` +
       `<span class="l2${n && n.r1_loses ? ' r1l' : ''}">${n && n.r1_loses ? '! ' : ''}SP rank 1 loses ${num(n && n.r1_loses)}</span></div>` +
       `</div><p class="mine-set small">${esc(oppsPhrase(s))}</p>${cav}</section>`;
@@ -223,7 +223,7 @@
       return `<article class="mine-card${k === 0 ? ' is-active' : ''}${k === ci ? ' is-cmp' : ''}" data-copy="${e.key}">${who}` +
         `<p class="mine-meta num">Level ${res.level} . CP ${res.cp} . SP rank ${res.sp_rank} of ${N}</p>` +
         `<p class="mine-meta num">${esc(stats)}</p><div class="mine-nums">` +
-        `<div class="mine-n"><span class="v num">${n.cmp_first}<small> / ${n.cmp_n}</small></span><span class="l">goes first (CMP)</span>` +
+        `<div class="mine-n"><span class="v num">${n.cmp_first}<small> / ${n.cmp_n}</small></span><span class="l">wins CAP</span>` +
         (n.cmp_tie ? `<span class="l">${n.cmp_tie} tie${n.cmp_tie === 1 ? '' : 's'}</span>` : '') + '</div>' +
         (ctx.model.damage ? `<div class="mine-n"><span class="v num">${n.steps_reached}<small> / ${n.steps_n}</small></span><span class="l">fast-move steps reached</span></div>`
           : '<div class="mine-n"><span class="v num">n/a</span><span class="l">fast-move steps (damage steps unavailable)</span></div>') +
@@ -385,7 +385,7 @@
   }
 
   /** (ctx, lines: one copyLines result per card, zoom) -> the rulers: a
-   *  pre-shadow Attack ruler (CMP + attack rules; for a non-shadow Pokemon
+   *  pre-shadow Attack ruler (CAP + attack rules; for a non-shadow Pokemon
    *  also its breakpoints, effective = pre-shadow), for a shadow Pokemon a
    *  separate effective Attack ruler for the breakpoints, and a Defense
    *  ruler. Damage steps: fast moves only (charged-move steps are listed
@@ -407,7 +407,7 @@
     const seg = (z, t) => `<button type="button" data-action="zoom" data-zoom="${z}" aria-pressed="${zoom === z}">${t}</button>`;
     return `<section class="mine-rulers" aria-labelledby="mine-rl-h"><h3 id="mine-rl-h">Stat rulers</h3>` +
       `<p class="small muted">${esc(oppsPhrase(ctx.view.setting))}. One marker per line, with the opponent's sprite: ` +
-      `diamond = CMP, circle = fast-move damage step, square = fresh 1v1 rule. Solid stem: ${a0.key} clears it; dashed: it does not; dotted: exact tie.</p>` +
+      `diamond = CAP, circle = fast-move damage step, square = fresh 1v1 rule. Solid stem: ${a0.key} clears it; dashed: it does not; dotted: exact tie.</p>` +
       `<div class="mine-seg" role="group" aria-label="Ruler zoom">${seg('top', 'Top 200 + my copies')}${seg('all', `All ${N}`)}</div>` +
       body + `<div class="rl-readout" role="status" aria-live="polite">${readout(ctx, entries, results, st.sel)}</div></section>`;
   }
@@ -435,7 +435,7 @@
     return `<section class="mine-table" aria-labelledby="mine-tb-h"><h3 id="mine-tb-h">Each meta Pokemon</h3>` +
       `<p class="small muted">${esc(oppsPhrase(s))}. Tap a Pokemon to open the pair.</p>` +
       `<div class="scroll"><table class="t mine-t"><thead><tr><th scope="col">Opponent</th>` +
-      `<th scope="col">CMP vs ${esc(settingAdj(s))} opponent</th><th scope="col">Fast-move steps reached</th>` +
+      `<th scope="col">CAP vs ${esc(settingAdj(s))} opponent</th><th scope="col">Fast-move steps reached</th>` +
       '<th scope="col">IV-decided scenarios won</th><th scope="col">SP rank 1 loses</th></tr></thead>' +
       `<tbody>${rows}</tbody></table></div></section>`;
   }

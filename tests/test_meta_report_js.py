@@ -566,7 +566,7 @@ def test_decoder_refuses_what_python_refuses(node_run, synth, tmp_path):
 
 def _threshold_scores(core, flips=0, seed=0):
     """Scores where the focal wins exactly when its pre-shadow attack outranks
-    the opponent's (a CMP threshold), with ``flips`` random rows inverted."""
+    the opponent's (a CAP threshold), with ``flips`` random rows inverted."""
     rng = np.random.default_rng(seed)
     raw = core['spreads']['raw_atk']
     n = len(raw)
@@ -592,7 +592,7 @@ def _random_ivs(k, seed):
 @pytest.fixture(scope='module')
 def synth_cores(tmp_path_factory):
     """Three compatible synthetic CORE files: random scores on the 7-row
-    table, and two 300-row tables with CMP-threshold scores (one exact, one
+    table, and two 300-row tables with CAP-threshold scores (one exact, one
     with a few flipped rows, so some cells stay robust and some do not)."""
     d = tmp_path_factory.mktemp('cores')
     paths = []
@@ -781,7 +781,7 @@ def _repoint_manifest_entry(out, src_name, new_bytes, moveset_index):
 def synth_export(tmp_path_factory):
     d = tmp_path_factory.mktemp('export')
     out = d / 'out'
-    # 300 spreads incl. (5, 10, 12); moveset 0 has exact CMP-threshold scores,
+    # 300 spreads incl. (5, 10, 12); moveset 0 has exact CAP-threshold scores,
     # moveset 1 the same with a few flipped rows, so both have robust cells
     ivs = [iv for iv in _random_ivs(300, 7) if iv != (5, 10, 12)] + [(5, 10, 12)]
     core = ME.read_core(ME.build_core(make_state(ivs=ivs), 0))
@@ -1046,7 +1046,7 @@ def test_analysis_matches_python_on_all_real_exports(node_run, league):
         assert k['contested'] >= 10 and k['robust'] >= 1
 
 
-# ----------------------------------------------- charge-move priority pairs
+# ----------------------------------------------- charged attack priority pairs
 
 def _cmp_dict(species, shadow, atk, rank, r1, pd, fc=False):
     return {'header': {'species': species, 'shadow': shadow, 'slug': species.lower(), 'focal': {'form_change': fc},
@@ -1259,7 +1259,7 @@ GLANCE_CTX = {'existingDives': None, 'slugExceptions': {},
 
 
 def _cmp_page_model():
-    """The hand-built report's model with a CMP block: F1 (208 spreads, the top
+    """The hand-built report's model with a CAP block: F1 (208 spreads, the top
     200 all at 50, five rank 201-205 at 40 and three rank 206-208 at 50.5), F2
     (two spreads), H (three), and a listed Z with no export file."""
     f1 = _cmp_dict('F1', False, [40.0] * 5 + [50.5] * 3 + [50.0] * 200,
@@ -1314,11 +1314,11 @@ def test_detail_section_threshold_tables_and_terms(node_run):
     brk, blk = html[html.index('<h4 id="findings-attack">'):html.index('<details id="detail-meta">')].split(
         '<h4 id="findings-defhp">')
     assert [_cells(r) for r in _tbody_rows(brk)] == [
-        ['F1', 'pre-shadow Attack >= 100.00 (101.00 vs SP-rank-1-IV opponent)', 'A 1v0', '10.0-15.0%', '- loses', 'CMP'],
+        ['F1', 'pre-shadow Attack >= 100.00 (101.00 vs SP-rank-1-IV opponent)', 'A 1v0', '10.0-15.0%', '- loses', 'CAP'],
         ['F1', 'pre-shadow Attack >= 102.00 (103.00 vs SP-rank-1-IV opponent)', 'A 1v1', '50.0-70.0%', '- loses', ''],
-        ['F1', 'pre-shadow Attack >= 100.00 (101.00 vs SP-rank-1-IV opponent)', 'A 0v0 1v0', '20.0-60.0%', '+ wins', 'CMP'],
+        ['F1', 'pre-shadow Attack >= 100.00 (101.00 vs SP-rank-1-IV opponent)', 'A 0v0 1v0', '20.0-60.0%', '+ wins', 'CAP'],
         ['F1', 'pre-shadow Attack >= 104.00', 'A 0v1', '30.0-35.0%',
-         '~ wins vs PvPoke-default opponent, loses vs SP-rank-1-IV opponent', 'CMP, one setting']]
+         '~ wins vs PvPoke-default opponent, loses vs SP-rank-1-IV opponent', 'CAP, one setting']]
     assert [_cells(r) for r in _tbody_rows(blk)] == [
         ['F1', 'Defense >= 80.00 (81.00 vs SP-rank-1-IV opponent)', 'A 2v2', '45.0%', '= ties', ''],
         ['F1', 'HP <= 150.00', 'B 2v0', '90.0-95.0%', '? not in the export', '']]
@@ -1692,7 +1692,7 @@ def _wp1_meta(species, shadow, ivs):
 
 def _wp1_scores(core, k):
     """Per (opponent, scenario) one rule, cycling with the focal index k: win
-    iff pre-shadow attack beats the opponent's (a CMP threshold); attack above
+    iff pre-shadow attack beats the opponent's (a CAP threshold); attack above
     a quantile (baiting and not baiting differ); defense above / below a
     quantile; everything won; random. Exactly 500 once (a tie)."""
     rng = np.random.default_rng(20 + k)
@@ -1853,7 +1853,7 @@ def test_wp1_analysis_matches_python_on_synthetic_cores(node_run, wp1_synth):
     qk = {q['kind'] for qs in js['quotes'] for q in qs}
     assert {'cmp_mirror', 'rule'} <= qk and qk & {'cmp', 'cmp_settled'}
     assert any(t != [0, 0] for f in js['top'] for c in f for t in c)
-    # copy lines: every kind, both sides of some line, a tie on a CMP line is possible but not forced
+    # copy lines: every kind, both sides of some line, a tie on a CAP line is possible but not forced
     ok = [c for c in js['copies'] if c['row'] >= 0]
     assert len(ok) >= 8
     lines = [x for c in ok for x in c['lines']]
@@ -1912,7 +1912,7 @@ def test_wp1_skips_damage_not_dealt_at_start(node_run, wp1_synth):
 
 def test_wp1_copy_lines_rules_on_a_hand_checked_copy(node_run, wp1_synth):
     """The copy-line rules against a direct count, independent of both
-    implementations: CMP is strict (> clears, == ties), damage steps are >=,
+    implementations: CAP is strict (> clears, == ties), damage steps are >=,
     top / all counts are the spreads on the clearing side."""
     paths, cores, static = wp1_synth
     model, facts = _wp1_python(cores, WP1_OPPONENTS, static)
@@ -1954,7 +1954,7 @@ def test_wp1_copy_lines_rules_on_a_hand_checked_copy(node_run, wp1_synth):
 @pytest.mark.local_artifacts
 def test_wp1_analysis_matches_python_on_the_vegas_meta(node_run):
     """Parity on the real Vegas meta, and the spec's acceptance values
-    (SPEC.md section 5.2, WP1): the four headline tiles, the closest CMP
+    (SPEC.md section 5.2, WP1): the four headline tiles, the closest CAP
     race, Cramorant's owner-checked bulkpoints, the copy-card numbers."""
     import tomllib
     paths = _vegas_paths(_real_manifest())
@@ -1968,7 +1968,7 @@ def test_wp1_analysis_matches_python_on_the_vegas_meta(node_run):
     pd = [[cr, names.index('Altaria'), 'pvpoke'], [names.index('Quagsire'), names.index('Clefable'), 'rank1']]
     pcs = [[a, b, 'pvpoke'] for a in range(len(names)) for b in range(len(names))]
     model, facts, js = _wp1_parity(node_run, paths, cores, names, static, copies, pd, pair_cells=pcs)
-    # headline tiles: 78 / 105 pairings, 16 / 91 CMP races, 89 (76 at SP rank 1) fast-move steps, 22 / 49
+    # headline tiles: 78 / 105 pairings, 16 / 91 CAP races, 89 (76 at SP rank 1) fast-move steps, 22 / 49
     assert js['headline'] == {'pairs': 105, 'nonmirror': 91, 'pairs_any': 78, 'cmp_nonmirror': 16,
                               'fast_entries': {'pvpoke': 89, 'rank1': 76}, 'decided': 49, 'r1_loses': 22,
                               'simulated': 1764}
@@ -1989,7 +1989,7 @@ def test_wp1_analysis_matches_python_on_the_vegas_meta(node_run):
                for x in js['copies'][k]['lines'] if x['kind'] == 'bulk' and x['move_kind'] == 'fast'
                and (x['opponent_name'], x['move']) in want}
         assert got == {key: v[k] for key, v in want.items()}
-    # copy cards vs PvPoke-default opponents: CMP firsts and fast-move steps reached
+    # copy cards vs PvPoke-default opponents: CAP firsts and fast-move steps reached
     cards = {tuple(c['ivs']): c['counts'] for c in js['copies'][0:8:2]}
     assert {k: (v['cmp']['first'], v['cmp']['of'], v['fast']['reached'], v['fast']['of'])
             for k, v in cards.items()} == {(2, 14, 7): (13, 14, 10, 10), (0, 15, 14): (10, 14, 5, 10),
@@ -2131,12 +2131,12 @@ def _view_model():
 
 
 def test_view_url_round_trip_errors_and_old_hashes(node_run):
-    V = lambda **kw: dict({'pair': [None, None], 'cell': None, 'setting': 'pvpoke', 'hist': 'top', 'stream': False,
+    V = lambda **kw: dict({'pair': [None, None], 'cell': None, 'setting': 'pvpoke', 'hist': 'all', 'stream': False,
                            'mode': 'board', 'mon': None, 'ivs': [], 'cmp': None}, **kw)
-    rounds = [V(), V(pair=[0, None]), V(pair=[0, 2], cell='1v2', setting='rank1', hist='all', stream=True),
+    rounds = [V(), V(pair=[0, None]), V(pair=[0, 2], cell='1v2', setting='rank1', hist='top', stream=True),
               V(pair=[3, 3], cell='0v0'), V(mode='mine'), V(mode='mine', mon=1, ivs=[[2, 14, 7], [0, 15, 15]], cmp='B'),
               V(mode='mine', mon=2, cmp='R1')]
-    parse = ['', '?meta=x&pair=quagsire,clefable&cell=2v1&setting=rank1&hist=all&view=stream',
+    parse = ['', '?meta=x&pair=quagsire,clefable&cell=2v1&setting=rank1&hist=top&view=stream',
              '?pair=quagsire:m1,quagsire_shadow',                          # a second moveset file: same Pokemon
              '?pair=quagsire,nope', '?pair=quagsire,clefable,clefable', '?pair=quagsire&cell=1v1', '?pair=quagsire,clefable&cell=3v0',
              '?setting=rank2&hist=some&view=tv&mode=mini', '?ivs=1-2-3', '?mon=clefable&ivs=1-2-3,1-16-3,x,4-5-6&cmp=C',
@@ -2148,12 +2148,12 @@ def test_view_url_round_trip_errors_and_old_hashes(node_run):
     for v, r in zip(rounds, got['round']):
         assert r['back'] == {'view': v, 'errors': []}, (v, r)
     assert [r['q'] for r in got['round']] == [
-        '', '&pair=quagsire', '&pair=quagsire,clefable&cell=1v2&setting=rank1&hist=all&view=stream',
+        '', '&pair=quagsire', '&pair=quagsire,clefable&cell=1v2&setting=rank1&hist=top&view=stream',
         '&pair=corsola_galarian,corsola_galarian&cell=0v0', '&mode=mine',
         '&mode=mine&mon=quagsire_shadow&ivs=2-14-7,0-15-15&cmp=B', '&mode=mine&mon=clefable&cmp=R1']
     p = got['parse']
     assert p[0] == {'view': V(), 'errors': []}
-    assert p[1] == {'view': V(pair=[0, 2], cell='2v1', setting='rank1', hist='all', stream=True), 'errors': []}
+    assert p[1] == {'view': V(pair=[0, 2], cell='2v1', setting='rank1', hist='top', stream=True), 'errors': []}
     assert p[2] == {'view': V(pair=[0, 1]), 'errors': []}
     assert p[3] == {'view': V(pair=[0, None]), 'errors': ['pair: no Pokemon "nope" in this meta']}
     assert p[4] == {'view': V(pair=[0, 2]), 'errors': ['pair: at most two Pokemon, got 3']}
@@ -2290,7 +2290,7 @@ def test_wp1_edges_with_a_report_mirrors_and_first_values(node_run):
 
 
 def test_quotable_rule_prefers_cmp_both_over_an_earlier_one(node_run):
-    """With no SP-rank-1 loss anywhere, the quotable rule is the row whose CMP
+    """With no SP-rank-1 loss anywhere, the quotable rule is the row whose CAP
     label ranks best (both < one < none), not the first row: X vs X (Shadow)
     lists a 'one' row (0v0) before a 'both' row (1v1); JS and Python both
     quote the 'both' row. The edge model's damage step never splits the top

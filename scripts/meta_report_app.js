@@ -50,6 +50,7 @@
     let pendingSearch = win.location.search, pendingHash = win.location.hash || '';
     let pickerOpen = false, glossFrom = null, pendingFocus = null;
     let mine = { error: null, scores: null, sel: null, zoom: 'top' };
+    let hover = null;                       // [a, b]: the matrix cell under the pointer (a preview, not in the URL)
 
     // ---- the meta (picker) state, as before the redesign -----------------
     function stateFromUrl() {
@@ -122,11 +123,11 @@
     // ---- rendering ---------------------------------------------------------
     const width = () => (typeof win.innerWidth === 'number' && win.innerWidth > 0 ? win.innerWidth : 1350);
     const hasA = () => view.pair[0] !== null, hasPair = () => view.pair[0] !== null && view.pair[1] !== null;
-    function ladderWidth() {
+    /** Ladder width: under the matrix (inNav, a pair is pinned) or in the side panel. */
+    function ladderWidth(inNav) {
       const w = width();
-      if (w < PHONE) return w - 32;
-      if (w < 1000 || hasPair()) return Math.min(hasPair() ? 600 : w - 32, w - 32);
-      return Math.max(600, Math.min(w, 1352) - 32 - 20 - 600);
+      if (w < 1000) return w - 32;
+      return inNav ? 600 : Math.max(480, Math.min(w, 1352) - 32 - 20 - 620);
     }
     function savedIvs() {
       if (view.mon === null) return [];
@@ -164,14 +165,26 @@
         if (view.mon !== null && !model.report) return waiting();
         return MRV.renderMine(ctx);
       }
-      const ladder = MRV.renderLadder(ctx, ladderWidth());
-      if (hasPair()) {
-        return '<div class="pp"><div class="pp-bar">' + MRV.renderSelectionBar(ctx) + '</div>' +
-          `<div class="pp-card">${MRV.renderPairCard(ctx)}</div>` +
-          `<div class="pp-nav">${MRV.renderMatrix(ctx)}${ladder}</div></div>`;
+      // one layout with or without a pair, so the matrix never moves under the pointer:
+      // left = selection bar + matrix (+ the ladder once a pair is pinned), right = the side panel
+      return `<div class="pp${hasPair() ? ' has-pair' : ''}"><div class="pp-bar">${MRV.renderSelectionBar(ctx)}</div>` +
+        `<div class="pp-card" id="pp-side">${sideHtml(ctx)}</div>` +
+        `<div class="pp-nav">${MRV.renderMatrix(ctx)}${hasPair() ? MRV.renderLadder(ctx, ladderWidth(true)) : ''}</div></div>` +
+        (hasPair() ? '' : MRV.renderStorylines(ctx));
+    }
+    /** The right-hand panel: the card of the pair under the pointer (a
+     *  preview), else of the pinned pair, else the attack ladder. */
+    function sideHtml(ctx) {
+      const pinned = hasPair();
+      if (hover && !(pinned && hover[0] === view.pair[0] && hover[1] === view.pair[1])) {
+        const pv = Object.assign({}, ctx, { view: Object.assign({}, view, { pair: hover, cell: null }) });
+        return '<p class="pp-preview">Preview: click the cell to keep this pair open.</p>' + MRV.renderPairCard(pv);
       }
-      return `<div class="lp-board"><div class="lp-main">${ladder}</div>` +
-        `<div class="lp-side">${MRV.renderSelectionBar(ctx)}${MRV.renderMatrix(ctx)}</div></div>` + MRV.renderStorylines(ctx);
+      return pinned ? MRV.renderPairCard(ctx) : MRV.renderLadder(ctx, ladderWidth(false));
+    }
+    function paintSide() {
+      const el = doc.getElementById('pp-side');
+      if (el && model && index) el.innerHTML = sideHtml(ctxNow());
     }
 
     /** A selector that finds "the same" control after a re-render. */
@@ -433,6 +446,11 @@
         const d = doc.getElementById('mx-dialog');
         const fromDialog = d && el.closest('#mx-dialog');
         if (fromDialog && d.close) { d.close(); pendingFocus = '[data-action="change-pair"]'; }
+        // a second click on the pinned matrix cell releases it
+        if (el.closest('.mx') && hasPair() && el.getAttribute('data-pair') === view.pair.join(',')) {
+          setView({ pair: [null, null], cell: null });
+          return;
+        }
         openPair(el.getAttribute('data-pair'), el.getAttribute('data-cell'));
         return;
       }
@@ -463,6 +481,23 @@
       const el = t.closest(HOOKS);
       if (!el || el.disabled) return;
       act(el);
+    });
+    // matrix hover previews a pair in the side panel; only the panel is redrawn
+    const canHover = () => width() >= 1000 && !view.stream && view.mode !== 'mine';
+    doc.addEventListener('mouseover', ev => {
+      const c = ev.target && ev.target.closest && ev.target.closest('.mx [data-pair]');
+      if (!c || !canHover()) return;
+      const p = c.getAttribute('data-pair').split(',').map(Number);
+      if (hover && hover[0] === p[0] && hover[1] === p[1]) return;
+      hover = p;
+      paintSide();
+    });
+    doc.addEventListener('mouseout', ev => {
+      if (!hover || !ev.target || !ev.target.closest || !ev.target.closest('.mx')) return;
+      const to = ev.relatedTarget;
+      if (to && to.closest && to.closest('.mx')) return;
+      hover = null;
+      paintSide();
     });
     doc.addEventListener('keydown', ev => {
       const t = ev.target;

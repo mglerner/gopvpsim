@@ -358,7 +358,7 @@ def check_clean(html_by_part):
 
 
 # a three-Pokemon hand model: two species with overlapping top-200 attack
-# ranges (a CMP race), one far below; 400 spreads each, top 200 = rank 0..199
+# ranges (a CAP race), one far below; 400 spreads each, top 200 = rank 0..199
 def _hand_spec():
     rng = np.random.default_rng(3)
     spec = []
@@ -426,7 +426,7 @@ def test_ladder_svg_rows_marks_and_focus(node_land):
     assert all(g.get('role') == 'button' and g.get('tabindex') == '0' for g in rows)
     assert html.count('class="lad-top"') == 3 and html.count('class="lad-all"') == 3
     assert html.count('<rect class="lad-r1"') == 3 + 1 and html.count('<circle class="lad-pd"') == 3 + 1   # + legend
-    assert 'coin-flip CMP partners (top 200)' in html and 'Rows sorted by top-200 median pre-shadow Attack' in html
+    assert 'coin-flip CAP partners (top 200)' in html and 'Rows sorted by top-200 median pre-shadow Attack' in html
     # aria label: range, references, partners
     g0 = next(g for g in rows if g.get('data-focus') == '0')
     assert re.match(r'Alpha: top 200 pre-shadow Attack \d+\.\d\d-\d+\.\d\d; SP rank 1 \d+\.\d\d; PvPoke default \d+\.\d\d; '
@@ -434,13 +434,13 @@ def test_ladder_svg_rows_marks_and_focus(node_land):
     # with A chosen: the right column is "A first in" with A's band and lines
     js2 = node_land({'op': 'hand', 'spec': spec, 'view': {'pair': [0, None]}})
     h2 = js2['html']['ladder']
-    assert 'Alpha first in' in h2 and 'class="lad-band"' in h2 and 'class="lad-fr1"' in h2
-    assert 'coin-flip CMP partners' not in h2
+    assert 'Alpha wins CAP in' in h2 and 'class="lad-band"' in h2 and 'class="lad-fr1"' in h2
+    assert 'coin-flip CAP partners' not in h2
     assert re.search(r'>\d+\.\d%</text>', h2)
     assert '>always</text>' in h2                     # Alpha vs Gamma: Alpha's whole top 200 is above
     # phone width: count-only right column, short names
     h3 = node_land({'op': 'hand', 'spec': spec, 'width': 390})['html']['ladder']
-    assert 'viewBox="0 0 390 ' in h3 and 'CMP coin flips' in h3 and 'class="lad-pn"' in h3
+    assert 'viewBox="0 0 390 ' in h3 and 'CAP coin flips' in h3 and 'class="lad-pn"' in h3
     check_clean(js['html'])
     check_clean(js2['html'])
 
@@ -466,7 +466,7 @@ def test_matrix_and_selection_bar_on_the_hand_model(node_land):
     assert [c['data-pair'] for c in cells if c['tabindex'] == '0'] == ['0,1']
     # no report yet: no numerals, the label says so
     assert all('IV-decided scenarios not computed yet' in c['aria-label'] for c in cells)
-    assert 'CMP race in the top 200' in cells[1]['aria-label'] and 'no CMP race' in cells[4]['aria-label']   # (0,1); (1,2)
+    assert 'CAP race in the top 200' in cells[1]['aria-label'] and 'no CAP race' in cells[4]['aria-label']   # (0,1); (1,2)
     heads = tags(mx, 'button', data_mon=None)
     assert sorted(int(h['data-mon']) for h in heads) == [0, 0, 1, 1, 2, 2]
     assert all(h['aria-label'].endswith(': open My Pokemon') for h in heads)
@@ -530,7 +530,7 @@ def test_tiles_without_damage_steps_say_unavailable_not_null(node_land):
     word "null" (the bug: "null fast-move steps")."""
     spec = _hand_spec()
     land = node_land({'op': 'hand', 'spec': spec, 'real': True})
-    pair = node_land({'op': 'hand', 'spec': spec, 'real': True, 'view': {'pair': [0, 1]}})
+    pair = node_land({'op': 'hand', 'spec': spec, 'real': True, 'view': {'mode': 'mine'}})
     t, line = text_of(land['html']['tiles']), text_of(pair['html']['tiles'])
     assert 'null' not in t and 'null' not in line and 'undefined' not in t + line
     assert 'n/a fast-move damage steps inside a top 200' in t and 'damage steps unavailable' in t
@@ -556,10 +556,10 @@ def test_storyline_templates_and_mark_merging_on_hand_records(node_land):
     assert 'data-cell' not in cards['S1']
     body = {k: text_of(h['stories'].split(f'data-story="{k}"')[1].split('</button>')[0].split('>', 1)[1]) for k in cards}
     # (no sprite files staged: each card's two sprite discs show three letters first)
-    assert body['S1'] == ('Closest CMP race Bet Alp Beta / Alpha 45.0% first Beta goes first in 45.0% of top-200 x top-200 '
+    assert body['S1'] == ('Closest CAP race Bet Alp Beta / Alpha 45.0% wins CAP Beta wins CAP in 45.0% of top-200 x top-200 '
                           'pairings with Alpha; exact ties 10.0%. SP rank 1 vs SP rank 1: exact tie.')
-    assert body['S2'].endswith('10.0% exact ties Alpha 42.5% first, Beta 47.5% first, exact ties 10.0% (top-200 x top-200 '
-                               'pairings). CMP uses pre-shadow Attack.')
+    assert body['S2'].endswith('10.0% exact ties Alpha wins CAP in 42.5%, Beta in 47.5%, exact ties 10.0% (top-200 x top-200 '
+                               'pairings). CAP uses pre-shadow Attack.')
     assert body['S3'].endswith('4 of 18 Fresh 1v1: one stat decides 4 of the 18 shield scenarios of Alpha vs Gamma (Shadow) '
                                "(3 with Alpha's IVs, 1 with Gamma (Shadow)'s).")
     assert body['S4'].endswith('1 scenario Fresh 1v1 vs Alpha: SP rank 1 Gamma (Shadow) (0/15/14) loses 1 scenario (2v1) '
@@ -666,7 +666,7 @@ def test_landing_on_the_synthetic_export(node_land, synth_export):
     # before the report: tiles 1 and 4 wait; tiles 2 and 3 are there
     et = early['html']['tiles']
     assert len(tags(et, 'div', aria_busy='true')) == 2
-    assert f"{hc['cmp_nonmirror']} / {hc['nonmirror']} pairings where who throws first" in text_of(et)
+    assert f"{hc['cmp_nonmirror']} / {hc['nonmirror']} pairings where who wins CAP" in text_of(et)
     assert 'aria-busy="true"' in early['html']['stories']
     # masthead without a named meta
     assert '>Custom meta</h1>' in h['masthead'] and 'Great League . 1 Pokemon' in text_of(h['masthead'])
@@ -690,7 +690,8 @@ def vegas(node_land):
     import tomllib
     meta = tomllib.loads((REPO_ROOT / 'metas' / 'vegas-2027-day2.toml').read_text())
     job = _vegas_job([{'view': {}}, {'view': {'setting': 'rank1'}}, {'view': {'pair': [4, 12]}},
-                      {'view': {'pair': [4, None]}, 'width': 390}, {'view': {}, 'no_report': True}],
+                      {'view': {'pair': [4, None]}, 'width': 390}, {'view': {}, 'no_report': True},
+                      {'view': {'mode': 'mine'}}],
                      {'metas': [VEGAS_META], 'query': {'meta': 'vegas-2027-day2', 'league': 'great', 'mons': []}})
     # parseQuery resolves a named meta from the page config: give runMeta the list instead
     job['query'] = '?league=great&mons=' + ','.join(
@@ -701,18 +702,18 @@ def vegas(node_land):
 
 @pytest.mark.local_artifacts
 def test_vegas_tiles_show_the_acceptance_numbers(vegas):
-    land, rank1, pair, phone, early = vegas['renders']
+    land, rank1, pair, phone, early, mine = vegas['renders']
     t = text_of(land['html']['tiles'])
     assert '78 / 105 pairings where IVs change something' in t
     assert '91 pairings + 14 mirrors.' in t
-    assert '16 / 91 pairings where who throws first depends on IVs' in t
+    assert '16 / 91 pairings where who wins CAP depends on IVs' in t
     assert '89 fast-move damage steps inside a top 200' in t and 'PvPoke-default fixed side' in t
     assert '! 22 / 49 IV-decided fresh 1v1s where SP rank 1 loses' in t
     assert 'of 1764 simulated Pokemon x opponent x shield 1v1s, 49 are decided by one stat' in t
     t1 = text_of(rank1['html']['tiles'])
     assert '76 fast-move damage steps inside a top 200' in t1 and 'SP-rank-1-IV fixed side' in t1
     # pair state: one line
-    assert text_of(pair['html']['tiles']) == ('78 / 105 pairings . 16 / 91 CMP races . 89 fast-move steps . '
+    assert text_of(mine['html']['tiles']) == ('78 / 105 pairings . 16 / 91 CAP races . 89 fast-move steps . '
                                              'SP rank 1 loses 22 / 49')
     assert text_of(early['html']['tiles']).count('...') == 2
     # masthead: the named meta's title on its own line, league line, switch state
@@ -721,7 +722,9 @@ def test_vegas_tiles_show_the_acceptance_numbers(vegas):
     assert 'Great League . 14 Pokemon' in text_of(mh)
     assert [b['aria-pressed'] for b in tags(mh, 'button', data_setting=None)] == ['true', 'false']
     assert [b['aria-pressed'] for b in tags(rank1['html']['masthead'], 'button', data_setting=None)] == ['false', 'true']
-    assert 'compact' in tags(pair['html']['masthead'], 'header')[0]['class']
+    # a pinned pair keeps the full masthead and tiles (the matrix must not move on a click)
+    assert 'compact' not in tags(pair['html']['masthead'], 'header')[0]['class']
+    assert 'compact' in tags(mine['html']['masthead'], 'header')[0]['class']
 
 
 def pair_ladder_rows(html):
@@ -752,7 +755,7 @@ def _ladder_marks(html):
 
 @pytest.mark.local_artifacts
 def test_vegas_ladder(vegas):
-    land, rank1, pair, phone, _ = vegas['renders']
+    land, rank1, pair, phone, _ = vegas['renders'][:5]
     f, html = land['facts'], land['html']['ladder']
     n = len(f['index'])
     assert n == 14
@@ -802,11 +805,11 @@ def test_vegas_ladder(vegas):
         assert any(m['n'] > 1 for m in marks)
         lh = r['html']['ladder']
         assert lh.count('class="lad-bang"') == len(re.findall(r'<polygon class="lad-tri[^"]*\bloss\b', lh)) > 0
-    # coin-flip partners = the top-200 CMP races of the row
+    # coin-flip partners = the top-200 CAP races of the row
     cells = f['facts']['cells']
     assert all(r['partners'] == [j for j in range(n) if j != r['i'] and cells[r['i']][j]['cmp']] for r in lad['rows'])
     assert sum(len(r['partners']) for r in lad['rows']) == 2 * 16
-    # Cramorant focused: every row's "first in" share (and tie) from its top-200 CMP record
+    # Cramorant focused: every row's "first in" share (and tie) from its top-200 CAP record
     a = 4
     for part in pair_ladder_rows(vegas['renders'][2]['html']['ladder']):
         j, big, sub = part
@@ -815,7 +818,7 @@ def test_vegas_ladder(vegas):
         assert big == want, (j, big, want)
         assert sub == (f"{MA.display_pct(t['pairs_tie'], t['n_pairs'])}% tie" if t['class'] == 'depends' and t['pairs_tie'] else None)
     ph = phone['html']['ladder']
-    assert 'Cramorant first in' in ph and 'viewBox="0 0 390 ' in ph
+    assert 'Cramorant wins CAP in' in ph and 'viewBox="0 0 390 ' in ph
     rows = {int(a['data-focus']): a for a in tags(ph, 'g', data_focus=None)}
     assert set(rows) == set(range(n))
     assert '>61.5%</text>' in ph
@@ -825,7 +828,7 @@ def test_vegas_ladder(vegas):
 
 @pytest.mark.local_artifacts
 def test_vegas_matrix(vegas):
-    land, rank1, pair, _, early = vegas['renders']
+    land, rank1, pair, _, early = vegas['renders'][:5]
     f = land['facts']
     n, cells = f['facts']['n'], f['facts']['cells']
     names = [m['name'] for m in f['index']]
@@ -837,7 +840,7 @@ def test_vegas_matrix(vegas):
     for (a, b), el in by.items():
         c, lab = cells[a][b], el['aria-label']
         assert lab.startswith(f'{names[a]} vs {names[b]}: ') and lab.endswith('Opens the pair.')
-        assert (('no CMP race in the top 200' in lab) != c['cmp'])
+        assert (('no CAP race in the top 200' in lab) != c['cmp'])
         k = c['fast']['pvpoke']
         assert f"{k} fast-move damage step{'' if k == 1 else 's'} in {names[a]}'s top 200 (vs PvPoke-default {names[b]})" in lab
         assert f"IV-decided in {c['decided']} of 9 fresh-1v1 shield scenarios" in lab
@@ -896,7 +899,7 @@ def test_vegas_storylines(vegas):
     X, Y = names[s1['a']], names[s1['b']]
     p = MA.display_pct(s1['nums']['p_first'], s1['nums']['n_pairs'])
     assert (X, Y, p) == ('Cramorant', 'Melmetal', '61.5')
-    assert f'{X} goes first in {p}% of top-200 x top-200 pairings with {Y}' in txt
+    assert f'{X} wins CAP in {p}% of top-200 x top-200 pairings with {Y}' in txt
     s4 = stories[3]
     assert tags(html, 'button', data_story='S4')[0]['data-cell'] == s4['cell'] == s4['nums']['scenarios'][0]
     assert (f"SP rank 1 {names[s4['a']]} ({'/'.join(map(str, s4['nums']['ivs']))}) loses {s4['nums']['k']}" in txt)

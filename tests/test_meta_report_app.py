@@ -160,7 +160,7 @@ async function controller() {
   P.click('[data-action="swap"]');
   out.swap = P.state();
   // ---- hist toggle
-  P.click('[data-hist="all"]');
+  P.click('[data-hist="top"]');
   out.hist = P.state();
   // ---- a chart column: its readout; the quotable line's Copy button: the clipboard and "Copied"
   const hit = P.qa('#pair .pc-hit')[1];
@@ -356,7 +356,7 @@ def test_setting_switch_rewrites_url_tile_and_matrix(walk):
 
 @pytest.mark.node
 def test_hist_toggle_and_gloss_popover(walk):
-    assert walk['hist']['url'].endswith('&setting=rank1&hist=all') and walk['hist']['hist_all'] == 'true'
+    assert walk['hist']['url'].endswith('&setting=rank1&hist=top') and walk['hist']['hist_all'] == 'false'
     g = walk['gloss_open']
     assert g['hidden'] is False and g['text'].endswith('Close') and 'gloss-close' in g['focus']
     assert walk['gloss_closed'] == {'hidden': True, 'focus_back': True}
@@ -364,22 +364,22 @@ def test_hist_toggle_and_gloss_popover(walk):
 
 @pytest.mark.node
 def test_typeahead_ladder_and_stream(walk):
-    assert walk['clear']['url'] == '?meta=test-meta&setting=rank1&hist=all' and not walk['clear']['pair']
+    assert walk['clear']['url'] == '?meta=test-meta&setting=rank1&hist=top' and not walk['clear']['pair']
     assert walk['ta_list'] and all('Registeel' in x for x in walk['ta_list'])
-    assert walk['ta_enter']['url'] == '?meta=test-meta&pair=registeel,azumarill&setting=rank1&hist=all'
-    assert walk['ladder_enter']['url'] == '?meta=test-meta&pair=registeel&setting=rank1&hist=all'
+    assert walk['ta_enter']['url'] == '?meta=test-meta&pair=registeel,azumarill&setting=rank1&hist=top'
+    assert walk['ladder_enter']['url'] == '?meta=test-meta&pair=registeel&setting=rank1&hist=top'
     st = walk['stream']
     assert st['stream'] and st['url'].endswith('&view=stream')
     assert walk['dialog_open'] is True
     sp = walk['stream_pick']
-    assert sp['url'] == '?meta=test-meta&pair=azumarill,registeel&setting=rank1&hist=all&view=stream'
+    assert sp['url'] == '?meta=test-meta&pair=azumarill,registeel&setting=rank1&hist=top&view=stream'
     assert sp['pair'] and 'data-action="change-pair"' in sp['focus']
 
 
 @pytest.mark.node
 def test_my_pokemon_copies_storage_and_exact_scores(walk):
     m = walk['mine']
-    assert m['url'] == '?meta=test-meta&setting=rank1&hist=all&mode=mine&mon=registeel' and m['mine']
+    assert m['url'] == '?meta=test-meta&setting=rank1&hist=top&mode=mine&mon=registeel' and m['mine']
     a = walk['mine_add']
     assert a['url'].endswith('&mon=registeel&ivs=5-10-12,15-15-15') and a['copies'] == 2
     assert json.loads(a['storage']) == {'great|registeel': ['5-10-12', '15-15-15']}
@@ -393,14 +393,14 @@ def test_my_pokemon_copies_storage_and_exact_scores(walk):
 @pytest.mark.node
 def test_picker_and_custom_meta(walk):
     assert walk['picker_open'] == {'hidden': False, 'select': True}
-    assert walk['custom']['url'] == '?league=great&mons=registeel,registeel&setting=rank1&hist=all'   # view keys kept
+    assert walk['custom']['url'] == '?league=great&mons=registeel,registeel&setting=rank1&hist=top'   # view keys kept
     assert walk['custom']['select'] == ''                               # "(custom)"
 
 
 @pytest.mark.node
 def test_every_state_survives_a_reload(walk):
     r = walk['reload']
-    assert r['pair']['url'] == walk['hist']['url'] and r['pair']['pair'] and r['pair']['hist_all'] == 'true'
+    assert r['pair']['url'] == walk['hist']['url'] and r['pair']['pair'] and r['pair']['hist_all'] == 'false'
     assert r['pair']['setting'] == 'true'
     assert r['mine']['url'].endswith('&mon=registeel&ivs=5-10-12,15-15-15') and r['mine']['copies'] == 2
     assert r['stream']['stream'] and r['stream']['pair'] and r['stream']['url'].endswith('&view=stream')
@@ -643,7 +643,7 @@ def test_no_british_spellings_in_the_page_sources():
 
 def test_no_stubs_debugging_or_replaced_ui_in_the_page_sources():
     """No notImplemented stubs, XXX debug markers, console.log, or code of the
-    replaced UI (renderReport, the CMP panel, the eager SCORES loop)."""
+    replaced UI (renderReport, the CAP panel, the eager SCORES loop)."""
     bad = re.compile(r'\bnotImplemented\b|\bXXX\b|\bconsole\.log\b|\brenderReport\b|\brenderCmpPanel\b|'
                      r'\bonScores\b|\brenderFocal\b|\brenderGlance\b|\bcmp-panel\b|\bTODO\b')
     assert bad.search('x = notImplemented("a")') and bad.search('hooks.onScores(m)')       # positive controls
