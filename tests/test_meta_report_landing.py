@@ -722,8 +722,9 @@ def test_vegas_tiles_show_the_acceptance_numbers(vegas):
     assert 'Great League . 14 Pokemon' in text_of(mh)
     assert [b['aria-pressed'] for b in tags(mh, 'button', data_setting=None)] == ['true', 'false']
     assert [b['aria-pressed'] for b in tags(rank1['html']['masthead'], 'button', data_setting=None)] == ['false', 'true']
-    # a pinned pair keeps the full masthead and tiles (the matrix must not move on a click)
-    assert 'compact' not in tags(pair['html']['masthead'], 'header')[0]['class']
+    # one masthead in every state (the matrix must not move on a click)
+    assert 'compact' in tags(pair['html']['masthead'], 'header')[0]['class']
+    assert 'compact' in tags(land['html']['masthead'], 'header')[0]['class']
     assert 'compact' in tags(mine['html']['masthead'], 'header')[0]['class']
 
 

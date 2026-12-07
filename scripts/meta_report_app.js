@@ -170,7 +170,7 @@
       return `<div class="pp${hasPair() ? ' has-pair' : ''}"><div class="pp-bar">${MRV.renderSelectionBar(ctx)}</div>` +
         `<div class="pp-card" id="pp-side">${sideHtml(ctx)}</div>` +
         `<div class="pp-nav">${MRV.renderMatrix(ctx)}${hasPair() ? MRV.renderLadder(ctx, ladderWidth(true)) : ''}</div></div>` +
-        (hasPair() ? '' : MRV.renderStorylines(ctx));
+        (hasPair() ? '' : MRV.renderTiles(ctx) + MRV.renderStorylines(ctx));
     }
     /** The right-hand panel: the card of the pair under the pointer (a
      *  preview), else of the pinned pair, else the attack ladder. */
@@ -194,7 +194,8 @@
       const keys = ['data-action', 'data-pair', 'data-cell', 'data-mon', 'data-focus', 'data-setting', 'data-hist',
         'data-copy', 'data-zoom', 'data-line', 'data-mode'];
       const sel = keys.filter(k => el.getAttribute(k) !== null).map(k => `[${k}="${el.getAttribute(k)}"]`).join('');
-      return sel || null;
+      // a matrix cell shares data-pair with rule rows and ladder marks: keep the focus in the matrix
+      return sel ? (el.closest && el.closest('.mx') ? '.mx ' : '') + sel : null;
     }
     function inPage(el) { return el && el.closest && el.closest('#meta-head, #meta-report'); }
 
@@ -204,14 +205,15 @@
       const fk = pendingFocus || (inPage(a) ? focusKey(a) : null);
       pendingFocus = null;
       const ctx = ctxNow();
-      head.innerHTML = MRV.renderMasthead(ctx) + (view.stream ? '' : MRV.renderTiles(ctx));
+      // the matrix leads: the headline tiles sit under the board (bodyHtml); My Pokemon keeps their one-line form
+      head.innerHTML = MRV.renderMasthead(ctx) + (view.mode === 'mine' && !view.stream ? MRV.renderTiles(ctx) : '');
       main.innerHTML = bodyHtml(ctx) + MRV.renderDetail(ctx);
       if (doc.body && doc.body.classList) doc.body.classList.toggle('stream', !!view.stream);
       renderPicker();
       showStatus();
       if (fk) {
         const el = doc.querySelector ? doc.querySelector(fk) : null;
-        if (el && el.focus) el.focus();
+        if (el && el.focus) el.focus({ preventScroll: true });
       }
     }
     /** No report to draw (no export file, or files that cannot be combined):

@@ -48,8 +48,7 @@
     const tools = `<button type="button" class="mh-btn" data-action="mode" data-mode="${mine ? 'board' : 'mine'}">${mine ? 'Board' : 'My Pokemon'}</button>` +
       `<button type="button" class="mh-btn" data-action="stream" aria-pressed="${!!view.stream}">Stream view</button>` +
       '<button type="button" class="mh-btn" data-action="copy-link">Copy link</button>';
-    const compact = mine || view.stream;
-    return `<header class="mh${compact ? ' compact' : ''}">` +
+    return '<header class="mh compact">' +
       '<p class="mh-crumb"><a href="../index.html">pogodives</a> / meta report</p>' +
       `<h1 class="mh-title">${esc(named ? named.title : 'Custom meta')}</h1>` +
       `<div class="mh-meta"><span>${esc(LEAGUE_NAME[model.league] || model.league)} League . ${n} Pokemon</span>` +

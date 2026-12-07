@@ -131,7 +131,7 @@ async function controller() {
   out.fetched_at_report = P.fetched.slice();
   out.url0 = P.url();
   out.picker_hidden = P.q('#meta-app').hidden;
-  out.tiles0 = P.qa('#meta-head .htile').map(txt);
+  out.tiles0 = P.qa('#meta-report .htile').map(txt);
   out.labels0 = P.qa('table.mx [data-pair]').map(e => e.getAttribute('aria-label'));
   out.sprites = P.qa('img').map(i => i.getAttribute('src'));
   out.letters = P.qa('.spr-fb').map(txt);
@@ -148,7 +148,7 @@ async function controller() {
   // ---- setting switch (landing): URL, tile 3, matrix labels
   P.click('[data-setting="rank1"]');
   out.setting = P.state();
-  out.tiles1 = P.qa('#meta-head .htile').map(txt);
+  out.tiles1 = P.qa('#meta-report .htile').map(txt);
   out.labels1 = P.qa('table.mx [data-pair]').map(e => e.getAttribute('aria-label'));
   // ---- matrix tap -> pair
   P.click('table.mx [data-pair="0,1"]');
@@ -248,6 +248,17 @@ async function controller() {
   const E = load('?meta=test-meta&pair=bogus&cell=9v9&ivs=1-2-3');
   await E.report();
   out.errors = { url: E.url(), status: txt(E.status) };
+  // ---- a matrix click pins the pair and keeps the focus on the cell; a second click releases it
+  const PN = load('?meta=test-meta');
+  await PN.report();
+  const mc = PN.q('table.mx [data-pair="0,1"]');
+  mc.focus();
+  PN.click(mc);
+  const fa = PN.doc.activeElement;
+  out.pin = { url: PN.url(), in_matrix: !!fa.closest('.mx'), pair: fa.getAttribute('data-pair'),
+    others: PN.qa('[data-pair="0,1"]').length, head_tiles: PN.qa('#meta-head .htile').length };
+  PN.click('table.mx [data-pair="0,1"]');
+  out.unpin = { url: PN.url(), tiles: PN.qa('#meta-report .htile').length };
   const M = load('?meta=test-meta', { hash: '#focal-1' });
   await M.report();
   out.old_focal = M.url();
@@ -404,6 +415,19 @@ def test_every_state_survives_a_reload(walk):
     assert r['pair']['setting'] == 'true'
     assert r['mine']['url'].endswith('&mon=registeel&ivs=5-10-12,15-15-15') and r['mine']['copies'] == 2
     assert r['stream']['stream'] and r['stream']['pair'] and r['stream']['url'].endswith('&view=stream')
+
+
+@pytest.mark.node
+def test_matrix_click_pins_keeps_focus_and_second_click_releases(walk):
+    """The pinned cell keeps the focus (before the fix the focus went to the
+    first other element with the same data-pair, a rule row in the card, and
+    the page scrolled there). The headline tiles are never above the matrix."""
+    p = walk['pin']
+    assert p['url'] == '?meta=test-meta&pair=azumarill,registeel'
+    assert p['others'] > 1                      # the selector alone is ambiguous: the control is real
+    assert p['in_matrix'] and p['pair'] == '0,1'
+    assert p['head_tiles'] == 0
+    assert walk['unpin'] == {'url': '?meta=test-meta', 'tiles': 4}
 
 
 @pytest.mark.node

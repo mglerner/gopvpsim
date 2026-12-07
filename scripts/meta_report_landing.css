@@ -27,12 +27,11 @@
         font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
   .mh-seg button[aria-pressed="true"] { background: var(--heading); color: var(--bg); }
   .mh.compact { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
-  .mh.compact .mh-crumb { display: none; }
   .mh.compact .mh-title { font-size: 20px; margin: 0; }
   .mh.compact .mh-ctl { margin-top: 0; flex: 1 1 auto; }
 
   /* headline tiles (each carries the matrix glyph it counts) */
-  .htiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 16px; }
+  .htiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 20px 0 16px; }
   .htile { min-width: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
   .htile-top { display: flex; align-items: center; gap: 10px; }
   .htile-top .mxg { flex: none; }
