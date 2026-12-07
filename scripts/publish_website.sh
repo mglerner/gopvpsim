@@ -181,6 +181,21 @@ if [ "${WORLDS_RERENDER:-0}" = "1" ] && [ -f "${REPO_ROOT}/worlds/planes/manifes
   echo
 fi
 
+# Meta Explorer page (meta/). Rebuilt here from the existing export so a
+# change to the page's code ships without a bake; a few seconds (it checks
+# each data file against the manifest). The export itself (meta_export.py,
+# about an hour) belongs to the bake chain's "Building Meta Explorer" step
+# and is NOT redone here. No export on this machine: keep the page as is.
+META_EXPORT="${REPO_ROOT}/userdata/meta_export"
+if [ -f "${META_EXPORT}/manifest.json" ]; then
+  echo "Rebuilding the Meta Explorer page from ${META_EXPORT}..."
+  python "${REPO_ROOT}/scripts/build_meta_report_page.py" \
+      --out "${SRC}/meta" --data-dir "${META_EXPORT}"
+else
+  echo "note: no Meta Explorer export (${META_EXPORT}); meta/ left as it is."
+fi
+echo
+
 echo "Regenerating index.html..."
 python "${REPO_ROOT}/scripts/build_website_index.py"
 echo
