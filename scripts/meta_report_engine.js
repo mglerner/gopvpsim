@@ -725,6 +725,81 @@
   }
   MR.compileMetaReport = compileMetaReport;
 
+  // ---- charge-move priority pairs (meta_analysis.cmp_pairs) --------------
+  // Pure stat arithmetic over the CORE spread tables, independent of every
+  // simulated score: CMP goes to the higher pre-shadow attack, an exact tie
+  // is random. Mirrors cmp_pairs exactly (parity-tested).
+  const CMP_BIN_WIDTHS = [0.25, 0.5, 1.0, 2.0, 5.0, 10.0], CMP_MAX_BINS = 25;
+  const CMP_TOP_N = 200;      // the "top spreads": this many lowest stat-product ranks
+
+  function cmpOutcome(a, b) {
+    if (a === null || b === null) return null;
+    return a > b ? 'wins' : (a === b ? 'ties' : 'loses');
+  }
+  function arrMin(x) { let m = Infinity; for (const v of x) if (v < m) m = v; return m; }
+  function arrMax(x) { let m = -Infinity; for (const v of x) if (v > m) m = v; return m; }
+
+  function cmpBins(xa, xb) {
+    const lo = Math.min(arrMin(xa), arrMin(xb)), hi = Math.max(arrMax(xa), arrMax(xb));
+    const w = CMP_BIN_WIDTHS.find(w => (hi - lo) / w <= CMP_MAX_BINS) || CMP_BIN_WIDTHS[CMP_BIN_WIDTHS.length - 1];
+    const k0 = Math.floor(lo / w), nb = Math.floor(hi / w) - k0 + 1;
+    const count = x => { const c = new Array(nb).fill(0); for (const v of x) c[Math.floor(v / w) - k0]++; return c; };
+    return { width: w, start: k0, n: nb, count };
+  }
+
+  function lowerBound(xs, v, strict) {     // count of xs < v (strict) or <= v
+    let lo = 0, hi = xs.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (strict ? xs[m] < v : xs[m] <= v) lo = m + 1; else hi = m; }
+    return lo;
+  }
+
+  function cmpStats(xa, xb, rb1, rbd) {
+    const xbs = Float64Array.from(xb).sort();
+    let first = 0, tie = 0;
+    for (const v of xa) { const l = lowerBound(xbs, v, true); first += l; tie += lowerBound(xbs, v, false) - l; }
+    const above = t => { if (t === null) return null; let k = 0; for (const v of xa) if (v > t) k++; return k; };
+    const equal = t => { if (t === null) return null; let k = 0; for (const v of xa) if (v === t) k++; return k; };
+    const cls = arrMin(xa) > arrMax(xb) ? 'always' : (arrMax(xa) < arrMin(xb) ? 'never' : 'depends');
+    return { class: cls, n_pairs: xa.length * xb.length, pairs_first: first, pairs_tie: tie,
+      above_b_rank1: above(rb1), tie_b_rank1: equal(rb1), above_b_default: above(rbd), tie_b_default: equal(rbd) };
+  }
+
+  /** CMP between every ordered pair of the files' Pokemon (first file per
+   *  display name; attack does not depend on the moveset), all spreads and
+   *  top vs top (the CMP_TOP_N lowest sp_rank, ties by row). */
+  function cmpPairs(files) {
+    const mons = [], seen = new Set();
+    for (const f of files) {
+      const h = f.header, name = focalName(h);
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const x = Array.from(f.spreads.raw_atk, Number), rank = f.spreads.sp_rank;
+      const order = x.map((_, i) => i).sort((p, q) => (rank[p] - rank[q]) || (p - q));
+      const top = order.slice(0, CMP_TOP_N).map(i => x[i]);
+      const rows = new Map(h.references.map(r => [r.name, r.row]));
+      const val = k => (rows.get(k) === undefined || rows.get(k) === null) ? null : x[rows.get(k)];
+      mons.push({ info: { name, slug: h.slug, n: x.length, min: arrMin(x), max: arrMax(x),
+        top_n: top.length, top_min: arrMin(top), top_max: arrMax(top),
+        sp_rank_1: val('sp_rank_1'), pvpoke_default: val('pvpoke_default'),
+        form_change: !!h.focal.form_change }, x, top });
+    }
+    const pairs = [];
+    mons.forEach(({ info: A, x: xa, top: ta }, i) => {
+      mons.forEach(({ info: B, x: xb, top: tb }, j) => {
+        const bins = cmpBins(xa, xb), count = bins.count;
+        delete bins.count;
+        Object.assign(bins, { a: count(xa), b: count(xb), a_top: count(ta), b_top: count(tb) });
+        pairs.push(Object.assign({ a: i, b: j }, cmpStats(xa, xb, B.sp_rank_1, B.pvpoke_default), {
+          top: cmpStats(ta, tb, B.sp_rank_1, B.pvpoke_default),
+          rank1_vs_rank1: cmpOutcome(A.sp_rank_1, B.sp_rank_1),
+          default_vs_default: cmpOutcome(A.pvpoke_default, B.pvpoke_default),
+          form_change: A.form_change || B.form_change, bins }));
+      });
+    });
+    return { format: 'pgdx-cmp-pairs', version: 1, top_n: CMP_TOP_N, pokemon: mons.map(m => m.info), pairs };
+  }
+  MR.cmpPairs = cmpPairs;
+
   /** compileMetaReport, yielding to the event loop every ~budgetMs (P6). */
   async function compileMetaReportAsync(files, opponents, budgetMs, isStale) {
     const it = compileSteps(files, opponents);
@@ -993,6 +1068,7 @@
     if (files.length) {
       model.report = await compileMetaReportAsync(files.map(m => m.core), names, 30, stale);
       if (model.report === null || stale()) return null;
+      model.cmp = cmpPairs(files.map(m => m.core));
     }
     if (hooks.onReport) hooks.onReport(model);
     for (let i = 0; i < files.length; i++) {
@@ -1303,20 +1379,21 @@
     '<dt>Shield scenario</dt><dd>"1v2" means the focal Pokemon has 1 shield and the opponent 2.</dd>' +
     '<dt>Opponent-IV settings</dt><dd>Every matchup is simulated twice: with the opponent at PvPoke\'s default IVs and at its SP rank 1 IVs.</dd>' +
     '<dt>Focal baits</dt><dd>Whether the focal Pokemon uses PvPoke\'s shield-baiting logic in that simulation.</dd>' +
-    '<dt>Breakpoint (on this page)</dt><dd>An attack threshold that decides a matchup: one stat value that separates ' +
-    'the focal spreads that win from those that do not (see Threshold). It can be a damage breakpoint (one of the focal\'s ' +
-    'moves deals one more damage), a charge-move-priority threshold (tagged CMP), or any other attack value the outcome ' +
-    'turns on; the page does not say which damage step, if any, it is. Attack here is pre-shadow attack.</dd>' +
-    '<dt>Bulkpoint (on this page)</dt><dd>A defense or HP threshold that decides a matchup, in the same sense. A defense ' +
-    'threshold can be a damage bulkpoint (one of the opponent\'s moves deals one less damage); HP changes how much damage ' +
-    'the focal can take, not the damage of each hit, so an HP threshold is never a damage step.</dd>' +
-    '<dt>Threshold</dt><dd>The single stat value that best separates the focal spreads that win a matchup from those that do not. ' +
-    'Rule "&gt;=" means spreads at or above it win.</dd>' +
+    '<dt>Threshold</dt><dd>The single stat value that best separates the focal spreads that win a matchup from those that do not ' +
+    '(listed only when it sorts at least 97% of spreads correctly under both opponent-IV settings; see Robust). Rule "&gt;=" means ' +
+    'spreads at or above it win, "&lt;=" spreads at or below it. It may or may not coincide with a damage breakpoint or ' +
+    'bulkpoint.</dd>' +
     '<dt>Robust</dt><dd>A threshold is listed only when, under both opponent-IV settings, between 2% and 98% of spreads win ' +
     'and the same-direction rule classifies at least 97% of spreads correctly.</dd>' +
     '<dt>Charge-move priority (CMP)</dt><dd>When both Pokemon throw a charged move on the same turn, the one with the higher ' +
     'pre-shadow attack goes first. CMP "both" means the attack threshold equals "outrank the opponent\'s attack" under both ' +
     'opponent-IV settings, "one" under one of them, "none" under neither.</dd>' +
+    '<dt>Charge-move priority between Pokemon</dt><dd>Stat arithmetic, independent of the simulated matchups: for two ' +
+    'Pokemon, which one has the higher pre-shadow attack over all IV spreads at the level cap of each Pokemon\'s dive ' +
+    '(and over the top 200 spreads by stat product). An equal attack is a tie, decided at random in battle. Pre-shadow ' +
+    'attack does not depend on shadow status, so a shadow Pokemon and its regular form have the same values. For a ' +
+    'Pokemon that changes form in battle (e.g. Aegislash) the attack of the form it starts in is used; such pairs are ' +
+    'flagged.</dd>' +
     '<dt>IV-decided matchup</dt><dd>A focal Pokemon vs an opponent in one shield scenario where a robust threshold exists ' +
     '(see Robust): which spreads win is decided by one stat, under both opponent-IV settings.</dd>' +
     '<dt>Rank 1 wins / loses / ties</dt><dd>At a glance: the score of the focal\'s SP rank 1 spread in an IV-decided matchup, ' +
@@ -1370,8 +1447,10 @@
    *  new analysis): headline counts, the focal x opponent grid of 3x3
    *  shield-scenario classes, the merged findings (rows of focalRows, i.e.
    *  identical bait pairs merged, then merged across scenarios and baiting
-   *  when opponent, stat, rule, thresholds and rank 1 results agree), sorted
-   *  by focal in list order then by the lowest share of winning spreads; and
+   *  when opponent, stat, rule, thresholds and rank 1 results agree; flag
+   *  ``highlight`` when SP rank 1 loses under both settings), sorted by
+   *  focal in list order, then highlighted first, then by the lowest share
+   *  of winning spreads; and
    *  the shared attack targets (opponents that two or more differently named
    *  focals must out-attack). */
   function summariseReport(report) {
@@ -1412,7 +1491,7 @@
           finds.set(fk, { focal: foc.name, focal_index: fi, opponent: c.opponent, opponent_index: oppIx.get(c.opponent),
             stat: r.stat, direction: r.direction, thresholds: r.thresholds.slice(),
             cmp: r.stat === 'atk' ? r.cmp : null, scenarios: [], rank1: rank1Class(o), rank1_outcomes: o,
-            win_lo: ws[0], win_hi: ws[0] });
+            highlight: rank1Class(o) === 'loss', win_lo: ws[0], win_hi: ws[0] });
         }
         const f = finds.get(fk);
         addOnce(f.scenarios, c.scenario);
@@ -1434,7 +1513,8 @@
         if (prev) prev.cmp = prev.cmp || isCmp; else sc.push({ scenario: c.scenario, cmp: isCmp });
       }
       const all = Array.from(finds.values());
-      all.slice().sort((a, b) => (fracLess(a.win_lo, b.win_lo) ? -1 : fracLess(b.win_lo, a.win_lo) ? 1 : 0) ||
+      all.slice().sort((a, b) => ((b.highlight ? 1 : 0) - (a.highlight ? 1 : 0)) ||
+        (fracLess(a.win_lo, b.win_lo) ? -1 : fracLess(b.win_lo, a.win_lo) ? 1 : 0) ||
         (all.indexOf(a) - all.indexOf(b))).forEach(f => findings.push(f));
     });
     const sharedOut = Array.from(shared.values())
@@ -1503,36 +1583,34 @@
   }
 
   /** One findings table (merged findings, already in display order). */
-  // the findings tables split by stat: attack thresholds are breakpoints,
-  // defense and HP thresholds bulkpoints (both defined in the glossary in
-  // this page's sense; there is no two-stat "combination" analysis)
+  // the findings tables split by stat (single-stat thresholds only; there
+  // is no two-stat "combination" analysis)
+  const THRESHOLD_GLOSS = 'threshold: the best single-stat split of wins from losses; see How to read this';
   const KINDS = [
-    { key: 'breakpoints', title: 'Breakpoints', header: 'Breakpoint', stats: ['atk'],
-      gloss: 'breakpoint (this page): an attack threshold that decides the matchup; see How to read this' },
-    { key: 'bulkpoints', title: 'Bulkpoints', header: 'Bulkpoint', stats: ['def', 'hp'],
-      gloss: 'bulkpoint (this page): a defense or HP threshold that decides the matchup; see How to read this' },
+    { key: 'attack', title: 'Attack thresholds', header: 'Attack threshold', stats: ['atk'], gloss: THRESHOLD_GLOSS },
+    { key: 'defhp', title: 'Defense / HP thresholds', header: 'Defense / HP threshold', stats: ['def', 'hp'], gloss: THRESHOLD_GLOSS },
   ];
 
   /** One sub-section per kind with rows (row order kept), each its own table. */
-  function renderFindingKinds(list, withRank1, idPrefix) {
+  function renderFindingKinds(list) {
     return KINDS.map(k => {
       const rows = list.filter(f => k.stats.indexOf(f.stat) >= 0);
       if (!rows.length) return '';
-      return `<h4 id="${idPrefix}-${k.key}">${esc(k.title)} (${rows.length})</h4>` + renderFindings(rows, withRank1, k);
+      return `<h4 id="findings-${k.key}">${esc(k.title)} (${rows.length})</h4>` + renderFindings(rows, k);
     }).join('');
   }
 
-  function renderFindings(list, withRank1, kind) {
+  function renderFindings(list, kind) {
     const rows = list.map(f => {
       const lo = (100 * f.win_lo[0] / f.win_lo[1]), hi = (100 * f.win_hi[0] / f.win_hi[1]);
       const bar = `<span class="sbar" aria-hidden="true"><span style="left:${lo.toFixed(2)}%;width:${(hi - lo).toFixed(2)}%"></span></span>`;
-      return `<tr><td><a href="#f${f.focal_index}-o${f.opponent_index}">${esc(f.focal)}</a></td><td>${needsText(f)}</td>` +
+      return `<tr${f.highlight ? ' class="r1loss"' : ''}><td><a href="#f${f.focal_index}-o${f.opponent_index}">${esc(f.focal)}</a></td><td>${needsText(f)}</td>` +
         `<td>${esc(f.opponent)} ${esc(f.scenarios.join(' '))}</td><td class="num">${bar} ${esc(pctRange(f.win_lo, f.win_hi))}</td>` +
-        (withRank1 ? `<td>${mini(f.rank1)} ${esc(rank1Text(f.rank1, f.rank1_outcomes))}</td>` : '') + `<td>${cmpTag(f.cmp)}</td></tr>`;
+        `<td>${mini(f.rank1)} ${esc(rank1Text(f.rank1, f.rank1_outcomes))}</td><td>${cmpTag(f.cmp)}</td></tr>`;
     }).join('');
     return '<div class="scroll"><table class="t finds"><thead><tr><th>Pokemon</th>' +
       `<th><span class="gl" title="${esc(kind.gloss)}">${esc(kind.header)}</span></th><th>Wins vs (shields)</th>` +
-      '<th>Spreads that win</th>' + (withRank1 ? '<th>SP rank 1</th>' : '') + '<th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '<th>Spreads that win</th><th>SP rank 1</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
   function renderShared(sum) {
@@ -1598,23 +1676,177 @@
       `<thead>${head}</thead><tbody>${body}</tbody></table></div>${key}${hidden}`;
   }
 
+  // ---- charge-move priority between Pokemon: matrix + lazy pair panel ----
+  const CMP_CLASS = {           // glyph, CSS class, words (row Pokemon's view)
+    always: ['+', 'k-always', 'always first'],
+    never: ['-', 'k-never', 'never first'],
+    depends: ['~', 'k-depends', 'depends on IVs'],
+  };
+  const CMP_OUT = { wins: 'wins', ties: 'ties', loses: 'loses' };
+
+  /** The default pair: top-200 class "depends on IVs", the two attack
+   *  distributions not identical (skips mirrors and shadow / regular forms
+   *  of one species), and the top-vs-top first-plus-half-tie share closest
+   *  to one half (first in list order on a tie); null when there is none. */
+  function cmpDefaultPair(cmp) {
+    const same = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+    let best = null, bestD = null;
+    cmp.pairs.forEach((p, k) => {
+      if (p.top.class !== 'depends' || (same(p.bins.a, p.bins.b) && same(p.bins.a_top, p.bins.b_top))) return;
+      const d = [Math.abs(2 * p.top.pairs_first + p.top.pairs_tie - p.top.n_pairs), p.top.n_pairs];   // 2 |share - 1/2|
+      if (best === null || fracLess(d, bestD)) { best = k; bestD = d; }
+    });
+    return best;
+  }
+  MR.cmpDefaultPair = cmpDefaultPair;
+
+  function cmpShare(p, A) {      // % of the row's top spreads above the column's rank 1
+    return p.top.above_b_rank1 === null ? '?' : displayPct(p.top.above_b_rank1, A.top_n, 0);
+  }
+
+  function cmpCellLabel(cmp, p) {
+    const A = cmp.pokemon[p.a], B = cmp.pokemon[p.b], top = CMP_CLASS[p.top.class][2], all = CMP_CLASS[p.class][2];
+    const share = p.top.above_b_rank1 === null ? `rank 1 ${B.name} is not in the export`
+      : `${p.top.above_b_rank1} of ${A.name}'s top ${A.top_n} spreads (${cmpShare(p, A)}%) are above rank 1 ` +
+        `${B.name}'s pre-shadow attack (${p.top.tie_b_rank1} tie)`;
+    return `${A.name} vs ${B.name}, top ${cmp.top_n} by stat product: ${A.name} ${top}` +
+      (p.top.class === 'depends' ? `; ${share}` : '') + `. All spreads: ${all}.` +
+      (p.form_change ? ' Form change: see the glossary.' : '') + ' Shows the distributions.';
+  }
+
+  /** The matrix of every ordered pair (rows go first against columns). */
+  function renderCmp(model) {
+    const cmp = model.cmp;
+    if (!cmp || !cmp.pokemon.length) return '';
+    const n = cmp.pokemon.length, T = cmp.top_n;
+    const have = new Set(cmp.pokemon.map(m => m.name));
+    const left = [];
+    for (const m of model.mons) if (m.name && !have.has(m.name) && left.indexOf(m.name) < 0) left.push(m.name);
+    const counts = { top: { always: 0, never: 0, depends: 0 }, all: { always: 0, never: 0, depends: 0 } };
+    for (const p of cmp.pairs) { counts.top[p.top.class]++; counts.all[p.class]++; }
+    const head = '<tr><th scope="col" class="mg-corner">row vs column</th>' + cmp.pokemon.map(m =>
+      `<th scope="col" class="mg-col"><span class="vt">${esc(m.name)}</span></th>`).join('') + '</tr>';
+    const body = cmp.pokemon.map((A, i) => `<tr><th scope="row" class="mg-row">${esc(A.name)}${A.form_change ? ' *' : ''}</th>` +
+      cmp.pokemon.map((B, j) => {
+        const k = i * n + j, p = cmp.pairs[k], c = CMP_CLASS[p.top.class];
+        const num = p.top.class === 'depends' ? `<span class="cn">${esc(cmpShare(p, A))}</span>` : '';
+        const sec = p.class !== p.top.class ? `<sup class="cs">${esc(CMP_CLASS[p.class][0])}</sup>` : '';
+        return `<td><button type="button" class="cc ${c[1]}" data-cmp="${k}" aria-label="${esc(cmpCellLabel(cmp, p))}">` +
+          `<span aria-hidden="true">${esc(c[0])}${num}${sec}</span></button></td>`;
+      }).join('') + '</tr>').join('');
+    const caption = `Rows vs columns, in the order listed: which Pokemon throws first on a same-turn charged move, by ` +
+      `pre-shadow attack over the top ${T} spreads by stat product. Top ${T}: always first ${counts.top.always}, never ` +
+      `first ${counts.top.never}, depends on IVs ${counts.top.depends}; all spreads: ${counts.all.always}, ` +
+      `${counts.all.never}, ${counts.all.depends} of ${cmp.pairs.length} ordered pairs.`;
+    const key = '<p class="mg-key small">' + ['always', 'never', 'depends'].map(c =>
+      `<span class="kk"><span class="cc ${CMP_CLASS[c][1]} ck" aria-hidden="true">${CMP_CLASS[c][0]}</span> ${CMP_CLASS[c][2]}</span>`).join(' ') +
+      `<br>Square: top ${T} spreads by stat product of both Pokemon; number: % of the row's top ${T} spreads above the ` +
+      `column's SP rank 1 attack; raised glyph: the class over all spreads, where it differs.` +
+      (cmp.pokemon.some(m => m.form_change) ? ' *: changes form in battle (see the glossary).' : '') + '</p>';
+    const notIn = left.length ? `<p class="small muted">Not shown, no export file: ${esc(left.join(', '))}.</p>` : '';
+    const d = cmpDefaultPair(cmp);
+    return `<h3 id="cmp">${gl('Charge-move priority', 'cmp')} between Pokemon</h3>` +
+      `<div class="cmp-wrap"><div class="scroll"><table class="mgrid cmpm"><caption>${esc(caption)}</caption>` +
+      `<thead>${head}</thead><tbody>${body}</tbody></table></div>` +
+      `<div id="cmp-panel" class="cmp-panel" aria-live="polite">` +
+      (d === null ? '<p class="small muted">Hover, focus or select a square for the two attack distributions.</p>'
+        : renderCmpPanel(cmp, d, false)) + '</div></div>' + key + notIn;
+  }
+  MR.renderCmp = renderCmp;
+
+  function trimNum(v) { return String(+v.toFixed(2)); }
+
+  /** One pair's panel: overlaid histograms on one pre-shadow-attack axis
+   *  (row Pokemon filled, column Pokemon hatched and outlined; each bar
+   *  stacked: top spreads strong, all other spreads light), reference
+   *  markers, and the numbers in words. Rendered only when shown. */
+  function renderCmpPanel(cmp, k, pinned) {
+    const p = cmp.pairs[k], A = cmp.pokemon[p.a], B = cmp.pokemon[p.b], b = p.bins, T = cmp.top_n;
+    const W = 560, H = 250, L = 46, R = 14, TOP = 40, BOT = 64, pw = W - L - R, ph = H - TOP - BOT;
+    const x0 = b.start * b.width, span = b.n * b.width;
+    const X = v => L + (v - x0) / span * pw;
+    let ymax = 1;
+    for (let i = 0; i < b.n; i++) ymax = Math.max(ymax, b.a[i], b.b[i]);
+    const Y = c => TOP + ph - c / ymax * ph;
+    const bw = pw / b.n, f2 = v => v.toFixed(2);
+    const rect = (i, lo, hi, attrs) => hi > lo
+      ? `<rect x="${f2(L + i * bw + 0.5)}" y="${f2(Y(hi))}" width="${f2(Math.max(bw - 1, 0.5))}" height="${f2(Y(lo) - Y(hi))}" ${attrs}/>` : '';
+    let bars = '';
+    for (let i = 0; i < b.n; i++) {
+      bars += rect(i, 0, b.a_top[i], 'class="sa-top"') + rect(i, b.a_top[i], b.a[i], 'class="sa-rest"');
+    }
+    for (let i = 0; i < b.n; i++) {
+      bars += rect(i, 0, b.b_top[i], 'class="sb-top" fill="url(#cmph-s)"') +
+        rect(i, b.b_top[i], b.b[i], 'class="sb-rest" fill="url(#cmph-l)"') + rect(i, 0, b.b[i], 'class="sb-edge" fill="none"');
+    }
+    // x ticks: a multiple of the bin width, at most 8
+    const step = [1, 2, 4, 5, 10, 20, 40].find(m => b.n / m <= 8) * b.width;
+    let ticks = '';
+    for (let t = Math.ceil(x0 / step - 1e-9) * step; t <= x0 + span + 1e-9; t += step) {
+      const x = f2(X(t));
+      ticks += `<line class="ax" x1="${x}" x2="${x}" y1="${TOP + ph}" y2="${TOP + ph + 4}"/>` +
+        `<text x="${x}" y="${TOP + ph + 15}" text-anchor="middle">${trimNum(t)}</text>`;
+    }
+    const marks = [];
+    const mark = (m, which, cls, y) => {
+      const v = m[which];
+      if (v === null) return;
+      const x = Math.min(Math.max(X(v), L), L + pw);
+      marks.push(`<line class="${cls}" x1="${f2(x)}" x2="${f2(x)}" y1="${TOP}" y2="${TOP + ph}"/>` +
+        `<text x="${f2(Math.min(Math.max(x, L + 40), L + pw - 40))}" y="${y}" text-anchor="middle">` +
+        `${esc(m.name)} ${which === 'sp_rank_1' ? 'rank 1' : 'default'} ${trimNum(v)}</text>`);
+    };
+    mark(A, 'sp_rank_1', 'ma', TOP - 22); mark(A, 'pvpoke_default', 'ma ma-d', TOP - 8);
+    mark(B, 'sp_rank_1', 'mb', TOP + ph + 30); mark(B, 'pvpoke_default', 'mb mb-d', TOP + ph + 43);
+    const defs = '<defs><pattern id="cmph-s" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+      '<rect width="2.5" height="5" class="hs"/></pattern>' +
+      '<pattern id="cmph-l" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+      '<rect width="1" height="5" class="hl"/></pattern></defs>';
+    const svg = `<svg class="cmp-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(
+      `Histogram of pre-shadow attack, ${A.name} filled, ${B.name} hatched; ${b.n} bins of ${trimNum(b.width)}.`)}">` + defs +
+      `<line class="ax" x1="${L}" x2="${L + pw}" y1="${TOP + ph}" y2="${TOP + ph}"/>` +
+      `<text x="${L - 4}" y="${TOP + 4}" text-anchor="end">${ymax}</text><text x="${L - 4}" y="${TOP + ph}" text-anchor="end">0</text>` +
+      bars + ticks + marks.join('') +
+      `<text x="${L + pw}" y="${H - 4}" text-anchor="end" class="yl">pre-shadow attack</text></svg>`;
+    const sw = (cls, fill) => `<svg class="sw" width="22" height="12" aria-hidden="true">` +
+      `<rect x="1" y="1" width="20" height="10" class="${cls}"${fill ? ` fill="url(#${fill})"` : ''}/></svg>`;
+    const key = '<p class="small cmp-key">' +
+      `<span class="kk">${sw('sa-top')}${sw('sa-rest')} ${esc(A.name)}, row (filled, solid lines)</span> ` +
+      `<span class="kk">${sw('sb-top sb-edge', 'cmph-s')}${sw('sb-rest sb-edge', 'cmph-l')} ${esc(B.name)}, column (hatched, dashed lines)</span>` +
+      `<br>Strong shade: top ${T} by stat product; light shade: all other spreads. Bar height: spreads per ` +
+      `${trimNum(b.width)} of attack.</p>`;
+    const vsRef = (st, who) => st.above_b_rank1 === null ? `rank 1 ${B.name} is not in the export`
+      : `${st.above_b_rank1} of ${who} ${A.name} spreads out-prioritise rank 1 ${B.name} (${st.tie_b_rank1} tie)`;
+    const ref = (o, what) => o === null ? `${what}: not in the export` : `${what}: ${CMP_OUT[o]}`;
+    const sentence = `<p class="small">All spreads: ${esc(vsRef(p, A.n))}; ${esc(A.name)}: ${esc(CMP_CLASS[p.class][2])}. ` +
+      `Top ${T} by stat product: ${esc(vsRef(p.top, A.top_n))}; ${esc(A.name)}: ${esc(CMP_CLASS[p.top.class][2])}. ` +
+      `${esc(ref(p.rank1_vs_rank1, `Rank 1 ${A.name} vs rank 1 ${B.name}`))}; ` +
+      `${esc(ref(p.default_vs_default, `PvPoke default ${A.name} vs PvPoke default ${B.name}`))}.` +
+      (p.form_change ? ' Form change in battle: attack of the starting form (see the glossary).' : '') + '</p>';
+    return `<div class="cmp-head"><b>${esc(A.name)} vs ${esc(B.name)}</b>` +
+      (pinned ? ' <button type="button" class="cmp-close" data-cmp-close="1" aria-label="Unpin this pair">x</button>' : '') +
+      `</div>${key}${svg}${sentence}`;
+  }
+  MR.renderCmpPanel = renderCmpPanel;
+
   /** The at-a-glance section for a model with a report: headline, the
-   *  rank-1-loses findings (the lead), the other findings (collapsed),
-   *  shared targets, the trimmed grid, then the terms pointer. */
+   *  findings (rank-1-loses rows highlighted), shared targets, the trimmed
+   *  grid, then the terms pointer. */
   function renderGlance(model) {
     const sum = summariseReport(model.report);
     const st = model.report.stamps;
-    const lose = sum.findings.filter(f => f.rank1 === 'loss'), rest = sum.findings.filter(f => f.rank1 !== 'loss');
+    const nHi = sum.findings.filter(f => f.highlight).length;
     return '<section id="at-a-glance" class="glance">' + renderHeadline(sum) +
-      `<h3 id="findings">Where the ${gl('SP rank 1', 'rank1')} spread loses and another spread wins (${lose.length})</h3>` +
-      (lose.length ? renderFindingKinds(lose, false, 'findings') : '<p class="muted">None in this meta.</p>') +
-      (rest.length ? `<details class="quiet" id="findings-other"><summary>Other matchups decided by IVs: rank 1 wins, ties ` +
-        `or depends on opponent IVs (${rest.length})</summary>${renderFindingKinds(rest, true, 'other')}</details>` : '') +
-      '<p class="small muted">Breakpoint: an attack threshold; bulkpoint: a defense or HP threshold; "&gt;=" means ' +
-      'spreads at or above it win, "&lt;=" means spreads at or below it win. Spreads that win: the share of the focal\'s ' +
+      `<h3 id="findings">Matchups decided by IVs (${sum.findings.length} ${sum.findings.length === 1 ? 'row' : 'rows'})</h3>` +
+      (sum.findings.length ? `<p class="small hl-key"><span class="hl-swatch" aria-hidden="true"></span> ${nHi} highlighted ` +
+        `${nHi === 1 ? 'row' : 'rows'}: the ${gl('SP rank 1', 'rank1')} spread loses under both opponent-IV settings and ` +
+        `another spread wins.</p>` + renderFindingKinds(sum.findings) : '<p class="muted">None in this meta.</p>') +
+      '<p class="small muted">A threshold is the best single-stat split of wins from losses (at least 97% of spreads ' +
+      'sorted correctly under both opponent-IV settings); it may or may not coincide with a damage breakpoint or bulkpoint. ' +
+      '"&gt;=" means spreads at or above it win, "&lt;=" means spreads at or below it win. Spreads that win: the share of the focal\'s ' +
       'spreads that win, lowest to highest over the two opponent-IV settings (and the shield scenarios and baiting merged ' +
       'into the row).</p>' +
-      renderShared(sum) + renderGrid(sum) + TERMS_NOTE +
+      renderShared(sum) + renderCmp(model) + renderGrid(sum) + TERMS_NOTE +
       `<p class="muted small">League: ${esc(model.report.league)}. Bake: engine ${esc(st.engine_hash)}, ` +
       `gamemaster ${esc(st.gamemaster_hash)}.</p></section>`;
   }
@@ -1796,8 +2028,10 @@
       return el;
     }
     let hashDone = false;
+    let cmpPinned = null;          // the pinned CMP pair, or null
     function paint() {
       if (!model) return;
+      cmpPinned = null;
       reportEl.innerHTML = renderReport(model, ctx, scoresStates);
       if (!hashDone && win.location.hash.length > 1) {      // a shared link with a #target
         hashDone = true;
@@ -1867,9 +2101,32 @@
         readPicker(); const i = +t.dataset.i; state.mons.splice(i, 1); changed(true);
       }
     });
+    // CMP pair panel: hover or focus shows a pair unless one is pinned;
+    // a click pins it (again: unpins); Escape or the close control unpins
+    function showCmp(k, pin) {
+      const panel = reportEl.querySelector('#cmp-panel');
+      if (!model || !model.cmp || !panel) return;
+      if (pin === undefined && cmpPinned !== null) return;
+      if (pin !== undefined) cmpPinned = pin ? k : null;
+      panel.innerHTML = renderCmpPanel(model.cmp, k, cmpPinned !== null);
+      for (const c of reportEl.querySelectorAll('[data-cmp]')) {
+        c.setAttribute('aria-pressed', String(cmpPinned !== null && +c.dataset.cmp === cmpPinned));
+      }
+    }
+    const cmpCell = t => (t && t.closest) ? t.closest('[data-cmp]') : null;
+    const onCmpHover = ev => { const c = cmpCell(ev.target); if (c) showCmp(+c.dataset.cmp); };
+    reportEl.addEventListener('mouseover', onCmpHover);
+    reportEl.addEventListener('focusin', onCmpHover);
+    if (doc.addEventListener) doc.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape' && cmpPinned !== null) showCmp(cmpPinned, false);
+    });
+
     reportEl.addEventListener('click', ev => {
       const t = ev.target;
       if (t.dataset.action !== 'check') {
+        if (t.closest && t.closest('[data-cmp-close]')) { if (cmpPinned !== null) showCmp(cmpPinned, false); return; }
+        const cc = cmpCell(t);
+        if (cc) { const k = +cc.dataset.cmp; showCmp(k, cmpPinned !== k); return; }
         const a = t.closest ? t.closest('a[href^="#"]') : null;
         if (a) openTo(decodeURIComponent(a.getAttribute('href').slice(1)));
         return;

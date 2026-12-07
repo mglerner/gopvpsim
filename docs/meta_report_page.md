@@ -3,7 +3,8 @@
 A static page where a reader enters a meta (a league and a list of Pokemon)
 and gets the report that
 `scripts/meta_analysis.py` `compile_meta_report` produces: which single-stat
-thresholds decide matchups inside that meta. The page computes it in the
+thresholds decide matchups inside that meta, plus (`cmp_pairs`, a separate
+function and key) pairwise charge-move priority. The page computes both in the
 browser from the `.pgdx` export files (format: `docs/meta_export_format.md`);
 there is no server-side code.
 
@@ -130,41 +131,84 @@ analysis; the parity-pinned report structure is unchanged):
    pairs outside a focal's opponent pool are stated and not counted), how
    many are on charge-move priority (an attack row with CMP "both" or "one"),
    and in how many SP rank 1 loses under both opponent-IV settings.
-2. The lead group, "Where the SP rank 1 spread loses and another spread
-   wins": one row per merged finding whose rank 1 result is a loss under
-   both settings, split into sub-sections, each its own table with a count,
-   omitted when empty: "Breakpoints" (attack thresholds; column header
-   "Breakpoint") then "Bulkpoints" (defense and HP thresholds; column header
-   "Bulkpoint", the cell names the stat). Other columns: Pokemon (links to its
-   detail row), wins vs (opponent and shield scenarios), spreads that win
-   (the share of the focal's spreads that win, lowest to highest, with a
-   small bar), and a CMP tag ("CMP" or "CMP, one setting"). A cell reads e.g.
+2. Findings, one section "Matchups decided by IVs (N rows)", not collapsed:
+   one row per merged finding, split into sub-sections, each its own table
+   with a count, omitted when empty: "Attack thresholds" (column header
+   "Attack threshold") then "Defense / HP thresholds" (column header
+   "Defense / HP threshold"; the cell names the stat). Other columns:
+   Pokemon (links to its detail row), wins vs (opponent and shield
+   scenarios), spreads that win (the share of the focal's spreads that win,
+   lowest to highest, with a small bar), SP rank 1 (glyph and text: loses,
+   wins, ties, the depends wording, not in the export) and a CMP tag ("CMP"
+   or "CMP, one setting"). A cell reads e.g.
    `Attack >= 116.64 (115.35 vs rank 1-IV opponent)`; a "<=" rule (spreads
-   at or below win) stays in its stat's section with the "<=" printed. Rows
-   are ordered by Pokemon in list order, then by the lowest share. A finding
-   merges rows of one focal and opponent with the same stat, rule,
+   at or below win) stays in its stat's section with the "<=" printed.
+   Rows where SP rank 1 loses under both opponent-IV settings
+   (`highlight` in the summary) carry class `r1loss`: a tint of `--loss`
+   over the background, a solid left bar and bold Pokemon name, so the
+   highlight is not hue alone; a one-line key above the tables gives their
+   count ("K highlighted rows: the SP rank 1 spread loses under both
+   opponent-IV settings and another spread wins."). Rows are ordered by
+   Pokemon in list order, then highlighted first, then by the lowest share.
+   A finding merges rows of one focal and opponent with the same stat, rule,
    thresholds and rank 1 results across scenarios and baiting; its share is
-   the range over every merged simulation. The tables count findings, the
-   headline counts matchups, so the two numbers can differ. There is no
-   "combination" section: the analysis is single-stat only.
-3. The other IV-decided findings (rank 1 wins, ties, depends on opponent IVs,
-   depends on baiting, not in the export), split the same way, plus an SP
-   rank 1 column, in a `<details>` collapsed by default with its count.
+   the range over every merged simulation. The section counts findings
+   (rows), the headline counts matchups, so the two numbers can differ.
+   There is no "combination" section: the analysis is single-stat only.
 
-   "Breakpoint" and "bulkpoint" are used loosely here, and the glossary says
-   so: they are outcome thresholds (the best single-stat split, at least 97%
-   accurate), not the damage steps of `docs/concepts.md`. An attack
-   threshold may be a damage breakpoint, a CMP threshold or neither; it is
-   pre-shadow attack, while damage breakpoints turn on effective attack. An
-   HP threshold is never a damage step (concepts.md: HP has no bulkpoint
-   mechanic).
-4. Shared targets: each opponent that two or more differently named focals
+   A threshold is the best single-stat split of wins from losses (at least
+   97% of spreads sorted correctly under both opponent-IV settings); it may or
+   may not coincide with a damage breakpoint or bulkpoint
+   (`docs/concepts.md`), and the labels say only which stat it is on.
+3. Shared targets: each opponent that two or more differently named focals
    must out-attack (a robust attack rule "at or above wins"), one line: its
    pre-shadow attack under both settings, then each focal with its shield
    scenarios, CMP-tagged where the threshold is a priority one. Opponents
    with a CMP threshold come first, then more focals first. Moveset variants
    of one species count once. Omitted when nothing is shared. A focal's
    mirror match counts like any other opponent.
+4. Charge-move priority between Pokemon (`renderCmp`, from `model.cmp` =
+   `cmpPairs` over the loaded CORE files; Python twin
+   `meta_analysis.cmp_pairs`, parity-tested). Stat arithmetic only, no
+   battle scores: pre-shadow attack over every spread in the CORE file (one
+   file per display name; attack does not depend on the moveset), higher
+   goes first, equal is a tie. "Top spreads" are the `CMP_TOP_N` = 200
+   lowest stored `sp_rank` values (ties by row; all spreads when a file has
+   fewer). Per Pokemon: n, min / max, top-200 min / max, the SP rank 1 and
+   PvPoke-default attack (null when that reference row is absent), the
+   form-change flag. Per ordered pair (mirror included), for all spreads
+   and, under `top`, top 200 vs top 200: class `always` (row min > column
+   max), `never` (row max < column min) or `depends`; the spread pairs where
+   the row is strictly first and where they tie; how many row spreads are
+   strictly above / equal to the column's rank 1 and default attack. Also
+   rank 1 vs rank 1 and default vs default (wins / ties / loses) and shared
+   bins with integer counts for both Pokemon and both populations. Bin rule:
+   the smallest width in 0.25, 0.5, 1, 2, 5, 10 with (max - min) / width
+   <= 25 over the union of both ranges; bin k holds attack values with
+   floor(v / width) = start + k. So a 10-point range uses 0.5 (20 bins), a
+   20-point range 1 (20 bins).
+
+   On the page: a matrix of row vs column Pokemon (only those with a CORE
+   file; any others are named below it). Each square is a button showing
+   the top-200 class by colour plus glyph (+ always first, - never first,
+   ~ depends on IVs), for "depends" the share (%, integer, half up) of the
+   row's top 200 spreads strictly above the column's rank 1 attack, and a
+   raised glyph with the all-spreads class where it differs; the caption
+   counts both. The aria-label states the classes and numbers. Beside it,
+   an `aria-live` panel shows one pair (`renderCmpPanel`, rendered only when
+   shown): an inline SVG with both attack distributions on one axis and the
+   same bins, row Pokemon filled (`--opp-8`), column Pokemon hatched and
+   outlined (`--opp-2`); each bar stacked, top 200 strongly shaded, all
+   other spreads lightly shaded; the rank 1 and default markers as labelled
+   vertical lines (row solid above the plot, column dashed below); then one
+   templated paragraph of the numbers for both populations and both
+   reference match-ups. Hover or focus shows a pair, click pins it (the
+   square gets `aria-pressed`), clicking it again, the "x" control or
+   Escape unpins. Before any interaction the panel shows the default pair
+   (`cmpDefaultPair`): top-200 class "depends", the two distributions not
+   identical (skips mirrors and shadow / regular forms of one species), the
+   top-vs-top share "first plus half the ties" closest to one half; with no
+   such pair, a prompt line.
 5. Matchup grid: focals down, opponents across, in list order, showing only
    rows and columns with at least one IV-decided square (the rest are named
    below the grid). Each square is a 3x3 of the nine shield scenarios (focal
@@ -256,7 +300,11 @@ through a small fake DOM (named-meta edit, spread-check input), the built
 page, and the at-a-glance layer on a hand-built report (`summariseReport`
 against hand-computed output covering every cell class, the findings and
 their order, shared targets needing two different focals; the bait-row
-collapse; headline and lead table before the grid and every detail section;
+collapse; the CMP pairs vs `meta_analysis.cmp_pairs` on hand-built tables,
+decoded synthetic cores and the real exports; the CMP matrix, its placement
+and the lazy pair panel's shared bins, stacking and numbers; the panel's
+hover / pin / Escape / close behaviour through the fake DOM; headline and the merged findings tables (highlight on exactly the
+rank-1-loses rows) before the grid and every detail section;
 the grid dropping empty rows and columns and naming them; the picker
 collapsed with a meta and open without; old `usage=` links; move names with
 fallback).

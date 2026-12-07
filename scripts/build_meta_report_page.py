@@ -173,8 +173,11 @@ PAGE_CSS = """
   .sbar span { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--accent); }
   .tag { font-size: 11px; padding: 0 4px; border: 1px solid var(--border-2); border-radius: 2px; color: var(--text-muted);
        white-space: nowrap; }
-  details.quiet > summary { color: var(--text-muted); font-size: 14px; }
-  details.quiet table.finds { color: var(--text-muted); }
+  /* rank-1-loses rows: tint + a solid left bar (not hue alone) */
+  table.finds tr.r1loss td { background: color-mix(in srgb, var(--loss) 14%, var(--bg)); }
+  table.finds tr.r1loss td:first-child { box-shadow: inset 4px 0 0 var(--loss); padding-left: 8px; font-weight: 600; }
+  .hl-swatch { display: inline-block; width: 14px; height: 10px; vertical-align: middle;
+       background: color-mix(in srgb, var(--loss) 14%, var(--bg)); box-shadow: inset 4px 0 0 var(--loss); }
   ul.shared { margin: 4px 0; padding-left: 1.2em; font-size: 14px; }
   ul.shared li { margin: 2px 0; }
   /* matchup grid: mini-cells, one class each, hue + glyph (+ hatch) */
@@ -202,6 +205,36 @@ PAGE_CSS = """
         white-space: nowrap; padding-right: 8px; }
   .mg-key { margin: 4px 0; }
   .kk { white-space: nowrap; margin-right: 10px; }
+  /* charge-move priority matrix: hue + glyph; the pair panel's SVG */
+  .cmp-wrap { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+  .cmp-wrap > .scroll { flex: 0 1 auto; max-width: 100%; }
+  .cc { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 22px; padding: 0 2px;
+        font: bold 11px/1 ui-monospace, Menlo, Consolas, monospace; color: var(--bg); border: 0; border-radius: 2px;
+        cursor: pointer; }
+  .cc.ck { min-width: 16px; height: 14px; cursor: default; vertical-align: middle; }
+  .cc .cs { font-size: 9px; margin-left: 1px; }
+  .cc:hover, .cc:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .cc[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
+  .k-always { background: var(--win); }
+  .k-never { background: var(--loss); }
+  .k-depends { background: var(--catw-bulk); }
+  .cmp-panel { flex: 1 1 360px; max-width: 600px; background: var(--surface); padding: 6px 10px; border-radius: 2px; }
+  .cmp-head { font-size: 14px; }
+  .cmp-close { font: inherit; font-size: 13px; color: var(--text); background: var(--surface-2);
+       border: 1px solid var(--border-2); border-radius: 2px; padding: 0 6px; cursor: pointer; }
+  .cmp-key { margin: 2px 0; }
+  .sw { vertical-align: middle; margin-right: 2px; }
+  .cmp-svg { display: block; max-width: 100%; height: auto; }
+  .cmp-svg text { font-size: 10px; fill: var(--text-muted); }
+  .cmp-svg .ax { stroke: var(--border-2); }
+  .sa-top { fill: var(--opp-8); }
+  .sa-rest { fill: var(--opp-8); fill-opacity: 0.3; }
+  .hs { fill: var(--opp-2); }
+  .hl { fill: var(--opp-2); fill-opacity: 0.5; }
+  .sb-edge { stroke: var(--opp-2); stroke-width: 1.2; }
+  .ma { stroke: var(--opp-8); stroke-width: 1.5; }
+  .mb { stroke: var(--opp-2); stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .ma-d, .mb-d { stroke-width: 1; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
        overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 """

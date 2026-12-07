@@ -200,3 +200,94 @@ def compile_meta_report(files, opponents):
                                      'robust': robustness(modes, h['modes'])})
         report['focals'].append(foc)
     return report
+
+
+# ------------------------------------------------- charge-move priority pairs
+#
+# Pure stat arithmetic over the CORE files' spread tables, independent of
+# every simulated score: CMP (charge-move priority) goes to the higher
+# pre-shadow attack, an exact tie is decided at random. One entry per meta
+# Pokemon (first file per display name: attack does not depend on the
+# moveset), every ordered pair including the mirror.
+
+CMP_FORMAT, CMP_VERSION = 'pgdx-cmp-pairs', 1
+CMP_BIN_WIDTHS = (0.25, 0.5, 1.0, 2.0, 5.0, 10.0)
+CMP_MAX_BINS = 25
+CMP_TOP_N = 200     # the "top spreads": this many lowest stat-product ranks
+
+
+def _cmp_outcome(a, b):
+    if a is None or b is None:
+        return None
+    return 'wins' if a > b else ('ties' if a == b else 'loses')
+
+
+def cmp_bins(xa, xb):
+    """Shared histogram bins for two attack distributions: the smallest width
+    in CMP_BIN_WIDTHS with (hi - lo) / width <= CMP_MAX_BINS over the union
+    range; bin k holds values v with floor(v / width) == start + k."""
+    xa, xb = np.asarray(xa, np.float64), np.asarray(xb, np.float64)
+    lo, hi = float(min(xa.min(), xb.min())), float(max(xa.max(), xb.max()))
+    w = next((w for w in CMP_BIN_WIDTHS if (hi - lo) / w <= CMP_MAX_BINS), CMP_BIN_WIDTHS[-1])
+    k0 = int(np.floor(lo / w))
+    nb = int(np.floor(hi / w)) - k0 + 1
+    return {'width': w, 'start': k0, 'n': nb,
+            'count': lambda x: [int(c) for c in np.bincount(np.floor(x / w).astype(np.int64) - k0, minlength=nb)]}
+
+
+def _cmp_stats(xa, xb, rb1, rbd):
+    """CMP of population xa against population xb (and against xb's owner's
+    reference attacks rb1 / rbd, None when absent)."""
+    xbs = np.sort(xb)
+    left, right = np.searchsorted(xbs, xa, 'left'), np.searchsorted(xbs, xa, 'right')
+    above = lambda t: None if t is None else int((xa > t).sum())
+    equal = lambda t: None if t is None else int((xa == t).sum())
+    cls = 'always' if xa.min() > xb.max() else ('never' if xa.max() < xb.min() else 'depends')
+    return {'class': cls, 'n_pairs': len(xa) * len(xb),
+            'pairs_first': int(left.sum()), 'pairs_tie': int((right - left).sum()),
+            'above_b_rank1': above(rb1), 'tie_b_rank1': equal(rb1),
+            'above_b_default': above(rbd), 'tie_b_default': equal(rbd)}
+
+
+def cmp_pairs(files):
+    """CMP between every ordered pair of the files' Pokemon.
+
+    ``files``: ``read_core`` results. Per Pokemon: spread count, pre-shadow
+    attack min / max, the SP rank 1 and PvPoke-default spreads' attack (None
+    when the reference row is absent), form-change flag, and the same for the
+    top spreads (the CMP_TOP_N lowest stored ``sp_rank``, ties by row; all of
+    them when fewer). Per ordered pair (a, b), for all spreads and (``top``)
+    for top vs top: class 'always' (a's min > b's max), 'never' (a's max <
+    b's min) or 'depends'; over the n_a x n_b spread pairs how many have a
+    strictly first and how many tie; how many of a's spreads are strictly
+    above / equal to b's rank 1 and default attack. Plus the reference
+    match-ups and shared bins with counts for both populations."""
+    mons, seen = [], set()
+    for f in files:
+        h = f['header']
+        name = h['species'] + (' (Shadow)' if h['shadow'] else '')
+        if name in seen:
+            continue
+        seen.add(name)
+        x = np.asarray(f['spreads']['raw_atk'], np.float64)
+        rank = np.asarray(f['spreads']['sp_rank'], np.int64)
+        top = x[np.lexsort((np.arange(len(x)), rank))[:CMP_TOP_N]]
+        rows = {r['name']: r['row'] for r in h['references']}
+        val = lambda k: None if rows.get(k) is None else float(x[rows[k]])
+        mons.append(({'name': name, 'slug': h['slug'], 'n': len(x), 'min': float(x.min()), 'max': float(x.max()),
+                      'top_n': len(top), 'top_min': float(top.min()), 'top_max': float(top.max()),
+                      'sp_rank_1': val('sp_rank_1'), 'pvpoke_default': val('pvpoke_default'),
+                      'form_change': bool(h['focal']['form_change'])}, x, top))
+    pairs = []
+    for i, (A, xa, ta) in enumerate(mons):
+        for j, (B, xb, tb) in enumerate(mons):
+            bins = cmp_bins(xa, xb)
+            count = bins.pop('count')
+            bins.update(a=count(xa), b=count(xb), a_top=count(ta), b_top=count(tb))
+            pairs.append({'a': i, 'b': j, **_cmp_stats(xa, xb, B['sp_rank_1'], B['pvpoke_default']),
+                          'top': _cmp_stats(ta, tb, B['sp_rank_1'], B['pvpoke_default']),
+                          'rank1_vs_rank1': _cmp_outcome(A['sp_rank_1'], B['sp_rank_1']),
+                          'default_vs_default': _cmp_outcome(A['pvpoke_default'], B['pvpoke_default']),
+                          'form_change': A['form_change'] or B['form_change'], 'bins': bins})
+    return {'format': CMP_FORMAT, 'version': CMP_VERSION, 'top_n': CMP_TOP_N,
+            'pokemon': [m[0] for m in mons], 'pairs': pairs}

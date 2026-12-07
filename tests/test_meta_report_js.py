@@ -101,7 +101,8 @@ async function domScenario(j) {
   root.querySelector = s => (s === '#pick-league' ? picker().league : null);
   const els = { 'meta-config': Object.assign(el('meta-config'), { textContent: JSON.stringify(j.config) }),
     'meta-app': root, 'meta-status': status, 'meta-report': report };
-  global.document = { getElementById: id => els[id] || null };
+  const docListeners = {};
+  global.document = { getElementById: id => els[id] || null, addEventListener: (t, f) => { docListeners[t] = f; } };
   global.window = { location: loc, history: { replaceState: (a, b, u) => { urls.push(u); loc.search = u.replace(/#.*$/, ''); } } };
   global.fetch = async p => {
     const b = fs.readFileSync(j.data + '/' + p.replace(/^data\//, ''));
@@ -117,6 +118,24 @@ async function domScenario(j) {
   await until(ready, 'the first report');
   const out = { named_before: root.innerHTML.includes(`<option value="${j.meta_id}" selected`),
     source_before: root.innerHTML.includes('Source:'), picker_before: root.innerHTML };
+  // the CMP pair panel: hover / focus show, click pins, hover leaves a pin alone, Escape and close unpin
+  const panel = { innerHTML: '' }, cell = { dataset: { cmp: '0' }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  report.querySelector = s => (s === '#cmp-panel' ? panel : null);
+  report.querySelectorAll = s => (s === '[data-cmp]' ? [cell] : []);
+  const tgt = sel => ({ dataset: {}, closest: q => (q === sel ? cell : null) });
+  const closeT = { dataset: {}, closest: q => (q === '[data-cmp-close]' ? {} : null) };
+  const snap = () => ({ html: panel.innerHTML, pressed: cell.attrs['aria-pressed'] || null });
+  out.cmp_initial = report.innerHTML.slice(report.innerHTML.indexOf('<h3 id="cmp">'), report.innerHTML.indexOf('<h3 id="mgrid">'));
+  out.cmp = [];
+  report.listeners.mouseover({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
+  panel.innerHTML = 'reset'; report.listeners.focusin({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
+  report.listeners.click({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
+  panel.innerHTML = 'pinned'; report.listeners.mouseover({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
+  docListeners.keydown({ key: 'Escape' }); out.cmp.push(snap());
+  report.listeners.click({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
+  report.listeners.click({ target: closeT }); out.cmp.push(snap());
+  report.listeners.click({ target: tgt('[data-cmp]') }); report.listeners.click({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
+  report.querySelector = () => null; report.querySelectorAll = () => [];
   const p = picker();
   p.ids[0].value = j.edit_id;
   root.listeners.change({ target: p.ids[0] });
@@ -152,6 +171,11 @@ async function run(j) {
     for (const p of j.cores) cores.push(await MR.readCore(fs.readFileSync(p)));
     const r = await attempt(async () => { j.result = MR.compileMetaReport(cores, j.opponents); });
     return r.ok ? { ok: true, report: j.result } : r;
+  }
+  if (j.op === 'cmp') {
+    const cores = [];
+    for (const p of j.cores) cores.push(await MR.readCore(fs.readFileSync(p)));
+    return MR.cmpPairs(cores);
   }
   if (j.op === 'calls') {
     return j.calls.map(c => {
@@ -902,6 +926,22 @@ def test_page_controller_named_meta_edit_and_spread_check(node_run, synth_export
         assert 'Enter three IVs from 0 to 15' in ch[json.dumps(bad, separators=(',', ':'))], bad
     good = ch[json.dumps(['5', '10', '12'], separators=(',', ':'))]
     assert 'Spread 5/10/12 (attack / defense / HP IVs), SP rank' in good and '<table' in good
+    # CMP section: one Pokemon with a file (Azumarill) -> one mirror square, Registeel named as left out;
+    # the only pair is a mirror, so the panel starts with the prompt line
+    ini = js['cmp_initial']
+    assert ini.count('data-cmp="') == 1 and 'Not shown, no export file: Registeel.' in ini
+    assert 'Hover, focus or select a square' in ini and 'class="cmp-svg"' not in ini
+    head = '<div class="cmp-head"><b>Azumarill vs Azumarill</b>'
+    unpinned, pinned = (lambda c: c['html'].startswith(head) and 'data-cmp-close' not in c['html'] and 'cmp-svg' in c['html'],
+                        lambda c: c['html'].startswith(head) and 'data-cmp-close' in c['html'])
+    hover, focus, click, hover_pinned, esc, click2, close, toggle = js['cmp']
+    assert unpinned(hover) and hover['pressed'] == 'false'
+    assert unpinned(focus)                                   # focus re-renders over 'reset'
+    assert pinned(click) and click['pressed'] == 'true'
+    assert hover_pinned['html'] == 'pinned'                  # hover does not replace a pinned pair
+    assert unpinned(esc) and esc['pressed'] == 'false'
+    assert pinned(click2) and unpinned(close)
+    assert unpinned(toggle)                                  # clicking the pinned square again unpins
 
 
 def test_iv_inputs_parse(node_run):
@@ -1040,6 +1080,67 @@ def test_analysis_matches_python_on_all_real_exports(node_run, league):
         assert k['contested'] >= 10 and k['robust'] >= 1
 
 
+# ----------------------------------------------- charge-move priority pairs
+
+def _cmp_dict(species, shadow, atk, rank, r1, pd, fc=False):
+    return {'header': {'species': species, 'shadow': shadow, 'slug': species.lower(), 'focal': {'form_change': fc},
+                       'references': [{'name': 'sp_rank_1', 'row': r1}, {'name': 'pvpoke_default', 'row': pd}]},
+            'spreads': {'raw_atk': [float(v) for v in atk], 'sp_rank': [int(r) for r in rank]}}
+
+
+def _cmp_nontrivial(out):
+    """Guard against 'both empty': several Pokemon, all three classes, ties,
+    and a top-spread subset that differs from all spreads somewhere."""
+    assert len(out['pokemon']) >= 2 and len(out['pairs']) == len(out['pokemon']) ** 2
+    assert any(p['pairs_tie'] for p in out['pairs'])
+    assert any(m['top_n'] < m['n'] for m in out['pokemon'])
+    assert any(p['top'] != {k: p[k] for k in p['top']} for p in out['pairs'])
+
+
+def test_cmp_pairs_matches_python_on_synthetic_tables(node_run):
+    rng = np.random.default_rng(11)
+    files = []
+    for k, (sp, sh, n, lo, hi) in enumerate([('Aa', False, 260, 100, 112), ('Aa', True, 260, 100, 112),
+                                              ('Bb', False, 150, 108, 118), ('Cc', False, 40, 130, 131),
+                                              ('Aa', False, 9, 0, 1)]):        # second Aa file: skipped
+        atk = np.round(rng.uniform(lo, hi, n) * 8) / 8          # coarse grid: many exact ties
+        rank = rng.permutation(n) + 1
+        files.append(_cmp_dict(sp, sh, atk, rank, int(np.argmin(rank)), None if k == 2 else k, fc=(k == 3)))
+    py = _jsonable(MA.cmp_pairs([dict(f, spreads={c: np.array(v) for c, v in f['spreads'].items()}) for f in files]))
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'cmpPairs', 'args': [files]}]})[0]
+    assert got['ok'], got
+    strict_equal(py, got['value'])
+    _cmp_nontrivial(py)
+    assert {p['class'] for p in py['pairs']} == {'always', 'never', 'depends'}
+    # the bin-width boundary: exactly 25 widths of 0.25 keeps 0.25
+    edge = [_cmp_dict('X', False, [10.0], [1], 0, 0), _cmp_dict('Y', False, [16.25], [1], 0, 0)]
+    py = _jsonable(MA.cmp_pairs([dict(f, spreads={c: np.array(v) for c, v in f['spreads'].items()}) for f in edge]))
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'cmpPairs', 'args': [edge]}]})[0]
+    strict_equal(py, got['value'])
+    assert py['pairs'][1]['bins']['width'] == 0.25
+
+
+def test_cmp_pairs_matches_python_on_decoded_cores(node_run, synth_cores):
+    py = _jsonable(MA.cmp_pairs([ME.read_core(p.read_bytes()) for p in synth_cores]))
+    js = node_run({'op': 'cmp', 'cores': [str(p) for p in synth_cores]})
+    strict_equal(py, js)
+    (m,) = py['pokemon']                       # three Azumarill files: the first (7 spreads) counts
+    assert m['n'] == 7 and m['top_n'] == 7 and py['pairs'][0]['pairs_tie'] >= 7
+
+
+@pytest.mark.local_artifacts
+def test_cmp_pairs_matches_python_on_real_exports(node_run):
+    man = _real_manifest()
+    fs = _real_cores(man, 'great')
+    if len(fs) < 2:
+        pytest.skip('fewer than two great-league exports')
+    paths = [EXPORT_DIR / f['file'] for f in fs]
+    py = _jsonable(MA.cmp_pairs([ME.read_core(p.read_bytes()) for p in paths]))
+    js = node_run({'op': 'cmp', 'cores': [str(p) for p in paths]})
+    strict_equal(py, js)
+    _cmp_nontrivial(py)
+
+
 # ------------------------------------------------------------- at a glance
 
 MODES4 = ('pvpoke', 'pvpoke:nobait', 'rank1', 'rank1:nobait')
@@ -1133,7 +1234,7 @@ def with_f2_beating_a(report, name='F2'):
 def _find(focal, fi, opp, oi, stat, t, cmp, sc, r1, o, lo, hi, direction=1):
     return {'focal': focal, 'focal_index': fi, 'opponent': opp, 'opponent_index': oi, 'stat': stat,
             'direction': direction, 'thresholds': t, 'cmp': cmp, 'scenarios': sc, 'rank1': r1,
-            'rank1_outcomes': o, 'win_lo': [lo, 100], 'win_hi': [hi, 100]}
+            'rank1_outcomes': o, 'highlight': r1 == 'loss', 'win_lo': [lo, 100], 'win_hi': [hi, 100]}
 
 
 def test_summarise_report_on_a_hand_built_report(node_run):
@@ -1157,13 +1258,13 @@ def test_summarise_report_on_a_hand_built_report(node_run):
             {'opponent': 'B', 'simulated': False, 'classes': [X] * 9},
             {'opponent': 'C', 'simulated': False, 'classes': [X] * 9}]}]
     # merged findings (the 1v0 bait-yes row joins 0v0's; 1v0 bait-no stays apart),
-    # by focal in list order, then lowest share of winning spreads first
+    # by focal in list order, then rank-1-loses (highlighted) first, then lowest share of winning spreads
     ww, ll = ['win', 'win'], ['loss', 'loss']
     f1 = [_find('F1', 0, 'A', 0, 'atk', [100, 101], 'both', ['1v0'], 'loss', ll, 10, 15),
+          _find('F1', 0, 'A', 0, 'atk', [102, 103], 'none', ['1v1'], 'loss', ll, 50, 70),
           _find('F1', 0, 'A', 0, 'atk', [100, 101], 'both', ['0v0', '1v0'], 'win', ww, 20, 60),
           _find('F1', 0, 'A', 0, 'atk', [104, 104], 'one', ['0v1'], 'depends', ['win', 'loss'], 30, 35),
           _find('F1', 0, 'A', 0, 'def', [80, 81], None, ['2v2'], 'tie', ['tie', 'tie'], 45, 45),
-          _find('F1', 0, 'A', 0, 'atk', [102, 103], 'none', ['1v1'], 'loss', ll, 50, 70),
           _find('F1', 0, 'B', 1, 'hp', [150, 150], None, ['2v0'], 'na', [None, None], 90, 95, direction=-1)]
     assert s['findings'] == f1
     assert s2['findings'] == f1 + [_find('F2', 1, 'A', 0, 'atk', [99.6, 99.6], 'both', ['0v0'], 'win', ww, 50, 50)]
@@ -1219,45 +1320,47 @@ def test_report_leads_with_headline_and_findings(node_run):
     import re
     html, = _render(node_run, glance_report())
     assert 'undefined' not in html and 'NaN' not in html and '%)' not in html.split('<h2 id="details">')[0]
-    order = ['<section id="at-a-glance"', '<p class="headline">', '<h3 id="findings">', '<table class="t finds">',
-             '<details class="quiet" id="findings-other">', '<h3 id="mgrid">', 'href="#how-to-read"', '<h2 id="details">',
-             '<details id="detail-meta">', '<details id="detail-targets">', '<details class="focal" id="focal-0">']
+    order = ['<section id="at-a-glance"', '<p class="headline">', '<h3 id="findings">', '<p class="small hl-key">',
+             '<h4 id="findings-attack">', '<h4 id="findings-defhp">', '<h3 id="mgrid">', 'href="#how-to-read"',
+             '<h2 id="details">', '<details id="detail-meta">', '<details id="detail-targets">',
+             '<details class="focal" id="focal-0">']
     pos = [html.index(x) for x in order]
     assert pos == sorted(pos), list(zip(order, pos))
-    assert html.count('<details') == 5          # quiet findings, meta, targets, two focals
+    assert html.count('<details') == 4          # meta, targets, two focals: the findings are not collapsed
+    assert 'class="quiet"' not in html and 'findings-other' not in html
     # headline: the four numbers with their denominators, one paragraph
     hl = re.sub(r'<[^>]+>', '', re.search(r'<p class="headline">(.*?)</p>', html).group(1))
     assert hl == ('6 of 27 simulated matchups in this meta are decided by IVs (2 focal Pokemon x 3 opponents x 9 '
                   'shield scenarios; 3 focal-opponent pairs not in an opponent pool, not counted) - 3 on charge-move '
                   'priority. In 1 of those 6 the SP rank 1 spread loses under both opponent-IV settings.')
-    # the lead table: rank 1 loses, by Pokemon then share of winning spreads
-    assert 'spread loses and another spread wins (2)</h3>' in html
-    # split by kind: only attack rows lose here, so no Bulkpoints sub-section in the lead group
-    glance = html[:html.index('<details class="quiet"')]
-    assert re.findall(r'<h4 id="([^"]+)">([^<]*)</h4>', glance) == [('findings-breakpoints', 'Breakpoints (2)')]
-    assert 'Bulkpoint' not in glance and '<th>Needs</th>' not in html
-    assert ('<th>Pokemon</th><th><span class="gl" title="breakpoint (this page): an attack threshold that decides '
-            'the matchup; see How to read this">Breakpoint</span></th>') in glance
-    lead = html[html.index('<h4 id="findings-breakpoints">'):]
-    assert [_cells(r) for r in _tbody_rows(lead)] == [
-        ['F1', 'Attack >= 100.00 (101.00 vs rank 1-IV opponent)', 'A 1v0', '10.0-15.0%', 'CMP'],
-        ['F1', 'Attack >= 102.00 (103.00 vs rank 1-IV opponent)', 'A 1v1', '50.0-70.0%', '']]
-    assert '<a href="#f0-o0">F1</a>' in lead and '<tr id="f0-o0">' in html and '<tr id="f0-o1">' in html
-    quiet = html[html.index('<details class="quiet"'):]
-    assert re.match(r'<details class="quiet" id="findings-other"><summary>[^<]*\(4\)</summary>', quiet)
-    quiet = quiet[:quiet.index('</details>')]
-    assert re.findall(r'<h4 id="([^"]+)">([^<]*)</h4>', quiet) == [('other-breakpoints', 'Breakpoints (2)'),
-                                                                   ('other-bulkpoints', 'Bulkpoints (2)')]
-    brk, blk = quiet.split('<h4 id="other-bulkpoints">')
-    assert '>Breakpoint</span></th>' in brk and '>Bulkpoint</span></th>' in blk
+    # one merged section: heading counts rows, the key counts highlighted rows
+    assert '<h3 id="findings">Matchups decided by IVs (6 rows)</h3>' in html
+    key = re.sub(r'<[^>]+>', '', re.search(r'<p class="small hl-key">(.*?)</p>', html).group(1))
+    assert key == ' 2 highlighted rows: the SP rank 1 spread loses under both opponent-IV settings and another spread wins.'
+    glance = html[:html.index('<h3 id="mgrid">')]
+    assert re.findall(r'<h4 id="([^"]+)">([^<]*)</h4>', glance) == [('findings-attack', 'Attack thresholds (4)'),
+                                                                    ('findings-defhp', 'Defense / HP thresholds (2)')]
+    assert '<th>Needs</th>' not in html and 'reakpoints (' not in html
+    assert ('<th>Pokemon</th><th><span class="gl" title="threshold: the best single-stat split of wins from losses; '
+            'see How to read this">Attack threshold</span></th><th>Wins vs (shields)</th><th>Spreads that win</th>'
+            '<th>SP rank 1</th><th></th>') in glance
+    brk, blk = glance[glance.index('<h4 id="findings-attack">'):].split('<h4 id="findings-defhp">')
+    assert '>Attack threshold</span></th>' in brk and '>Defense / HP threshold</span></th>' in blk
+    # within a Pokemon: highlighted (rank 1 loses) first, then share of winning spreads ascending
     assert [_cells(r) for r in _tbody_rows(brk)] == [
+        ['F1', 'Attack >= 100.00 (101.00 vs rank 1-IV opponent)', 'A 1v0', '10.0-15.0%', '- loses', 'CMP'],
+        ['F1', 'Attack >= 102.00 (103.00 vs rank 1-IV opponent)', 'A 1v1', '50.0-70.0%', '- loses', ''],
         ['F1', 'Attack >= 100.00 (101.00 vs rank 1-IV opponent)', 'A 0v0 1v0', '20.0-60.0%', '+ wins', 'CMP'],
         ['F1', 'Attack >= 104.00', 'A 0v1', '30.0-35.0%', '~ wins vs PvPoke IVs, loses vs rank 1 IVs', 'CMP, one setting']]
-    # bulkpoints: defense and HP, the stat named in the cell, "<=" kept visible
+    # the highlight class on exactly the rank-1-loses rows
+    trs = re.findall(r'<tr( class="r1loss")?><td><a', glance)
+    assert trs == [' class="r1loss"', ' class="r1loss"', '', '', '', '']
+    assert '<a href="#f0-o0">F1</a>' in brk and '<tr id="f0-o0">' in html and '<tr id="f0-o1">' in html
+    # defense / HP thresholds: the stat named in the cell, "<=" kept visible
     assert [_cells(r) for r in _tbody_rows(blk)] == [
         ['F1', 'Defense >= 80.00 (81.00 vs rank 1-IV opponent)', 'A 2v2', '45.0%', '= ties', ''],
         ['F1', 'HP <= 150.00', 'B 2v0', '90.0-95.0%', '? not in the export', '']]
-    assert '<dt>Breakpoint (on this page)</dt>' in html and '<dt>Bulkpoint (on this page)</dt>' in html
+    assert '(on this page)' not in html and 'may or may not coincide with a damage breakpoint or bulkpoint' in html
     # one focal in several scenarios is not a shared target: no section
     assert 'id="shared"' not in html and 'id="cards"' not in html and 'class="dp' not in html
     # move names from the embedded map, tidied ids where the map has none
@@ -1298,9 +1401,9 @@ def test_shared_targets_and_trimmed_grid(node_run):
     assert line == ('A (pre-shadow attack 99.50 / 98.50, PvPoke IVs / rank 1 IVs) - F1: 0v0 CMP, 0v1 CMP, 1v0 CMP, '
                     '1v1; F2: 0v0 CMP')
     assert two.index('id="shared"') < two.index('<h3 id="mgrid">')
-    # the quiet group ends with F2's finding (list order before share)
-    quiet = two[two.index('<details class="quiet"'):]
-    assert _cells(_tbody_rows(quiet)[-1])[:3] == ['F2', 'Attack >= 99.60', 'A 0v0']
+    # the attack table ends with F2's finding (list order before highlight and share)
+    att = two[two.index('<h4 id="findings-attack">'):two.index('<h4 id="findings-defhp">')]
+    assert _cells(_tbody_rows(att)[-1])[:3] == ['F2', 'Attack >= 99.60', 'A 0v0']
 
 
 def test_picker_collapses_with_a_meta_and_opens_without(node_run, synth_export):
@@ -1317,3 +1420,77 @@ def test_picker_collapses_with_a_meta_and_opens_without(node_run, synth_export):
     # the controller: no meta in the URL -> open; a named meta -> collapsed (test above)
     js = node_run({'op': 'dom', 'data': str(synth_export), 'config': cfg, 'query': '', 'picker_only': True})
     assert js['picker'].startswith('<details class="picker" open><summary><b>Custom meta</b>')
+
+
+def _cmp_page_model():
+    """The hand-built report's model with a CMP block: F1 (208 spreads, the top
+    200 all at 50, five rank 201-205 at 40 and three rank 206-208 at 50.5), F2
+    (two spreads), H (three), and a listed Z with no export file."""
+    f1 = _cmp_dict('F1', False, [40.0] * 5 + [50.5] * 3 + [50.0] * 200,
+                   list(range(201, 209)) + list(range(1, 201)), 8, 0)
+    f2 = _cmp_dict('F2', False, [49.0, 40.0], [2, 1], 1, 0)
+    h = _cmp_dict('H', False, [45.0, 50.0, 55.0], [1, 2, 3], 0, 2)
+    cmp = _jsonable(MA.cmp_pairs([dict(f, spreads={c: np.array(v) for c, v in f['spreads'].items()})
+                                  for f in (f1, f2, h)]))
+    model = glance_model(with_f2_beating_a(glance_report()))
+    model['mons'] += [{'token': 'h', 'id': 'h', 'name': 'H'}, {'token': 'z', 'id': 'z', 'name': 'Z'}]
+    model['cmp'] = cmp
+    return model, cmp
+
+
+def test_cmp_section_matrix_and_lazy_panel(node_run):
+    import re
+    model, cmp = _cmp_page_model()
+    got = node_run({'op': 'calls', 'calls': [
+        {'fn': 'renderReport', 'args': [model, GLANCE_CTX, ['loading', 'loading']]},
+        {'fn': 'renderCmpPanel', 'args': [cmp, 2, True]},
+        {'fn': 'cmpDefaultPair', 'args': [cmp]}]})
+    assert all(g['ok'] for g in got), got
+    html, panel, default = (g['value'] for g in got)
+    # placement: after shared targets, before the matchup grid
+    assert html.index('id="shared"') < html.index('<h3 id="cmp">') < html.index('<h3 id="mgrid">')
+    sec = html[html.index('<h3 id="cmp">'):html.index('<h3 id="mgrid">')]
+    # one square per ordered pair, row-major; top-200 class and number, all-spreads glyph raised where it differs
+    cells = re.findall(r'<button type="button" class="cc (k-\w+)" data-cmp="(\d+)" aria-label="([^"]*)">'
+                       r'<span aria-hidden="true">(.*?)</span></button>', sec)
+    assert [int(c[1]) for c in cells] == list(range(9))
+    assert [(c[0], re.sub(r'<[^>]+>', '|', c[3])) for c in cells] == [
+        ('k-depends', '~|0|'), ('k-always', '+|~|'), ('k-depends', '~|100|'),
+        ('k-never', '-|~|'), ('k-depends', '~|50|'), ('k-depends', '~|50|'),
+        ('k-depends', '~|33|'), ('k-depends', '~|100|'), ('k-depends', '~|67|')]
+    assert cells[6][2] == ("H vs F1, top 200 by stat product: H depends on IVs; 1 of H&#39;s top 3 spreads (33%) are above "
+                           "rank 1 F1&#39;s pre-shadow attack (1 tie). All spreads: depends on IVs. Shows the distributions.")
+    assert cells[1][2] == 'F1 vs F2, top 200 by stat product: F1 always first. All spreads: depends on IVs. Shows the distributions.'
+    assert ('Top 200: always first 1, never first 1, depends on IVs 7; all spreads: 0, 0, 9 of 9 ordered pairs.') in sec
+    assert 'raised glyph: the class over all spreads, where it differs' in sec
+    assert 'Not shown, no export file: Z.' in sec and 'Not shown, no export file: Z, ' not in sec
+    # the panel is in an aria-live region and starts with the default pair, the only SVG rendered
+    assert default == 2 and '<div id="cmp-panel" class="cmp-panel" aria-live="polite">' in sec
+    assert html.count('class="cmp-svg"') == 1 and '<b>F1 vs H</b>' in sec
+    # the pair panel, rendered on demand: names, close control when pinned, stacked shared bins
+    assert panel.startswith('<div class="cmp-head"><b>F1 vs H</b> <button type="button" class="cmp-close" data-cmp-close="1"')
+    assert 'F1, row (filled, solid lines)' in panel and 'H, column (hatched, dashed lines)' in panel
+    assert 'Strong shade: top 200 by stat product; light shade: all other spreads.' in panel
+    assert '16 bins of 1.' in panel                       # 40..55: width 1, the same 16 bins for both
+    L, bw = 46, (560 - 46 - 14) / 16
+    rects = {}
+    for x, y, h_, cls in re.findall(r'<rect x="([\d.]+)" y="([\d.]+)" width="[\d.]+" height="([\d.]+)" class="([\w-]+)"',
+                                   panel[panel.index('<svg class="cmp-svg"'):]):
+        k = (float(x) - L - 0.5) / bw
+        assert abs(k - round(k)) < 1e-6, (x, cls)          # every bar sits on the shared bin grid
+        rects.setdefault(cls, []).append((round(k), float(y), float(h_)))
+    assert sorted(b for b, _, _ in rects['sa-top']) == [10] and sorted(b for b, _, _ in rects['sa-rest']) == [0, 10]
+    assert sorted(b for b, _, _ in rects['sb-top']) == [5, 10, 15] and 'sb-rest' not in rects
+    assert sorted(b for b, _, _ in rects['sb-edge']) == [5, 10, 15]
+    # bin 10 stacks F1's 200 top spreads under its 3 others: the rest bar sits directly on the top bar
+    (_, ty, th), = [r for r in rects['sa-top'] if r[0] == 10]
+    (_, ry, rh), = [r for r in rects['sa-rest'] if r[0] == 10]
+    assert abs(ry + rh - ty) < 0.02 and abs(th / rh - 200 / 3) < 0.5
+    for words in ('F1 rank 1 50', 'F1 default 40', 'H rank 1 45', 'H default 55'):
+        assert words in panel, words
+    text = re.sub(r'<[^>]+>', '', panel[panel.rindex('<p class="small">'):])
+    assert text == ('All spreads: 203 of 208 F1 spreads out-prioritise rank 1 H (0 tie); F1: depends on IVs. '
+                    'Top 200 by stat product: 200 of 200 F1 spreads out-prioritise rank 1 H (0 tie); F1: depends on IVs. '
+                    'Rank 1 F1 vs rank 1 H: wins; PvPoke default F1 vs PvPoke default H: loses.')
+    # the glossary entry
+    assert '<dt>Charge-move priority between Pokemon</dt>' in html and 'independent of the simulated matchups' in html
