@@ -104,8 +104,11 @@ A decoder checks, in this order, and rejects the file on any failure:
 6. for each entry of `header.sections`: its bytes lie inside the data
    region, inflate to exactly `raw_bytes` bytes, and their CRC32 equals
    `crc32`;
-7. `header.format` / `header.version` are the expected kind (`pgdx-core` or
-   `pgdx-scores`, version 1).
+7. every padding byte (between the header stream and data0, after each
+   section stream, and before the trailer) is zero;
+8. `header.format` / `header.version` are the expected kind (`pgdx-core` or
+   `pgdx-scores`, version 1), and every section the kind needs is present
+   (a missing one is a format error, not a crash).
 
 Each `header.sections` entry:
 
@@ -123,7 +126,9 @@ Each `header.sections` entry:
 leading dimensions) is packed most-significant-bit first (bit 7 of a row's
 first byte is column 0) and padded with zero bits to a whole byte, so
 `raw_bytes = product(shape[:-1]) * ceil(shape[-1] / 8)`. Rows are padded
-individually; this matters when `n_spreads` is not a multiple of 8.
+individually; this matters when `n_spreads` is not a multiple of 8. A reader
+rejects a row whose padding bits are not all zero (they would otherwise be
+counted as wins by a reader that counts bits a byte at a time).
 
 `gpxr`: an opaque byte string whose layout is given under SCORES file.
 
@@ -134,33 +139,34 @@ sections, never recomputed.
 
 ## Header fields common to both kinds
 
-| key                   | meaning                                                               |
-| --------------------- | --------------------------------------------------------------------- |
-| `format`, `version`   | `"pgdx-core"` or `"pgdx-scores"`; 1                                   |
-| `kind`                | `"core"` or `"scores"`                                                |
-| `slug`                | dive slug (see Files)                                                 |
-| `league`, `cp_cap`    | `"great"` / `"ultra"` / ...; 1500 / 2500 / ...                        |
-| `cup`                 | limited-cup id, or null for a plain league dive                       |
-| `species`, `shadow`   | focal species name (without " (Shadow)") and shadow flag              |
-| `focal`               | `{form_change: bool, base_stats: {atk, def, hp}}`                     |
-| `moveset`             | `{index, label, is_primary, all_labels: [...]}`                       |
-| `level_cap`           | `{variant: "default" \| "l51", max_level: null \| 51.0}`              |
-| `stamps`              | `{engine_hash, gamemaster_hash, source}`, see Stamps                  |
-| `blob`                | `{file, bytes, sha256}` of the source replay blob                     |
-| `opponent_pool_label` | the dive's description of its opponent pool                           |
-| `n_spreads`           | n, number of spread rows (4096 unless the dive had an IV floor)       |
-| `n_opponents`         | number of opponents                                                   |
-| `n_scenarios`         | number of shield scenarios (9 in every current dive)                  |
-| `n_modes`             | number of modes                                                       |
-| `cell_order`          | always opponent-major: `cell = opponent * n_scenarios + scenario`     |
-| `scenarios`           | `[{index, focal_shields, opponent_shields, label}]`                   |
-| `modes`               | `[{index, name, opp_iv_setting, focal_baits}]`                        |
-| `mode_opp_iv_setting` | explicit `{mode name: "pvpoke" \| "rank1"}`; nobait modes use the IVs |
-|                       | of their bait mode                                                    |
-| `opponent_names`      | opponent display names, in the dive's order                           |
-| `win_rule`            | `"win = score > 500, tie = score == 500, loss = score < 500"`         |
-| `sections`            | section table (Container)                                             |
-| `data_bytes`          | total length of the section region (Container)                        |
+| key                   | meaning                                                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format`, `version`   | `"pgdx-core"` or `"pgdx-scores"`; 1                                                                                                                                                                                             |
+| `kind`                | `"core"` or `"scores"`                                                                                                                                                                                                          |
+| `slug`                | dive slug (see Files)                                                                                                                                                                                                           |
+| `league`, `cp_cap`    | `"great"` / `"ultra"` / ...; 1500 / 2500 / ...                                                                                                                                                                                  |
+| `cup`                 | limited-cup id, or null for a plain league dive                                                                                                                                                                                 |
+| `species`, `shadow`   | focal species name (without " (Shadow)") and shadow flag                                                                                                                                                                        |
+| `focal`               | `{form_change: bool, base_stats: {atk, def, hp}}`                                                                                                                                                                               |
+| `moveset`             | `{index, label, is_primary, all_labels: [...]}`                                                                                                                                                                                 |
+| `level_cap`           | `{variant: "default" \| "l51", max_level: null \| 51.0}`                                                                                                                                                                        |
+| `stamps`              | `{engine_hash, gamemaster_hash, source}`, see Stamps                                                                                                                                                                            |
+| `blob`                | `{file, bytes, sha256}` of the source replay blob                                                                                                                                                                               |
+| `opponent_pool_label` | the dive's description of its opponent pool                                                                                                                                                                                     |
+| `n_spreads`           | n, number of spread rows (4096 unless the dive had an IV floor)                                                                                                                                                                 |
+| `n_opponents`         | number of opponents                                                                                                                                                                                                             |
+| `n_scenarios`         | number of shield scenarios (9 in every current dive)                                                                                                                                                                            |
+| `n_modes`             | number of modes                                                                                                                                                                                                                 |
+| `cell_order`          | always opponent-major: `cell = opponent * n_scenarios + scenario`                                                                                                                                                               |
+| `scenarios`           | `[{index, focal_shields, opponent_shields, label}]`                                                                                                                                                                             |
+| `modes`               | `[{index, name, opp_iv_setting, focal_baits}]`                                                                                                                                                                                  |
+| `omitted_modes`       | names of blob modes left out: policy-tier overlays (`...:pogodives`, the strat tier some dives bake beside the PvPoke-policy modes). Every file carries the PvPoke-policy modes only, so mode sets stay comparable across dives |
+| `mode_opp_iv_setting` | explicit `{mode name: "pvpoke" \| "rank1"}`; nobait modes use the IVs                                                                                                                                                           |
+|                       | of their bait mode                                                                                                                                                                                                              |
+| `opponent_names`      | opponent display names, in the dive's order                                                                                                                                                                                     |
+| `win_rule`            | `"win = score > 500, tie = score == 500, loss = score < 500"`                                                                                                                                                                   |
+| `sections`            | section table (Container)                                                                                                                                                                                                       |
+| `data_bytes`          | total length of the section region (Container)                                                                                                                                                                                  |
 
 Look opponents up by name, never by position across files: two focals' files
 list different opponents in different orders. An opponent absent from a file

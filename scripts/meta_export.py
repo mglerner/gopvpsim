@@ -150,9 +150,13 @@ def unpack(buf):
         header = json.loads(hjson)
     except ValueError as e:
         raise PgdxError(f'header is not JSON ({e})') from None
+    if not isinstance(header, dict):
+        raise PgdxError('header is not JSON (not an object)')
     data0 = _align8(PREAMBLE + hs)
     if data0 + header.get('data_bytes', -1) + TRAILER != n:
         raise PgdxError('data length does not match the file length')
+    if not isinstance(header.get('sections'), list):
+        raise PgdxError('header has no section table')
     raw = {}
     for s in header['sections']:
         a, b = data0 + s['offset'], data0 + s['offset'] + s['stored_bytes']
@@ -162,6 +166,17 @@ def unpack(buf):
         if len(r) != s['raw_bytes'] or zlib.crc32(r) != s['crc32']:
             raise PgdxError(f"section {s['name']}: length / CRC32 mismatch")
         raw[s['name']] = r
+    # every byte outside the header stream and the section streams is padding
+    # and must be zero (docs/meta_export_format.md, Container)
+    pad, pos = [buf[PREAMBLE + hs:data0]], data0
+    for s in sorted(header['sections'], key=lambda s: s['offset']):
+        a = data0 + s['offset']
+        if a > pos:
+            pad.append(buf[pos:a])
+        pos = max(pos, a + s['stored_bytes'])
+    pad.append(buf[pos:n - TRAILER])
+    if any(any(p) for p in pad):
+        raise PgdxError('non-zero padding bytes')
     return header, raw, hcrc
 
 
@@ -173,11 +188,21 @@ def _array(entry, raw):
         if len(raw) != lead * rb:
             raise PgdxError(f"section {entry['name']}: bit array size mismatch")
         a = np.frombuffer(raw, np.uint8).reshape(lead, rb)
-        return np.unpackbits(a, axis=1, bitorder='big')[:, :shape[-1]].astype(bool).reshape(shape)
-    a = np.frombuffer(raw, DTYPES[entry['dtype']])
-    if a.size != int(np.prod(shape, dtype=np.int64)):
+        u = np.unpackbits(a, axis=1, bitorder='big')
+        if u[:, shape[-1]:].any():          # rows are padded with zero bits
+            raise PgdxError(f"section {entry['name']}: non-zero padding bits")
+        return u[:, :shape[-1]].astype(bool).reshape(shape)
+    if entry['dtype'] not in DTYPES:
+        raise PgdxError(f"section {entry['name']}: unknown dtype {entry['dtype']!r}")
+    if len(raw) != int(np.prod(shape, dtype=np.int64)) * np.dtype(DTYPES[entry['dtype']]).itemsize:
         raise PgdxError(f"section {entry['name']}: shape mismatch")
-    return a.reshape(shape)
+    return np.frombuffer(raw, DTYPES[entry['dtype']]).reshape(shape)
+
+
+def _require(raw, names):
+    missing = [x for x in names if x not in raw]
+    if missing:
+        raise PgdxError(f"missing section(s): {', '.join(missing)}")
 
 
 def _arrays(header, raw):
@@ -225,9 +250,21 @@ def check_gamemaster(stamps):
                           f'current gamemaster is {cur}; refusing to recompute stats')
 
 
+# Policy-tier overlays a dive may bake beside the PvPoke-policy modes (the
+# PoGoDives strat tier, e.g. Cramorant). The export carries the PvPoke-policy
+# modes only, so every dive's file holds the same comparable mode set; the
+# overlay modes are named in the header's ``omitted_modes``.
+OVERLAY_TIERS = ('pogodives',)
+
+
+def omitted_modes(modes):
+    return [m for m in modes if set(m.split(':')[1:]) & set(OVERLAY_TIERS)]
+
+
 def mode_records(modes):
     out = []
-    for i, m in enumerate(modes):
+    skip = set(omitted_modes(modes))
+    for i, m in enumerate(x for x in modes if x not in skip):
         parts = m.split(':')
         if parts[0] not in ('pvpoke', 'rank1') or not set(parts[1:]) <= {'nobait'}:
             raise ExportError(f'unsupported opponent-IV mode {m!r}')
@@ -389,6 +426,7 @@ def _context(state, mi, variant, blob=None):
         'scenarios': [{'index': i, 'focal_shields': f, 'opponent_shields': o, 'label': f'{f}v{o}'}
                       for i, (f, o) in enumerate(scen)],
         'modes': modes,
+        'omitted_modes': omitted_modes(list(state['opp_iv_modes'])),
         'mode_opp_iv_setting': {m['name']: m['opp_iv_setting'] for m in modes},
         'opponent_names': names,
         'win_rule': 'win = score > 500, tie = score == 500, loss = score < 500',
@@ -445,6 +483,7 @@ def read_core(buf):
     ``header_crc32``."""
     h, raw, hcrc = unpack(buf)
     _check_format(h, CORE_FORMAT)
+    _require(raw, [f'spread.{c}' for c, _ in SPREAD_COLUMNS] + ['outcomes', 'ref_scores'])
     A = _arrays(h, raw)
     n, M, O_, S_ = h['n_spreads'], h['n_modes'], h['n_opponents'], h['n_scenarios']
     out = A['outcomes']
@@ -460,6 +499,8 @@ def read_core(buf):
         if v.shape != (n,):
             raise PgdxError(f'spread.{name} shape mismatch')
         spreads[name] = v.astype(np.float64) if v.dtype.kind == 'f' else v.astype(np.int64)
+    if list(A['ref_scores'].shape) != [len(h['references']), M, O_, S_]:
+        raise PgdxError('ref_scores shape does not match the header')
     return {'header': h, 'spreads': spreads, 'win': win, 'notloss': notloss,
             'outcome': (win.astype(np.uint8) + notloss.astype(np.uint8)),
             'ref_scores': A['ref_scores'].astype(np.int16), 'header_crc32': hcrc}
@@ -627,12 +668,13 @@ def read_scores(buf, core):
     Returns {'header', 'scores': i16 [mode][opp][scen][spread]}."""
     h, raw, _ = unpack(buf)
     _check_format(h, SCORES_FORMAT)
+    _require(raw, ['codes'])
     ch = core['header']
-    if h['core_header_crc32'] != core['header_crc32']:
+    if h.get('core_header_crc32') != core['header_crc32']:
         raise PgdxError('SCORES file does not belong to this CORE file (core header CRC32)')
     for k in ('slug', 'league', 'stamps', 'n_spreads', 'n_opponents', 'n_scenarios',
               'n_modes', 'modes', 'opponent_names', 'scenarios', 'moveset', 'level_cap'):
-        if h[k] != ch[k]:
+        if k not in h or h[k] != ch.get(k):
             raise PgdxError(f'SCORES / CORE header mismatch in {k!r}')
     n, M, n_o, n_s = h['n_spreads'], h['n_modes'], h['n_opponents'], h['n_scenarios']
     C = n_o * n_s
@@ -664,9 +706,14 @@ def read_scores(buf, core):
     orders = spread_orders(sp['atk'], sp['def'], sp['hp'])
     OH = _opp_hp(ch['opponents'], ch['modes'], n_s)
     mode_ix = {m['name']: m['index'] for m in ch['modes']}
-    if [c['mode'] for c in h['codes']] != [m['name'] for m in ch['modes']]:
+    codes_t = h.get('codes')
+    if (not isinstance(codes_t, list) or not all(isinstance(c, dict) and 'ref' in c for c in codes_t)
+            or [c.get('mode') for c in codes_t] != [m['name'] for m in ch['modes']]):
         raise PgdxError('codes table does not follow the mode order')
-    refs = [None if c['ref'] is None else mode_ix[c['ref']] for c in h['codes']]
+    for c in codes_t:
+        if c['ref'] is not None and (not isinstance(c['ref'], str) or c['ref'] not in mode_ix):
+            raise PgdxError(f"codes table names an unknown mode {c['ref']!r}")
+    refs = [None if c['ref'] is None else mode_ix[c['ref']] for c in codes_t]
     if any(r is not None and r >= i for i, r in enumerate(refs)):
         raise PgdxError('a mode references a later mode')
     codes = []
@@ -690,7 +737,7 @@ def read_scores(buf, core):
             cd = np.where(cd == SAME, codes[refs[mi_]], cd)
         codes.append(cd)
         scores[mi_] = decode_outcomes(cd, sp['hp'], OH[mi_]).reshape(n_o, n_s, n)
-    if scores_crc32(scores) != h['decoded_scores_crc32']:
+    if scores_crc32(scores) != h.get('decoded_scores_crc32'):
         raise PgdxError('decoded scores CRC32 mismatch')
     cls = np.sign(scores.astype(np.int64) - WIN_SCORE) + 1
     if not np.array_equal(cls, core['outcome']):

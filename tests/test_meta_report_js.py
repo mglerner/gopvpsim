@@ -1,0 +1,1028 @@
+"""scripts/meta_report_engine.js against its Python references.
+
+The meta-report page decodes .pgdx files and compiles the meta report in the
+browser. Everything it computes is pinned here against Python, run under
+node on the same bytes:
+
+* decoder: every decoded plane, spread column, reference score and exact
+  score equals ``meta_export.read_core`` / ``read_scores``, and every
+  corrupted input that Python refuses the JS refuses too (same message for
+  the format's own checks; for a broken deflate stream only the refusal);
+* analysis: ``compileMetaReport`` deep-equals
+  ``meta_analysis.compile_meta_report`` (types checked: counts stay integers,
+  thresholds stay the exact doubles), on synthetic files and on the real
+  exports (local_artifacts);
+* the mix refusal (``compatibility_problems``), the display rounding, the
+  URL contract, mon ids and dive-page slugs;
+* the page pipeline (manifest -> CORE -> report -> SCORES -> spread check)
+  on a synthetic export directory;
+* the built page: engine inlined, named metas embedded, no absolute or
+  outside-site URL besides the fixed attribution links.
+"""
+import copy
+import json
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+from tests.conftest import REPO_ROOT, load_script
+from tests.test_meta_export import (OPPS, SCEN, _with_header,
+                                    _with_outcomes, _write_blob, make_state)
+
+ME = load_script('meta_export')
+MA = load_script('meta_analysis')
+BP = load_script('build_meta_report_page')
+
+from gopvpsim import pokemon as P  # noqa: E402  (after meta_export put src/ on sys.path)
+
+ENGINE = REPO_ROOT / 'scripts' / 'meta_report_engine.js'
+EXPORT_DIR = REPO_ROOT / 'userdata' / 'meta_export'
+
+pytestmark = pytest.mark.node
+
+HARNESS = r"""
+const MR = require(process.argv[2]);
+const fs = require('fs');
+const job = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const buf = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
+async function attempt(fn) {
+  try { await fn(); return { ok: true }; }
+  catch (e) { return { ok: false, name: e.name, message: e.message }; }
+}
+async function decode(j) {
+  const core = await MR.readCore(fs.readFileSync(j.core));
+  const p = MR.unpackPlanes(core);
+  fs.writeFileSync(j.out + '/win.bin', p.win);
+  fs.writeFileSync(j.out + '/notloss.bin', p.notloss);
+  for (const k of Object.keys(core.spreads)) {
+    fs.writeFileSync(j.out + '/spread_' + k + '.bin', buf(Float64Array.from(core.spreads[k])));
+  }
+  fs.writeFileSync(j.out + '/ref_scores.bin', buf(core.refScores));
+  const res = { header_crc32: core.headerCrc32, header: core.header };
+  if (j.scores) {
+    const s = await MR.readScores(fs.readFileSync(j.scores), core);
+    fs.writeFileSync(j.out + '/scores.bin', buf(s.scores));
+    res.scores_header = s.header;
+  }
+  return res;
+}
+function checkRows(r) {
+  return { row: r.row, ivs: r.ivs, rows: r.rows.map(x => ({ opponent: x.cell.opponent, scenario: x.cell.scenario,
+    modes: x.rec.modes, scores: x.scores, rank1: x.rank1 })) };
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(pred, what) {
+  for (let t = 0; t < 600; t++) { if (pred()) return; await sleep(25); }
+  throw new Error('timed out waiting for ' + what);
+}
+/* A minimal fake DOM that drives the page controller (startPage): the picker
+   and report are innerHTML strings; inputs are read back from that HTML. */
+async function domScenario(j) {
+  const urls = [];
+  const loc = { search: j.query, hash: '' };
+  const el = id => ({ id, innerHTML: '', textContent: '', listeners: {},
+    addEventListener(t, f) { this.listeners[t] = f; }, querySelector: () => null, querySelectorAll: () => [] });
+  const root = el('meta-app'), status = el('meta-status'), report = el('meta-report');
+  const unq = v => v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const input = (cls, v) => ({ value: unq(v), classList: { contains: c => c === cls } });
+  let cacheHtml = null, cache = null;
+  const picker = () => {
+    if (cacheHtml !== root.innerHTML) {
+      cacheHtml = root.innerHTML;
+      const lg = /<select id="pick-league">[\s\S]*?<option value="(\w+)" selected/.exec(cacheHtml);
+      cache = { ids: [...cacheHtml.matchAll(/<input class="mon-id"[^>]*value="([^"]*)"/g)].map(m => input('mon-id', m[1])),
+        us: [...cacheHtml.matchAll(/<input class="mon-usage"[^>]*value="([^"]*)"/g)].map(m => input('mon-usage', m[1])),
+        league: { id: 'pick-league', value: lg ? lg[1] : '', classList: { contains: () => false } } };
+    }
+    return cache;
+  };
+  root.querySelectorAll = s => (s === '.mon-id' ? picker().ids : s === '.mon-usage' ? picker().us : []);
+  root.querySelector = s => (s === '#pick-league' ? picker().league : null);
+  const els = { 'meta-config': Object.assign(el('meta-config'), { textContent: JSON.stringify(j.config) }),
+    'meta-app': root, 'meta-status': status, 'meta-report': report };
+  global.document = { getElementById: id => els[id] || null };
+  global.window = { location: loc, history: { replaceState: (a, b, u) => { urls.push(u); loc.search = u.replace(/#.*$/, ''); } } };
+  global.fetch = async p => {
+    const b = fs.readFileSync(j.data + '/' + p.replace(/^data\//, ''));
+    return { ok: true, status: 200, json: async () => JSON.parse(b),
+      arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
+  };
+  MR.startPage(global.document, global.window);
+  const ready = () => report.innerHTML.includes('data-action="check"');
+  await until(ready, 'the first report');
+  const out = { named_before: root.innerHTML.includes(`<option value="${j.meta_id}" selected`),
+    source_before: root.innerHTML.includes('Source:') };
+  const p = picker();
+  p.us[0].value = '50';
+  root.listeners.change({ target: p.us[0] });
+  out.url_after_edit = urls[urls.length - 1];
+  out.named_after = root.innerHTML.includes(`<option value="${j.meta_id}" selected`);
+  out.source_after = root.innerHTML.includes('Source:');
+  report.innerHTML = '';
+  await until(ready, 'the rebuilt report');
+  out.checks = {};
+  for (const vals of j.iv_inputs) {
+    const o = { innerHTML: '' };
+    const box = { dataset: { focal: '0' }, querySelectorAll: () => vals.map(v => ({ value: v })), querySelector: () => o };
+    report.listeners.click({ target: { dataset: { action: 'check' }, closest: () => box } });
+    out.checks[JSON.stringify(vals)] = o.innerHTML;
+  }
+  out.status_html = status.innerHTML;
+  return out;
+}
+async function run(j) {
+  if (j.op === 'decode') return decode(j);
+  if (j.op === 'refuse') {
+    const out = {};
+    for (const c of j.cases) {
+      out[c.name] = await attempt(async () => {
+        const core = await MR.readCore(fs.readFileSync(c.core));
+        if (c.scores) await MR.readScores(fs.readFileSync(c.scores), core);
+      });
+    }
+    return out;
+  }
+  if (j.op === 'report') {
+    const cores = [];
+    for (const p of j.cores) cores.push(await MR.readCore(fs.readFileSync(p)));
+    const r = await attempt(async () => { j.result = MR.compileMetaReport(cores, j.opponents, j.usage); });
+    return r.ok ? { ok: true, report: j.result } : r;
+  }
+  if (j.op === 'calls') {
+    return j.calls.map(c => {
+      try { return { ok: true, value: MR[c.fn].apply(null, c.args) }; }
+      catch (e) { return { ok: false, name: e.name, message: e.message }; }
+    });
+  }
+  if (j.op === 'pipeline') {
+    const session = MR.createSession({ dataPath: j.data + '/',
+      fetchBytes: async p => new Uint8Array(fs.readFileSync(p)),
+      fetchJson: async p => JSON.parse(fs.readFileSync(p, 'utf8')) });
+    await session.loadManifest();
+    const q = MR.parseQuery(j.query);
+    const events = [];
+    const model = await MR.runMeta(session, q, {
+      onCores: () => events.push('cores'), onReport: () => events.push('report'),
+      onScores: (m, i, err) => events.push('scores' + i + (err ? ':' + err : '')) });
+    const out = { events, refusal: model.refusal, report: model.report,
+      mons: model.mons.map(m => ({ token: m.token, id: m.id, name: m.name || null, focal: !!m.entry,
+        unknown: !!m.unknown, note: m.note || null, error: m.error, loadError: m.loadError || null })),
+      files: model.files.map(m => m.entry.core.file), opponents: model.opponents };
+    if (model.report) {
+      out.checks = model.files.map((m, i) => { const r = MR.checkModelSpread(model, i, j.ivs); return r && checkRows(r); });
+      const ctx = { existingDives: new Set(), slugExceptions: {} };
+      out.html = MR.renderReport(model, ctx, model.files.map(() => 'ready'));
+      const cav = Object.assign({}, model, { report: JSON.parse(JSON.stringify(model.report)) });
+      cav.report.focals.forEach(f => f.cells.forEach(c => { c.form_change_caveat = true; }));
+      out.html_caveat = MR.renderReport(cav, ctx, model.files.map(() => 'ready'));
+    } else if (model.files.length === 0) {
+      out.html = MR.renderReport(model, { existingDives: new Set(), slugExceptions: {} }, []);
+    }
+    return out;
+  }
+  if (j.op === 'yields') {
+    const core = await MR.readCore(fs.readFileSync(j.core));
+    let n = 0;
+    const s = await MR.readScores(fs.readFileSync(j.scores), core,
+      { budgetMs: 0, yieldFn: async () => { n++; } });
+    fs.writeFileSync(j.out + '/scores.bin', buf(s.scores));
+    return { yields: n };
+  }
+  if (j.op === 'race') {
+    // run A waits on its SCORES fetch until run B (the current one) is done
+    let hold = true, release;
+    const gate = new Promise(r => { release = r; });
+    const session = MR.createSession({ dataPath: j.data + '/',
+      fetchJson: async p => JSON.parse(fs.readFileSync(p, 'utf8')),
+      fetchBytes: async p => {
+        const b = new Uint8Array(fs.readFileSync(p));
+        if (hold && p.includes('.scores.')) await gate;
+        return b;
+      } });
+    await session.loadManifest();
+    let gen = 1, aReported;
+    const reported = new Promise(r => { aReported = r; });
+    const pA = MR.runMeta(session, MR.parseQuery(j.queryA), { isStale: () => gen !== 1, onReport: () => aReported() });
+    await reported;
+    await new Promise(r => setTimeout(r, 20));     // A is now waiting on the gate
+    gen = 2; hold = false;
+    const mB = await MR.runMeta(session, MR.parseQuery(j.queryB), { isStale: () => gen !== 2 });
+    release();
+    const mA = await pA;
+    return { a_stale: mA === null, files: mB.files.map(m => m.entry.core.file),
+      checks: mB.files.map((m, i) => checkRows(MR.checkModelSpread(mB, i, j.ivs))) };
+  }
+  if (j.op === 'dom') return domScenario(j);
+  throw new Error('unknown op ' + j.op);
+}
+run(job).then(r => process.stdout.write(JSON.stringify(r)),
+  e => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack) })); process.exit(1); });
+"""
+
+
+@pytest.fixture(scope='module')
+def node_run(tmp_path_factory):
+    d = tmp_path_factory.mktemp('mrjs')
+    h = d / 'harness.js'
+    h.write_text(HARNESS)
+    counter = [0]
+
+    def run(job, timeout=300):
+        counter[0] += 1
+        jp = d / f'job{counter[0]}.json'
+        jp.write_text(json.dumps(job))
+        res = subprocess.run(['node', str(h), str(ENGINE), str(jp)], capture_output=True,
+                             text=True, timeout=timeout)
+        assert res.returncode == 0, res.stdout[-3000:] + res.stderr[-3000:]
+        return json.loads(res.stdout)
+    return run
+
+
+def strict_equal(a, b, path='$'):
+    """Python value ``a`` vs the JS value ``b`` (after JSON): same structure,
+    bools stay bools, ints stay integral, floats bit-equal."""
+    if isinstance(a, dict):
+        assert isinstance(b, dict) and set(a) == set(b), (path, sorted(a), b and sorted(b))
+        for k in a:
+            strict_equal(a[k], b[k], f'{path}.{k}')
+    elif isinstance(a, (list, tuple)):
+        assert isinstance(b, list) and len(a) == len(b), (path, a, b)
+        for i, (x, y) in enumerate(zip(a, b)):
+            strict_equal(x, y, f'{path}[{i}]')
+    elif isinstance(a, bool) or a is None or isinstance(a, str):
+        assert type(b) is type(a) and a == b, (path, a, b)
+    elif isinstance(a, (int, np.integer)):
+        assert type(b) is int and b == a, (path, a, b)
+    else:
+        assert type(b) in (int, float) and not isinstance(b, bool) and float(b) == float(a), (path, a, b)
+
+
+def _jsonable(x):
+    return json.loads(json.dumps(x, default=lambda v: v.item() if hasattr(v, 'item') else v))
+
+
+# ------------------------------------------------------------- synthetic files
+
+@pytest.fixture(scope='module')
+def synth(tmp_path_factory):
+    d = tmp_path_factory.mktemp('synth')
+    st = make_state()
+    core_b = ME.build_core(st, 0)
+    sc_b = ME.build_scores(st, 0, core_bytes=core_b)
+    (d / 'core.pgdx').write_bytes(core_b)
+    (d / 'scores.pgdx').write_bytes(sc_b)
+    return d, core_b, sc_b
+
+
+def _compare_decode(node_run, core_p, scores_p, out):
+    out.mkdir(exist_ok=True)
+    core = ME.read_core(core_p.read_bytes())
+    dec = ME.read_scores(scores_p.read_bytes(), core)
+    r = node_run({'op': 'decode', 'core': str(core_p), 'scores': str(scores_p), 'out': str(out)})
+    assert r['header_crc32'] == core['header_crc32']
+    assert r['header'] == core['header'] and r['scores_header'] == dec['header']
+    win = np.fromfile(out / 'win.bin', np.uint8).reshape(core['win'].shape)
+    nl = np.fromfile(out / 'notloss.bin', np.uint8).reshape(core['win'].shape)
+    assert np.array_equal(win, core['win']) and np.array_equal(nl, core['notloss'])
+    for k, v in core['spreads'].items():
+        assert np.array_equal(np.fromfile(out / f'spread_{k}.bin', '<f8'), v.astype(np.float64)), k
+    assert np.array_equal(np.fromfile(out / 'ref_scores.bin', '<i2').reshape(core['ref_scores'].shape),
+                          core['ref_scores'])
+    js = np.fromfile(out / 'scores.bin', '<i2').reshape(dec['scores'].shape)
+    assert np.array_equal(js, dec['scores'])
+    # non-trivial: wins, ties and losses all occur; scores span the range
+    assert {0, 1, 2} <= set(np.unique(core['outcome']).tolist())
+    assert js.min() < 500 < js.max()
+    return core, dec
+
+
+def test_decoder_matches_python_on_a_synthetic_export(node_run, synth, tmp_path):
+    d, _, _ = synth
+    _compare_decode(node_run, d / 'core.pgdx', d / 'scores.pgdx', tmp_path / 'o')
+
+
+def _repack(buf, header_edit=None, raw_edit=None, hdr_pad=None):
+    """Re-pack a file with its header (minus the section table) and/or raw
+    sections edited; every stream valid, every CRC recomputed."""
+    h, raw, _ = ME.unpack(buf)
+    secs = [(s['name'], s['dtype'], s['shape'], raw[s['name']]) for s in h['sections']]
+    if raw_edit:
+        secs = raw_edit(secs)
+    hdr = {k: v for k, v in h.items() if k not in ('sections', 'data_bytes')}
+    if header_edit:
+        header_edit(hdr)
+    return ME.pack(hdr, secs)
+
+
+def _pack_with_stream(core_b, name, stored_edit):
+    """Re-pack ``core_b`` with section ``name``'s stored zlib stream edited
+    (CRC / raw length still those of the true raw bytes)."""
+    h, raw, _ = ME.unpack(core_b)
+    entries, payload, off = [], [], 0
+    for s in h['sections']:
+        r = raw[s['name']]
+        stored = ME.zlib.compress(r, 9)
+        if s['name'] == name:
+            stored = stored_edit(stored)
+        entries.append(dict(s, offset=off, stored_bytes=len(stored)))
+        payload.append(stored + b'\0' * (-len(stored) % 8))
+        off += len(payload[-1])
+    hdr = dict(h, sections=entries, data_bytes=off)
+    hjson = json.dumps(hdr, separators=(',', ':')).encode('ascii')
+    hz = ME.zlib.compress(hjson, 9)
+    pre = ME.MAGIC + ME.struct.pack('<IIII', 1, len(hz), len(hjson), ME.zlib.crc32(hjson)) + hz
+    pre += b'\0' * (-len(pre) % 8)
+    body = b''.join(payload)
+    return pre + body + ME.struct.pack('<I', len(pre) + len(body) + 8) + ME.TRAILER_TAG
+
+
+def _corruptions(core_b, sc_b):
+    """name -> (core bytes, scores bytes or None, exact): ``exact`` means the
+    refusal comes from the format's own checks and the messages must match."""
+    core = ME.read_core(core_b)
+    hs = int.from_bytes(core_b[8:12], 'little')
+    h, _, _ = ME.unpack(core_b)
+    data0 = (ME.PREAMBLE + hs + 7) // 8 * 8
+    out = next(x for x in h['sections'] if x['name'] == 'outcomes')
+    cases = {}
+
+    def flip(off, val=None, xor=None):
+        b = bytearray(core_b)
+        if val is not None:
+            b[off] = val
+        else:
+            b[off] ^= xor
+        return bytes(b)
+    cases['truncated'] = (core_b[:-1], None, True)
+    cases['extended'] = (core_b + b'\0', None, True)
+    cases['magic'] = (b'GPX1' + core_b[4:], None, True)
+    cases['container_version'] = (flip(4, val=2), None, True)
+    cases['header_raw_length'] = (flip(12, xor=1), None, True)
+    cases['header_crc_field'] = (flip(16, xor=1), None, True)
+    cases['header_byte'] = (flip(ME.PREAMBLE + hs // 2, xor=0x10), None, False)
+    cases['section_byte'] = (flip(data0 + out['offset'] + out['stored_bytes'] // 2, xor=1), None, False)
+
+    def bump_crc(hh):
+        hh['sections'][0]['crc32'] = (hh['sections'][0]['crc32'] + 1) & 0xFFFFFFFF
+    cases['section_crc'] = (_with_header(core_b, bump_crc), None, True)
+    cases['data_length'] = (_with_header(core_b, lambda hh: hh.update(data_bytes=hh['data_bytes'] + 8)),
+                            None, True)
+    cases['format_version'] = (_with_header(core_b, lambda hh: hh.update(version=2)), None, True)
+    cases['no_section_table'] = (_with_header(core_b, lambda hh: hh.pop('sections')), None, True)
+
+    def win_without_notloss(a):
+        o, s_, m, i = map(int, np.argwhere(~a[:, :, 1])[0])
+        a[o, s_, 0, m, i] = True
+    cases['win_without_notloss'] = (_with_outcomes(core_b, win_without_notloss), None, True)
+    hp = ME.PREAMBLE + hs
+    if hp < data0:
+        cases['header_padding'] = (flip(hp, val=1), None, True)
+    s0 = next(x for x in h['sections'] if x['stored_bytes'] % 8)
+    cases['section_padding'] = (flip(data0 + s0['offset'] + s0['stored_bytes'], val=1), None, True)
+    drop = lambda name: (lambda secs: [s for s in secs if s[0] != name])
+    cases['missing_ref_scores'] = (_repack(core_b, raw_edit=drop('ref_scores')), None, True)
+    cases['unknown_dtype'] = (_repack(core_b, raw_edit=lambda secs: [
+        (n, 'u64' if n == 'spread.cp' else dt, sh, r) for n, dt, sh, r in secs]), None, True)
+    cases['ref_scores_shape'] = (_repack(core_b, raw_edit=lambda secs: [
+        (n, dt, [sh[0], sh[1], sh[2] * sh[3]] if n == 'ref_scores' else sh, r)
+        for n, dt, sh, r in secs]), None, True)
+    cases['section_size'] = (_repack(core_b, raw_edit=lambda secs: [
+        (n, dt, sh, r + b'\0' if n == 'spread.cp' else r) for n, dt, sh, r in secs]), None, True)
+    hj = b'[1, 2]'
+    hz = ME.zlib.compress(hj)
+    pre = ME.MAGIC + ME.struct.pack('<IIII', 1, len(hz), len(hj), ME.zlib.crc32(hj)) + hz
+    pre += b'\0' * (-len(pre) % 8)
+    cases['header_not_object'] = (pre + ME.struct.pack('<I', len(pre) + 8) + ME.TRAILER_TAG, None, True)
+    cases['stream_trailing_bytes'] = (_pack_with_stream(core_b, 'spread.cp', lambda z: z + b'\x03\x00'),
+                                      None, False)
+    cases['stream_truncated'] = (_pack_with_stream(core_b, 'spread.cp', lambda z: z[:-3]), None, False)
+
+    # a set padding bit in the last byte of every outcome row (both planes);
+    # before the check both readers accepted it and the JS popcount counted it
+    rb = (core['header']['n_spreads'] + 7) // 8
+
+    def pad_bits(secs):
+        res = []
+        for n_, dt, sh, r in secs:
+            if n_ == 'outcomes':
+                r = bytearray(r)
+                for j in range(rb - 1, len(r), rb):
+                    r[j] |= 1
+                r = bytes(r)
+            res.append((n_, dt, sh, r))
+        return res
+    cases['outcome_padding_bits'] = (_repack(core_b, raw_edit=pad_bits), None, True)
+
+    # SCORES: each against the true CORE
+    def sc(edit_h=None, edit_raw=None):
+        return (core_b, _repack(sc_b, edit_h, edit_raw), True)
+    cases['scores_crc'] = sc(lambda hh: hh.update(
+        decoded_scores_crc32=(hh['decoded_scores_crc32'] + 1) & 0xFFFFFFFF))
+    cases['scores_header_mismatch'] = sc(lambda hh: hh.update(slug='Other_great'))
+    cases['scores_missing_codes'] = sc(edit_raw=lambda secs: [])
+    cases['codes_trailing'] = sc(edit_raw=lambda secs: [(n, dt, [len(r) + 1], r + b'\0')
+                                                        for n, dt, sh, r in secs])
+    cases['codes_short'] = sc(edit_raw=lambda secs: [(n, dt, [len(r) - 1], r[:-1])
+                                                     for n, dt, sh, r in secs])
+    cases['codes_bad_kind'] = sc(edit_raw=lambda secs: [(n, dt, sh, bytes([r[0] | 0x10]) + r[1:])
+                                                        for n, dt, sh, r in secs])
+    # SCORES header edits (each reached a KeyError or had no case before)
+    cases['scores_stamps'] = sc(lambda hh: hh['stamps'].update(engine_hash='deadbeef0000'))
+    cases['scores_missing_key'] = sc(lambda hh: hh.pop('moveset'))
+    cases['scores_missing_core_crc'] = sc(lambda hh: hh.pop('core_header_crc32'))
+    cases['scores_missing_codes_table'] = sc(lambda hh: hh.pop('codes'))
+    cases['codes_order'] = sc(lambda hh: hh['codes'].reverse())
+    cases['codes_ref_later'] = sc(lambda hh: hh['codes'][0].update(ref=hh['codes'][1]['mode']))
+    cases['codes_ref_unknown'] = sc(lambda hh: hh['codes'][1].update(ref='no_such_mode'))
+    # codes-section body edits: a palette index past K, a TIE code with a value
+    sh_ = ME.unpack(sc_b)[0]
+    n_sp, C = sh_['n_spreads'], sh_['n_opponents'] * sh_['n_scenarios']
+    body = ME.unpack(sc_b)[1]['codes']
+    off, km1s = 0, []
+    for _ in range(sh_['n_modes']):
+        km1 = body[off + C:off + 2 * C]
+        km1s.append(km1)
+        off += 2 * C + 2 * (sum(km1) + C)
+    first = off            # the first cell stream: lowest cell, first mode with K > 1
+    k0 = min(k for k in range(C) if any(km1[k] for km1 in km1s))
+    assert max(km1[k0] for km1 in km1s) < 255
+
+    def body_edit(fn):
+        return sc(edit_raw=lambda secs: [(n, dt, sh, fn(bytearray(r))) for n, dt, sh, r in secs])
+
+    def palette_out_of_range(b):
+        b[first] = 255
+        return bytes(b)
+
+    def tie_with_value(b):     # mode 0's first palette entry -> TIE class, value 5
+        b[2 * C:2 * C + 2] = (5).to_bytes(2, 'little')
+        return bytes(b)
+    cases['codes_palette_index'] = body_edit(palette_out_of_range)
+    cases['codes_tie_value'] = body_edit(tie_with_value)
+    assert sh_['codes'][0]['ref'] is None   # mode 0 holds no SAME codes
+    other = ME.build_core(make_state(seed=2), 0)
+    cases['foreign_core'] = (other, sc_b, True)
+
+    def loss_to_tie(a):
+        o, s_, m, i = map(int, np.argwhere(~a[:, :, 1])[0])
+        a[o, s_, 1, m, i] = True
+    bad = _with_outcomes(core_b, loss_to_tie)
+    cases['class_planes'] = (bad, _with_header(sc_b, lambda hh: hh.update(
+        core_header_crc32=ME.read_core(bad)['header_crc32'])), True)
+    assert core['header']['n_spreads'] % 8      # bit rows have padding bits
+    return cases
+
+
+def _python_refusal(core_b, sc_b):
+    try:
+        core = ME.read_core(core_b)
+        if sc_b is not None:
+            ME.read_scores(sc_b, core)
+    except ME.PgdxError as e:
+        return str(e)
+    return None
+
+
+def test_scores_decode_yields_to_the_event_loop(node_run, synth, tmp_path):
+    """P6: readScores hands the event loop back inside its loops (before, it
+    decoded a whole SCORES file in one synchronous stretch, ~160 ms on a real
+    file on a Mac); with a 0 ms budget it yields at every check point and
+    still decodes exactly what Python decodes."""
+    d, core_b, sc_b = synth
+    r = node_run({'op': 'yields', 'core': str(d / 'core.pgdx'), 'scores': str(d / 'scores.pgdx'),
+                  'out': str(tmp_path)})
+    h = ME.read_core(core_b)['header']
+    M, C = h['n_modes'], h['n_opponents'] * h['n_scenarios']
+    assert r['yields'] >= 2 * M * C                # every cell, in the decode and the score loops
+    dec = ME.read_scores(sc_b, ME.read_core(core_b))
+    assert np.array_equal(np.fromfile(tmp_path / 'scores.bin', '<i2').reshape(dec['scores'].shape),
+                          dec['scores'])
+
+
+def test_decoder_refuses_what_python_refuses(node_run, synth, tmp_path):
+    _, core_b, sc_b = synth
+    cases = _corruptions(core_b, sc_b)
+    job = {'op': 'refuse', 'cases': []}
+    for name, (cb, sb, _) in cases.items():
+        (tmp_path / f'{name}.core').write_bytes(cb)
+        c = {'name': name, 'core': str(tmp_path / f'{name}.core')}
+        if sb is not None:
+            (tmp_path / f'{name}.scores').write_bytes(sb)
+            c['scores'] = str(tmp_path / f'{name}.scores')
+        job['cases'].append(c)
+    # positive control: the untouched pair decodes in both
+    (tmp_path / 'ok.core').write_bytes(core_b)
+    (tmp_path / 'ok.scores').write_bytes(sc_b)
+    job['cases'].append({'name': 'ok', 'core': str(tmp_path / 'ok.core'),
+                         'scores': str(tmp_path / 'ok.scores')})
+    js = node_run(job)
+    assert js['ok'] == {'ok': True} and _python_refusal(core_b, sc_b) is None
+    assert len(cases) >= 30
+    for name, (cb, sb, exact) in cases.items():
+        py = _python_refusal(cb, sb)
+        assert py is not None, f'{name}: Python accepted it'
+        assert js[name]['ok'] is False and js[name]['name'] == 'PgdxError', (name, js[name])
+        if exact:
+            assert js[name]['message'] == py, (name, js[name]['message'], py)
+
+
+# ------------------------------------------------------------------ analysis
+
+def _threshold_scores(core, flips=0, seed=0):
+    """Scores where the focal wins exactly when its pre-shadow attack outranks
+    the opponent's (a CMP threshold), with ``flips`` random rows inverted."""
+    rng = np.random.default_rng(seed)
+    raw = core['spreads']['raw_atk']
+    n = len(raw)
+    out = {}
+    for m in core['header']['modes']:
+        S = np.empty((n, len(SCEN), len(OPPS)), int)
+        for oi, o in enumerate(core['header']['opponents']):
+            ora = o['by_iv_setting'][m['opp_iv_setting']]['raw_atk']
+            col = np.where(raw > ora, 600, 400)
+            col[rng.choice(n, flips, replace=False)] ^= (600 ^ 400) if flips else 0
+            S[:, :, oi] = col[:, None]
+        S[0, 0, 0] = 500
+        out[m['name']] = S.reshape(-1).tolist()
+    return out
+
+
+def _random_ivs(k, seed):
+    rng = np.random.default_rng(seed)
+    allv = [(a, d, s) for a in range(16) for d in range(16) for s in range(16)]
+    return [allv[i] for i in rng.choice(len(allv), k, replace=False)]
+
+
+@pytest.fixture(scope='module')
+def synth_cores(tmp_path_factory):
+    """Three compatible synthetic CORE files: random scores on the 7-row
+    table, and two 300-row tables with CMP-threshold scores (one exact, one
+    with a few flipped rows, so some cells stay robust and some do not)."""
+    d = tmp_path_factory.mktemp('cores')
+    paths = []
+    st = make_state()
+    b = ME.build_core(st, 0)
+    paths.append(b)
+    r1 = P.iv_rank('Azumarill')[0]
+    _, da, dd, ds = P.pvpoke_default_ivs('Azumarill', 'great')
+    for flips, seed in ((0, 3), (6, 4)):
+        ivs = _random_ivs(300, seed)
+        if seed == 3:                  # this table holds both reference spreads
+            ivs = [iv for iv in ivs if iv not in {(r1['atk_iv'], r1['def_iv'], r1['sta_iv']), (da, dd, ds)}]
+            ivs += [(r1['atk_iv'], r1['def_iv'], r1['sta_iv']), (da, dd, ds)]
+        st = make_state(ivs=ivs)
+        core = ME.read_core(ME.build_core(st, 0))
+        paths.append(ME.build_core(make_state(ivs=ivs, scores=_threshold_scores(core, flips, seed)), 0))
+    out = []
+    for i, b in enumerate(paths):
+        p = d / f'c{i}.pgdx'
+        p.write_bytes(b)
+        out.append(p)
+    return out
+
+
+def _report_parity(node_run, paths, opponents, usage):
+    cores = [ME.read_core(p.read_bytes()) for p in paths]
+    py = _jsonable(MA.compile_meta_report(cores, opponents, usage))
+    js = node_run({'op': 'report', 'cores': [str(p) for p in paths], 'opponents': opponents,
+                   'usage': usage})
+    assert js['ok'], js
+    strict_equal(py, js['report'])
+    return py
+
+
+def _nontrivial(rep):
+    cells = [c for f in rep['focals'] for c in f['cells']]
+    modes = [m for c in cells for m in c['modes'].values()]
+    contested = [m for m in modes if m['contested']]
+    robust = [r for c in cells for r in c['robust']]
+    return {'cells': len(cells), 'contested': len(contested), 'uncontested': len(modes) - len(contested),
+            'robust': len(robust), 'cmp_true': sum(m['cmp'] for m in contested),
+            'cmp_false': sum(not m['cmp'] for m in contested),
+            'dir_minus': sum(m['splits'][s]['direction'] == -1 for m in contested for s in MA.STATS),
+            'cmp_labels': {r['cmp'] for r in robust if 'cmp' in r},
+            'missing': sum(len(f['missing_opponents']) for f in rep['focals'])}
+
+
+def test_analysis_matches_python_on_synthetic_cores(node_run, synth_cores):
+    rep = _report_parity(node_run, synth_cores, ['Registeel', 'Medicham', 'Azumarill'],
+                         {'Registeel': 30.5, 'Azumarill': 12.0})
+    k = _nontrivial(rep)
+    assert k['cells'] == 3 * 2 * len(SCEN) and k['missing'] == 3
+    assert k['contested'] >= 10 and k['uncontested'] >= 1 and k['robust'] >= 5
+    assert k['cmp_true'] >= 5 and k['cmp_false'] >= 1 and k['dir_minus'] >= 1
+    assert {'both'} <= k['cmp_labels']
+    refs = [r for f in rep['focals'] for r in f['references']]
+    assert any(r['row'] is None for r in refs) and any(r['row'] is not None for r in refs)
+
+
+def test_mix_refusal_matches_python(node_run, synth_cores, tmp_path):
+    base = synth_cores[0].read_bytes()
+    h = ME.read_core(base)['header']
+    variants = {
+        'stamps': lambda hh: hh['stamps'].update(engine_hash='deadbeef0000'),
+        'league': lambda hh: hh.update(league='ultra'),
+        'cup': lambda hh: hh.update(cup='fantasy'),
+        'opponent': lambda hh: hh['opponents'][1]['by_iv_setting']['pvpoke'].update(
+            raw_atk=hh['opponents'][1]['by_iv_setting']['pvpoke']['raw_atk'] + 1e-9),
+    }
+    calls, expect = [], []
+    for name, edit in variants.items():
+        b = _repack(base, header_edit=edit)
+        p = tmp_path / f'{name}.pgdx'
+        p.write_bytes(b)
+        hb = ME.read_core(b)['header']
+        probs = ME.compatibility_problems([h, hb])
+        assert probs, name
+        calls.append({'fn': 'compatibilityProblems', 'args': [[h, hb]]})
+        expect.append(probs)
+        with pytest.raises(ValueError) as ei:
+            MA.compile_meta_report([ME.read_core(base), ME.read_core(b)], ['Registeel'])
+        js = node_run({'op': 'report', 'cores': [str(synth_cores[0]), str(p)],
+                       'opponents': ['Registeel'], 'usage': {}})
+        assert js['ok'] is False and js['message'] == str(ei.value), (name, js)
+    calls.append({'fn': 'compatibilityProblems', 'args': [[h, copy.deepcopy(h)]]})
+    expect.append([])
+    got = node_run({'op': 'calls', 'calls': calls})
+    assert [g['value'] for g in got] == expect
+
+
+# ------------------------------------------------- rounding, URL, ids, slugs
+
+def test_display_rounding_matches_python(node_run):
+    pct = [(1, 8, 0), (1, 3, 1), (2, 3, 1), (97, 100, 1), (4096, 4096, 1), (1, 80, 1),
+           (5, 8, 1), (3971, 4096, 1), (1, 16, 2), (0, 7, 1), (4095, 4096, 2)]
+    fixed = [(0.125, 2), (1.005, 2), (2.675, 2), (150.0, 2), (119.38895006510001, 2),
+             (0.5, 0), (2.5, 0), (4096.5, 0), (-0.125, 2), (100.123456789, 4), (1e-9, 2)]
+    calls = [{'fn': 'displayPct', 'args': list(a)} for a in pct] + \
+            [{'fn': 'displayFixed', 'args': list(a)} for a in fixed]
+    got = [g['value'] for g in node_run({'op': 'calls', 'calls': calls})]
+    want = [MA.display_pct(*a) for a in pct] + [MA.display_fixed(*a) for a in fixed]
+    assert got == want
+    # pinned values (numpy / Python round would give '12' and '1.2')
+    assert want[0] == '13' and want[5] == '1.3' and want[len(pct) + 1] == '1.00'
+
+
+def test_url_round_trip_and_unknown_tokens(node_run):
+    qs = ['?meta=vegas-2027-day2',
+          '?league=great&mons=quagsire_shadow,corsola_galarian:m2,melmetal&usage=25.04,,75',
+          '?league=ultra&mons=malamar_shadow:m1',
+          '?league=great&mons=no_such_mon,melmetal:m7']
+    calls = [{'fn': 'parseQuery', 'args': [q]} for q in qs]
+    parsed = [g['value'] for g in node_run({'op': 'calls', 'calls': calls})]
+    assert parsed[0]['meta'] == 'vegas-2027-day2'
+    m = parsed[1]['mons']
+    assert [(x['id'], x['moveset']) for x in m] == [('quagsire_shadow', 0), ('corsola_galarian', 2),
+                                                    ('melmetal', 0)]
+    assert parsed[1]['usage'] == [25.04, None, 75] and parsed[1]['errors'] == []
+    assert [(x['id'], x['moveset']) for x in parsed[3]['mons']] == [('no_such_mon', 0), ('melmetal', 7)]
+    ser = [g['value'] for g in node_run({'op': 'calls', 'calls': [
+        {'fn': 'serializeQuery', 'args': [p]} for p in parsed]})]
+    assert ser == qs                                   # canonical strings serialise to themselves
+    again = [g['value'] for g in node_run({'op': 'calls', 'calls': [
+        {'fn': 'parseQuery', 'args': [s]} for s in ser]})]
+    assert again == parsed
+    # malformed input: kept and reported, never silently dropped
+    bad = node_run({'op': 'calls', 'calls': [
+        {'fn': 'parseQuery', 'args': ['?league=great&mons=melmetal,,a:b:c&usage=1,2']},
+        {'fn': 'parseQuery', 'args': ['?league=little&mons=Melmetal&usage=-3']}]})
+    b0, b1 = bad[0]['value'], bad[1]['value']
+    assert len(b0['mons']) == 3 and b0['mons'][1]['error'] == 'empty mon id'
+    assert 'not a valid mon id' in b0['mons'][2]['error']
+    assert b0['errors'] == ['usage has 2 value(s) for 3 mon(s)']
+    assert b1['league'] is None and b1['errors'][0] == 'unknown league "little"'
+    assert b1['mons'][0]['id'] == 'melmetal' and b1['usage'] == [None]
+    rt = node_run({'op': 'calls', 'calls': [{'fn': 'serializeQuery', 'args': [b0]}]})[0]['value']
+    assert rt.startswith('?league=great&mons=melmetal,,a%3Ab%3Ac')
+
+
+SPECIES = [('Melmetal', 'great', False), ('Quagsire', 'great', True), ('Corsola (Galarian)', 'great', False),
+           ('Aegislash (Shield)', 'great', False), ('Sableye (Mega)', 'great', False),
+           ('Ninetales (Alolan)', 'ultra', True), ("Farfetch'd (Galarian)", 'great', False),
+           ('Mr. Mime (Galarian)', 'ultra', False), ('Zygarde (Complete Forme)', 'ultra', False),
+           ('Forretress', 'great', False), ('Forretress', 'great', True), ('Deoxys (Defense)', 'ultra', False),
+           ('Electrode (Hisuian)', 'great', False), ('Giratina (Altered)', 'ultra', True)]
+
+
+def test_mon_ids_and_dive_slugs_match_python(node_run):
+    dr = load_script('dive_registry')
+    exc = BP.slug_exceptions()
+    calls = []
+    for sp, lg, sh in SPECIES:
+        slug = ME.state_slug({'species': sp, 'league': lg, 'shadow': sh})
+        calls += [{'fn': 'monIdFromSlug', 'args': [slug, lg]},
+                  {'fn': 'monIdFromSpecies', 'args': [sp, sh]},
+                  {'fn': 'diveSlug', 'args': [sp, lg, sh, exc]}]
+    got = [g['value'] for g in node_run({'op': 'calls', 'calls': calls})]
+    want = []
+    for sp, lg, sh in SPECIES:
+        want += [BP.mon_id(sp, sh), BP.mon_id(sp, sh),
+                 dr.SLUG_EXCEPTIONS.get((sp, lg, sh)) or dr.dive_slug(sp, lg, sh)]
+    assert got == want
+    assert 'forretress-volt-switch-great-league' in want and 'corsola_galarian' in want
+
+
+# ------------------------------------------------------------------- pipeline
+
+def _repoint_manifest_entry(out, src_name, new_bytes, moveset_index):
+    """Write ``new_bytes`` as an extra CORE file in ``out`` and list it in the
+    manifest as moveset ``moveset_index`` of the same slug (test-only)."""
+    man = json.loads((out / 'manifest.json').read_text())
+    src = next(f for f in man['files'] if f['file'] == src_name)
+    name = f'Azumarill_great.m{moveset_index}.core.{ME.hashlib.sha256(new_bytes).hexdigest()[:8]}.pgdx'
+    (out / name).write_bytes(new_bytes)
+    _, _, hcrc = ME.unpack(new_bytes)
+    man['files'].append(dict(src, file=name, moveset_index=moveset_index, bytes=len(new_bytes),
+                             sha256=ME.hashlib.sha256(new_bytes).hexdigest(), header_crc32=hcrc))
+    (out / 'manifest.json').write_text(json.dumps(man))
+    return name
+
+
+@pytest.fixture(scope='module')
+def synth_export(tmp_path_factory):
+    d = tmp_path_factory.mktemp('export')
+    out = d / 'out'
+    # 300 spreads incl. (5, 10, 12); moveset 0 has exact CMP-threshold scores,
+    # moveset 1 the same with a few flipped rows, so both have robust cells
+    ivs = [iv for iv in _random_ivs(300, 7) if iv != (5, 10, 12)] + [(5, 10, 12)]
+    core = ME.read_core(ME.build_core(make_state(ivs=ivs), 0))
+    st = make_state(ivs=ivs, scores=_threshold_scores(core, 0, 1))
+    st['moveset_data'].append(dict(copy.deepcopy(st['moveset_data'][0]), label='BUBBLE / HYDRO_PUMP',
+                                   scores=_threshold_scores(core, 5, 2)))
+    ME.export_blob(_write_blob(d, st), out)
+    ME.write_manifest(out)
+    return out
+
+
+def test_pipeline_on_a_synthetic_export(node_run, synth_export):
+    out = synth_export
+    js = node_run({'op': 'pipeline', 'data': str(out), 'ivs': [5, 10, 12],
+                   'query': '?league=great&mons=azumarill,azumarill:m1,registeel,bogus_mon,azumarill:m9'
+                            '&usage=40,,30,5,1'})
+    assert js['refusal'] is None
+    assert js['events'] == ['cores', 'report', 'scores0', 'scores1']
+    mons = {m['token']: m for m in js['mons']}
+    assert mons['azumarill']['focal'] and mons['azumarill:m1']['focal']
+    assert mons['registeel']['name'] == 'Registeel' and not mons['registeel']['focal']
+    assert mons['bogus_mon']['unknown'] and 'no export file' in mons['bogus_mon']['note']
+    assert 'no moveset m9' in mons['azumarill:m9']['note'] and mons['azumarill:m9']['name'] == 'Azumarill'
+    assert js['opponents'] == ['Azumarill', 'Registeel']         # usage order, names deduped
+    # the report is compile_meta_report's on the same files / opponents / usage
+    man = json.loads((out / 'manifest.json').read_text())
+    by_mi = {f['moveset_index']: f['file'] for f in man['files']
+             if f['kind'] == 'core' and f['variant'] == 'default'}
+    assert js['files'] == [by_mi[0], by_mi[1]]
+    cores = [ME.read_core((out / by_mi[k]).read_bytes()) for k in (0, 1)]
+    py = _jsonable(MA.compile_meta_report(cores, ['Azumarill', 'Registeel'],
+                                          {'Azumarill': 40, 'Registeel': 30}))
+    strict_equal(py, js['report'])
+    # spread check: exact scores of spread (5, 10, 12) in every listed cell
+    sc = {k: ME.read_scores((out / next(f['file'] for f in man['files'] if f['kind'] == 'scores'
+                                        and f['core_file'] == by_mi[k])).read_bytes(), cores[k])
+          for k in (0, 1)}
+    n_rows = 0
+    for k, chk in enumerate(js['checks']):
+        h = cores[k]['header']
+        row = [tuple(x) for x in zip(cores[k]['spreads']['atk_iv'], cores[k]['spreads']['def_iv'],
+                                     cores[k]['spreads']['hp_iv'])].index((5, 10, 12))
+        assert chk['row'] == row
+        mi = {m['name']: m['index'] for m in h['modes']}
+        for r in chk['rows']:
+            oi, si = h['opponent_names'].index(r['opponent']), [s['label'] for s in h['scenarios']].index(r['scenario'])
+            assert r['scores'] == [int(sc[k]['scores'][mi[m], oi, si, row]) for m in r['modes']]
+            n_rows += 1
+        assert chk['ivs'] == [5, 10, 12]
+    assert n_rows >= 1
+    html = js['html']
+    assert 'undefined' not in html and 'NaN' not in html
+    assert 'Attack targets that recur' in html and 'unknown id "bogus_mon"' in html
+    assert 'Check a spread' in html and '<td>Registeel</td>' in html
+    # every paired column names its opponent-IV setting order; section 2's
+    # attack thresholds are in that fixed order (PvPoke IVs first), not sorted
+    for hdr in ('Attack to clear', 'Spreads clearing', 'SP rank 1 clears', 'Spreads winning',
+                'SP rank 1 score', 'PvPoke default score'):
+        assert f'<th>{hdr} (PvPoke IVs / rank 1 IVs)</th>' in html, hdr
+    pairs = [r['thresholds'] for f in js['report']['focals'] for c in f['cells'] for r in c['robust']
+             if r['stat'] == 'atk' and r['cmp'] != 'none']
+    assert pairs and any(a != b for a, b in pairs)
+    for a, b in pairs:
+        assert f'<td class="num">{MA.display_fixed(a)} / {MA.display_fixed(b)}</td>' in html
+    # terms: a pointer before the first section that uses them, the defs at the end
+    assert html.index('href="#how-to-read"') < html.index('Attack targets that recur') \
+        < html.index('id="how-to-read"')
+    for term in ('Focal Pokemon', 'PvPoke default (spread)', 'Pre-shadow attack', 'Bake',
+                 'Moveset suffix (:m1, :m2, ...)', 'Attack to clear', 'Scenarios won'):
+        assert f'<dt>{term}</dt>' in html, term
+    # each table scrolls on its own (the report container does not)
+    assert html.count('<table') >= 3 and html.count('<table') == html.count('<div class="scroll"><table')
+    # live region for the spread check; the caveat mark carries readable text
+    assert 'class="check-out" role="status" aria-live="polite"' in html
+    assert '(form change)' not in html and '<span class="sr-only"> (form change)</span>' in js['html_caveat']
+
+
+def test_pipeline_reports_stale_files_per_mon(node_run, synth_export, tmp_path):
+    """P4: a CORE file whose size or header CRC32 disagrees with the manifest
+    is refused for that mon only ('stale data'); the rest still render."""
+    out = tmp_path / 'stale'
+    shutil.copytree(synth_export, out)
+    man = json.loads((out / 'manifest.json').read_text())
+    m0 = next(f['file'] for f in man['files'] if f['kind'] == 'core' and f['moveset_index'] == 0
+              and f['variant'] == 'default')
+    _repoint_manifest_entry(out, m0, (out / m0).read_bytes(), 5)     # a healthy third focal
+    man = json.loads((out / 'manifest.json').read_text())
+    for f in man['files']:
+        if f['kind'] == 'core' and f['variant'] == 'default':
+            if f['moveset_index'] == 0:
+                f['bytes'] += 8
+            elif f['moveset_index'] == 1:
+                f['header_crc32'] ^= 1
+    (out / 'manifest.json').write_text(json.dumps(man))
+    js = node_run({'op': 'pipeline', 'data': str(out), 'ivs': [5, 10, 12],
+                   'query': '?league=great&mons=azumarill,azumarill:m1,azumarill:m5,registeel'})
+    mons = {m['token']: m for m in js['mons']}
+    assert 'manifest says' in mons['azumarill']['loadError'] and 'stale data' in mons['azumarill']['loadError']
+    assert 'header CRC32' in mons['azumarill:m1']['loadError'] and 'stale data' in mons['azumarill:m1']['loadError']
+    assert mons['azumarill:m5']['loadError'] is None and len(js['files']) == 1
+    assert js['report'] and js['report']['focals'][0]['cells']
+    assert js['html'].count('could not load:') == 2
+
+
+def test_stale_run_does_not_overwrite_the_current_runs_scores(node_run, synth_export):
+    """A meta edited while a SCORES fetch is in flight: the outdated run's
+    late SCORES must not replace the current run's cells (the old session-wide
+    cache did, and the spread check then threw on the missing cells)."""
+    js = node_run({'op': 'race', 'data': str(synth_export), 'ivs': [5, 10, 12],
+                   'queryA': '?league=great&mons=azumarill',
+                   'queryB': '?league=great&mons=azumarill,registeel'})
+    assert js['a_stale'] and len(js['files']) == 1
+    chk = js['checks'][0]
+    assert chk['row'] >= 0 and chk['rows']
+    man = json.loads((synth_export / 'manifest.json').read_text())
+    core = ME.read_core((synth_export / js['files'][0]).read_bytes())
+    sc = ME.read_scores((synth_export / next(f['file'] for f in man['files']
+                                             if f.get('core_file') == js['files'][0])).read_bytes(), core)
+    h = core['header']
+    mi = {m['name']: m['index'] for m in h['modes']}
+    for r in chk['rows']:
+        assert r['opponent'] == 'Registeel'          # run A listed no cells for this file
+        oi, si = h['opponent_names'].index(r['opponent']), [s['label'] for s in h['scenarios']].index(r['scenario'])
+        assert r['scores'] == [int(sc['scores'][mi[m], oi, si, chk['row']]) for m in r['modes']]
+
+
+def test_page_controller_named_meta_edit_and_spread_check(node_run, synth_export, tmp_path):
+    """Drives startPage through a fake DOM: editing a named meta turns the
+    picker to "(custom)" and drops its Source line; the spread check refuses
+    blank IV boxes (they used to read as 0) and names the spread it checked."""
+    md = tmp_path / 'metas'
+    md.mkdir()
+    (md / 'test-meta.toml').write_text('id = "test-meta"\ntitle = "Test meta"\nleague = "great"\n'
+                                       'source = "a test source"\n[[entries]]\nspecies = "Azumarill"\n'
+                                       'usage = 40\n[[entries]]\nspecies = "Registeel"\nusage = 30\n')
+    cfg = {'dataPath': 'data/', 'metas': BP.load_metas(md), 'existingDives': [], 'slugExceptions': {}}
+    js = node_run({'op': 'dom', 'data': str(synth_export), 'config': cfg, 'query': '?meta=test-meta', 'meta_id': 'test-meta',
+                   'iv_inputs': [['', '', ''], ['5', '10', ''], [' ', '10', '12'], ['5', '10', '12'],
+                                 ['1.5', '2', '3']]})
+    assert js['named_before'] and js['source_before']                  # positive control
+    assert js['url_after_edit'].startswith('?league=great&mons=azumarill,registeel&usage=50,30')
+    assert not js['named_after'] and not js['source_after']
+    ch = js['checks']
+    for bad in (['', '', ''], ['5', '10', ''], [' ', '10', '12'], ['1.5', '2', '3']):
+        assert 'Enter three IVs from 0 to 15' in ch[json.dumps(bad, separators=(',', ':'))], bad
+    good = ch[json.dumps(['5', '10', '12'], separators=(',', ':'))]
+    assert 'Spread 5/10/12 (attack / defense / HP IVs), SP rank' in good and '<table' in good
+
+
+def test_iv_inputs_parse(node_run):
+    vals = [['', '', ''], ['0', '0', '0'], ['15', '15', ' 15 '], ['16', '0', '0'], ['-1', '0', '0'],
+            ['1e1', '0', '0'], ['a', '0', '0'], ['1', '2']]
+    got = [g['value'] for g in node_run({'op': 'calls', 'calls': [
+        {'fn': 'parseIvInputs', 'args': [v]} for v in vals]})]
+    assert got == [None, [0, 0, 0], [15, 15, 15], None, None, [10, 0, 0], None, None]
+
+
+def test_pipeline_refuses_mixed_bakes(node_run, synth_export, tmp_path):
+    out = tmp_path / 'mixed'
+    shutil.copytree(synth_export, out)
+    man = json.loads((out / 'manifest.json').read_text())
+    m0 = next(f['file'] for f in man['files'] if f['kind'] == 'core' and f['moveset_index'] == 0
+              and f['variant'] == 'default')
+    other = _repack((out / m0).read_bytes(),
+                    header_edit=lambda hh: hh['stamps'].update(engine_hash='deadbeef0000'))
+    _repoint_manifest_entry(out, m0, other, 5)
+    js = node_run({'op': 'pipeline', 'data': str(out), 'ivs': [0, 0, 0],
+                   'query': '?league=great&mons=azumarill,azumarill:m5'})
+    assert js['report'] is None and js['refusal'] and 'mixed bake stamps' in js['refusal'][0]
+    assert js['events'] == ['cores', 'report']
+
+
+# ---------------------------------------------------------------- built page
+
+def test_named_meta_schema(tmp_path):
+    vegas = BP.load_meta(REPO_ROOT / 'metas' / 'vegas-2027-day2.toml')
+    assert vegas['league'] == 'great' and len(vegas['entries']) == 14
+    by = {(e['species'], e['shadow']): e for e in vegas['entries']}
+    assert by[('Quagsire', True)]['usage'] == 25.04 and by[('Quagsire', False)]['usage'] == 43.76
+    assert by[('Ninetales', True)]['usage'] == 25.01 and by[('Ninetales', False)]['usage'] == 18.79
+    assert ('Hydreigon', False) not in by and by[('Hydreigon', True)]['mon'] == 'hydreigon_shadow'
+    assert by[('Corsola (Galarian)', False)]['mon'] == 'corsola_galarian'
+    bad = {
+        'id': 'id = "other"\ntitle = "t"\nleague = "great"\n[[entries]]\nspecies = "A"\n',
+        'league': 'id = "x"\ntitle = "t"\nleague = "little"\n[[entries]]\nspecies = "A"\n',
+        'dup': 'id = "x"\ntitle = "t"\nleague = "great"\n[[entries]]\nspecies = "A"\n[[entries]]\nspecies = "A"\n',
+        'usage': 'id = "x"\ntitle = "t"\nleague = "great"\n[[entries]]\nspecies = "A"\nusage = -1\n',
+        'key': 'id = "x"\ntitle = "t"\nleague = "great"\n[[entries]]\nspecies = "A"\nnote = "n"\n',
+    }
+    for k, text in bad.items():
+        (tmp_path / 'x.toml').write_text(text)
+        with pytest.raises(BP.MetaError):
+            BP.load_meta(tmp_path / 'x.toml')
+    (tmp_path / 'x.toml').write_text(bad['usage'].replace('-1', '2.5'))
+    assert BP.load_meta(tmp_path / 'x.toml')['entries'][0]['usage'] == 2.5      # positive control
+
+
+def test_built_page_has_engine_metas_and_no_outside_urls(synth_export, tmp_path):
+    import re
+    from gopvpsim.attribution import PVPOKE_ATTRIBUTION_HTML
+    from gopvpsim.theme import GRUVBOX_CREDIT_HTML
+    out = tmp_path / 'site' / 'meta'
+    page, n = BP.build(out, data_dir=synth_export)
+    text = page.read_text()
+    assert ENGINE.read_text() in text
+    cfg = json.loads(re.search(r'<script type="application/json" id="meta-config">(.*?)</script>',
+                               text, re.S).group(1))
+    assert cfg['dataPath'] == 'data/'
+    assert {m['id'] for m in cfg['metas']} >= {'vegas-2027-day2'}
+    assert 'Auto-generated from simulation data.' in text
+    assert '<div id="meta-status" class="muted" role="status" aria-live="polite"></div>' in text
+    assert '<div id="meta-report"></div>' in text      # tables scroll one by one, not the report
+    man = json.loads((out / 'data' / 'manifest.json').read_text())
+    assert n == len(man['files']) >= 4 and all((out / 'data' / f['file']).is_file() for f in man['files'])
+    url = re.compile(r'''https?://|\bhref\s*=\s*["']?(?:/|[a-z][a-z0-9+.-]*:)|\bsrc\s*=\s*["']?(?:/|[a-z]+:)''', re.I)
+    assert len(url.findall(text)) >= 3          # positive control: the attribution links
+    rest = text.replace(PVPOKE_ATTRIBUTION_HTML, '').replace(GRUVBOX_CREDIT_HTML, '')
+    assert url.findall(rest) == []
+    assert 'href="../support.html"' in rest and 'href="../index.html"' in rest
+    # link mode: one symlink to the export directory, nothing copied
+    BP.build(out, data_dir=synth_export, link=True)
+    assert (out / 'data').is_symlink() and (out / 'data').resolve() == synth_export.resolve()
+    BP.build(out, data_dir=synth_export)         # back to a copy; the export is untouched
+    assert not (out / 'data').is_symlink() and (synth_export / 'manifest.json').is_file()
+
+
+# ------------------------------------------------------ real exports (local)
+
+def _real_manifest():
+    p = EXPORT_DIR / 'manifest.json'
+    if not p.is_file():
+        pytest.skip('no userdata/meta_export/manifest.json')
+    return json.loads(p.read_text())
+
+
+def _real_cores(man, league):
+    fs = [f for f in man['files'] if f['kind'] == 'core' and f['variant'] == 'default'
+          and f['moveset_index'] == 0 and f['league'] == league and f['cup'] is None]
+    return [f for f in fs if (EXPORT_DIR / f['file']).is_file()]
+
+
+@pytest.mark.local_artifacts
+@pytest.mark.parametrize('slug', ['Quagsire_great', 'Aegislash_Shield_great', 'Vigoroth_great_shadow'])
+def test_decoder_matches_python_on_real_exports(node_run, slug, tmp_path):
+    man = _real_manifest()
+    core = next((f for f in man['files'] if f['slug'] == slug and f['kind'] == 'core'
+                 and f['moveset_index'] == 0 and f['variant'] == 'default'), None)
+    if core is None:
+        pytest.skip(f'{slug} not in the export')
+    sc = next(f for f in man['files'] if f['core_file'] == core['file'])
+    _compare_decode(node_run, EXPORT_DIR / core['file'], EXPORT_DIR / sc['file'], tmp_path / 'o')
+
+
+@pytest.mark.local_artifacts
+def test_analysis_matches_python_on_real_quagsire_melmetal(node_run):
+    man = _real_manifest()
+    fs = {f['slug']: f for f in _real_cores(man, 'great')}
+    if not {'Quagsire_great', 'Melmetal_great'} <= set(fs):
+        pytest.skip('Quagsire_great / Melmetal_great not exported')
+    rep = _report_parity(node_run, [EXPORT_DIR / fs[s]['file'] for s in ('Quagsire_great', 'Melmetal_great')],
+                         ['Quagsire', 'Melmetal'], {'Melmetal': 75.0, 'Quagsire': 43.76})
+    k = _nontrivial(rep)
+    assert k['cells'] == 2 * 2 * 9 and k['contested'] >= 1
+
+
+@pytest.mark.local_artifacts
+@pytest.mark.slow                  # grows with the export: every m0 file x every m0 focal
+@pytest.mark.parametrize('league', ['great', 'ultra'])
+def test_analysis_matches_python_on_all_real_exports(node_run, league):
+    man = _real_manifest()
+    fs = _real_cores(man, league)
+    if not fs:
+        pytest.skip(f'no {league} exports')
+    names = [f['species'] + (' (Shadow)' if f['shadow'] else '') for f in fs]
+    opponents = list(dict.fromkeys(names)) + ['Lopunny', 'Not A Pokemon']
+    rep = _report_parity(node_run, [EXPORT_DIR / f['file'] for f in fs], opponents,
+                         {names[0]: 50.0, 'Lopunny': 62.5})
+    k = _nontrivial(rep)
+    assert k['cells'] >= len(fs) * 9 and k['missing'] >= len(fs)
+    if league == 'great':
+        assert k['contested'] >= 10 and k['robust'] >= 1

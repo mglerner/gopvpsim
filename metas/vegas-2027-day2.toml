@@ -1,0 +1,80 @@
+# Named meta for the meta-report page (schema: docs/meta_report_page.md).
+# Usage is percent of teams. A species with a shadow share is split into two
+# entries: usage x share for the shadow entry, usage x (1 - share) for the
+# other, rounded to 2 decimals (the source gives 1-decimal percentages, so
+# the split values are no more precise than that). Hydreigon was 100%
+# shadow, so it has no non-shadow entry.
+id = "vegas-2027-day2"
+title = "2027 Las Vegas regional, day 2"
+league = "great"
+source = "Top 12 Pokemon, day 2, 2027 Las Vegas regional"
+
+[[entries]]
+species = "Melmetal"
+shadow = false
+usage = 75.0
+
+[[entries]]
+species = "Quagsire"     # 68.8 x (1 - 0.364)
+shadow = false
+usage = 43.76
+
+[[entries]]
+species = "Quagsire"     # 68.8 x 0.364
+shadow = true
+usage = 25.04
+
+[[entries]]
+species = "Lopunny"
+shadow = false
+usage = 62.5
+
+[[entries]]
+species = "Cramorant"
+shadow = false
+usage = 50.0
+
+[[entries]]
+species = "Florges"
+shadow = false
+usage = 43.8
+
+[[entries]]
+species = "Ninetales"    # 43.8 x (1 - 0.571)
+shadow = false
+usage = 18.79
+
+[[entries]]
+species = "Ninetales"    # 43.8 x 0.571
+shadow = true
+usage = 25.01
+
+[[entries]]
+species = "Corsola (Galarian)"
+shadow = false
+usage = 31.3
+
+[[entries]]
+species = "Hydreigon"    # 100% shadow
+shadow = true
+usage = 31.3
+
+[[entries]]
+species = "Clefable"
+shadow = false
+usage = 25.0
+
+[[entries]]
+species = "Clodsire"
+shadow = false
+usage = 18.8
+
+[[entries]]
+species = "Altaria"
+shadow = false
+usage = 12.5
+
+[[entries]]
+species = "Guzzlord"
+shadow = false
+usage = 12.5

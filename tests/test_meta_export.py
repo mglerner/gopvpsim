@@ -301,6 +301,77 @@ def test_compatibility_problems(built):
     assert any("'Registeel'" in p for p in probs) and not any("'Azumarill'" in p for p in probs)
 
 
+def _pad_offsets(buf):
+    """(header-padding offset or None, [section-padding offsets]) of a file:
+    the first padding byte after the header stream and after each section
+    stream that is not already 8-aligned."""
+    h, _, _ = ME.unpack(buf)
+    hs = int.from_bytes(buf[8:12], 'little')
+    data0 = (ME.PREAMBLE + hs + 7) // 8 * 8
+    head = ME.PREAMBLE + hs if ME.PREAMBLE + hs < data0 else None
+    secs = [data0 + s['offset'] + s['stored_bytes'] for s in h['sections'] if s['stored_bytes'] % 8]
+    return head, secs
+
+
+def test_nonzero_padding_is_rejected(built):
+    # pre-fix: unpack never looked at the padding, so both files decoded
+    _, core_b, sc_b = built
+    hits = 0
+    for buf, read in ((core_b, ME.read_core), (sc_b, None)):
+        head, secs = _pad_offsets(buf)
+        for off in ([head] if head is not None else []) + secs[:3]:
+            b = bytearray(buf)
+            b[off] = 0x01
+            with pytest.raises(ME.PgdxError, match='non-zero padding'):
+                ME.unpack(bytes(b))
+            hits += 1
+    assert hits >= 3
+    # Header padding exists only when the compressed header is not 8-aligned,
+    # which depends on the header's bytes: take the first seed that has it.
+    heads = [(c, _pad_offsets(c)[0]) for c in
+             (ME.build_core(make_state(seed=s), 0) for s in range(1, 17))]
+    buf, head = next((c, h) for c, h in heads if h is not None)
+    b = bytearray(buf)
+    b[head] = 0x01
+    with pytest.raises(ME.PgdxError, match='non-zero padding'):
+        ME.unpack(bytes(b))
+
+
+def _drop_section(buf, name, edit=None):
+    """Re-pack ``buf`` without section ``name`` (or, with ``edit``, with that
+    section's table entry edited instead); all CRCs and lengths recomputed."""
+    h, raw, _ = ME.unpack(buf)
+    secs = []
+    for s in h['sections']:
+        if s['name'] == name:
+            if edit is None:
+                continue
+            s = edit(dict(s))
+        secs.append((s['name'], s['dtype'], s['shape'], raw[s['name']]))
+    return ME.pack({k: v for k, v in h.items() if k not in ('sections', 'data_bytes')}, secs)
+
+
+def test_missing_or_misdeclared_section_is_a_pgdx_error(built):
+    # pre-fix: KeyError (missing section, unknown dtype) or a silently
+    # mis-shaped ref_scores array; all must be PgdxError
+    _, core_b, sc_b = built
+    core = ME.read_core(core_b)
+    for name in ('ref_scores', 'outcomes', 'spread.raw_atk'):
+        with pytest.raises(ME.PgdxError, match='missing section'):
+            ME.read_core(_drop_section(core_b, name))
+    with pytest.raises(ME.PgdxError, match='missing section'):
+        ME.read_scores(_drop_section(sc_b, 'codes'), core)
+    with pytest.raises(ME.PgdxError, match='unknown dtype'):
+        ME.read_core(_drop_section(core_b, 'spread.cp', lambda s: dict(s, dtype='u64')))
+    flat = lambda s: dict(s, shape=[s['shape'][0], s['shape'][1], s['shape'][2] * s['shape'][3]])
+    with pytest.raises(ME.PgdxError, match='ref_scores shape'):
+        ME.read_core(_drop_section(core_b, 'ref_scores', flat))
+    with pytest.raises(ME.PgdxError, match='section table'):
+        ME.read_core(_with_header(core_b, lambda h: h.pop('sections')))
+    # positive control: the re-pack helper alone decodes
+    ME.read_core(_drop_section(core_b, 'ref_scores', lambda s: s))
+
+
 def test_stamp_preference_and_missing_stamp_hard_fails():
     st = make_state()
     good = dict(st['bake_stamp'])
@@ -449,3 +520,25 @@ def test_real_blob_export_matches_the_blob(tmp_path):
     # the outcome-code formula matches the engine: no score needed an escape
     assert sum(c['escapes'] for c in dec['header']['codes']) == 0
     assert h['focal']['form_change'] is True      # Aegislash changes form in battle
+
+
+def test_policy_overlay_modes_are_omitted_and_named():
+    """A dive baked with the PoGoDives strat tier (Cramorant) carries extra
+    'x:pogodives' modes. Pre-fix the exporter raised ExportError('unsupported
+    opponent-IV mode') and such a dive had no export at all."""
+    st = make_state()
+    base = list(st['opp_iv_modes'])
+    for md in st['moveset_data']:
+        for m in base:
+            md['scores'][m + ':pogodives'] = [1000 - s for s in md['scores'][m]]
+    st['opp_iv_modes'] = [x for m in base for x in (m, m + ':pogodives')]
+    core = ME.read_core(ME.build_core(st, 0))
+    assert [m['name'] for m in core['header']['modes']] == base
+    assert [m['index'] for m in core['header']['modes']] == list(range(len(base)))
+    assert core['header']['omitted_modes'] == [m + ':pogodives' for m in base]
+    plain = ME.read_core(ME.build_core(make_state(), 0))
+    assert plain['header']['omitted_modes'] == []
+    assert np.array_equal(core['outcome'], plain['outcome']) and core['outcome'].any()
+    st['opp_iv_modes'] = base + ['pvpoke:mystery']
+    with pytest.raises(ME.ExportError, match='unsupported opponent-IV mode'):
+        ME.build_core(st, 0)
