@@ -17,8 +17,6 @@ detail lives in the sections below.
   re-run with plain Wartortle in the GL pool (69). 149 dives, 65 ML
   guides, the rewritten Cramorant article, and for the first time the
   Tinkaton and four Minior pages (CHANGELOG 2026-12-06, two entries).
-  The Cramorant article in the local tree was re-rendered after that
-  push (far-ahead-guard paragraph); it rides Michael's next publish.
 - The Minior pages went out with their pre-publish caveats still open
   (Michael: "minior pages go with the push"); see "Minior -- open items".
 - Score check vs the September cache:
@@ -31,9 +29,10 @@ detail lives in the sections below.
   bake ("OPEN: Bake speed", NEXT SEARCH). numba is now 0.68.1 via `uv sync`.
 - META EXPLORER built 2026-12-07 (`docs/meta_report_page.md`; page in
   `userdata/website/meta/`, index section under the Matchup Web, chain step
-  "Building Meta Explorer"). NOT PUBLISHED: needs Michael's go. A warm chain
-  was started 2026-12-07 08:25 (log `userdata/logs/2026-12/overnight_20261207_082556.log`);
-  check it finished and that the gates pass outside the sandbox. Never tried
+  "Building Meta Explorer"). NOT PUBLISHED: Michael publishes himself. The
+  2026-12-07 warm bake finished (149 dives, export verified, 65 ML guides,
+  index; link, dash and dev-count gates pass). Before publishing, run
+  `python scripts/run_ship_gates.py` outside the sandbox. Never tried
   with a real pointer or on a phone by Claude. Open: `MR.quotableLines` is
   unused by the page; index reorg (Michael: "prob want a real reorg soon").
 - Then: Reddit Post B (`docs/reddit/post_b/notes.md`; lead Shadow Vigoroth

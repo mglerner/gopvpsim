@@ -13,6 +13,7 @@ import certifi
 
 CACHE_DIR = pathlib.Path.home() / "Documents" / "gopvpsim_cache"
 CACHE_TTL = 86400  # refresh once a day
+SPRITE_TTL = 90 * 86400  # sprite images almost never change
 
 BASE_URL = "https://raw.githubusercontent.com/pvpoke/pvpoke/refs/heads/master/src/data"
 URLS = {
@@ -252,7 +253,7 @@ def load_gamemaster():
     return _fetch_json("gamemaster")
 
 
-def _fetch_bytes(key, url, subdir="sprites", ttl=CACHE_TTL, errors=None):
+def _fetch_bytes(key, url, subdir="sprites", ttl=SPRITE_TTL, errors=None):
     """Binary sibling of _fetch_json: TTL-cache an arbitrary asset under
     CACHE_DIR/<subdir>/<key>. Returns bytes, or None on any failure
     (callers degrade gracefully rather than crash a render). Reuses the
@@ -265,7 +266,10 @@ def _fetch_bytes(key, url, subdir="sprites", ttl=CACHE_TTL, errors=None):
     d.mkdir(exist_ok=True, parents=True)
     cache_file = d / key
     if cache_file.exists():
-        if time.time() - cache_file.stat().st_mtime < ttl:
+        # GOPVPSIM_PIN_DATA_CACHE=1 serves an existing file whatever its
+        # age, as in _fetch_json: a bake never refetches what it has.
+        if (time.time() - cache_file.stat().st_mtime < ttl
+                or os.environ.get('GOPVPSIM_PIN_DATA_CACHE')):
             try:
                 return cache_file.read_bytes()
             except OSError:

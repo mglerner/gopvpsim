@@ -51,6 +51,7 @@ def fake_net(tmp_path, monkeypatch):
     bytes otherwise; records every requested URL."""
     monkeypatch.setattr(data, 'CACHE_DIR', tmp_path)
     monkeypatch.setattr(data, '_SPRITE_MEMO', {})
+    monkeypatch.delenv('GOPVPSIM_PIN_DATA_CACHE', raising=False)
     state = {'missing': set(), 'calls': []}
 
     def urlopen(req, context=None, timeout=None):
@@ -117,3 +118,30 @@ def test_default_warn_goes_to_the_module_logger(fake_net, caplog):
     with caplog.at_level('WARNING', logger='gopvpsim.data'):
         assert data.sprite_data_uri('Cramorant')
     assert [r.levelname for r in caplog.records] == ['WARNING']
+
+
+def test_a_cached_sprite_is_not_refetched_after_a_day_or_under_the_pin(
+        fake_net, tmp_path, monkeypatch):
+    """Sprites used the 24 h data TTL and ignored GOPVPSIM_PIN_DATA_CACHE,
+    so every bake refetched all of them (576 warning lines on the
+    2026-12-07 sandboxed chain, where each fetch failed). Before the fix
+    both cases below made one network call."""
+    import os
+    import time
+    (tmp_path / 'sprites').mkdir()
+    f = tmp_path / 'sprites' / 'tinkaton.png'
+    f.write_bytes(b'kept')
+    two_days = time.time() - 2 * 86400
+    os.utime(f, (two_days, two_days))
+    assert data.sprite_data_uri('Tinkaton').endswith('a2VwdA==')
+    assert fake_net['calls'] == []
+    os.utime(f, (0, 0))                       # past SPRITE_TTL
+    monkeypatch.setattr(data, '_SPRITE_MEMO', {})
+    monkeypatch.setenv('GOPVPSIM_PIN_DATA_CACHE', '1')
+    assert data.sprite_data_uri('Tinkaton').endswith('a2VwdA==')
+    assert fake_net['calls'] == []
+    # positive control: unpinned and expired, it does fetch
+    monkeypatch.setattr(data, '_SPRITE_MEMO', {})
+    monkeypatch.delenv('GOPVPSIM_PIN_DATA_CACHE')
+    data.sprite_data_uri('Tinkaton')
+    assert fake_net['calls']
