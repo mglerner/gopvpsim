@@ -1849,7 +1849,7 @@ def test_wp1_analysis_matches_python_on_synthetic_cores(node_run, wp1_synth):
     h = js['headline']
     assert 0 < h['pairs_any'] <= h['pairs'] == 10 and h['nonmirror'] == 6 and h['r1_loses'] >= 1
     kinds = {x['kind'] for s in MA.SETTINGS for x in js['stories'][s]}
-    assert {'S2', 'S3', 'S4', 'S5'} <= kinds
+    assert {'S3', 'S4', 'S5'} <= kinds and 'S2' not in kinds   # the shadow/regular card was cut
     qk = {q['kind'] for qs in js['quotes'] for q in qs}
     assert {'cmp_mirror', 'rule'} <= qk and qk & {'cmp', 'cmp_settled'}
     assert any(t != [0, 0] for f in js['top'] for c in f for t in c)
@@ -1974,11 +1974,11 @@ def test_wp1_analysis_matches_python_on_the_vegas_meta(node_run):
                               'simulated': 1764}
     # every storyline kind; S1 is Cramorant first vs Melmetal in 61.5% of top-200 pairings
     for s in MA.SETTINGS:
-        assert [x['kind'] for x in js['stories'][s]] == ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']
+        assert [x['kind'] for x in js['stories'][s]] == ['S1', 'S3', 'S4', 'S5', 'S6']
     s1 = js['stories']['pvpoke'][0]
     assert (names[s1['a']], names[s1['b']]) == ('Cramorant', 'Melmetal')
     assert MA.display_pct(s1['nums']['p_first'], s1['nums']['n_pairs']) == '61.5'
-    s4 = js['stories']['pvpoke'][3]
+    s4 = js['stories']['pvpoke'][2]
     assert (names[s4['a']], names[s4['b']], s4['cell'], s4['nums']['k']) == ('Quagsire', 'Clefable', '0v0', 2)
     # Cramorant's owner-checked bulkpoints, pvpoke / rank1: Defense and top-200 reach
     want = {('Altaria', 'DRAGON_BREATH'): (('121.03', 96), ('118.70', 169)),

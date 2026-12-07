@@ -12,7 +12,6 @@
 " is not three IVs from 0 to 15 (like 2-14-7)
 "1v2" means the Pokemon named first has 1 shield and the other 2.
 ": not in the export and not in any loaded opponent table
-% (top-200 x top-200 pairings). CAP uses pre-shadow Attack.
 % of top-200 x top-200 pairings with
 's IVs decide it
 's moveset as an opponent
@@ -122,7 +121,6 @@ SP rank 1 not in the export
 SP rank 1 vs SP rank 1:
 SP rank 1: the spread with the highest stat product. PvPoke default: the spread at
 Same for every top-
-Shadow and regular form: same CAP
 Simulated from full HP and zero energy with these shields. After switches, chip damage or banked
 Spreads in the chart
 Swap A and B

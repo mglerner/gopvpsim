@@ -1644,18 +1644,6 @@
       out.push({ kind: 'S1', a: x, b: y, cell: null, nums: { p_first: px.top.pairs_first, p_tie: px.top.pairs_tie,
         n_pairs: px.top.n_pairs, r1: px.rank1_vs_rank1 } });
     }
-    const hdr = ff.map(f => model.files[f.fi].core.header);
-    const same = (x, y) => x.length === y.length && x.every((v, j) => v === y[j]);
-    s2: for (let a = 0; a < n; a++) {
-      for (let b = a + 1; b < n; b++) {
-        const p = cmp.pairs[a * n + b];
-        if (hdr[a].species === hdr[b].species && !!hdr[a].shadow !== !!hdr[b].shadow && same(p.bins.a_top, p.bins.b_top)) {
-          out.push({ kind: 'S2', a, b, cell: null, nums: { a_first: p.top.pairs_first,
-            b_first: cmp.pairs[b * n + a].top.pairs_first, ties: p.top.pairs_tie, n_pairs: p.top.n_pairs } });
-          break s2;
-        }
-      }
-    }
     if (report) {
       let best = null, bk = -1, bf = -1;
       for (let a = 0; a < n; a++) {

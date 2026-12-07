@@ -425,7 +425,7 @@
 
   // ---- storylines (2.6) -------------------------------------------------
   const STORY_HEAD = {
-    S1: 'Closest CAP race', S2: 'Shadow and regular form: same CAP', S3: 'Most IV-decided shield scenarios',
+    S1: 'Closest CAP race', S3: 'Most IV-decided shield scenarios',
     S4: 'SP rank 1 loses where other spreads win', S5: 'Most even fast-move split', S6: 'Opponent IVs move the line',
   };
 
@@ -438,11 +438,6 @@
       const v = u.r1 === 'wins' ? `${X} wins CAP` : u.r1 === 'loses' ? `${Y} wins CAP` : u.r1 === 'ties' ? 'exact tie' : 'SP rank 1 not in the export';
       return { fig: `${p}%<small> wins CAP</small>`, line: `${X} wins CAP in ${p}% of top-200 x top-200 pairings with ${Y}` +
         (u.p_tie ? `; exact ties ${displayPct(u.p_tie, u.n_pairs)}%` : '') + `. SP rank 1 vs SP rank 1: ${v}.` };
-    }
-    if (st.kind === 'S2') {
-      const t = displayPct(u.ties, u.n_pairs);
-      return { fig: `${t}%<small> exact ties</small>`, line: `${X} wins CAP in ${displayPct(u.a_first, u.n_pairs)}%, ${Y} in ` +
-        `${displayPct(u.b_first, u.n_pairs)}%, exact ties ${t}% (top-200 x top-200 pairings). CAP uses pre-shadow Attack.` };
     }
     if (st.kind === 'S3') {
       const k = u.ka + u.kb;

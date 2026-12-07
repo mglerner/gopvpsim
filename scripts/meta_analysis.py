@@ -728,21 +728,6 @@ def select_storylines(model, facts, setting):
         out.append({'kind': 'S1', 'a': x, 'b': y, 'cell': None,
                     'nums': {'p_first': px['top']['pairs_first'], 'p_tie': px['top']['pairs_tie'],
                              'n_pairs': px['top']['n_pairs'], 'r1': px['rank1_vs_rank1']}})
-    hdr = [files[fi]['header'] for _, fi in _first_files(files)]
-    for a in range(n):
-        hit = None
-        for b in range(a + 1, n):
-            p = cmp['pairs'][a * n + b]
-            if hdr[a]['species'] == hdr[b]['species'] and bool(hdr[a]['shadow']) != bool(hdr[b]['shadow']) \
-                    and p['bins']['a_top'] == p['bins']['b_top']:
-                hit = b
-                break
-        if hit is not None:
-            p, q = cmp['pairs'][a * n + hit], cmp['pairs'][hit * n + a]
-            out.append({'kind': 'S2', 'a': a, 'b': hit, 'cell': None,
-                        'nums': {'a_first': p['top']['pairs_first'], 'b_first': q['top']['pairs_first'],
-                                 'ties': p['top']['pairs_tie'], 'n_pairs': p['top']['n_pairs']}})
-            break
     if report is not None:
         best, key = None, None
         for a in range(n):

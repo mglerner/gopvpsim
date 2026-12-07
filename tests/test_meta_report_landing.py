@@ -123,14 +123,6 @@ function fxStories(MR, model, index, facts, setting) {
     out.push({ kind: 'S1', a: p.a, b: p.b, cell: null, nums: { p_first: p.top.pairs_first, p_tie: p.top.pairs_tie,
       n_pairs: p.top.n_pairs, r1: p.rank1_vs_rank1 } });
   }
-  s2: for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
-    const A = index.mons[a], B = index.mons[b], p = cmp.pairs[a * n + b];
-    if (A.species === B.species && A.shadow !== B.shadow && eq(p.bins.a_top, p.bins.b_top)) {
-      out.push({ kind: 'S2', a, b, cell: null, nums: { a_first: p.top.pairs_first, b_first: cmp.pairs[b * n + a].top.pairs_first,
-        ties: p.top.pairs_tie, n_pairs: p.top.n_pairs } });
-      break s2;
-    }
-  }
   if (model.report) {
     let best = null;
     const fsum = (a, b) => C[a][b].fast.pvpoke + C[b][a].fast.pvpoke;
@@ -502,7 +494,6 @@ HAND_DAMAGE = {'entries': [{'view': 'break', 'attacker': 0, 'defender': 1, 'move
 
 HAND_STORIES = [
     {'kind': 'S1', 'a': 1, 'b': 0, 'cell': None, 'nums': {'p_first': 18000, 'p_tie': 4000, 'n_pairs': 40000, 'r1': 'ties'}},
-    {'kind': 'S2', 'a': 0, 'b': 1, 'cell': None, 'nums': {'a_first': 17000, 'b_first': 19000, 'ties': 4000, 'n_pairs': 40000}},
     {'kind': 'S3', 'a': 0, 'b': 2, 'cell': None, 'nums': {'ka': 3, 'kb': 1}},
     {'kind': 'S4', 'a': 2, 'b': 0, 'cell': '2v1', 'nums': {'k': 1, 'scenarios': ['2v1'], 'ivs': [0, 15, 14]}},
     {'kind': 'S5', 'a': 0, 'b': 1, 'cell': None, 'nums': {'entry': 0, 'k': 1, 'reach': 88, 'below': 112, 'd0': 3, 'd1': 4,
@@ -514,7 +505,7 @@ HAND_STORIES = [
 def test_storyline_s4_without_rank1_ivs(node_land):
     """The engine's S4 record carries ivs: null when the SP rank 1 spread's
     IVs are unknown; the card then names no IVs (it used to throw on join)."""
-    s4 = dict(HAND_STORIES[3], nums=dict(HAND_STORIES[3]['nums'], ivs=None))
+    s4 = dict(HAND_STORIES[2], nums=dict(HAND_STORIES[2]['nums'], ivs=None))
     js = node_land({'op': 'hand', 'spec': _hand_spec(), 'damage': HAND_DAMAGE, 'stories': [s4],
                     'summary': {'findings': [], 'headline': HAND_HEADLINE}})
     check_clean(js['html'])
@@ -552,14 +543,12 @@ def test_storyline_templates_and_mark_merging_on_hand_records(node_land):
     h = js['html']
     check_clean(h)
     cards = {c['data-story']: c for c in tags(h['stories'], 'button', data_story=None)}
-    assert list(cards) == ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'] and cards['S4']['data-cell'] == '2v1'
+    assert list(cards) == ['S1', 'S3', 'S4', 'S5', 'S6'] and cards['S4']['data-cell'] == '2v1'
     assert 'data-cell' not in cards['S1']
     body = {k: text_of(h['stories'].split(f'data-story="{k}"')[1].split('</button>')[0].split('>', 1)[1]) for k in cards}
     # (no sprite files staged: each card's two sprite discs show three letters first)
     assert body['S1'] == ('Closest CAP race Bet Alp Beta / Alpha 45.0% wins CAP Beta wins CAP in 45.0% of top-200 x top-200 '
                           'pairings with Alpha; exact ties 10.0%. SP rank 1 vs SP rank 1: exact tie.')
-    assert body['S2'].endswith('10.0% exact ties Alpha wins CAP in 42.5%, Beta in 47.5%, exact ties 10.0% (top-200 x top-200 '
-                               'pairings). CAP uses pre-shadow Attack.')
     assert body['S3'].endswith('4 of 18 Fresh 1v1: one stat decides 4 of the 18 shield scenarios of Alpha vs Gamma (Shadow) '
                                "(3 with Alpha's IVs, 1 with Gamma (Shadow)'s).")
     assert body['S4'].endswith('1 scenario Fresh 1v1 vs Alpha: SP rank 1 Gamma (Shadow) (0/15/14) loses 1 scenario (2v1) '
@@ -890,7 +879,7 @@ def test_vegas_storylines(vegas):
     stories = land['facts']['stories']
     names = [m['name'] for m in land['facts']['index']]
     kinds = [s['kind'] for s in stories]
-    assert kinds == ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']
+    assert kinds == ['S1', 'S3', 'S4', 'S5', 'S6']
     html = land['html']['stories']
     cards = tags(html, 'button', data_story=None)
     assert [c['data-story'] for c in cards] == kinds
@@ -901,10 +890,10 @@ def test_vegas_storylines(vegas):
     p = MA.display_pct(s1['nums']['p_first'], s1['nums']['n_pairs'])
     assert (X, Y, p) == ('Cramorant', 'Melmetal', '61.5')
     assert f'{X} wins CAP in {p}% of top-200 x top-200 pairings with {Y}' in txt
-    s4 = stories[3]
+    s4 = stories[2]
     assert tags(html, 'button', data_story='S4')[0]['data-cell'] == s4['cell'] == s4['nums']['scenarios'][0]
     assert (f"SP rank 1 {names[s4['a']]} ({'/'.join(map(str, s4['nums']['ivs']))}) loses {s4['nums']['k']}" in txt)
-    s5 = stories[4]
+    s5 = stories[3]
     e5 = land['facts']['entries'][s5['nums']['entry']]
     fig = 'take' if e5['view'] == 'bulk' else 'do'
     assert f"{s5['nums']['reach']} {fig} {s5['nums']['d1']} . {s5['nums']['below']} {fig} {s5['nums']['d0']} (top 200)" in txt
@@ -913,10 +902,10 @@ def test_vegas_storylines(vegas):
         assert f"at Defense >= {MA.display_fixed(s5['nums']['min'])}" in txt
     else:
         assert f"at effective Attack >= {MA.display_fixed(s5['nums']['min'])}" in txt
-    s6 = stories[5]
+    s6 = stories[4]
     assert f"{s6['nums']['rp']} -> {s6['nums']['rr']} of top 200" in txt
     assert f"with {s6['nums']['rp']} of its top 200 vs PvPoke-default" in txt
-    s3 = stories[2]
+    s3 = stories[1]
     assert f"{s3['nums']['ka'] + s3['nums']['kb']} of 18" in txt
     # S5 follows the setting
     s5_rank1 = rank1['html']['stories'].split('data-story="S5"')[1].split('</button>')[0]
