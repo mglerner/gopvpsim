@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -359,21 +360,6 @@ def _render_archive_block(entries: list[dict],
         '</details>\n')
 
 
-def _render_entry_list(entries: list[dict]) -> str:
-    items = []
-    for d in entries:
-        items.append(
-            '  <li class="dive">\n'
-            f'    <a href="{html.escape(d["href"])}">'
-            f'<b>{html.escape(d["title"])}</b></a>\n'
-            f'    <p>{html.escape(d["description"])}</p>\n'
-            '  </li>'
-        )
-    if not items:
-        items.append(_empty_placeholder_card())
-    return '\n'.join(items)
-
-
 def _parse_dive_slug(slug: str) -> dict | None:
     """Split a dive slug into base species (group key) + variant axes.
 
@@ -590,21 +576,6 @@ def _render_dives_grouped(dives: list[dict]) -> str:
     return '\n'.join(items)
 
 
-def _render_iv_guides(guides: list[dict]) -> str:
-    """Compact chip grid for the ML IV guides. There are ~60 (one per top-60
-    meta species), so a chip per species beats a wall of description cards; the
-    shared methodology lives in the section intro, the per-guide description in
-    each chip's hover title."""
-    chips = []
-    for g in sorted(guides, key=lambda d: d['title'].lower()):
-        label = g['title'].replace(' Master League IV Guide', '').strip()
-        chips.append(
-            f'<a class="chip" href="{html.escape(g["href"])}" '
-            f'title="{html.escape(g["description"][:160])}">'
-            f'{html.escape(label)}</a>')
-    return ' '.join(chips)
-
-
 def _index_css() -> str:
     """Stylesheet for the landing pages (main index + cup index).
 
@@ -689,6 +660,212 @@ def _page_shell(*, title: str, heading: str, intro_html: str, body_html: str,
 """
 
 
+# Variant-token labels the slug parser cannot produce on its own.
+_VARIANT_LABEL = {('minior_core', 'Only'): 'Core only'}
+
+
+def _league_rows(dives: list[dict]) -> tuple[dict[str, list[dict]], list[dict]]:
+    """The dive listing of the league board: ``({league_key: [row]}, leftovers)``.
+
+    One row per species per league: ``{'name', 'pages': [(label, entry)]}``,
+    the regular page first (label ``''``), then Shadow, then the other
+    variants A-Z. A Mega dive is a "Mega" variant of its base species' row,
+    not a species of its own. Leftovers are entries whose slug did not parse.
+    """
+    from gopvpsim.display import DIVE_CHIP_OVERRIDES
+    rows: dict[tuple, dict] = {}
+    leftovers: list[dict] = []
+    for d in dives:
+        p = _parse_dive_slug(d['slug'])
+        if p is None:
+            leftovers.append(d)
+            continue
+        key, name = p['group_key'], p['species_display']
+        toks = [t for t in p['variant_tokens'] if t != 'Shadow']
+        if key.endswith('_mega'):
+            key, toks = key[:-len('_mega')], ['Mega'] + toks
+            name = name[:-len(' Mega')] if name.endswith(' Mega') else name
+        label = ' '.join(_VARIANT_LABEL.get((key, t), t) for t in toks)
+        if p['shadow']:
+            label = f'Shadow {label}'.strip()
+        label = DIVE_CHIP_OVERRIDES.get(d['slug'], label)
+        r = rows.setdefault((p['league_key'], key),
+                            {'name': name, 'pages': [], 'female': False})
+        r['female'] = r['female'] or p['gender'] == 'female'
+        r['pages'].append((label, d))
+    out: dict[str, list[dict]] = {}
+    for (league, _key), r in rows.items():
+        # A genderless sibling of a Female form is the Male form (Oinkologne).
+        if r['female']:
+            r['pages'] = [('Male' if lab == '' else lab, e) for lab, e in r['pages']]
+        r['pages'].sort(key=lambda le: (le[0] != '', le[0] != 'Shadow', le[0].lower()))
+        out.setdefault(league, []).append(r)
+    for rs in out.values():
+        rs.sort(key=lambda r: r['name'].lower())
+    leftovers.sort(key=lambda d: d['title'].lower())
+    return out, leftovers
+
+
+def _guide_rows(guides: list[dict]) -> list[dict]:
+    """Master League IV guides as board rows: regular and Shadow guides of
+    one species share a row."""
+    rows: dict[str, dict] = {}
+    for g in guides:
+        label = g['title'].replace(' Master League IV Guide', '').strip()
+        shadow = label.endswith(' (Shadow)')
+        base = label[:-len(' (Shadow)')] if shadow else label
+        r = rows.setdefault(base, {'name': base, 'pages': []})
+        r['pages'].append(('Shadow' if shadow else '', g))
+    for r in rows.values():
+        r['pages'].sort(key=lambda le: le[0] != '')
+    return sorted(rows.values(), key=lambda r: r['name'].lower())
+
+
+def _board_link(entry: dict, text: str, cls: str = '') -> str:
+    tip = (f' title="{html.escape(entry["description"][:200])}"'
+           if entry.get('description') and entry.get('curated', True) else '')
+    c = f' class="{cls}"' if cls else ''
+    return (f'<a{c} href="{html.escape(entry["href"])}"{tip}>'
+            f'{html.escape(text)}</a>')
+
+
+def _render_board_rows(rows: list[dict]) -> str:
+    """One <li> per species: the name links the regular page (or, when there
+    is none, the first page that exists, so no name is dead text); every
+    non-regular page is a chip. ``data-q`` is what the Find box matches."""
+    items = []
+    for r in rows:
+        pages = r['pages']
+        name = _board_link(pages[0][1], r['name'], 'sp')
+        chips = ''.join(
+            _board_link(e, lab, 'chip sh' if lab == 'Shadow' else 'chip')
+            for lab, e in pages if lab)
+        q = ' '.join([r['name']] + [lab for lab, _ in pages if lab]).lower()
+        items.append(f'<li data-q="{html.escape(q)}">{name}{chips}</li>')
+    return '\n'.join(items)
+
+
+def _tool_tile(href: str, title: str, sub: str, tip: str = '') -> str:
+    t = f' title="{html.escape(tip)}"' if tip else ''
+    return (f'<a class="tool" href="{html.escape(href)}"{t}>'
+            f'<b>{html.escape(title)}</b><span>{html.escape(sub)}</span></a>')
+
+
+def _matchup_web_league(entry: dict) -> str:
+    """'matchups' is the Great League web; 'matchups-<league>' the others."""
+    slug = entry['slug']
+    return slug.split('-', 1)[1] if '-' in slug else 'great'
+
+
+_BOARD_CSS = """
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    margin: 0 auto; padding: 14px 24px 24px; max-width: 1920px;
+    background: var(--bg); color: var(--text); line-height: 1.35; font-size: 14px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  a:focus-visible, input:focus-visible { outline: 2px solid var(--title); outline-offset: 1px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px;
+    padding-right: 150px; margin-bottom: 12px; }
+  h1 { color: var(--title); font-size: 1.45rem; margin: 0; }
+  .tag { margin: 0; color: var(--text-muted); font-size: 13px; flex: 1 1 380px; }
+  .find { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; }
+  .find label { font-weight: 600; font-size: 13px; }
+  .find input { font: inherit; width: 230px; padding: 4px 8px; color: var(--text);
+    background: var(--surface-2); border: 1px solid var(--border-2); border-radius: 3px; }
+  .jump { display: none; gap: 10px; font-size: 13px; }
+  .board { display: grid; gap: 14px 18px; align-items: start;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.35fr) minmax(0, 1fr) 210px; }
+  section.league, .side { background: var(--surface); border-radius: 3px; padding: 10px 12px 12px; }
+  h2 { color: var(--heading); font-size: 1.05rem; margin: 0 0 8px;
+    padding-bottom: 5px; border-bottom: 1px solid var(--border-2);
+    display: flex; justify-content: space-between; align-items: baseline; }
+  h2 .ct { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+  .tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 8px; margin-bottom: 10px; }
+  a.tool { display: block; background: var(--surface-2); border: 1px solid var(--border-2);
+    border-left: 3px solid var(--title); border-radius: 3px; padding: 6px 9px; }
+  a.tool b { display: block; font-size: 14px; }
+  a.tool span { display: block; color: var(--text-muted); font-size: 12px; line-height: 1.3; }
+  a.tool:hover { text-decoration: none; border-color: var(--accent); }
+  .lede { margin: 0 0 10px; font-size: 12px; color: var(--text-muted); }
+  ul.rows { columns: 205px; column-gap: 16px; }
+  #master ul.rows { columns: 150px; }
+  ul.rows li { break-inside: avoid; padding: 2px 0; display: flex; flex-wrap: wrap;
+    align-items: baseline; gap: 2px 5px; border-bottom: 1px dotted var(--border-2); }
+  .sp { font-weight: 600; margin-right: auto; }
+  a.chip { font-size: 12px; padding: 0 6px; border-radius: 3px;
+    background: var(--surface-2); line-height: 1.6; }
+  a.chip.sh { color: var(--text); background: var(--border-2); }
+  a.chip:hover { text-decoration: none; outline: 1px solid var(--accent); }
+  li[hidden] { display: none !important; }
+  .none { color: var(--text-muted); font-style: italic; margin: 6px 0 0; }
+  .side h2 { font-size: .95rem; margin-top: 12px; }
+  .side h2:first-child { margin-top: 0; }
+  .side li { padding: 3px 0; font-size: 13px; }
+  .side li p { margin: 2px 0 0; color: var(--text-muted); font-size: 12px; }
+  details.archive > summary { cursor: pointer; color: var(--text-muted); font-size: 13px; }
+  details.archive .section-intro { color: var(--text-muted); font-size: 12px; margin: 4px 0; }
+  details.archive .stamp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: .85em; opacity: .75; }
+  .foot { margin-top: 18px; font-size: 12px; color: var(--text-muted); }
+  .about { margin: 4px 0; }
+  @media (max-width: 1279px) {
+    .board { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  }
+  @media (max-width: 760px) {
+    body { padding: 10px 12px 20px; }
+    .top { padding-right: 0; padding-top: 26px; }
+    .board { grid-template-columns: minmax(0, 1fr); }
+    .find { flex: 1 1 100%; flex-wrap: wrap; }
+    .find input { flex: 1 1 160px; width: auto; }
+    .jump { display: flex; }
+    ul.rows li { padding: 4px 0; }
+    a.chip { line-height: 1.9; }
+  }
+"""
+
+# Find box: filters the rows of every league at once. Focused on load where
+# there is a real pointer (on a phone that would pop the keyboard); Enter
+# moves to the first match, Esc clears, "/" returns to the box.
+_BOARD_JS = r"""
+(function () {
+  var q = document.getElementById('q');
+  var secs = document.querySelectorAll('section.league');
+  function apply() {
+    var t = q.value.trim().toLowerCase();
+    secs.forEach(function (s) {
+      var shown = 0;
+      s.querySelectorAll('ul.rows li').forEach(function (li) {
+        var hit = !t || li.getAttribute('data-q').indexOf(t) >= 0;
+        li.hidden = !hit; if (hit) shown++;
+      });
+      s.querySelector('.none').hidden = shown > 0;
+    });
+  }
+  q.addEventListener('input', apply);
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { q.value = ''; apply(); }
+    if (e.key === 'Enter') {
+      var first = document.querySelector('ul.rows li:not([hidden]) a');
+      if (first) { e.preventDefault(); first.focus(); }
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement !== q
+        && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) {
+      e.preventDefault(); q.focus();
+    }
+  });
+  if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) q.focus();
+})();
+"""
+
+_LEAGUE_TITLES = (('great', 'Great League'), ('ultra', 'Ultra League'),
+                  ('master', 'Master League'))
+
+
 def render_index(dives: list[dict],
                  articles: list[dict],
                  comparisons: list[dict],
@@ -701,179 +878,148 @@ def render_index(dives: list[dict],
                  worlds: dict | None = None,
                  archived: list[dict] | None = None,
                  iv_robustness: dict | None = None) -> str:
-    dives_html = _render_dives_grouped(dives)
-    articles_html = _render_entry_list(articles)
-    comparisons_html = _render_entry_list(comparisons)
-    matchup_web_html = _render_entry_list(matchup_web or [])
+    """The landing page: a league board (Great | Ultra | Master | reading).
 
-    # Dedicated "Matchup Web" section. The Great League matchup web is an
-    # interactive opponent-vs-opponent grid, not a per-species deep dive, so it
-    # gets its own labeled section rather than being buried among the dives.
-    matchup_web_section = (
-        '\n<h2>Matchup Web</h2>\n'
-        '<p class="section-intro">An interactive grid of how the meta picks '
-        'fare against each other - pick a row and column to read the '
-        'head-to-head.</p>\n'
-        '<ul>\n'
-        f'{matchup_web_html}\n'
-        '</ul>\n'
-    )
+    Each league column leads with its interactive tools (that league's
+    matchup web; the Meta Explorer sits in the league of its first named
+    meta, Great), then one row per species: the name opens the regular page,
+    chips open the Shadow / form variants. The Master column lists the IV
+    guides the same way. Articles, comparisons, the archive, the one-off
+    cards (Worlds, IV robustness, cups) and the Reader's Guide share the
+    narrow last column. Nothing is hidden in a scroll box; descriptions are
+    hover titles.
+    """
+    by_league, leftovers = _league_rows(dives)
+    webs = {_matchup_web_league(w): w for w in (matchup_web or [])}
 
-    # Meta Explorer (scripts/build_meta_report_page.py -> meta/): one
-    # interactive page, listed right under the matchup web. Absent until built.
-    meta_explorer_section = ''
-    if meta_explorer:
-        meta_explorer_section = (
-            '\n<h2>Meta Explorer</h2>\n'
-            '<p class="section-intro">Pick a meta (a league and a list of '
-            'Pokemon) and see which IVs matter inside it: who wins CAP, the '
-            'damage breakpoints and bulkpoints, and the shield scenarios one '
-            'stat decides, for every pairing.</p>\n'
-            f'<ul>\n{_render_entry_list([meta_explorer])}\n</ul>\n'
-        )
+    def n_pages(rows):
+        return sum(len(r['pages']) for r in rows)
 
-    # The ML IV guides are their own section, above the articles (they live
-    # at articles/<species>-ml-iv-guide; archived ones stay in the Articles
-    # archive block below).
-    iv_guides_section = ''
-    if iv_guides:
-        iv_guides_section = (
-            '\n<h2>Master League IV Guides</h2>\n'
-            '<p class="section-intro">XehrFelrose-style "what IVs do you '
-            'actually need" guides for the Master League meta (PvPoke '
-            'top-60): attack breakpoints, defense bulkpoints, CMP, and the '
-            'exact matchups each IV gives up from 15 down to 12, across the '
-            'full best-buddy grid. AI-drafted from this project\'s '
-            'simulator, pending human review.</p>\n'
-            f'<p>{_render_iv_guides(iv_guides)}</p>\n')
+    sections = []
+    for league, title in _LEAGUE_TITLES:
+        rows = by_league.get(league, [])
+        guide_rows = _guide_rows(iv_guides or []) if league == 'master' else []
+        tools = ''
+        if league in webs:
+            w = webs[league]
+            m = re.search(r'(\d+) species', w.get('description', ''))
+            sub = (f'{m.group(1)} meta picks head to head, 9 shield scenarios'
+                   if m else 'Meta picks head to head, 9 shield scenarios')
+            tools += _tool_tile(w['href'], 'Matchup web', sub,
+                                w.get('description', ''))
+        if league == 'great' and meta_explorer:
+            tools += _tool_tile(meta_explorer['href'], meta_explorer['title'],
+                                meta_explorer['description'])
+        if not (rows or guide_rows or tools):
+            continue
+        counts = []
+        if rows:
+            counts.append(f'{n_pages(rows)} dives')
+        if guide_rows:
+            counts.append(f'{n_pages(guide_rows)} IV guides')
+        lede = ''
+        if guide_rows:
+            lede = ('<p class="lede">XehrFelrose-style IV guides for the '
+                    'PvPoke top-60: attack breakpoints, defense bulkpoints, '
+                    'CMP and the matchups each IV gives up from 15 down to '
+                    '12, across the best-buddy grid. AI-drafted, pending '
+                    'human review.</p>\n')
+        body = _render_board_rows(rows + guide_rows)
+        sections.append(
+            f'<section class="league" id="{league}" aria-labelledby="h-{league}">\n'
+            f'<h2 id="h-{league}">{title}'
+            f'<span class="ct">{", ".join(counts)}</span></h2>\n'
+            + (f'<div class="tools">{tools}</div>\n' if tools else '')
+            + lede
+            + f'<ul class="rows">\n{body}\n</ul>\n'
+            f'<p class="none" hidden>No match in {title}.</p>\n'
+            '</section>')
 
-    parts = [
-        '\n<h2>Articles</h2>\n',
-        '<p class="section-intro">Editorial writeups: Community Day move '
-        'analyses, form-change guides, and other one-off pieces. Each links '
-        'to the relevant interactive dive(s) for the full per-IV '
-        'detail.</p>\n',
-    ]
+    def ent_list(entries):
+        return ''.join(f'<li>{_board_link(e, e["title"])}</li>' for e in entries)
+
+    side = []
     if articles:
-        parts.append(f'<ul>\n{articles_html}\n</ul>\n')
-    if not articles:
-        parts.append(f'<ul>\n{articles_html}\n</ul>\n')
-    # Superseded snapshots (scripts/archive_article.py) render last, inside a
-    # collapsed <details>, so they stay reachable from nav without swamping
-    # the live listing. See docs/article_archive_plan.md.
-    parts.append(_render_archive_block(
+        side.append(f'<h2>Articles</h2>\n<ul>{ent_list(articles)}</ul>\n')
+    # Superseded snapshots (scripts/archive_article.py) stay reachable from
+    # nav, collapsed. See docs/article_archive_plan.md.
+    side.append(_render_archive_block(
         archived or [],
         live_slugs=frozenset(a['slug'] for a in articles)
         | frozenset(g['slug'] for g in (iv_guides or []))))
-    articles_section = ''.join(parts)
-
-    comparisons_section = (
-        '\n<h2>Comparisons</h2>\n'
-        '<p class="section-intro">Head-to-head pieces pitting two builds, '
-        'forms, or movesets against each other across the meta.</p>\n'
-        '<ul>\n'
-        f'{comparisons_html}\n'
-        '</ul>\n'
-    )
-
-    # "Limited Cups" card: a single link to the separate cup-index page. Kept
-    # out of the evergreen "Dives" list so rotating cup content is easy to find
-    # and easy to retire when a cup ends.
-    # "Worlds 2026" card: one link to the season-scoped robustness hub
-    # (docs/worlds_prep_plan.md product 1). Retire-able in one commit: drop
-    # the card + worlds*.html and the section disappears.
-    worlds_section = ''
+    if comparisons:
+        side.append(f'<h2>Comparisons</h2>\n<ul>{ent_list(comparisons)}</ul>\n')
+    # One-off cards, each retire-able in one commit (drop the page and the
+    # card disappears): the Worlds 2026 hub, the joint-IV robustness pages,
+    # the limited-cup index.
+    more = []
     if worlds:
-        worlds_section = (
-            '\n<h2>Worlds 2026</h2>\n'
-            '<p class="section-intro">IV-robustness analysis for the Worlds '
-            '2026 open Great League meta (old battle system): who beats whom '
-            'across the opponent\'s plausible IV spreads, per shield '
-            'scenario.</p>\n'
-            '<ul>\n'
-            '  <li class="dive"><a href="worlds.html">'
-            f'Worlds 2026 hub ({worlds["n_entries"]} meta entries, '
-            'matrix + per-species cheat sheets)</a></li>\n'
-            '</ul>\n')
-
-    # "IV robustness" card: the Thievul CD one-off. The LICKILICKY page is
-    # the card (that is what "Licki" means in the GL meta); the Lickitung
-    # page is reachable from it rather than taking a second card, since it
-    # is the secondary reading. Retire-able in one commit: drop the card +
-    # the two thievul-lick*.html files and the section disappears.
-    iv_rob_section = ''
+        more.append('<li><a href="worlds.html">Worlds 2026 hub '
+                    f'({worlds["n_entries"]} meta entries)</a></li>')
     if iv_robustness:
-        iv_rob_section = (
-            '\n<h2>IV robustness</h2>\n'
-            '<p class="section-intro">Every IV spread of one Pokemon '
-            'simulated against every IV spread of another, per shield '
-            'scenario: how much the matchup actually turns on IVs.</p>\n'
-            '<ul>\n'
-            '  <li class="dive"><a href="'
-            + iv_robustness['href'] + '">'
-            + iv_robustness['title'] + '</a></li>\n'
-            + ''.join('  <li class="dive"><a href="' + o['href'] + '">'
-                      + o['title'] + '</a></li>\n'
-                      for o in iv_robustness.get('others', []))
-            + '</ul>\n')
-
-    cups_section = ''
+        for o in [iv_robustness] + list(iv_robustness.get('others', [])):
+            more.append(f'<li><a href="{o["href"]}">{o["title"]}</a></li>')
     if cups:
         n_cups = len({_parse_dive_slug(d['slug']).get('cup')
-                      for d in cups
-                      if _parse_dive_slug(d['slug'])})
-        cups_section = (
-            '\n<h2>Limited Cups</h2>\n'
-            '<p class="section-intro">Deep dives for rotating limited cups '
-            '(restricted-type formats) - scored against the cup meta on cup '
-            'movesets. Dated archives kept when a cup ends.</p>\n'
-            '<ul>\n'
-            '  <li class="dive"><a href="cups.html">'
-            f'Cup dives ({len(cups)} dive(s) across {n_cups} cup(s))</a></li>\n'
-            '</ul>\n')
-
-    guides_section = ''
+                      for d in cups if _parse_dive_slug(d['slug'])})
+        more.append('<li><a href="cups.html">Limited cups '
+                    f'({len(cups)} dive(s) across {n_cups} cup(s))</a></li>')
+    if leftovers:
+        more += [f'<li>{_board_link(d, d["title"])}</li>' for d in leftovers]
+    if more:
+        side.append(f'<h2>More</h2>\n<ul>{"".join(more)}</ul>\n')
     if guides_landing:
-        title = html.escape(guides_landing.get('title') or "Reader's Guide")
-        desc = html.escape(guides_landing.get('description') or '')
-        href = html.escape(guides_landing.get('href') or 'guides/')
-        desc_html = f'<p>{desc}</p>' if desc else ''
-        guides_section = (
-            '\n<h2>Reader\'s Guide</h2>\n'
-            '<p class="section-intro">Background and how-to-read explainers for '
-            'the dives and IV guides.</p>\n'
-            '<ul>\n'
-            f'<li class="dive"><a href="{href}">{title}</a>\n'
-            f'{desc_html}\n'
-            '</li>\n'
-            '</ul>\n'
-        )
+        g_title = html.escape(guides_landing.get('title') or "Reader's Guide")
+        g_href = html.escape(guides_landing.get('href') or 'guides/')
+        g_tip = html.escape(guides_landing.get('description') or '')
+        subs = ''.join(
+            f'<li><a href="{html.escape(h)}">{html.escape(t)}</a></li>'
+            for h, t in guides_landing.get('subpages', []))
+        side.append(f'<h2><a href="{g_href}" title="{g_tip}">{g_title}</a></h2>\n'
+                    f'<ul>{subs}</ul>\n')
+    side_html = ''.join(x for x in side if x)
+    if side_html:
+        sections.append('<aside class="side" id="read" '
+                        f'aria-label="Articles and guides">\n{side_html}</aside>')
 
-    return _page_shell(
-        title='Pokemon Go PvP Dives',
-        heading='Pokemon Go PvP Dives',
-        intro_html="""<p>Interactive IV / moveset dives generated from a homebrew battle
-simulator that matches PvPoke's simulate-mode scores. Click a title to
-open the dive. Each page is self-contained and runs in your browser.</p>""",
-        body_html=f"""<h2>Dives</h2>
-<p class="section-intro">Each dive simulates all 4,096 IVs against the meta
-across all 9 shield scenarios, with per-opponent matchup data, IV-tier
-recommendations, and an interactive stat-product scatter. Pick a variant to
-open it.</p>
-<p class="scroll-hint">Scroll within the box below for the full list of dives.</p>
-<div class="dives-box">
-<div class="dives-scroll">
-<ul>
-{dives_html}
-</ul>
+    jump = ''.join(f'<a href="#{lg}">{t.split()[0]}</a>'
+                   for lg, t in _LEAGUE_TITLES if f'id="{lg}"' in ''.join(sections))
+    if side_html:
+        jump += '<a href="#read">Read</a>'
+    board = '\n'.join(sections)
+    return f"""<!DOCTYPE html>
+<html {data_theme_attr()}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{theme_head_script()}
+<title>Pokemon Go PvP Dives</title>
+<style>{theme_css()}{_BOARD_CSS}</style>
+</head>
+<body>
+{theme_picker_html()}
+<header class="top">
+<h1>Pokemon Go PvP Dives</h1>
+<p class="tag">Every IV against the meta, all 9 shield scenarios, from a
+homebrew battle simulator that matches PvPoke's simulate-mode scores. A name
+opens that Pokemon's page; chips open its other variants.</p>
+<div class="find">
+<label for="q">Find</label>
+<input id="q" type="search" placeholder="Species, e.g. lapras" autocomplete="off">
+<nav class="jump" aria-label="Jump to">{jump}</nav>
 </div>
-</div>
-{matchup_web_section}{meta_explorer_section}{worlds_section}{iv_rob_section}{cups_section}{iv_guides_section}{articles_section}{comparisons_section}{guides_section}""",
-        extra_about_html='<p class="about">If you find something broken or '
-                         'surprising, reach out on Discord: '
-                         '<a href="https://discord.com/users/460510521112920105">'
-                         'TitanTrainers15</a>.</p>\n',
-    )
+</header>
+<main class="board">
+{board}
+</main>
+<div class="foot">
+<p class="about">{PVPOKE_ATTRIBUTION_HTML}</p>
+<p class="about">If you find something broken or surprising, reach out on Discord: <a href="https://discord.com/users/460510521112920105">TitanTrainers15</a>.</p>
+{support_footer_html("")}</div>
+<script>{_BOARD_JS}</script>
+</body>
+</html>
+"""
 
 
 def _cup_active_formats() -> dict:
@@ -1097,6 +1243,20 @@ SUPPORT_PAGE_HTML = """<!DOCTYPE html>
 """
 
 
+def _guide_subpages() -> list[tuple[str, str]]:
+    """(href, title) of each Reader's Guide page, in the order the guides
+    landing page lists them; only pages that exist on disk."""
+    landing = GUIDES_DIR / 'index.html'
+    if not landing.is_file():
+        return []
+    out = []
+    for sub, title in re.findall(r'<a href="([a-z0-9-]+)/">([^<]+)</a>',
+                                 landing.read_text()):
+        if (GUIDES_DIR / sub / 'index.html').is_file():
+            out.append((f'guides/{sub}/index.html', html.unescape(title).strip()))
+    return out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description='Rebuild the top-level website index.')
@@ -1170,6 +1330,7 @@ def main() -> int:
                 'title': meta.get('title') or "Reader's Guide",
                 'description': meta.get('description') or '',
                 'href': 'guides/' + (meta.get('landing') or 'index.html'),
+                'subpages': _guide_subpages(),
             }
         except tomllib.TOMLDecodeError:
             guides_landing = None
@@ -1215,9 +1376,8 @@ def main() -> int:
     if (WEBSITE_DIR / 'meta' / 'index.html').exists():
         meta_explorer = {
             'href': 'meta/index.html', 'title': 'Meta Explorer',
-            'description': 'Starts on the top 12 of day 2 of the 2027 Las '
-                           'Vegas regional; any list of Pokemon with a dive '
-                           'page works.'}
+            'description': 'Which IVs matter inside a meta. Starts on the '
+                           '2027 Las Vegas regional, day 2 top 12.'}
     index_html = render_index(dives, articles, comparisons,
                               matchup_web=matchup_web,
                               meta_explorer=meta_explorer,

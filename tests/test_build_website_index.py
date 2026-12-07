@@ -211,20 +211,88 @@ def test_load_entries_valid_page_not_dropped(tmp_path):
     assert dropped == []
 
 
-def test_index_section_order_meta_explorer_and_ml_guides():
+def _board_fixture():
     import build_website_index as bwi
-    """The Meta Explorer is listed right under the Matchup Web, and the ML
-    IV guides are their own section above the Articles (owner request);
-    before this they were an <h3> inside Articles and the Meta Explorer had
-    no entry. Without a built meta/ page the section is absent."""
+
+    def dive(slug):
+        return {'slug': slug, 'href': f'{slug}/index.html', 'title': slug,
+                'description': 'd', 'curated': True}
+    dives = [dive(x) for x in (
+        'florges-great-league', 'florges-ultra-league',
+        'shadow-machamp-great-league',
+        'aegislash-shield-great-league', 'aegislash-blade-great-league',
+        'greninja-ultra-league', 'shadow-greninja-ultra-league',
+        'greninja-mega-ultra-league')]
+    webs = [{'slug': 'matchups', 'href': 'matchups/index.html', 'title': 'GL web',
+             'description': 'x. 69 species, 42,228 simulations.'},
+            {'slug': 'matchups-ultra', 'href': 'matchups-ultra/index.html',
+             'title': 'UL web', 'description': 'x. 76 species.'}]
     art = [{'slug': 'a', 'href': 'articles/a/index.html', 'title': 'An article', 'description': 'd'}]
-    guides = [{'slug': 'florges-ml-iv-guide', 'href': 'articles/florges-ml-iv-guide/index.html',
-               'title': 'Florges ML IV guide', 'description': 'd'}]
+    comp = [{'slug': 'c', 'href': 'comparisons/c/index.html', 'title': 'A comparison', 'description': 'd'}]
+    guides = [{'slug': f'{x}-ml-iv-guide', 'href': f'articles/{x}-ml-iv-guide/index.html',
+               'title': f'{t} Master League IV Guide', 'description': 'd'}
+              for x, t in (('florges', 'Florges'), ('dialga', 'Dialga'),
+                           ('dialga-shadow', 'Dialga (Shadow)'),
+                           ('mewtwo-shadow', 'Mewtwo (Shadow)'))]
     me = {'href': 'meta/index.html', 'title': 'Meta Explorer', 'description': 'd'}
-    out = bwi.render_index([], art, [], iv_guides=guides, meta_explorer=me)
-    order = [out.index(h) for h in ('<h2>Matchup Web</h2>', '<h2>Meta Explorer</h2>',
-                                    '<h2>Master League IV Guides</h2>', '<h2>Articles</h2>')]
+    gl = {'title': "Reader's Guide", 'href': 'guides/index.html', 'description': 'd',
+          'subpages': [('guides/how-this-works/index.html', 'How This Works')]}
+    out = bwi.render_index(dives, art, comp, matchup_web=webs, meta_explorer=me,
+                           iv_guides=guides, guides_landing=gl)
+    return bwi, out, dives + webs + art + comp + guides + [me]
+
+
+def _section(out, league):
+    start = out.index(f'<section class="league" id="{league}"')
+    return out[start:out.index('</section>', start)]
+
+
+def test_league_board_links_every_page_and_orders_the_columns():
+    """The index is a league board (owner request 2026-12-07; it was one
+    760 px column with the dives in a five-row scroll box). Every page given
+    to render_index is linked, the columns run Great, Ultra, Master, reading,
+    and the sub-guides are one click away."""
+    bwi, out, entries = _board_fixture()
+    for e in entries:
+        assert f'href="{e["href"]}"' in out, e['href']
+    order = [out.index(x) for x in ('id="great"', 'id="ultra"', 'id="master"', 'id="read"')]
     assert order == sorted(order)
-    assert 'href="meta/index.html"' in out and '<h3>Master League IV Guides</h3>' not in out
-    assert 'articles/florges-ml-iv-guide/index.html' in out
-    assert '<h2>Meta Explorer</h2>' not in bwi.render_index([], art, [], iv_guides=guides)
+    assert 'dives-scroll' not in out
+    assert 'href="guides/how-this-works/index.html"' in out
+    assert 'AI-drafted, pending human review' in _section(out, 'master')
+
+
+def test_league_board_rows_names_chips_megas_and_tools():
+    bwi, out, _ = _board_fixture()
+    great, ultra, master = (_section(out, x) for x in ('great', 'ultra', 'master'))
+    # a species is listed once per league it has a page in
+    assert 'href="florges-great-league/index.html"' in great
+    assert 'href="florges-ultra-league/index.html"' in ultra
+    # no dead names: a Shadow-only species' name links its Shadow page
+    assert '<a class="sp" href="shadow-machamp-great-league/index.html"' in great
+    assert '<a class="sp" href="articles/mewtwo-shadow-ml-iv-guide/index.html"' in master
+    assert 'class="sp nolink"' not in out
+    # the regular page is the name; Shadow and forms are chips on its row
+    row = next(ln for ln in ultra.splitlines() if 'greninja' in ln)
+    assert row.count('<li') == 1 and '>Mega</a>' in row and '>Shadow</a>' in row
+    assert '<a class="sp" href="greninja-ultra-league/index.html"' in row
+    assert 'Greninja Mega' not in out
+    assert '>Starts Blade</a>' in great
+    dialga = next(ln for ln in master.splitlines() if '>Dialga</a>' in ln)
+    assert 'articles/dialga-shadow-ml-iv-guide/index.html' in dialga
+    # tools: each league's own matchup web; the Meta Explorer once, in Great
+    assert 'href="matchups/index.html"' in great and '69 meta picks' in great
+    assert 'href="matchups-ultra/index.html"' in ultra and 'matchups/index.html' not in ultra
+    assert out.count('href="meta/index.html"') == 1 and 'href="meta/index.html"' in great
+    # the Find box matches on the data-q text
+    assert 'data-q="greninja shadow mega"' in row
+
+
+def test_league_board_empty_and_optional_blocks():
+    import build_website_index as bwi
+    out = bwi.render_index([], [], [])
+    assert '<section class="league"' not in out and 'id="q"' in out
+    art = [{'slug': 'a', 'href': 'articles/a/index.html', 'title': 'An article', 'description': 'd'}]
+    out = bwi.render_index([], art, [], worlds={'n_entries': 7},
+                           iv_robustness={'href': 'r.html', 'title': 'Robustness'})
+    assert 'href="worlds.html"' in out and 'href="r.html"' in out and '<h2>More</h2>' in out
