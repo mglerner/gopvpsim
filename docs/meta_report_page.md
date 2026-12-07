@@ -1,40 +1,53 @@
 # Meta-report page
 
 A static page where a reader enters a meta (a league and a list of Pokemon)
-and gets the report that
-`scripts/meta_analysis.py` `compile_meta_report` produces: which single-stat
-thresholds decide matchups inside that meta, plus (`cmp_pairs`, a separate
-function and key) pairwise charge-move priority. The page computes both in the
-browser from the `.pgdx` export files (format: `docs/meta_export_format.md`);
-there is no server-side code.
+and explores, pair by pair, where IVs (individual values) change something
+inside that meta: charge-move priority, fast-move damage steps and the
+single-stat thresholds that `scripts/meta_analysis.py`
+`compile_meta_report` finds in the simulated battles. Everything is computed
+in the browser from the `.pgdx` export files (format:
+`docs/meta_export_format.md`); there is no server-side code.
 
 Terms used here:
 
 - Focal: the Pokemon a dive (and its export file) is about; its opponents
   are the dive's opponent pool.
-- Spread: one attack / defense / stamina IV (individual value, 0..15)
-  triple at its best level under the league CP (combat power) cap.
+- Spread: one attack / defense / stamina IV (0..15) triple at its best level
+  under the league CP (combat power) cap.
 - SP (stat product): attack x defense x HP (hit points). SP rank 1 is the
-  spread with the highest SP.
+  spread with the highest SP; "top 200" is the 200 spreads with the highest
+  SP.
 - CMP (charge-move priority): on a same-turn charged-move tie the higher
   pre-shadow attack goes first.
+- Fresh 1v1: one simulated battle from full HP, zero energy and the stated
+  shields; no switching or energy carry-over.
 - CORE / SCORES file: the two `.pgdx` files per focal and moveset (win /
   tie / loss planes and reference scores; every exact score).
 
 ## Files
 
-| file                                | role                                                  |
-| ----------------------------------- | ----------------------------------------------------- |
-| `scripts/meta_report_engine.js`     | the whole page: decoder, analysis port, URL state, UI |
-| `scripts/build_meta_report_page.py` | writes `<out>/index.html`, stages `<out>/data/`       |
-| `metas/<id>.toml`                   | named metas, embedded in the page at build time       |
-| `tests/test_meta_report_js.py`      | node-run parity tests against the Python references   |
+| file                                 | role                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| `scripts/meta_report_engine.js`      | data layer (namespace `MR`): decoder, analysis ports, URL state, pipeline      |
+| `scripts/meta_report_common.js`      | shared view helpers (`MRV`): meta table, threshold tables, glossary, sprites   |
+| `scripts/meta_report_landing.js`     | masthead, headline tiles, attack ladder, matrix, selection bar, storylines     |
+| `scripts/meta_report_pair.js`        | the pair card: CMP chart, damage per hit, shield grid, pair rules              |
+| `scripts/meta_report_mine.js`        | "My Pokemon": copies by IV, copy cards, rulers, per-opponent table             |
+| `scripts/meta_report_app.js`         | the DOM controller (`startPage`): URL state, routing, events, keyboard         |
+| `scripts/meta_report_*.css`          | page, landing, pair and mine styles (after the site theme CSS)                 |
+| `scripts/build_meta_report_page.py`  | writes `<out>/index.html`, stages `<out>/data/` and `<out>/sprites/`           |
+| `metas/<id>.toml`                    | named metas, embedded in the page at build time                                |
+| `tests/test_meta_report_*.py`        | node-run tests: parity with the Python references, views, the controller       |
+| `tests/meta_report_fakedom.js`       | the small fake DOM the controller tests drive the built page with              |
+| `tests/data/meta_report_strings.txt` | every sentence of 4 or more words the page's JS can show (the public-text pin) |
 
-The engine is one dependency-free file. Its parts (a) decoder, (b) analysis,
-(c) URL parsing / serializing, and the pipeline and HTML renderers of (d)
-are pure functions on one namespace object, exported for node with
-`module.exports`; the DOM controller (`startPage`) only starts when a
-document with the page's `meta-config` block exists.
+The builder inlines the JS files in that order (engine, common, landing,
+pair, mine, app) into one `<script>`, and the CSS files into the `<style>`
+after `theme_css()`; it refuses a file containing `</script` or `</style`.
+Every view file is a set of pure string renderers over one context object
+(`ctx`: model, index, facts, summary, view, cfg) and loads under node with
+`require()`; the controller only starts when a document with the page's
+`meta-config` block exists.
 
 ## Building the page
 
@@ -57,8 +70,20 @@ python scripts/build_meta_report_page.py --data-dir userdata/meta_export --link
   real files.
 - `--website-dir` (default `userdata/website`, read only) decides which dive
   pages get a link: only directories that exist there are linked.
-- Rebuilding replaces `<out>/index.html` and `<out>/data`; it never writes
-  inside the export directory.
+- Rebuilding replaces `<out>/index.html`, `<out>/data` and `<out>/sprites`;
+  it never writes inside the export directory.
+- With `--data-dir` it also stages one sprite per species the page can show
+  (the plain-league default CORE files' species and their opponents) into
+  `<out>/sprites/{key}.png`, from the local sprite cache
+  (`~/Documents/gopvpsim_cache/sprites/`, the one `gopvpsim.data` fills; the
+  builder never fetches): `{key}.png`, else `{key}-home.png`, where key is
+  `species_id(species)` with `_` -> `-`. Each is cropped, padded square and
+  downscaled with Pillow to 128 x 128 with a 128-color palette (about 4 KB;
+  the Vegas meta's 12 distinct sprites are 49 KB). Without Pillow the cached
+  file is copied as is, with a warning. The config's `sprites` maps species
+  to the staged path; a species without one (or every species, with
+  `--no-sprites`) shows its first three letters in the sprite disc, as does
+  an image that fails to load.
 - With `--data-dir` the page config also carries `damageData`, the static
   move and type table the damage steps need (see Damage steps), for the
   species and moves the directory's CORE files name (about 27 KB for the
@@ -79,22 +104,47 @@ best-buddy files are not offered.
 
 ## URL contract
 
-The address bar is the state: editing the picker rewrites it with
-`history.replaceState`, so copying the URL always reproduces the report.
+The address bar is the state, written with `history.replaceState` (no
+history entries), so copying the URL always reproduces the view. The meta
+keys come first:
 
 - `?meta=<id>`: a named meta from `metas/<id>.toml`.
 - `?league=<great|ultra|master>&mons=<mon>,<mon>,...`: an ad-hoc meta. The
-  order of `mons` is the order of every list and table on the page. A `usage`
+  order of `mons` is the order of every list on the page. A `usage`
   parameter (links from before usage was dropped) is ignored, without a
   message, and is not written back.
 - A mon id is the export slug without its league token, lower-cased:
   `Quagsire_great_shadow` -> `quagsire_shadow`, `Corsola_Galarian_great` ->
   `corsola_galarian`. Append `:m<k>` for moveset k of the dive (`m0`, the
   primary moveset, is the default and is never written).
-- Nothing is dropped silently. A malformed token, an unknown league, an id with no export file, and an unknown
-  moveset each show a message. A mon with no export file of its own is still
-  used as an opponent when a loaded file's opponent table has it (its status
-  says "shown as an opponent only"); otherwise it is reported as unknown.
+
+Then the view keys (`parseView` / `serializeView`), all optional:
+
+| key       | values                | meaning                                                    |
+| --------- | --------------------- | ---------------------------------------------------------- |
+| `pair`    | `<id>` or `<id>,<id>` | slot A (and B)                                             |
+| `cell`    | `0v0` .. `2v2`        | selected shield scenario, A's shields first (needs `pair`) |
+| `setting` | `rank1`               | opponent-IV setting; absent = PvPoke default IVs           |
+| `hist`    | `all`                 | CMP chart population; absent = top 200                     |
+| `view`    | `stream`              | stream view                                                |
+| `mode`    | `mine`                | My Pokemon                                                 |
+| `mon`     | `<id>`                | the My Pokemon subject (implies `mode=mine`)               |
+| `ivs`     | `a-d-h,a-d-h,...`     | copies (needs `mon`); at most 6                            |
+| `cmp`     | `B` (a copy letter)   | the copy compared in My Pokemon                            |
+
+Nothing is dropped silently: a malformed token, an unknown league, an id
+with no export file, an unknown moveset and each invalid view key show a
+message in the status line, and an invalid view key is left out of the URL
+written back. A mon with no export file of its own is still used as an
+opponent when a loaded file's opponent table has it ("shown as an opponent
+only"); otherwise it is reported as unknown.
+
+Links to the page before the redesign keep working: their hash is mapped
+once on load and then removed: `#f{fi}-o{oi}` opens that pair,
+`#focal-{fi}` opens My Pokemon for that focal, `#findings`,
+`#findings-attack`, `#findings-defhp` and `#how-to-read` scroll to those
+sections, and the old section anchors (`#cmp`, `#mgrid`, `#shared`,
+`#detail-targets`) open the landing view.
 
 ## Named metas
 
@@ -117,176 +167,73 @@ entry's mon id (`mon_id(species, shadow)`, the same rule as the export slug).
 
 ## What the page shows
 
-All text is fixed UI wording or templated from data; a small muted line under
-the title says "Auto-generated from simulation data.". The first screen is
-findings, the detail is below.
+All text is fixed UI wording or templated from data (the sentences are
+pinned in `tests/data/meta_report_strings.txt`); the footer says
+"Auto-generated from simulation data.". Every number that depends on the
+opponent-IV setting names it ("vs PvPoke-default ..." / "vs SP-rank-1-IV
+..."). The page has four states, chosen by the URL:
 
-**Picker.** A `<details>` (`renderPickerHtml`, pure). Its summary is one
-line: the named meta's title (or "Custom meta"), the league, the Pokemon as
-chips (display names: the named meta's entries, else the report's names,
-else the export index, else the id) and "edit". It starts open when the URL
-holds no Pokemon and collapsed when it does; a re-render keeps whatever the
-reader set. The body holds the instructions, the named-meta and league
-selects, one id box per Pokemon, and the Source line of a named meta.
+**Landing** (a meta, no `pair`, no `mon`): the masthead (title, league,
+"Change meta", the setting switch, My Pokemon, stream view, copy link), four
+headline tiles (`headlineCounts`), the attack ladder (one row per Pokemon:
+the pre-shadow attack of every spread, top 200 strong, coin-flip partners,
+attack-threshold marks), the n x n matrix (each cell a button: CMP race,
+fast-move damage steps in the row's top 200, IV-decided scenarios, "!" where
+SP rank 1 loses), the selection bar with a typeahead, and the storylines
+(`selectStorylines`), each a button that opens its pair.
 
-**At a glance** (`renderGlance`), computed by one pure function,
-`summarizeReport(report)`, a view over the compiled report (no new
-analysis; the parity-pinned report structure is unchanged):
+**Pair** (`pair=a,b`): the selection bar on top, the pair card
+(`renderPairCard`, an `aria-live` region) beside the matrix and ladder (below
+them on narrow screens): the quotable line with Copy, who throws first (the
+shares and an overlapping attack histogram, top 200 or all spreads), damage
+per hit both ways, the 3 x 3 shield grid of fresh 1v1s with that scenario's
+rule cards, and the pair's IV threshold rows. One Pokemon (`pair=a`) fills
+slot A and waits for B.
 
-1. Headline, one sentence with four numbers and their denominators:
-   IV-decided matchups (the cell has a robust threshold row) of those
-   simulated (focal x opponent x 9 shield scenarios, simulated pairs only;
-   pairs outside a focal's opponent pool are stated and not counted), how
-   many are on charge-move priority (an attack row with CMP "both" or "one"),
-   and in how many SP rank 1 loses under both opponent-IV settings.
-2. Findings, one section "Matchups decided by IVs (N rows)", not collapsed:
-   one row per merged finding, split into sub-sections, each its own table
-   with a count, omitted when empty: "Attack thresholds" (column header
-   "Attack threshold") then "Defense / HP thresholds" (column header
-   "Defense / HP threshold"; the cell names the stat). Other columns:
-   Pokemon (links to its detail row), wins vs (opponent and shield
-   scenarios), spreads that win (the share of the focal's spreads that win,
-   lowest to highest, with a small bar), SP rank 1 (glyph and text: loses,
-   wins, ties, the depends wording, not in the export) and a CMP tag ("CMP"
-   or "CMP, one setting"). A cell reads e.g.
-   `Attack >= 116.64 (115.35 vs rank 1-IV opponent)`; a "<=" rule (spreads
-   at or below win) stays in its stat's section with the "<=" printed.
-   Rows where SP rank 1 loses under both opponent-IV settings
-   (`highlight` in the summary) carry class `r1loss`: a tint of `--loss`
-   over the background, a solid left bar and bold Pokemon name, so the
-   highlight is not hue alone; a one-line key above the tables gives their
-   count ("K highlighted rows: the SP rank 1 spread loses under both
-   opponent-IV settings and another spread wins."). Rows are ordered by
-   Pokemon in list order, then highlighted first, then by the lowest share.
-   A finding merges rows of one focal and opponent with the same stat, rule,
-   thresholds and rank 1 results across scenarios and baiting; its share is
-   the range over every merged simulation. The section counts findings
-   (rows), the headline counts matchups, so the two numbers can differ.
-   There is no "combination" section: the analysis is single-stat only.
+**My Pokemon** (`mode=mine`): without `mon` a chooser of the meta's
+Pokemon; with it, the hero block, up to six copies entered as IVs
+(`2-14-7`, `2/14/7`, ...), a copy card per copy plus SP rank 1 and the
+PvPoke default, attack and defense rulers against every opponent, and the
+per-opponent table. Copies are also kept in `localStorage`
+(`pogo-meta-ivs`, keyed by league and mon); they are restored only by the
+"Restore saved copies" button, never silently. "Show exact scores" fetches
+that Pokemon's SCORES file (the only time the page loads one).
 
-   A threshold is the best single-stat split of wins from losses (at least
-   97% of spreads sorted correctly under both opponent-IV settings); it may or
-   may not coincide with a damage breakpoint or bulkpoint
-   (`docs/concepts.md`), and the labels say only which stat it is on.
-3. Shared targets: each opponent that two or more differently named focals
-   must out-attack (a robust attack rule "at or above wins"), one line: its
-   pre-shadow attack under both settings, then each focal with its shield
-   scenarios, CMP-tagged where the threshold is a priority one. Opponents
-   with a CMP threshold come first, then more focals first. Moveset variants
-   of one species count once. Omitted when nothing is shared. A focal's
-   mirror match counts like any other opponent.
-4. Charge-move priority between Pokemon (`renderCmp`, from `model.cmp` =
-   `cmpPairs` over the loaded CORE files; Python twin
-   `meta_analysis.cmp_pairs`, parity-tested). Stat arithmetic only, no
-   battle scores: pre-shadow attack over every spread in the CORE file (one
-   file per display name; attack does not depend on the moveset), higher
-   goes first, equal is a tie. "Top spreads" are the `CMP_TOP_N` = 200
-   lowest stored `sp_rank` values (ties by row; all spreads when a file has
-   fewer). Per Pokemon: n, min / max, top-200 min / max, the SP rank 1 and
-   PvPoke-default attack (null when that reference row is absent), the
-   form-change flag. Per ordered pair (mirror included), for all spreads
-   and, under `top`, top 200 vs top 200: class `always` (row min > column
-   max), `never` (row max < column min) or `depends`; the spread pairs where
-   the row is strictly first and where they tie; how many row spreads are
-   strictly above / equal to the column's rank 1 and default attack. Also
-   rank 1 vs rank 1 and default vs default (wins / ties / loses) and shared
-   bins with integer counts for both Pokemon and both populations. Bin rule:
-   the smallest width in 0.25, 0.5, 1, 2, 5, 10 with (max - min) / width
-   <= 25 over the union of both ranges; bin k holds attack values with
-   floor(v / width) = start + k. So a 10-point range uses 0.5 (20 bins), a
-   20-point range 1 (20 bins).
+**Stream view** (`view=stream`): one pair at a time in large type for a
+video overlay; "Change pair" opens the matrix in a dialog, and focus returns
+to the button when it closes. Without a pair it shows the storylines.
 
-   On the page: a matrix of row vs column Pokemon (only those with a CORE
-   file; any others are named below it). Each square is a button showing
-   the top-200 class by color plus glyph (+ always first, - never first,
-   ~ depends on IVs), for "depends" the share (%, integer, half up) of the
-   row's top 200 spreads strictly above the column's rank 1 attack, and a
-   raised glyph with the all-spreads class where it differs; the caption
-   counts both. The aria-label states the classes and numbers. Beside it,
-   an `aria-live` panel shows one pair (`renderCmpPanel`, rendered only when
-   shown): an inline SVG with both attack distributions on one axis and the
-   same bins, row Pokemon filled (`--opp-8`), column Pokemon hatched and
-   outlined (`--opp-2`); each bar stacked, top 200 strongly shaded, all
-   other spreads lightly shaded; the rank 1 and default markers as labeled
-   vertical lines (row solid above the plot, column dashed below); then one
-   templated paragraph of the numbers for both populations and both
-   reference match-ups. Hover or focus shows a pair, click pins it (the
-   square gets `aria-pressed`), clicking it again, the "x" control or
-   Escape unpins. Before any interaction the panel shows the default pair
-   (`cmpDefaultPair`): top-200 class "depends", the two distributions not
-   identical (skips mirrors and shadow / regular forms of one species), the
-   top-vs-top share "first plus half the ties" closest to one half; with no
-   such pair, a prompt line.
-5. Matchup grid: focals down, opponents across, in list order, showing only
-   rows and columns with at least one IV-decided square (the rest are named
-   below the grid). Each square is a 3x3 of the nine shield scenarios (focal
-   shields down, opponent shields across); each mini-cell is one class, shown
-   by theme color plus a glyph: rank 1 wins (+), loses (-), ties (=, exactly
-   500), depends on opponent IVs (~, the two settings differ), depends on
-   baiting (b, the focal-baits yes / no rows differ; in the key only when it
-   occurs), rank 1 not in the export (?, likewise), not IV-decided (plain
-   track), not simulated (hatched, never a loss). Rank 1's result is read
-   from the reference scores of the modes the cell's robust rows use. A square
-   links to that focal's first detail row for the opponent
-   (`#f<focal>-o<opp>`), or to the focal's section when it has none. The
-   table has a caption with the class counts, an aria-label per square, a
-   sticky row-label column and scrolls sideways in its own container; the key
-   sits below it on two lines.
-6. The terms pointer (SP, CMP, focal; a link to the glossary) and the
-   league / bake line. Jargon on the surface carries a hover gloss (`title`).
+Under every state the detail section (`renderDetail`): the IV threshold
+tables ("Attack thresholds", "Defense / HP thresholds"; rows where SP rank 1
+loses under both opponent-IV settings are highlighted with a tint, a left
+bar and bold name, not hue alone; each row's Pokemon is a button opening
+that pair and scenario), the meta as entered (a `<details>`, open when a mon
+has a problem: species, shadow, movesets, dive page link, per-mon status),
+How to read this (the glossary) and the league / bake line.
 
-**Details**, each a `<details>` collapsed by default whose summary says what
-it holds and how many rows (a link into one, from the glance or a shared
-URL hash, opens it):
+The "?" buttons open a small popover with the term's fixed definition;
+Escape or Close dismisses it and focus returns to the button. The matrix is
+a grid with a roving tab stop (arrow keys, Home / End); SVG rows and markers
+with `role="button"` act on Enter and Space. The status line is an
+`aria-live` region. The site theme picker stays in the top right corner as
+on every pogodives page.
 
-- The meta as entered: species, shadow, the moveset used as focal,
-  the moveset the opponent tables use (move display names from the
-  gamemaster, embedded at build time by `move_names()`; a move the map lacks
-  shows as its tidied id), a link to the dive page when it exists, and a
-  per-mon status. Open by default when a mon has a problem.
-- Charge-move-priority attack thresholds, by opponent: robust attack
-  thresholds with a CMP label of "both" or "one". Each row: the attack
-  threshold under each opponent-IV setting (PvPoke IVs / rank 1 IVs, in that
-  order, as every paired column on the page), the shield scenarios the focal
-  wins by clearing it, the share of the focal's spreads that clear it under
-  each setting, and whether SP rank 1 does.
-- One per focal: every robust single-stat threshold (stat, opponent,
-  scenario, threshold under each opponent-IV setting, direction, share of
-  spreads that win, SP rank 1 and PvPoke-default scores, CMP label,
-  form-change caveat), and the opponents not simulated for that focal (never
-  shown as losses). Once that focal's SCORES file is in, "check a spread":
-  the exact score of any spread in every row beside SP rank 1's. All three
-  IV boxes must hold a whole number 0-15 (an empty box is refused, not read
-  as 0); the result names the spread it checked.
+Loading is progressive: the manifest, then every chosen CORE file; the first
+paint (tiles 2 and 3, ladder, matrix CMP and damage dots, the pair card's
+CMP and damage sections) needs only those (`onPairs`); the report (tiles 1
+and 4, "!", thresholds, storylines, shield grid) paints when the analysis is
+done (`onReport`). A failed or stale fetch (size or header CRC32 differs
+from the manifest) is a per-mon message; the rest still render. A run made
+outdated by an edit cannot paint or store anything. Files whose league, cup
+or bake stamps differ, or whose opponent tables disagree, are refused with
+the reasons (`compatibility_problems`). Without `DecompressionStream` the
+page says the browser is too old.
 
-In every detail table a focal-baits yes / no pair of the same cell and stat
-whose shown numbers are all identical is one row, "bait or no bait"; pairs
-that differ keep both rows. The glossary (How to read this) stays open at
-the end of the page.
+Editing a named meta in the picker turns it into a custom meta (the picker
+switches to "(custom)" and drops the Source line), so edited numbers are
+never attributed to that source. There is no usage weighting anywhere.
 
-Editing a named meta (a Pokemon id) turns it into a custom
-meta: the picker switches to "(custom)" and drops the named meta's Source
-line, so edited numbers are never attributed to that source. Each table
-scrolls sideways on its own on a narrow screen. The status line and the
-spread-check output are `aria-live` regions.
-
-There is no usage weighting anywhere: focals and opponents are in the order
-the meta lists them. Files whose league, cup or bake stamps differ,
-or whose opponent tables disagree, are refused with the reasons
-(`compatibility_problems`). Without `DecompressionStream` the page says the
-browser is too old.
-
-Loading is progressive: the manifest, then every chosen CORE file (the report
-renders as soon as they are in), then each SCORES file in turn, which enables
-that focal's spread check. A failed or stale fetch (size or header CRC32
-differs from the manifest) is a per-mon message; the rest still render. The
-analysis and the SCORES decode both yield to the event loop every ~30 ms;
-each focal's three stat sort orders are computed once; a SCORES file is
-decoded whole (its CRC32 and class checks need every score), then only the
-cells the per-focal tables list are kept, in that run's own model: a run made
-outdated by an edit cannot overwrite the current run's cells.
-
-## Damage steps (analysis layer; no page UI yet)
+## Damage steps (shown in the pair card, the matrix dots and My Pokemon)
 
 `meta_analysis.damage_steps(files, static)` and its port
 `damageSteps(cores, staticData)` (stored as `model.damage` by `runMeta`,
@@ -354,34 +301,34 @@ python -m http.server -d userdata/dives/meta_page_test 8000
 # open http://localhost:8000/meta/?meta=vegas-2027-day2
 ```
 
-`python -m pytest tests/test_meta_report_js.py -q` runs the parity tests under
-node (they skip without node): decoder vs `meta_export.read_core` /
-`read_scores` (every plane, column and score; the same refusals on corrupted
-input), analysis vs `meta_analysis.compile_meta_report` (deep-equal JSON with
-types checked), the mix refusal, display rounding, the URL round trip, mon ids
-and dive slugs, the pipeline on a synthetic export (incl. stale manifest
-entries and an outdated run racing the current one), the page controller
-through a small fake DOM (named-meta edit, spread-check input), the built
-page, and the at-a-glance layer on a hand-built report (`summarizeReport`
-against hand-computed output covering every cell class, the findings and
-their order, shared targets needing two different focals; the bait-row
-collapse; the CMP pairs vs `meta_analysis.cmp_pairs` on hand-built tables,
-decoded synthetic cores and the real exports; the CMP matrix, its placement
-and the lazy pair panel's shared bins, stacking and numbers; the panel's
-hover / pin / Escape / close behavior through the fake DOM; headline and the merged findings tables (highlight on exactly the
-rank-1-loses rows) before the grid and every detail section;
-the grid dropping empty rows and columns and naming them; the picker
-collapsed with a meta and open without; old `usage=` links; move names with
-fallback; the damage steps vs `meta_analysis.damage_steps` on hand-built
-tables, on columns made of exact floor boundaries (with a Mega Level 4
-attacker's mega move), on decoded synthetic cores, through the pipeline, in
-the built page's config and on the real exports).
-Tests on the real export are marked `local_artifacts`.
+The tests run under node (they skip without it):
+
+- `tests/test_meta_report_js.py`: the engine against its Python references:
+  decoder vs `meta_export.read_core` / `read_scores` (the same refusals on
+  corrupted input), `compileMetaReport`, `cmpPairs`, `damageSteps`,
+  `pairFacts`, `headlineCounts`, `selectStorylines`, `quotableLines`,
+  `copyLines` vs `meta_analysis` (synthetic and, marked `local_artifacts`,
+  real exports), the URL keys, the pipeline on a synthetic export (stale
+  manifest entries, an outdated run racing the current one, SCORES on
+  demand), `renderDetail` on a hand-built report, the split-file interface
+  and the builder.
+- `tests/test_meta_report_landing.py`, `_pair.py`, `_mine.py`: the view
+  renderers' rendered strings and SVG.
+- `tests/test_meta_report_app.py`: the built page (from a two-species
+  synthetic export) driven through `tests/meta_report_fakedom.js`: first
+  paint before the report and without SCORES, matrix tap, arrow keys, shield
+  cell and swap, setting switch, histogram toggle, the popover and Escape,
+  typeahead, SVG rows on Enter, stream view and its dialog, My Pokemon
+  copies and `localStorage`, "Show exact scores" (exactly one SCORES
+  file), the picker, reloads from each URL, old hash links, invalid view
+  keys and the sprite fallback; sprite staging; the public-text pin, no
+  British spellings, no stubs or replaced-UI code.
 
 ## Deliberately not on the page
 
 - No interpretive prose, advice or build recommendations: only data, fixed
-  labels and the definitions block.
+  labels, templated sentences and the definitions block.
+- No 3v3, switching or energy carry-over: every battle is a fresh 1v1.
 - No `.l51` (best-buddy) variant and no limited-cup files.
 - No re-simulation: the page reads the baked files only, so an opponent
   outside a focal's pool stays "not simulated".

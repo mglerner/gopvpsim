@@ -1,10 +1,10 @@
 #!/usr/bin/env python
 """Build the meta-report page: one static index.html (+ an optional data/ dir).
 
-The page (scripts/meta_report_engine.js, inlined) fetches .pgdx export files
-from ``data/`` next to it and compiles the meta report in the browser. Named
-metas come from ``metas/*.toml`` and are embedded in the page. See
-docs/meta_report_page.md.
+The page (scripts/meta_report_*.js and *.css, inlined in the fixed order of
+SCRIPT_FILES / CSS_FILES) fetches .pgdx export files from ``data/`` next to
+it and compiles the meta report in the browser. Named metas come from
+``metas/*.toml`` and are embedded in the page. See docs/meta_report_page.md.
 
 Usage::
 
@@ -13,7 +13,10 @@ Usage::
 
 ``--out`` defaults to userdata/dives/meta_page_test/meta/ (never the website).
 ``--data-dir`` copies manifest.json and every file it lists into <out>/data/
-(``--link`` makes <out>/data a symlink to the export directory instead).
+(``--link`` makes <out>/data a symlink to the export directory instead) and
+stages one sprite per species into <out>/sprites/ from the local sprite cache
+(never the network; ``--no-sprites`` skips it and every sprite falls back to
+its letters).
 """
 import argparse
 import hashlib
@@ -35,13 +38,23 @@ from gopvpsim.theme import (data_theme_attr, theme_css, theme_head_script,  # no
                             theme_picker_html)
 import dive_registry  # noqa: E402
 
-ENGINE = REPO / 'scripts' / 'meta_report_engine.js'
+SCRIPTS_DIR = REPO / 'scripts'
+# Inlined in this order into one <script> (each view file reads the
+# namespaces of the files before it), and the CSS into the <style> after
+# theme_css().
+SCRIPT_FILES = ('meta_report_engine.js', 'meta_report_common.js', 'meta_report_landing.js',
+                'meta_report_pair.js', 'meta_report_mine.js', 'meta_report_app.js')
+CSS_FILES = ('meta_report_page.css', 'meta_report_landing.css', 'meta_report_pair.css',
+             'meta_report_mine.css')
 METAS_DIR = REPO / 'metas'
 DEFAULT_OUT = REPO / 'userdata' / 'dives' / 'meta_page_test' / 'meta'
 WEBSITE_DIR = REPO / 'userdata' / 'website'
 LEAGUES = ('great', 'ultra', 'master')
 META_ID_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 DATA_PATH = 'data/'
+SPRITE_CACHE = Path.home() / 'Documents' / 'gopvpsim_cache' / 'sprites'
+SPRITE_PX = 128          # staged size: sharp at 56-92 CSS px on 2x screens
+SPRITE_COLORS = 128
 
 
 class MetaError(ValueError):
@@ -121,12 +134,77 @@ def damage_data(data_dir):
     named by the CORE files the page can load from ``data_dir`` (plain league
     dives, default level-cap variant: the files indexManifest keeps)."""
     import meta_analysis
+    return meta_analysis.damage_static_for_headers(_plain_headers(data_dir))
+
+
+def _plain_headers(data_dir):
+    """Headers of the CORE files the page can load from ``data_dir`` (plain
+    league dives, default level-cap variant: the files indexManifest keeps)."""
     from meta_export import unpack
     data_dir = Path(data_dir)
     manifest = json.loads((data_dir / 'manifest.json').read_text())
-    headers = [unpack((data_dir / f['file']).read_bytes())[0] for f in manifest['files']
-               if f['kind'] == 'core' and f['variant'] == 'default' and f['cup'] is None]
-    return meta_analysis.damage_static_for_headers(headers)
+    return [unpack((data_dir / f['file']).read_bytes())[0] for f in manifest['files']
+            if f['kind'] == 'core' and f['variant'] == 'default' and f['cup'] is None]
+
+
+def sprite_species(data_dir):
+    """Every species the page can show: the plain-league default CORE files'
+    own species and their opponents', in first-seen order."""
+    out = []
+    for h in _plain_headers(data_dir):
+        for sp in [h['species']] + [o['species'] for o in h['opponents']]:
+            if sp not in out:
+                out.append(sp)
+    return out
+
+
+def _downscale(src, dst):
+    """Crop to content, pad square, SPRITE_PX px, SPRITE_COLORS-color palette PNG."""
+    from PIL import Image
+    im = Image.open(src).convert('RGBA')
+    box = im.getbbox()
+    if box:
+        im = im.crop(box)
+    side = max(im.size)
+    sq = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+    sq.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
+    sq = sq.resize((SPRITE_PX, SPRITE_PX), Image.LANCZOS)
+    sq.quantize(colors=SPRITE_COLORS, method=Image.Quantize.FASTOCTREE).save(dst, optimize=True)
+
+
+def stage_sprites(out, species, cache_dir=SPRITE_CACHE, warn=None):
+    """Write <out>/sprites/{key}.png for each species found in the local
+    sprite cache (gopvpsim.data's: ``{key}.png``, else ``{key}-home.png``;
+    key = species_id(species) with '_' -> '-'); never fetches. Downscaled with
+    Pillow when it imports, else copied as is (``warn`` gets one message).
+    -> {species: 'sprites/{key}.png'} for the species found."""
+    from gopvpsim.data import species_id
+    out_dir = Path(out) / 'sprites'
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True)
+    try:
+        import PIL  # noqa: F401
+        pil = True
+    except ImportError:
+        pil = False
+        if warn:
+            warn('Pillow is not installed: sprites are copied at full size')
+    found = {}
+    for sp in species:
+        key = species_id(sp, shadow=False).replace('_', '-')
+        src = next((Path(cache_dir) / n for n in (f'{key}.png', f'{key}-home.png')
+                    if (Path(cache_dir) / n).is_file()), None)
+        if src is None:
+            continue
+        dst = out_dir / f'{key}.png'
+        if not dst.exists():
+            if pil:
+                _downscale(src, dst)
+            else:
+                shutil.copy2(src, dst)
+        found[sp] = f'sprites/{key}.png'
+    return found
 
 
 def slug_exceptions():
@@ -135,133 +213,37 @@ def slug_exceptions():
             dive_registry.SLUG_EXCEPTIONS.items()}
 
 
-PAGE_CSS = """
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-         max-width: 1180px; margin: 32px auto; padding: 0 16px;
-         background: var(--bg); color: var(--text); line-height: 1.45; }
-  h1 { color: var(--title); margin-bottom: 4px; }
-  h2 { color: var(--heading); border-bottom: 1px solid var(--border); padding-bottom: 4px;
-       font-size: 1.15em; margin-top: 28px; }
-  h3 { color: var(--heading); font-size: 1.02em; margin: 18px 0 4px; }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .breadcrumb { font-size: 14px; color: var(--text-muted); }
-  .picker { background: var(--surface); padding: 4px 10px; border-radius: 2px; margin: 6px 0; }
-  .picker > summary { background: none; padding: 2px 0; line-height: 1.7; }
-  .picker[open] > summary .chips { display: none; }
-  .chip { display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 6px; margin: 1px 0;
-       background: var(--surface-2); border: 1px solid var(--border-2); border-radius: 9px; }
-  .pk-edit { font-size: 13px; color: var(--accent); text-decoration: underline; margin-left: 4px; }
-  .picker select, .picker input, .picker button, .check input, .check button {
-       font: inherit; font-size: 14px; color: var(--text); background: var(--surface-2);
-       border: 1px solid var(--border-2); border-radius: 2px; padding: 2px 6px; }
-  .mon-row { margin: 4px 0; }
-  .mon-id { width: 16em; max-width: 100%; }
-  .check input { width: 4em; }
-  .check { margin: 8px 0 4px; padding: 8px 10px; background: var(--surface); }
-  table.t { border-collapse: collapse; font-size: 13px; margin: 6px 0 10px; width: 100%; }
-  table.t th, table.t td { border-bottom: 1px solid var(--border); padding: 3px 6px;
-       text-align: left; vertical-align: top; }
-  table.t th { color: var(--heading); background: var(--surface); }
-  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .win { color: var(--win); } .loss { color: var(--loss); } .tie { color: var(--tie); }
-  .muted { color: var(--text-muted); } .small { font-size: 13px; }
-  .err { color: var(--loss); }
-  .cav { color: var(--notable); font-weight: bold; cursor: help; }
-  dl.howto dt { font-weight: bold; margin-top: 6px; }
-  dl.howto dd { margin: 0 0 0 1.2em; color: var(--text-muted); font-size: 14px; }
-  .about { color: var(--text-muted); font-size: 13px; margin-top: 30px;
-       border-top: 1px solid var(--border); padding-top: 12px; }
-  .scroll { overflow-x: auto; }
-  details { margin: 6px 0; }
-  details > summary { cursor: pointer; padding: 4px 6px; background: var(--surface); border-radius: 2px; }
-  details[open] > summary { margin-bottom: 6px; }
-  .gl { text-decoration: underline dotted var(--text-muted); text-underline-offset: 2px; cursor: help; }
-  .headline { font-size: 16px; margin: 10px 0 4px; }
-  .headline b { color: var(--title); }
-  h3#findings { margin-top: 10px; }
-  .glance h4 { color: var(--heading); font-size: 0.95em; margin: 8px 0 2px; }
-  table.finds td { white-space: nowrap; }
-  .sbar { display: inline-block; position: relative; width: 60px; height: 8px; vertical-align: middle;
-       background: var(--bar-track); border-radius: 1px; }
-  .sbar span { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--accent); }
-  .tag { font-size: 11px; padding: 0 4px; border: 1px solid var(--border-2); border-radius: 2px; color: var(--text-muted);
-       white-space: nowrap; }
-  /* rank-1-loses rows: tint + a solid left bar (not hue alone) */
-  table.finds tr.r1loss td { background: color-mix(in srgb, var(--loss) 14%, var(--bg)); }
-  table.finds tr.r1loss td:first-child { box-shadow: inset 4px 0 0 var(--loss); padding-left: 8px; font-weight: 600; }
-  .hl-swatch { display: inline-block; width: 14px; height: 10px; vertical-align: middle;
-       background: color-mix(in srgb, var(--loss) 14%, var(--bg)); box-shadow: inset 4px 0 0 var(--loss); }
-  ul.shared { margin: 4px 0; padding-left: 1.2em; font-size: 14px; }
-  ul.shared li { margin: 2px 0; }
-  /* matchup grid: mini-cells, one class each, hue + glyph (+ hatch) */
-  .mc { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px;
-        font: bold 10px/1 ui-monospace, Menlo, Consolas, monospace; border-radius: 1px; }
-  .c-win { background: var(--win); color: var(--bg); }
-  .c-loss { background: var(--loss); color: var(--bg); }
-  .c-tie { background: var(--catw-none); color: var(--bg); }
-  .c-depends { background: var(--catw-bulk); color: var(--bg); }
-  .c-bait { background: var(--catw-tilt); color: var(--bg); }
-  .c-na { background: var(--text-muted); color: var(--bg); }
-  .c-none { background: var(--bar-track); }
-  .c-nosim { background: repeating-linear-gradient(45deg, var(--text-muted) 0 1px, transparent 1px 4px);
-        outline: 1px solid var(--border); outline-offset: -1px; }
-  .mg { display: inline-grid; grid-template-columns: repeat(3, 12px); gap: 2px; padding: 3px;
-        border-radius: 2px; text-decoration: none; }
-  a.mg:hover, a.mg:focus-visible { background: var(--surface); outline: 2px solid var(--accent); text-decoration: none; }
-  table.mgrid { border-collapse: separate; border-spacing: 2px; font-size: 13px; }
-  table.mgrid caption { caption-side: top; text-align: left; font-size: 13px; color: var(--text-muted); padding: 4px 0; }
-  table.mgrid td { padding: 0; text-align: center; }
-  .mg-corner { font-size: 12px; font-weight: normal; color: var(--text-muted); text-align: left; vertical-align: bottom; }
-  .mg-col { vertical-align: bottom; font-weight: normal; padding: 0 0 4px; }
-  .vt { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: 12px; }
-  .mg-row { position: sticky; left: 0; z-index: 1; background: var(--bg); text-align: left; font-weight: normal;
-        white-space: nowrap; padding-right: 8px; }
-  .mg-key { margin: 4px 0; }
-  .kk { white-space: nowrap; margin-right: 10px; }
-  /* charge-move priority matrix: hue + glyph; the pair panel's SVG */
-  .cmp-wrap { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
-  .cmp-wrap > .scroll { flex: 0 1 auto; max-width: 100%; }
-  .cc { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 22px; padding: 0 2px;
-        font: bold 11px/1 ui-monospace, Menlo, Consolas, monospace; color: var(--bg); border: 0; border-radius: 2px;
-        cursor: pointer; }
-  .cc.ck { min-width: 16px; height: 14px; cursor: default; vertical-align: middle; }
-  .cc .cs { font-size: 9px; margin-left: 1px; }
-  .cc:hover, .cc:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .cc[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
-  .k-always { background: var(--win); }
-  .k-never { background: var(--loss); }
-  .k-depends { background: var(--catw-bulk); }
-  .cmp-panel { flex: 1 1 360px; max-width: 600px; background: var(--surface); padding: 6px 10px; border-radius: 2px; }
-  .cmp-head { font-size: 14px; }
-  .cmp-close { font: inherit; font-size: 13px; color: var(--text); background: var(--surface-2);
-       border: 1px solid var(--border-2); border-radius: 2px; padding: 0 6px; cursor: pointer; }
-  .cmp-key { margin: 2px 0; }
-  .sw { vertical-align: middle; margin-right: 2px; }
-  .cmp-svg { display: block; max-width: 100%; height: auto; }
-  .cmp-svg text { font-size: 10px; fill: var(--text-muted); }
-  .cmp-svg .ax { stroke: var(--border-2); }
-  .sa-top { fill: var(--opp-8); }
-  .sa-rest { fill: var(--opp-8); fill-opacity: 0.3; }
-  .hs { fill: var(--opp-2); }
-  .hl { fill: var(--opp-2); fill-opacity: 0.5; }
-  .sb-edge { stroke: var(--opp-2); stroke-width: 1.2; }
-  .ma { stroke: var(--opp-8); stroke-width: 1.5; }
-  .mb { stroke: var(--opp-2); stroke-width: 1.5; stroke-dasharray: 4 3; }
-  .ma-d, .mb-d { stroke-width: 1; }
-  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-       overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-"""
+def read_sources(names, directory=SCRIPTS_DIR):
+    """[(file name, text)] for ``names`` in that order."""
+    return [(n, (Path(directory) / n).read_text()) for n in names]
 
 
-def render_page(metas, dives, engine_js, exceptions, moves=None, damage=None):
-    """The page's HTML. The engine is inlined; the config (named metas, the
-    dive directories to link, the data path, move display names, the damage
-    steps' static move / type data or null) is embedded as JSON."""
-    if re.search(r'</script', engine_js, re.I):
-        raise ValueError('engine source contains "</script"; it cannot be inlined')
+def _inline(sources, names, closer, what):
+    """Join the files for one inline <script> / <style>: exactly ``names`` in
+    that order; none may contain ``closer`` (it would end the element)."""
+    if [n for n, _ in sources] != list(names):
+        raise ValueError(f'{what} files must be {list(names)} in that order, got {[n for n, _ in sources]}')
+    for n, text in sources:
+        if re.search(closer, text, re.I):
+            raise ValueError(f'{n} contains "{closer}"; it cannot be inlined')
+        if what == 'script' and not text.rstrip().endswith(';'):
+            # the files are concatenated: "})()" + "(function" would call the first
+            raise ValueError(f'{n} must end with ";" to be concatenated safely')
+    return '\n'.join(text for _, text in sources)
+
+
+def render_page(metas, dives, scripts, styles, exceptions, moves=None, damage=None, sprites=None):
+    """The page's HTML. ``scripts`` / ``styles``: [(file name, text)] of
+    SCRIPT_FILES / CSS_FILES (read_sources), inlined in that fixed order (the
+    styles after theme_css()); the config (named metas, the dive directories
+    to link, the data path, move display names, the damage steps' static
+    move / type data or null, the staged sprites {species: path}) is
+    embedded as JSON. The page's regions are filled by meta_report_app.js."""
+    js = _inline(scripts, SCRIPT_FILES, '</script', 'script')
+    css = _inline(styles, CSS_FILES, '</style', 'style')
     cfg = {'dataPath': DATA_PATH, 'metas': metas, 'existingDives': dives,
-           'slugExceptions': exceptions, 'moveNames': moves or {}, 'damageData': damage}
+           'slugExceptions': exceptions, 'moveNames': moves or {}, 'damageData': damage,
+           'sprites': sprites or {}}
     cfg_json = json.dumps(cfg, sort_keys=True, ensure_ascii=True,
                           separators=(',', ':')).replace('<', '\\u003c')
     return f"""<!DOCTYPE html>
@@ -271,21 +253,21 @@ def render_page(metas, dives, engine_js, exceptions, moves=None, damage=None):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {theme_head_script()}
 <title>Meta report - pogo-dives</title>
-<style>{theme_css()}{PAGE_CSS}</style>
+<style>{theme_css()}
+{css}</style>
 </head>
 <body>
 {theme_picker_html()}
-<p class="breadcrumb"><a href="../index.html">pogo-dives</a> / meta report</p>
-<h1>Meta report</h1>
-<p class="muted small">Auto-generated from simulation data.</p>
+<div id="meta-head"><p class="mh-crumb"><a href="../index.html">pogodives</a> / meta report</p></div>
 <noscript><p class="err">This page needs JavaScript.</p></noscript>
-<div id="meta-app"></div>
+<div id="meta-app" hidden></div>
 <div id="meta-status" class="muted" role="status" aria-live="polite"></div>
-<div id="meta-report"></div>
-<p class="about">{PVPOKE_ATTRIBUTION_HTML}</p>
+<main id="meta-report"></main>
+<div id="meta-pop" hidden></div>
+<p class="about">Auto-generated from simulation data. {PVPOKE_ATTRIBUTION_HTML}</p>
 {support_footer_html('../')}<script type="application/json" id="meta-config">{cfg_json}</script>
 <script>
-{engine_js}
+{js}
 </script>
 </body>
 </html>
@@ -328,12 +310,17 @@ def stage_data(data_dir, out_data, link=False):
     return len(manifest['files'])
 
 
-def build(out, data_dir=None, link=False, metas_dir=METAS_DIR, website_dir=WEBSITE_DIR):
+def build(out, data_dir=None, link=False, metas_dir=METAS_DIR, website_dir=WEBSITE_DIR,
+          sprites=True, sprite_cache=SPRITE_CACHE, warn=None):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    staged = (stage_sprites(out, sprite_species(data_dir), sprite_cache, warn)
+              if data_dir and sprites else {})
+    if not staged and (out / 'sprites').is_dir():          # none named in the config: none on disk
+        shutil.rmtree(out / 'sprites')
     page = render_page(load_metas(metas_dir), existing_dives(website_dir),
-                       ENGINE.read_text(), slug_exceptions(), move_names(),
-                       damage_data(data_dir) if data_dir else None)
+                       read_sources(SCRIPT_FILES), read_sources(CSS_FILES), slug_exceptions(),
+                       move_names(), damage_data(data_dir) if data_dir else None, staged)
     tmp = out / '.index.html.tmp'
     tmp.write_text(page)
     os.replace(tmp, out / 'index.html')
@@ -349,10 +336,13 @@ def main(argv=None):
     ap.add_argument('--metas-dir', default=str(METAS_DIR))
     ap.add_argument('--website-dir', default=str(WEBSITE_DIR),
                     help='published site, read to decide which dive pages to link')
+    ap.add_argument('--no-sprites', action='store_true',
+                    help='stage no sprites (every sprite shows its letters)')
     a = ap.parse_args(argv)
     if a.link and not a.data_dir:
         ap.error('--link needs --data-dir')
-    page, n = build(a.out, a.data_dir, a.link, a.metas_dir, a.website_dir)
+    page, n = build(a.out, a.data_dir, a.link, a.metas_dir, a.website_dir, sprites=not a.no_sprites,
+                    warn=lambda m: print(f'warning: {m}', file=sys.stderr))
     print(f'wrote {page}' + ('' if n is None else
                              f"; data: {n} files {'linked' if a.link else 'copied'}"))
     return 0

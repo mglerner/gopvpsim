@@ -1,0 +1,112 @@
+/* meta_report_page.css -- base layout, masthead, tiles, detail tables.
+   Inlined by build_meta_report_page.py after theme_css(); see SPEC.md 4.1. */
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         max-width: 1320px; margin: 32px auto; padding: 0 16px;
+         background: var(--bg); color: var(--text); line-height: 1.45; }
+  h1 { color: var(--title); margin-bottom: 4px; }
+  h2 { color: var(--heading); border-bottom: 1px solid var(--border); padding-bottom: 4px;
+       font-size: 1.15em; margin-top: 28px; }
+  h3 { color: var(--heading); font-size: 1.02em; margin: 18px 0 4px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .breadcrumb { font-size: 14px; color: var(--text-muted); }
+  .picker { background: var(--surface); padding: 4px 10px; border-radius: 2px; margin: 6px 0; }
+  .picker > summary { background: none; padding: 2px 0; line-height: 1.7; }
+  .picker[open] > summary .chips { display: none; }
+  .chip { display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 6px; margin: 1px 0;
+       background: var(--surface-2); border: 1px solid var(--border-2); border-radius: 9px; }
+  .pk-edit { font-size: 13px; color: var(--accent); text-decoration: underline; margin-left: 4px; }
+  .picker select, .picker input, .picker button, .check input, .check button {
+       font: inherit; font-size: 14px; color: var(--text); background: var(--surface-2);
+       border: 1px solid var(--border-2); border-radius: 2px; padding: 2px 6px; }
+  .mon-row { margin: 4px 0; }
+  .mon-id { width: 16em; max-width: 100%; }
+  .check input { width: 4em; }
+  .check { margin: 8px 0 4px; padding: 8px 10px; background: var(--surface); }
+  table.t { border-collapse: collapse; font-size: 13px; margin: 6px 0 10px; width: 100%; }
+  table.t th, table.t td { border-bottom: 1px solid var(--border); padding: 3px 6px;
+       text-align: left; vertical-align: top; }
+  table.t th { color: var(--heading); background: var(--surface); }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .win { color: var(--win); } .loss { color: var(--loss); } .tie { color: var(--tie); }
+  .muted { color: var(--text-muted); } .small { font-size: 13px; }
+  .err { color: var(--loss); }
+  .cav { color: var(--notable); font-weight: bold; cursor: help; }
+  dl.howto dt { font-weight: bold; margin-top: 6px; }
+  dl.howto dd { margin: 0 0 0 1.2em; color: var(--text-muted); font-size: 14px; }
+  .about { color: var(--text-muted); font-size: 13px; margin-top: 30px;
+       border-top: 1px solid var(--border); padding-top: 12px; }
+  .scroll { overflow-x: auto; }
+  details { margin: 6px 0; }
+  details > summary { cursor: pointer; padding: 4px 6px; background: var(--surface); border-radius: 2px; }
+  details[open] > summary { margin-bottom: 6px; }
+  .gl { text-decoration: underline dotted var(--text-muted); text-underline-offset: 2px; cursor: help; }
+  table.finds td { white-space: nowrap; }
+  .sbar { display: inline-block; position: relative; width: 60px; height: 8px; vertical-align: middle;
+       background: var(--bar-track); border-radius: 1px; }
+  .sbar span { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--accent); }
+  .tag { font-size: 11px; padding: 0 4px; border: 1px solid var(--border-2); border-radius: 2px; color: var(--text-muted);
+       white-space: nowrap; }
+  /* rank-1-loses rows: tint + a solid left bar (not hue alone) */
+  table.finds tr.r1loss td { background: color-mix(in srgb, var(--loss) 14%, var(--bg)); }
+  table.finds tr.r1loss td:first-child { box-shadow: inset 4px 0 0 var(--loss); padding-left: 8px; font-weight: 600; }
+  .hl-swatch { display: inline-block; width: 14px; height: 10px; vertical-align: middle;
+       background: color-mix(in srgb, var(--loss) 14%, var(--bg)); box-shadow: inset 4px 0 0 var(--loss); }
+  /* outcome mini-cells: hue + glyph (+ hatch) */
+  .mc { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px;
+        font: bold 10px/1 ui-monospace, Menlo, Consolas, monospace; border-radius: 1px; }
+  .c-win { background: var(--win); color: var(--bg); }
+  .c-loss { background: var(--loss); color: var(--bg); }
+  .c-tie { background: var(--catw-none); color: var(--bg); }
+  .c-depends { background: var(--catw-bulk); color: var(--bg); }
+  .c-bait { background: var(--catw-tilt); color: var(--bg); }
+  .c-na { background: var(--text-muted); color: var(--bg); }
+  .c-none { background: var(--bar-track); }
+  .c-nosim { background: repeating-linear-gradient(45deg, var(--text-muted) 0 1px, transparent 1px 4px);
+        outline: 1px solid var(--border); outline-offset: -1px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+       overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  /* ---- sprites: a disc with the image, or the species' letters ---- */
+  .spr { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+         border-radius: 50%; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border-2); vertical-align: middle; }
+  .spr img { width: 100%; height: 100%; object-fit: contain; }
+  .spr-fb { font: 700 12px system-ui, sans-serif; color: var(--heading); }
+  .shb { position: absolute; top: -2px; right: -3px; font: 800 9px/1 system-ui; padding: 2px 3px; border-radius: 4px;
+         background: var(--tier-mirror); color: #fff; }
+  /* ---- page regions ---- */
+  #meta-head { margin-bottom: 8px; }
+  #meta-app { margin: 6px 0 10px; }
+  #meta-status:empty { display: none; }
+  #meta-status p { margin: 4px 0; }
+  .detail { margin-top: 28px; }
+  .rowlink { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+  .rowlink:hover, .rowlink:focus-visible { text-decoration: underline; }
+  /* pair state (SPEC 1.2): left column = selection bar + matrix + ladder, right = the card */
+  .pp { display: grid; grid-template-columns: fit-content(46%) minmax(0, 1fr); grid-template-areas: "bar card" "nav card";
+        gap: 14px 20px; align-items: start; }
+  .pp-bar { grid-area: bar; min-width: 0; }
+  .pp-card { grid-area: card; min-width: 0; }
+  .pp-nav { grid-area: nav; min-width: 0; }
+  @media (max-width: 1000px) {
+    .pp { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "card" "nav"; }
+  }
+  @media (max-width: 600px) {
+    body { margin: 12px auto; }
+    .pp-bar { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 4px 0; }
+    .rowlink { min-height: 40px; }
+    /* the site theme picker scrolls away instead of covering the sticky selection bar */
+    .theme-picker { position: absolute; }
+  }
+  /* stream view: one pair, large type; the matrix in a dialog */
+  body.stream { max-width: 1600px; }
+  .st-change { margin: 8px 0; }
+  .mx-dlg { max-width: min(96vw, 900px); max-height: 90vh; overflow: auto; background: var(--bg); color: var(--text);
+            border: 1px solid var(--border-2); border-radius: 6px; }
+  .mx-dlg::backdrop { background: rgba(0, 0, 0, 0.5); }
+  /* the "?" glossary popover */
+  #meta-pop { position: fixed; z-index: 20; width: 320px; max-width: calc(100vw - 16px); }
+  .gpop { background: var(--surface); color: var(--text); border: 1px solid var(--border-2); border-radius: 6px;
+          padding: 8px 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); font-size: 14px; }
+  .gpop p { margin: 4px 0; }
+  .gpop-h { font-weight: 700; color: var(--heading); }
+  .gpop-x { font: inherit; font-size: 13px; }

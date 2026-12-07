@@ -511,3 +511,457 @@ def damage_steps(files, static=None):
     return {'format': DAMAGE_FORMAT, 'version': DAMAGE_VERSION, 'top_n': CMP_TOP_N,
             'views': {k: dict(v) for k, v in DAMAGE_VIEWS.items()}, 'pokemon': [m[0] for m in mons],
             'entries': entries}
+
+
+# ------------------------------------------------ meta report page: analysis
+#
+# References for the page's pair-level functions (meta_report_engine.js
+# pairFacts, headlineCounts, selectStorylines, quotableLines, topOnWinSide,
+# copyLines; parity-tested). Index ``i`` is a Pokemon of ``cmp['pokemon']``
+# (= ``damage['pokemon']``: the first file per display name); ``fi`` is a
+# focal of ``report['focals']`` (one per file). A ``model`` here is a dict
+# {'report', 'cmp', 'damage', 'files'} with ``files`` the read_core results
+# in report focal order (the page's model.files[fi].core). Everything is
+# counted on exact float64 values.
+
+WIN_SCORE = 500
+SETTINGS = ('pvpoke', 'rank1')        # opponent-IV settings; index = a robust row's setting index
+MIN_STORY_SWING = 10                  # storyline S6: the smallest |rp - rr| told
+MIN_QUOTE_MINORITY = 10               # quotable step line: the smallest minority side
+
+
+def _outcome(score):
+    if score is None:
+        return None
+    return 'win' if score > WIN_SCORE else ('tie' if score == WIN_SCORE else 'loss')
+
+
+def _rank1_outcomes(c, r):
+    return [_outcome(c['modes'][m]['ref_scores']['sp_rank_1']) for m in r['modes']]
+
+
+def _rank1_class(o):
+    if None in o:
+        return 'na'
+    return o[0] if o[0] == o[1] else 'depends'
+
+
+def cell_class(c):
+    """The page's cellClass: 'none' (no robust row), else SP rank 1's result
+    in the modes of the cell's robust rows: 'win' / 'loss' / 'tie' (same under
+    both opponent-IV settings), 'depends' (they differ), 'bait' (the baits
+    yes / no rows differ), 'na' (SP rank 1 not in the export)."""
+    if not c['robust']:
+        return 'none'
+    os_ = [_rank1_outcomes(c, r) for r in c['robust']]
+    if any(None in o for o in os_):
+        return 'na'
+    if len({tuple(o) for o in os_}) > 1:
+        return 'bait'
+    return _rank1_class(os_[0])
+
+
+def _row_signature(c, r):
+    return (r['direction'], list(r['thresholds']), r.get('cmp'),
+            [(c['modes'][m]['wins'], c['modes'][m]['n'], c['modes'][m]['ref_scores']) for m in r['modes']])
+
+
+def focal_rows(foc):
+    """The page's focalRows: one focal's robust rows in report order, a
+    focal-baits yes / no pair of one cell and stat merged when everything a
+    row shows is identical. [(cell, rec, baits)], baits None = merged (rec is
+    the first of the pair)."""
+    out = []
+    for c in foc['cells']:
+        used = set()
+        for i, r in enumerate(c['robust']):
+            if i in used:
+                continue
+            sig = _row_signature(c, r)
+            j = next((k for k, q in enumerate(c['robust']) if k > i and k not in used and q['stat'] == r['stat']
+                      and q['focal_baits'] != r['focal_baits'] and _row_signature(c, q) == sig), None)
+            if j is not None:
+                used.add(j)
+            out.append((c, r, None if j is not None else r['focal_baits']))
+    return out
+
+
+def cmp_default_pair(cmp):
+    """The page's cmpDefaultPair: the pair index k whose top-200 class is
+    'depends', whose two attack distributions are not identical, and whose
+    first-plus-half-tie share is closest to one half (first in order on a
+    tie); None when there is none."""
+    best, best_d = None, None
+    for k, p in enumerate(cmp['pairs']):
+        b = p['bins']
+        if p['top']['class'] != 'depends' or (b['a'] == b['b'] and b['a_top'] == b['b_top']):
+            continue
+        t = p['top']
+        d = (abs(2 * t['pairs_first'] + t['pairs_tie'] - t['n_pairs']), t['n_pairs'])
+        if best is None or d[0] * best_d[1] < best_d[0] * d[1]:
+            best, best_d = k, d
+    return best
+
+
+def _focal_index(report, name):
+    return next(fi for fi, f in enumerate(report['focals']) if f['name'] == name)
+
+
+def _first_files(files):
+    """[(display name, fi)] of the first file per display name, in file order
+    (the order of cmp_pairs / damage_steps)."""
+    out, seen = [], set()
+    for fi, f in enumerate(files):
+        name = f['header']['species'] + (' (Shadow)' if f['header']['shadow'] else '')
+        if name not in seen:
+            seen.add(name)
+            out.append((name, fi))
+    return out
+
+
+def _n_top_nonzero(r):
+    return sum(1 for c in r['n_top'] if c)
+
+
+def pair_facts(report, cmp, damage):
+    """Per ordered pair (row a, column b) of cmp['pokemon']: cmp (the top-200
+    attack ranges overlap), fast[setting] (fast-move damage entries of the
+    pair whose varied side is a -- bulk with a defending, break with a
+    attacking -- that split a's top 200: two or more damage values with top
+    spreads), decided / r1loss (a's focal cells against b: IV-decided /
+    SP rank 1 loses) and simulated (b is in a's opponent table)."""
+    names = [p['name'] for p in cmp['pokemon']]
+    n = len(names)
+    fis = [_focal_index(report, x) for x in names]
+    cells = []
+    for a in range(n):
+        foc = report['focals'][fis[a]]
+        row = []
+        for b in range(n):
+            mine = [c for c in foc['cells'] if c['opponent'] == names[b]]
+            cls = [cell_class(c) for c in mine]
+            row.append({'cmp': cmp['pairs'][a * n + b]['top']['class'] == 'depends',
+                        'fast': ({s: None for s in SETTINGS} if damage is None else {s: 0 for s in SETTINGS}),
+                        'decided': sum(c != 'none' for c in cls), 'r1loss': sum(c == 'loss' for c in cls),
+                        'simulated': names[b] not in foc['missing_opponents']})
+        cells.append(row)
+    for e in (damage or {'entries': ()})['entries']:
+        if e['kind'] != 'fast' or not _dealt_at_start(e):
+            continue
+        a, b = (e['defender'], e['attacker']) if e['view'] == 'bulk' else (e['attacker'], e['defender'])
+        for s, r in e['by_setting'].items():
+            if _n_top_nonzero(r) >= 2:
+                cells[a][b]['fast'][s] += 1
+    return {'n': n, 'cells': cells}
+
+
+def headline_counts(facts, report):
+    """The four headline tiles. ``report`` None: the report-dependent counts
+    (pairs_any, decided, r1_loses, simulated) are None."""
+    n, C = facts['n'], facts['cells']
+    fast_known = all(C[a][b]['fast'][s] is not None for a in range(n) for b in range(n) for s in SETTINGS)
+    out = {'pairs': n * (n + 1) // 2, 'nonmirror': n * (n - 1) // 2, 'pairs_any': None,
+           'cmp_nonmirror': sum(C[a][b]['cmp'] for a in range(n) for b in range(a + 1, n)),
+           'fast_entries': {s: (sum(C[a][b]['fast'][s] for a in range(n) for b in range(n) if a != b)
+                                if fast_known else None) for s in SETTINGS},
+           'decided': None, 'r1_loses': None, 'simulated': None}
+    if report is None:
+        return out
+
+    def fast(a, b):
+        return any((C[a][b]['fast'][s] or 0) > 0 for s in SETTINGS)
+    out['pairs_any'] = sum(C[a][b]['cmp'] or fast(a, b) or fast(b, a) or C[a][b]['decided'] + C[b][a]['decided'] > 0
+                           for a in range(n) for b in range(a, n))
+    cls = [cell_class(c) for f in report['focals'] for c in f['cells']]
+    out.update(decided=sum(c != 'none' for c in cls), r1_loses=sum(c == 'loss' for c in cls), simulated=len(cls))
+    return out
+
+
+def _varied(e):
+    return e['defender'] if e['view'] == 'bulk' else e['attacker']
+
+
+def _fixed(e):
+    return e['attacker'] if e['view'] == 'bulk' else e['defender']
+
+
+def _dealt_at_start(e):
+    """False for an entry whose stored stats do not give the damage dealt at
+    the start of a battle (form_change_status 'not_dealt_at_start'): the
+    pair-level counts, storylines, quotable lines and copy lines skip it."""
+    return e.get('form_change_status') != 'not_dealt_at_start'
+
+
+def _even_step(damage, indices, setting):
+    """Most even split of the varied side's top spreads over fast entries
+    ``indices``: the step k >= 1 minimizing |2 reach - T| with 0 < reach < T
+    (reach = top spreads at damage[k] or beyond); first in order on a tie."""
+    best, best_v = None, None
+    for ei in indices:
+        e = damage['entries'][ei]
+        r = e['by_setting'].get(setting)
+        if r is None:
+            continue
+        T = damage['pokemon'][_varied(e)]['top_n']
+        for k in range(1, len(r['damage'])):
+            reach = sum(r['n_top'][k:])
+            if 0 < reach < T and (best_v is None or abs(2 * reach - T) < best_v):
+                best_v = abs(2 * reach - T)
+                best = {'entry': ei, 'k': k, 'reach': reach, 'below': T - reach, 'd0': r['damage'][k - 1],
+                        'd1': r['damage'][k], 'min': r['min_stat'][k]}
+    return best
+
+
+def select_storylines(model, facts, setting):
+    """Landing storylines S1..S6 (numbers only; the page templates them), in
+    that order, a kind with no candidate omitted. List order breaks every tie."""
+    report, cmp, damage, files = model['report'], model['cmp'], model['damage'], model['files']
+    n, C = facts['n'], facts['cells']
+    P = cmp['pokemon']
+    out = []
+    k = cmp_default_pair(cmp)
+    if k is not None:
+        a, b = divmod(k, n)
+        p, q = cmp['pairs'][a * n + b], cmp['pairs'][b * n + a]
+        x, y = (b, a) if q['top']['pairs_first'] > p['top']['pairs_first'] else (a, b)
+        px = cmp['pairs'][x * n + y]
+        out.append({'kind': 'S1', 'a': x, 'b': y, 'cell': None,
+                    'nums': {'p_first': px['top']['pairs_first'], 'p_tie': px['top']['pairs_tie'],
+                             'n_pairs': px['top']['n_pairs'], 'r1': px['rank1_vs_rank1']}})
+    hdr = [files[fi]['header'] for _, fi in _first_files(files)]
+    for a in range(n):
+        hit = None
+        for b in range(a + 1, n):
+            p = cmp['pairs'][a * n + b]
+            if hdr[a]['species'] == hdr[b]['species'] and bool(hdr[a]['shadow']) != bool(hdr[b]['shadow']) \
+                    and p['bins']['a_top'] == p['bins']['b_top']:
+                hit = b
+                break
+        if hit is not None:
+            p, q = cmp['pairs'][a * n + hit], cmp['pairs'][hit * n + a]
+            out.append({'kind': 'S2', 'a': a, 'b': hit, 'cell': None,
+                        'nums': {'a_first': p['top']['pairs_first'], 'b_first': q['top']['pairs_first'],
+                                 'ties': p['top']['pairs_tie'], 'n_pairs': p['top']['n_pairs']}})
+            break
+    if report is not None:
+        best, key = None, None
+        for a in range(n):
+            for b in range(a + 1, n):
+                kk = C[a][b]['decided'] + C[b][a]['decided']
+                kf = (C[a][b]['fast']['pvpoke'] or 0) + (C[b][a]['fast']['pvpoke'] or 0)
+                if kk >= 1 and (key is None or (kk, kf) > key):
+                    best, key = (a, b), (kk, kf)
+        if best:
+            a, b = best
+            out.append({'kind': 'S3', 'a': a, 'b': b, 'cell': None,
+                        'nums': {'k': key[0], 'ka': C[a][b]['decided'], 'kb': C[b][a]['decided']}})
+        best = None
+        for f in range(n):
+            for o in range(n):
+                if f != o and C[f][o]['r1loss'] >= 1 and (best is None or C[f][o]['r1loss'] > C[best[0]][best[1]]['r1loss']):
+                    best = (f, o)
+        if best:
+            f, o = best
+            foc = report['focals'][_first_files(files)[f][1]]
+            scen = [c['scenario'] for c in foc['cells'] if c['opponent'] == P[o]['name'] and cell_class(c) == 'loss']
+            r1 = next((r['ivs'] for r in foc['references'] if r['name'] == 'sp_rank_1'), None)
+            out.append({'kind': 'S4', 'a': f, 'b': o, 'cell': scen[0],
+                        'nums': {'k': len(scen), 'scenarios': scen, 'ivs': r1}})
+    if damage is not None:
+        fast = [ei for ei, e in enumerate(damage['entries'])
+                if e['kind'] == 'fast' and e['attacker'] != e['defender'] and _dealt_at_start(e)]
+        st = _even_step(damage, fast, setting)
+        if st is not None:
+            e = damage['entries'][st['entry']]
+            out.append({'kind': 'S5', 'a': _varied(e), 'b': _fixed(e), 'cell': None, 'nums': st})
+        best, best_v = None, None
+        for ei in fast:
+            e = damage['entries'][ei]
+            rp, rr = e['by_setting'].get('pvpoke'), e['by_setting'].get('rank1')
+            if rp is None or rr is None:
+                continue
+            for kp in range(1, len(rp['damage'])):
+                d = rp['damage'][kp]
+                if d not in rr['damage'][1:]:
+                    continue
+                kr = rr['damage'].index(d)
+                vp, vr = sum(rp['n_top'][kp:]), sum(rr['n_top'][kr:])
+                if abs(vp - vr) >= MIN_STORY_SWING and (best_v is None or abs(vp - vr) > best_v):
+                    best_v = abs(vp - vr)
+                    best = {'entry': ei, 'd': d, 'rp': vp, 'rr': vr}
+        if best is not None:
+            e = damage['entries'][best['entry']]
+            out.append({'kind': 'S6', 'a': _varied(e), 'b': _fixed(e), 'cell': None, 'nums': best})
+    return out
+
+
+def quotable_lines(model, facts, a, b, setting):
+    """The pair card's 'From the numbers' lines (at most 2, numbers only):
+    line 1 the CMP line ('cmp' / 'cmp_mirror' / 'cmp_settled'); line 2 the
+    pair's most even fast-move split ('step', when its minority side holds
+    >= MIN_QUOTE_MINORITY top spreads), else its top IV rule ('rule': SP rank
+    1 loses first, then CMP tag 'both', then 'one', then report order)."""
+    report, cmp, damage, files = model['report'], model['cmp'], model['damage'], model['files']
+    n = len(cmp['pokemon'])
+    P = cmp['pokemon']
+    p, q = cmp['pairs'][a * n + b], cmp['pairs'][b * n + a]
+    out = []
+    if a == b:
+        out.append({'kind': 'cmp_mirror', 'nums': {'p_first': p['top']['pairs_first'],
+                                                   'p_tie': p['top']['pairs_tie'], 'n_pairs': p['top']['n_pairs']}})
+    elif p['top']['class'] == 'depends':
+        x, y = (b, a) if q['top']['pairs_first'] > p['top']['pairs_first'] else (a, b)
+        px = cmp['pairs'][x * n + y]
+        out.append({'kind': 'cmp', 'nums': {'x': x, 'y': y, 'p_first': px['top']['pairs_first'],
+                                            'p_tie': px['top']['pairs_tie'], 'n_pairs': px['top']['n_pairs'],
+                                            'r1': px['rank1_vs_rank1']}})
+    else:
+        x, y = (a, b) if p['top']['class'] == 'always' else (b, a)
+        out.append({'kind': 'cmp_settled', 'nums': {'x': x, 'y': y, 'lo': P[x]['top_min'], 'hi': P[x]['top_max'],
+                                                    'lo2': P[y]['top_min'], 'hi2': P[y]['top_max']}})
+    if damage is not None:
+        idx = [ei for ei, e in enumerate(damage['entries'])
+               if e['kind'] == 'fast' and _dealt_at_start(e) and (e['attacker'], e['defender']) in ((a, b), (b, a))]
+        st = _even_step(damage, idx, setting)
+        if st is not None and min(st['reach'], st['below']) >= MIN_QUOTE_MINORITY:
+            out.append({'kind': 'step', 'nums': st})
+            return out
+    if report is None:
+        return out
+    si = SETTINGS.index(setting)
+    rank = {'both': 0, 'one': 1}
+    cand = []
+    ff = _first_files(files)
+    for fi in sorted({ff[a][1], ff[b][1]}):
+        foc = report['focals'][fi]
+        f = a if foc['name'] == P[a]['name'] else b
+        o = b if f == a else a
+        for c, r, baits in focal_rows(foc):
+            if c['opponent'] != P[o]['name']:
+                continue
+            r1l = _rank1_class(_rank1_outcomes(c, r)) == 'loss'
+            cand.append(((0 if r1l else 1, rank.get(r.get('cmp'), 2)), {
+                'f': f, 'o': o, 'scenario': c['scenario'], 'stat': r['stat'], 'direction': r['direction'],
+                't': r['thresholds'][si], 't2': r['thresholds'][1 - si], 'cmp': r.get('cmp'),
+                'r1_loses': r1l, 'baits': baits}))
+    if cand:
+        out.append({'kind': 'rule', 'nums': min(cand, key=lambda x: x[0])[1]})
+    return out
+
+
+def _top_mask(sp_rank):
+    n = len(sp_rank)
+    top = np.zeros(n, bool)
+    top[np.lexsort((np.arange(n), np.asarray(sp_rank, np.int64)))[:CMP_TOP_N]] = True
+    return top
+
+
+def top_on_win_side(core, rec, setting_index):
+    """Of the focal's top spreads (CMP_TOP_N lowest sp_rank, ties by row), how
+    many are on the winning side of a robust row's threshold under one
+    opponent-IV setting (0 pvpoke, 1 rank1)."""
+    x = np.asarray(core['spreads'][STAT_COLUMN[rec['stat']]], np.float64)
+    t = rec['thresholds'][setting_index]
+    win = x >= t if rec['direction'] == 1 else x <= t
+    return int(win[_top_mask(core['spreads']['sp_rank'])].sum())
+
+
+def _line(kind, opponent, name, stat_column, direction, value, x, top, row, strict=False, **kw):
+    """One stat line of copy_lines: the copy's side of it and how many top /
+    all spreads clear it (strict: > for CMP, else >= or <= by direction)."""
+    if strict:
+        ok = x > value
+        clears = True if x[row] > value else ('tie' if x[row] == value else False)
+    else:
+        ok = x >= value if direction == 1 else x <= value
+        clears = bool(ok[row])
+    tc, T = int(ok[top].sum()), int(top.sum())
+    rec = {'kind': kind, 'opponent': opponent, 'opponent_name': name, 'move': None, 'move_kind': None,
+           'stat_column': stat_column, 'direction': direction, 'value': value, 'from': None, 'to': None,
+           'scenario': None, 'cmp_tag': None, 'r1_loses': False, 'baits': None, 'won': None,
+           'in_top': 0 < tc < T, 'clears': clears, 'top_clear': tc, 'all_clear': int(ok.sum())}
+    rec.update(kw)
+    return rec
+
+
+def copy_lines(model, i, ivs, setting):
+    """Every stat line of Pokemon i (cmp index) and where one copy (IVs
+    [atk, def, hp]) sits on each, at one opponent-IV setting.
+
+    Lines: 'cmp' per meta Pokemon with an opponent record (mirror included):
+    pre-shadow attack strictly above its attack at the setting ('tie' when
+    equal); 'break' / 'bulk' per damage step k >= 1 of every entry (fast and
+    charged) where i is the varied side: stat >= min_stat[k]; 'threshold' per
+    merged robust row of i's focal: stat on the winning side of the setting's
+    threshold, plus ``won`` = the copy's own simulated outcome in that cell
+    (exact, not by the rule). ``totals`` are copy-independent (lines per kind
+    and those with top spreads on both sides; IV-decided cells; SP rank 1
+    losses); ``counts`` are the copy's. ``{'row': -1, 'ivs': ivs}`` when the
+    triple is not in the export."""
+    report, cmp, damage, files = model['report'], model['cmp'], model['damage'], model['files']
+    ff = _first_files(files)
+    names, fi = [x[0] for x in ff], ff[i][1]
+    core, foc = files[fi], report['focals'][fi]
+    h, sp = core['header'], core['spreads']
+    ivs = [int(v) for v in ivs]
+    hit = np.flatnonzero((np.asarray(sp['atk_iv']) == ivs[0]) & (np.asarray(sp['def_iv']) == ivs[1])
+                         & (np.asarray(sp['hp_iv']) == ivs[2]))
+    if not len(hit):
+        return {'row': -1, 'ivs': ivs}
+    row = int(hit[0])
+    si = SETTINGS.index(setting)
+    top = _top_mask(sp['sp_rank'])
+    col = {c: np.asarray(sp[c], np.float64) for c in ('raw_atk', 'atk', 'def', 'hp')}
+    opp = {}
+    for f in files:
+        for o in f['header']['opponents']:
+            if o['variant'] is None:
+                opp.setdefault(o['name'], o)
+    lines = []
+    for j, nm in enumerate(names):
+        o = opp.get(nm)
+        if o is not None:
+            lines.append(_line('cmp', j, nm, 'raw_atk', 1, o['by_iv_setting'][setting]['raw_atk'],
+                               col['raw_atk'], top, row, strict=True))
+    for e in (damage or {'entries': ()})['entries']:
+        if _varied(e) != i or setting not in e['by_setting'] or not _dealt_at_start(e):
+            continue
+        r = e['by_setting'][setting]
+        kind, sc = ('bulk', 'def') if e['view'] == 'bulk' else ('break', 'atk')
+        j = _fixed(e)
+        for k in range(1, len(r['damage'])):
+            lines.append(_line(kind, j, names[j], sc, 1, r['min_stat'][k], col[sc], top, row,
+                               move=e['move'], move_kind=e['kind'], **{'from': r['damage'][k - 1], 'to': r['damage'][k]}))
+    mode_ix = {m['name']: m['index'] for m in h['modes']}
+    opp_ix = {o: k for k, o in enumerate(h['opponent_names'])}
+    scen_ix = {s['label']: k for k, s in enumerate(h['scenarios'])}
+
+    def outcome_at(mode, c):
+        k = (mode_ix[mode], opp_ix[c['opponent']], scen_ix[c['scenario']], row)
+        return ('loss', 'tie', 'win')[int(core['win'][k]) + int(core['notloss'][k])]
+    for c, r, baits in focal_rows(foc):
+        sc = STAT_COLUMN[r['stat']]
+        lines.append(_line('threshold', names.index(c['opponent']) if c['opponent'] in names else None,
+                           c['opponent'], sc, r['direction'], r['thresholds'][si], col[sc], top, row,
+                           scenario=c['scenario'], cmp_tag=r.get('cmp'),
+                           r1_loses=_rank1_class(_rank1_outcomes(c, r)) == 'loss', baits=baits,
+                           won=outcome_at(r['modes'][si], c)))
+    groups = {'cmp': lambda x: x['kind'] == 'cmp', 'fast': lambda x: x['move_kind'] == 'fast',
+              'charged': lambda x: x['move_kind'] == 'charged', 'threshold': lambda x: x['kind'] == 'threshold'}
+    decided = [c for c in foc['cells'] if cell_class(c) != 'none']
+    totals = {g: {'lines': sum(map(f, lines)), 'in_top': sum(f(x) and x['in_top'] for x in lines)}
+              for g, f in groups.items()}
+    totals.update(decided=len(decided), r1_loses=sum(cell_class(c) == 'loss' for c in decided))
+    cm = [x for x in lines if x['kind'] == 'cmp']
+    counts = {'cmp': {'first': sum(x['clears'] is True for x in cm), 'tie': sum(x['clears'] == 'tie' for x in cm),
+                      'of': len(cm)}}
+    for g in ('fast', 'charged'):
+        L = [x for x in lines if groups[g](x) and x['in_top']]
+        counts[g] = {'reached': sum(x['clears'] for x in L), 'of': len(L)}
+    th = [x for x in lines if x['kind'] == 'threshold']
+    counts['threshold'] = {'cleared': sum(x['clears'] for x in th), 'of': len(th)}
+    counts['decided'] = {'won': sum(outcome_at(setting, c) == 'win' for c in decided), 'of': len(decided)}
+    return {'row': row, 'ivs': ivs, 'level': int(sp['level_x2'][row]) / 2, 'cp': int(sp['cp'][row]),
+            'sp_rank': int(sp['sp_rank'][row]),
+            'stats': {c: (int(col[c][row]) if c == 'hp' else float(col[c][row])) for c in ('raw_atk', 'atk', 'def', 'hp')},
+            'lines': lines, 'counts': counts, 'totals': totals}

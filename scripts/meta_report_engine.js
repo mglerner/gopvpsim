@@ -1,17 +1,22 @@
-/* meta_report_engine.js -- the meta-report page, in one dependency-free file.
+/* meta_report_engine.js -- the meta-report page's data layer (no DOM).
  *
  * (a) .pgdx decoder: a port of read_core / read_scores / unpack /
  *     compatibility_problems in scripts/meta_export.py, with the same checks
  *     and the same refusal messages (docs/meta_export_format.md is the spec).
  * (b) analysis: a port of scripts/meta_analysis.py; compileMetaReport returns
  *     the same data structure as meta_analysis.compile_meta_report.
- * (c) URL state: parseQuery / serializeQuery (docs/meta_report_page.md).
- * (d) page: pipeline (manifest -> CORE -> report -> SCORES), HTML rendering
- *     (pure string functions) and the DOM controller, which only starts when a
- *     document with the page's config block exists.
+ * (c) URL state: parseQuery / serializeQuery (docs/meta_report_page.md), the
+ *     redesign's view keys parseView / serializeView / mapOldHash.
+ * (d) pipeline: manifest -> CORE -> CMP pairs and damage steps -> report;
+ *     SCORES on demand (loadFocalScores); the spread check.
  *
- * (a)-(c), the pipeline and the renderers are pure and reachable from node:
- * require() returns the namespace object. Tests: tests/test_meta_report_js.py.
+ * The page is split by concern; the builder inlines, in this order:
+ * meta_report_engine.js (this file, namespace MR), meta_report_common.js
+ * and the views meta_report_landing.js / _pair.js / _mine.js (namespace
+ * MRV, string renderers), meta_report_app.js (the DOM controller, which
+ * only starts when a document with the page's config block exists).
+ * Everything here is pure and reachable from node: require() returns MR.
+ * Tests: tests/test_meta_report_js.py.
  */
 (function () {
   'use strict';
@@ -1151,9 +1156,10 @@
   MR.listedCells = listedCells;
 
   /** The whole pipeline for one meta (used by the page and by node):
-   *  resolve -> CORE files -> compatibility -> report -> SCORES (retained
-   *  cells only). Callbacks: onCores(model), onReport(model), onScores(model,
-   *  focalIndex, error). Returns the model. */
+   *  resolve -> CORE files -> compatibility -> CMP pairs and damage steps
+   *  (CORE-only) -> report. Callbacks: onCores(model), onPairs(model) (cmp and
+   *  damage set, report not yet), onReport(model), isStale(). SCORES files
+   *  load only on demand (loadFocalScores). Returns the model (null when stale). */
   async function runMeta(session, meta, hooks) {
     hooks = hooks || {};
     const stale = hooks.isStale || (() => false);
@@ -1190,36 +1196,40 @@
     }
     model.files = files;
     model.opponents = names;
+    model.isStale = stale;
     if (hooks.onCores) hooks.onCores(model);
     const probs = compatibilityProblems(files.map(m => m.core.header));
     if (probs.length) { model.refusal = probs; if (hooks.onReport) hooks.onReport(model); return model; }
     if (files.length) {
-      model.report = await compileMetaReportAsync(files.map(m => m.core), names, 30, stale);
-      if (model.report === null || stale()) return null;
       model.cmp = cmpPairs(files.map(m => m.core));
       // damage steps need the page's static move / type table (config damageData)
       model.damage = null;
       if (session.damageData) {
         try { model.damage = damageSteps(files.map(m => m.core), session.damageData); } catch (e) { model.damageError = e.message; }
       }
+      if (hooks.onPairs) hooks.onPairs(model);
+      if (stale()) return null;
+      model.report = await compileMetaReportAsync(files.map(m => m.core), names, 30, stale);
+      if (model.report === null || stale()) return null;
     }
     if (hooks.onReport) hooks.onReport(model);
-    for (let i = 0; i < files.length; i++) {
-      const m = files[i];
-      try {
-        const cells = listedCells(model.report.focals[i], m.core);
-        model.scores[i] = await session.loadScores(m.entry, m.core, cells);
-      } catch (e) {
-        model.scores[i] = null;
-        if (hooks.onScores) hooks.onScores(model, i, e.message);
-        continue;
-      }
-      if (stale()) return null;
-      if (hooks.onScores) hooks.onScores(model, i, null);
-    }
     return model;
   }
   MR.runMeta = runMeta;
+
+  /** One focal's SCORES file, on demand: decodes it and keeps the cells its
+   *  robust rows list ({cellKey: Int16Array}). Stored in model.scores[fi] and
+   *  returned only while `model` is still current (model.isStale, set by
+   *  runMeta); a run that went stale gets null and its model is not touched. */
+  async function loadFocalScores(session, model, fi) {
+    const m = model.files[fi];
+    const cells = listedCells(model.report.focals[fi], m.core);
+    const got = await session.loadScores(m.entry, m.core, cells);
+    if (model.isStale && model.isStale()) return null;
+    model.scores[fi] = got;
+    return got;
+  }
+  MR.loadFocalScores = loadFocalScores;
 
   /** Row of an IV triple in a focal's spread table, or -1. */
   function findSpread(core, a, d, s) {
@@ -1270,72 +1280,7 @@
   }
   MR.parseIvInputs = parseIvInputs;
 
-  // ---- HTML rendering (pure strings) ------------------------------------
-
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-  MR.esc = esc;
-
-  function scoreHtml(v) {
-    if (v === null || v === undefined) return '<span class="muted">n/a</span>';
-    const cls = v > WIN_SCORE ? 'win' : v === WIN_SCORE ? 'tie' : 'loss';
-    return `<span class="${cls}">${esc(v)}</span>`;
-  }
-  function settingLabel(mode) { return mode.split(':')[0] === 'pvpoke' ? 'PvPoke IVs' : 'rank 1 IVs'; }
-  /** A move id's display name: the page's embedded map (gamemaster names,
-   *  built by build_meta_report_page.move_names), else the tidied id
-   *  ('WEATHER_BALL_FIRE' -> 'Weather Ball Fire', the same fallback as
-   *  auto_gen_narrative.move_display). */
-  function moveName(id, names) {
-    const k = String(id).trim();
-    if (names && Object.prototype.hasOwnProperty.call(names, k)) return names[k];
-    return k.split('_').join(' ').split(/\s+/).filter(w => w)
-      .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
-  }
-  /** 'FAST / CH1, CH2' -> 'Fast / Ch1, Ch2' in display names. */
-  function movesetName(label, names) {
-    const s = String(label);
-    const i = s.indexOf('/');
-    if (i < 0) return moveName(s, names);
-    return moveName(s.slice(0, i), names) + ' / ' +
-      s.slice(i + 1).split(',').map(x => x.trim()).filter(x => x).map(x => moveName(x, names)).join(', ');
-  }
-  MR.moveName = moveName;
-  MR.movesetName = movesetName;
-  function oppMovesetLabel(ms, names) {
-    return ms ? `${moveName(ms[0], names)} / ${ms[1].map(x => moveName(x, names)).join(', ')}` : '';
-  }
-
-  function renderMetaTable(model, ctx) {
-    const rows = model.mons.map(m => {
-      let status = '';
-      if (m.error) status = `<span class="err">${esc(m.error)}</span>`;
-      else if (m.loadError) status = `<span class="err">could not load: ${esc(m.loadError)}</span>`;
-      else if (m.unknown) status = `<span class="err">unknown id "${esc(m.id)}": not in the export and not in any loaded opponent table</span>`;
-      else if (!m.entry) status = `<span class="muted">${esc(m.note)}; shown as an opponent only</span>`;
-      else if (m.duplicate) status = '<span class="muted">listed twice</span>';
-      else status = 'focal and opponent';
-      let asOpp = '';
-      for (const f of model.files) {
-        const o = f.core.header.opponents.find(x => x.name === m.name);
-        if (o) { asOpp = oppMovesetLabel(o.moveset, ctx.moveNames); break; }
-      }
-      const species = m.entry ? m.entry.species : (m.name ? m.name.replace(/ \(Shadow\)$/, '') : (m.token || m.id || ''));
-      const shadow = m.entry ? m.entry.shadow : (m.name ? / \(Shadow\)$/.test(m.name) : false);
-      let link = '';
-      if (m.name && ctx.existingDives) {
-        const slug = diveSlug(species, model.league, shadow, ctx.slugExceptions);
-        if (ctx.existingDives.has(slug)) link = `<a href="../${esc(slug)}/index.html">dive page</a>`;
-      }
-      return `<tr><td>${esc(species)}</td><td>${shadow ? 'yes' : ''}</td>` +
-        `<td>${m.entry ? esc(movesetName(m.entry.label, ctx.moveNames)) + (m.entry.moveset ? ` (m${m.entry.moveset})` : '') : ''}</td>` +
-        `<td>${esc(asOpp)}</td><td>${link}</td><td>${status}</td></tr>`;
-    }).join('');
-    return '<div class="scroll"><table class="t"><thead><tr><th>Pokemon</th><th>Shadow</th><th>Moveset (as focal)</th>' +
-      '<th>Moveset (as opponent)</th><th>Dive</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
-  }
-
+  // ---- views over a compiled report (pure; used by the renderers) -------
   function countAtLeast(col, t) {
     let c = 0;
     for (let i = 0; i < col.length; i++) if (col[i] >= t) c++;
@@ -1369,9 +1314,9 @@
     return out;
   }
   MR.focalRows = focalRows;
-  function baitText(b) { return b === null ? 'bait or no bait' : (b ? 'yes' : 'no'); }
 
-  /** Section 2 rows: CMP-labeled robust attack thresholds, by opponent. */
+  /** CMP-labeled robust attack thresholds, by opponent. Unused by the page
+   *  since the redesign (its table was dropped); kept as an analysis view. */
   function attackTargets(model) {
     const byOpp = new Map();
     model.report.focals.forEach((foc, fi) => {
@@ -1398,155 +1343,6 @@
     return model.opponents.filter(o => byOpp.has(o)).map(o => ({ opponent: o, rows: byOpp.get(o) }));
   }
   MR.attackTargets = attackTargets;
-
-  // '*' plus text a screen reader reads (a title attribute alone is unreliable)
-  const CAVEAT_MARK = '<span class="cav" title="form change: either side can change form mid-battle">*' +
-    '<span class="sr-only"> (form change)</span></span>';
-  function yesNo(v) { return v === null ? 'n/a' : (v ? 'yes' : 'no'); }
-
-  function renderTargets(model) {
-    const groups = attackTargets(model);
-    if (!groups.length) return '<p class="muted">No charge-move-priority threshold is robust in this meta.</p>';
-    return groups.map(g => {
-      const oppAtk = g.rows[0].oppAtk;
-      const rows = g.rows.map(r => `<tr><td>${esc(r.focal)}${r.caveat ? ' ' + CAVEAT_MARK : ''}</td>` +
-        `<td>${esc(baitText(r.baits))}</td><td class="num">${esc(displayFixed(r.thresholds[0]))} / ${esc(displayFixed(r.thresholds[1]))}</td>` +
-        `<td>${esc(r.scenarios.join(' '))}</td>` +
-        `<td class="num">${esc(displayPct(r.clear[0], r.n))}% / ${esc(displayPct(r.clear[1], r.n))}%</td>` +
-        `<td>${esc(yesNo(r.rank1[0]))} / ${esc(yesNo(r.rank1[1]))}</td><td>${esc(r.cmp)}</td></tr>`).join('');
-      return `<h3>${esc(g.opponent)}</h3>` +
-        `<p class="muted small">Opponent pre-shadow attack: ${esc(displayFixed(oppAtk[0], 4))} (PvPoke IVs) / ` +
-        `${esc(displayFixed(oppAtk[1], 4))} (rank 1 IVs)</p>` +
-        '<div class="scroll"><table class="t"><thead><tr><th>Focal</th><th>Focal baits</th><th>Attack to clear (PvPoke IVs / rank 1 IVs)</th><th>Scenarios won</th>' +
-        '<th>Spreads clearing (PvPoke IVs / rank 1 IVs)</th><th>SP rank 1 clears (PvPoke IVs / rank 1 IVs)</th><th>CMP</th></tr></thead><tbody>' +
-        rows + '</tbody></table></div>';
-    }).join('');
-  }
-
-  const STAT_NAME = { atk: 'attack (pre-shadow)', def: 'defense', hp: 'HP' };
-
-  function renderFocal(model, fi, scoresState, ctx) {
-    const foc = model.report.focals[fi];
-    const core = model.files[fi].core;
-    const oppIx = new Map(model.report.opponents.map((o, i) => [o.name, i]));
-    const rows = [], anchored = new Set();
-    for (const { cell: c, rec: r, baits } of focalRows(foc)) {
-      const a = c.modes[r.modes[0]], b = c.modes[r.modes[1]];
-      const pv = x => x.ref_scores.pvpoke_default;
-      // the matchup grid links to the first row of each opponent
-      const id = anchored.has(c.opponent) ? '' : ` id="f${fi}-o${oppIx.get(c.opponent)}"`;
-      anchored.add(c.opponent);
-      rows.push(`<tr${id}><td>${esc(c.opponent)}</td><td>${esc(c.scenario)}</td><td>${esc(baitText(baits))}</td>` +
-        `<td>${esc(STAT_NAME[r.stat])}</td><td>${r.direction === 1 ? '&gt;=' : '&lt;='}</td>` +
-        `<td class="num">${esc(displayFixed(r.thresholds[0]))}</td><td class="num">${esc(displayFixed(r.thresholds[1]))}</td>` +
-        `<td class="num">${esc(displayPct(a.wins, a.n))}% / ${esc(displayPct(b.wins, b.n))}%</td>` +
-        `<td class="num">${scoreHtml(a.ref_scores.sp_rank_1)} / ${scoreHtml(b.ref_scores.sp_rank_1)}</td>` +
-        `<td class="num">${scoreHtml(pv(a))} / ${scoreHtml(pv(b))}</td>` +
-        `<td>${r.stat === 'atk' ? esc(r.cmp) : ''}</td><td>${c.form_change_caveat ? CAVEAT_MARK : ''}</td></tr>`);
-    }
-    const r1 = foc.references.find(x => x.name === 'sp_rank_1');
-    const pd = foc.references.find(x => x.name === 'pvpoke_default');
-    const ivs = r => (r ? `${r.ivs.join('/')}${r.row === null ? ' (not in this export)' : ''}` : 'n/a');
-    const missing = foc.missing_opponents.length
-      ? `<p class="muted small">Not simulated for this focal (not in its opponent pool): ${esc(foc.missing_opponents.join(', '))}</p>` : '';
-    const table = rows.length
-      ? '<div class="scroll"><table class="t"><thead><tr><th>Opponent</th><th>Shields</th><th>Focal baits</th><th>Stat</th><th>Rule</th>' +
-        '<th>Threshold (PvPoke IVs)</th><th>Threshold (rank 1 IVs)</th><th>Spreads winning (PvPoke IVs / rank 1 IVs)</th>' +
-        '<th>SP rank 1 score (PvPoke IVs / rank 1 IVs)</th><th>PvPoke default score (PvPoke IVs / rank 1 IVs)</th><th>CMP</th><th>Caveat</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>'
-      : '<p class="muted">No robust single-stat threshold against this meta.</p>';
-    let check;
-    if (!rows.length) check = '';
-    else if (scoresState === 'ready') {
-      check = `<div class="check" data-focal="${fi}"><b>Check a spread</b> ` +
-        '<label>Atk <input type="number" min="0" max="15" class="iv" data-iv="0"></label> ' +
-        '<label>Def <input type="number" min="0" max="15" class="iv" data-iv="1"></label> ' +
-        '<label>HP <input type="number" min="0" max="15" class="iv" data-iv="2"></label> ' +
-        '<button type="button" data-action="check">Show scores</button><div class="check-out" role="status" aria-live="polite"></div></div>';
-    } else if (scoresState && scoresState !== 'loading') {
-      check = `<p class="err small">Exact scores unavailable: ${esc(scoresState)}</p>`;
-    } else {
-      check = '<p class="muted small">Loading exact scores for the spread check...</p>';
-    }
-    const count = rows.length ? `${rows.length} threshold row${rows.length === 1 ? '' : 's'}` : 'no robust threshold';
-    return `<details class="focal" id="focal-${fi}"><summary><b>${esc(foc.name)}</b>` +
-      `: ${count}</summary>` +
-      `<p class="muted small">Moveset: ${esc(movesetName(foc.moveset_label, ctx && ctx.moveNames))}. SP rank 1: ${esc(ivs(r1))}; ` +
-      `PvPoke default: ${esc(ivs(pd))}. ${core.header.n_spreads} spreads.` +
-      `${foc.form_change ? ' This Pokemon changes form mid-battle (caveat).' : ''}</p>` +
-      missing + table + check + '</details>';
-  }
-
-  function renderCheckResult(res) {
-    if (res.row < 0) return `<p class="err small">Spread ${esc(res.ivs.join('/'))} is not in this export.</p>`;
-    // a focal-baits yes / no pair showing the same scores is one row
-    const shown = x => JSON.stringify([x.scores, x.rank1]);
-    const merged = new Set(), list = [];
-    res.rows.forEach((x, i) => {
-      if (merged.has(i)) return;
-      const j = res.rows.findIndex((y, k) => k > i && !merged.has(k) && y.cell === x.cell && y.rec.stat === x.rec.stat &&
-        y.rec.focal_baits !== x.rec.focal_baits && shown(y) === shown(x));
-      if (j >= 0) merged.add(j);
-      list.push({ x, baits: j >= 0 ? null : x.rec.focal_baits });
-    });
-    const rows = list.map(({ x, baits }) => `<tr><td>${esc(x.cell.opponent)}</td><td>${esc(x.cell.scenario)}</td>` +
-      `<td>${esc(baitText(baits))}</td><td>${esc(STAT_NAME[x.rec.stat])}</td>` +
-      `<td class="num">${scoreHtml(x.scores[0])} / ${scoreHtml(x.scores[1])}</td>` +
-      `<td class="num">${scoreHtml(x.rank1[0])} / ${scoreHtml(x.rank1[1])}</td></tr>`).join('');
-    return `<p class="small">Spread ${esc(res.ivs.join('/'))} (attack / defense / HP IVs), SP rank ${esc(res.sp_rank)}.</p><div class="scroll"><table class="t"><thead><tr><th>Opponent</th><th>Shields</th>` +
-      '<th>Focal baits</th><th>Stat</th><th>This spread (PvPoke IVs / rank 1 IVs)</th><th>SP rank 1</th></tr></thead><tbody>' +
-      rows + '</tbody></table></div>';
-  }
-  MR.renderCheckResult = renderCheckResult;
-  MR.renderFocal = renderFocal;
-
-  const HOW_TO_READ = '<h2 id="how-to-read">How to read this</h2><dl class="howto">' +
-    '<dt>Focal Pokemon</dt><dd>The Pokemon whose spreads are varied: every spread of it is simulated against every ' +
-    'opponent in its pool. Each Pokemon in the meta that has an export file is a focal; every Pokemon in the meta is an opponent.</dd>' +
-    '<dt>Spread</dt><dd>One attack / defense / HP IV triple (0-15 each) at its highest level under the league CP cap.</dd>' +
-    '<dt>Stat product (SP)</dt><dd>Attack x defense x HP of a spread. SP rank 1 is the spread with the highest stat product.</dd>' +
-    '<dt>PvPoke default (spread)</dt><dd>The focal Pokemon\'s spread at PvPoke\'s default IVs for this league. ' +
-    'Not the same as the opponent-IV setting "PvPoke IVs", which is about the opponent.</dd>' +
-    '<dt>Pre-shadow attack</dt><dd>The attack stat before the shadow attack multiplier. Attack thresholds and ' +
-    'charge-move priority on this page use it.</dd>' +
-    '<dt>Score</dt><dd>PvPoke battle rating, 0-1000: above 500 is a win, exactly 500 a tie, below 500 a loss.</dd>' +
-    '<dt>Shield scenario</dt><dd>"1v2" means the focal Pokemon has 1 shield and the opponent 2.</dd>' +
-    '<dt>Opponent-IV settings</dt><dd>Every matchup is simulated twice: with the opponent at PvPoke\'s default IVs and at its SP rank 1 IVs.</dd>' +
-    '<dt>Focal baits</dt><dd>Whether the focal Pokemon uses PvPoke\'s shield-baiting logic in that simulation.</dd>' +
-    '<dt>Threshold</dt><dd>The single stat value that best separates the focal spreads that win a matchup from those that do not ' +
-    '(listed only when it sorts at least 97% of spreads correctly under both opponent-IV settings; see Robust). Rule "&gt;=" means ' +
-    'spreads at or above it win, "&lt;=" spreads at or below it. It may or may not coincide with a damage breakpoint or ' +
-    'bulkpoint.</dd>' +
-    '<dt>Robust</dt><dd>A threshold is listed only when, under both opponent-IV settings, between 2% and 98% of spreads win ' +
-    'and the same-direction rule classifies at least 97% of spreads correctly.</dd>' +
-    '<dt>Charge-move priority (CMP)</dt><dd>When both Pokemon throw a charged move on the same turn, the one with the higher ' +
-    'pre-shadow attack goes first. CMP "both" means the attack threshold equals "outrank the opponent\'s attack" under both ' +
-    'opponent-IV settings, "one" under one of them, "none" under neither.</dd>' +
-    '<dt>Charge-move priority between Pokemon</dt><dd>Stat arithmetic, independent of the simulated matchups: for two ' +
-    'Pokemon, which one has the higher pre-shadow attack over all IV spreads at the level cap of each Pokemon\'s dive ' +
-    '(and over the top 200 spreads by stat product). An equal attack is a tie, decided at random in battle. Pre-shadow ' +
-    'attack does not depend on shadow status, so a shadow Pokemon and its regular form have the same values. For a ' +
-    'Pokemon that changes form in battle (e.g. Aegislash) the attack of the form it starts in is used; such pairs are ' +
-    'flagged.</dd>' +
-    '<dt>IV-decided matchup</dt><dd>A focal Pokemon vs an opponent in one shield scenario where a robust threshold exists ' +
-    '(see Robust): which spreads win is decided by one stat, under both opponent-IV settings.</dd>' +
-    '<dt>Rank 1 wins / loses / ties</dt><dd>At a glance: the score of the focal\'s SP rank 1 spread in an IV-decided matchup, ' +
-    'from the simulations its threshold rows come from. "Wins" and "loses" mean that result under both opponent-IV settings; ' +
-    '"depends on opponent IVs" means the two settings give different results; "depends on baiting" means the focal-baits ' +
-    'yes and no simulations give different results.</dd>' +
-    '<dt>Bait or no bait</dt><dd>A detail row that holds for both focal-baits settings with every number shown identical.</dd>' +
-    '<dt>Attack to clear</dt><dd>In "Charge-move-priority attack thresholds": the attack threshold under each opponent-IV setting ' +
-    '(PvPoke IVs / rank 1 IVs). "SP rank 1 clears" says whether the focal\'s SP rank 1 spread has at least that attack.</dd>' +
-    '<dt>Scenarios won</dt><dd>The shield scenarios in which the rule "attack at or above the threshold wins" is robust.</dd>' +
-    '<dt>Caveat (*)</dt><dd>One side can change form mid-battle, so its starting attack may not be the attack that decides charge-move priority.</dd>' +
-    '<dt>Not simulated</dt><dd>The opponent is not in that focal Pokemon\'s opponent pool; this is not a loss.</dd>' +
-    '<dt>Moveset suffix (:m1, :m2, ...)</dt><dd>In a Pokemon id, picks one of the export\'s other movesets for that ' +
-    'Pokemon as a focal; no suffix is the export\'s primary moveset (m0).</dd>' +
-    '<dt>Bake</dt><dd>The simulation run the files come from, identified by its engine and gamemaster stamps. ' +
-    'Files from different bakes are never combined in one report.</dd>' +
-    '</dl>';
-  MR.HOW_TO_READ = HOW_TO_READ;
-  const TERMS_NOTE = '<p class="small">SP = stat product; CMP = charge-move priority; the focal is the Pokemon whose ' +
-    'spreads are varied. Every term is defined under <a href="#how-to-read">How to read this</a> at the end of the page.</p>';
 
   // ---- at a glance: one pure summary over the compiled report ----------
   const SCEN_RE = /^(\d+)v(\d+)$/;
@@ -1660,163 +1456,6 @@
   }
   MR.summarizeReport = summarizeReport;
 
-  // ---- at a glance: renderers (pure strings) -----------------------------
-  const CLASS_INFO = {
-    win: ['+', 'decided by IVs; rank 1 wins'],
-    loss: ['-', 'decided by IVs; rank 1 loses'],
-    tie: ['=', 'decided by IVs; rank 1 ties'],
-    depends: ['~', 'decided by IVs; rank 1 result depends on opponent IVs'],
-    bait: ['b', 'decided by IVs; rank 1 result depends on baiting'],
-    na: ['?', 'decided by IVs; rank 1 spread not in the export'],
-    none: ['', 'not decided by IVs'],
-    nosim: ['', 'not simulated (not in the opponent pool)'],
-  };
-  const DECIDED_CLASSES = ['win', 'loss', 'tie', 'depends', 'bait', 'na'];
-  const OUTCOME_WORD = { win: 'wins', loss: 'loses', tie: 'ties' };
-  const STAT_SHORT = { atk: 'Attack', def: 'Defense', hp: 'HP' };
-  // plain words on the surface, the definition one hover away
-  const GLOSS = {
-    focal: 'focal Pokemon: a Pokemon in the meta whose every IV spread was simulated',
-    decided: 'decided by IVs: one stat threshold sorts at least 97% of the spreads into win / no win, under both opponent-IV settings',
-    rank1: 'SP rank 1: the spread with the highest stat product (attack x defense x HP)',
-    cmp: 'charge-move priority (CMP): on a same-turn charged move, the higher pre-shadow attack goes first',
-    settings: 'opponent-IV settings: every matchup is simulated with the opponent at PvPoke default IVs and at its rank 1 IVs',
-    atk: 'pre-shadow attack: the attack stat before the shadow multiplier',
-  };
-  function gl(text, key) { return `<span class="gl" title="${esc(GLOSS[key])}">${esc(text)}</span>`; }
-  function mini(cl, title) {
-    return `<span class="mc c-${cl}"${title ? ` title="${esc(title)}"` : ''} aria-hidden="true">${esc(CLASS_INFO[cl][0])}</span>`;
-  }
-  function rank1Text(cls, o) {
-    if (cls === 'depends') return `${OUTCOME_WORD[o[0]]} vs PvPoke IVs, ${OUTCOME_WORD[o[1]]} vs rank 1 IVs`;
-    return cls === 'na' ? 'not in the export' : OUTCOME_WORD[cls];
-  }
-  function pctRange(lo, hi) {
-    const a = displayPct(lo[0], lo[1]), b = displayPct(hi[0], hi[1]);
-    return a === b ? `${a}%` : `${a}-${b}%`;
-  }
-  function needsText(f) {
-    const t = f.thresholds;
-    const rule = `${STAT_SHORT[f.stat]} ${f.direction === 1 ? '&gt;=' : '&lt;='} ${esc(displayFixed(t[0]))}`;
-    return t[0] === t[1] ? rule : `${rule} (${esc(displayFixed(t[1]))} vs rank 1-IV opponent)`;
-  }
-  function cmpTag(cmp) {
-    if (cmp === 'both') return `<span class="tag" title="${esc(GLOSS.cmp)}">CMP</span>`;
-    if (cmp === 'one') return `<span class="tag" title="${esc(GLOSS.cmp + '; under one of the two opponent-IV settings')}">CMP, one setting</span>`;
-    return '';
-  }
-
-  function renderHeadline(sum) {
-    const h = sum.headline;
-    return `<p class="headline"><b>${h.decided}</b> of ${h.simulated} simulated matchups in this meta are ` +
-      `${gl('decided by IVs', 'decided')} (${h.focals} ${gl('focal Pokemon', 'focal')} x ${h.opponents} opponents x 9 shield scenarios` +
-      (h.not_simulated_pairs ? `; ${h.not_simulated_pairs} focal-opponent pair${h.not_simulated_pairs === 1 ? '' : 's'} not in an opponent pool, not counted` : '') +
-      `) - <b>${h.cmp}</b> on ${gl('charge-move priority', 'cmp')}. In <b>${h.rank1_loses}</b> of those ${h.decided} the ` +
-      `${gl('SP rank 1', 'rank1')} spread loses under both ${gl('opponent-IV settings', 'settings')}.</p>`;
-  }
-
-  /** One findings table (merged findings, already in display order). */
-  // the findings tables split by stat (single-stat thresholds only; there
-  // is no two-stat "combination" analysis)
-  const THRESHOLD_GLOSS = 'threshold: the best single-stat split of wins from losses; see How to read this';
-  const KINDS = [
-    { key: 'attack', title: 'Attack thresholds', header: 'Attack threshold', stats: ['atk'], gloss: THRESHOLD_GLOSS },
-    { key: 'defhp', title: 'Defense / HP thresholds', header: 'Defense / HP threshold', stats: ['def', 'hp'], gloss: THRESHOLD_GLOSS },
-  ];
-
-  /** One sub-section per kind with rows (row order kept), each its own table. */
-  function renderFindingKinds(list) {
-    return KINDS.map(k => {
-      const rows = list.filter(f => k.stats.indexOf(f.stat) >= 0);
-      if (!rows.length) return '';
-      return `<h4 id="findings-${k.key}">${esc(k.title)} (${rows.length})</h4>` + renderFindings(rows, k);
-    }).join('');
-  }
-
-  function renderFindings(list, kind) {
-    const rows = list.map(f => {
-      const lo = (100 * f.win_lo[0] / f.win_lo[1]), hi = (100 * f.win_hi[0] / f.win_hi[1]);
-      const bar = `<span class="sbar" aria-hidden="true"><span style="left:${lo.toFixed(2)}%;width:${(hi - lo).toFixed(2)}%"></span></span>`;
-      return `<tr${f.highlight ? ' class="r1loss"' : ''}><td><a href="#f${f.focal_index}-o${f.opponent_index}">${esc(f.focal)}</a></td><td>${needsText(f)}</td>` +
-        `<td>${esc(f.opponent)} ${esc(f.scenarios.join(' '))}</td><td class="num">${bar} ${esc(pctRange(f.win_lo, f.win_hi))}</td>` +
-        `<td>${mini(f.rank1)} ${esc(rank1Text(f.rank1, f.rank1_outcomes))}</td><td>${cmpTag(f.cmp)}</td></tr>`;
-    }).join('');
-    return '<div class="scroll"><table class="t finds"><thead><tr><th>Pokemon</th>' +
-      `<th><span class="gl" title="${esc(kind.gloss)}">${esc(kind.header)}</span></th><th>Wins vs (shields)</th>` +
-      '<th>Spreads that win</th><th>SP rank 1</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
-  }
-
-  function renderShared(sum) {
-    if (!sum.shared.length) return '';
-    const lines = sum.shared.map(s => {
-      const oi = sum.opponents.indexOf(s.opponent);
-      const who = s.focals.map(f => `<a href="#f${f.focal_index}-o${oi}">${esc(f.focal)}</a>: ` +
-        f.scenarios.map(x => esc(x.scenario) + (x.cmp ? ' <span class="tag">CMP</span>' : '')).join(', ')).join('; ');
-      return `<li><b>${esc(s.opponent)}</b> <span class="muted">(${gl('pre-shadow attack', 'atk')} ` +
-        `${esc(displayFixed(s.opp_atk[0]))} / ${esc(displayFixed(s.opp_atk[1]))}, PvPoke IVs / rank 1 IVs)</span> - ${who}</li>`;
-    }).join('');
-    return '<h3 id="shared">Shared targets</h3><p class="small muted">Opponents that two or more different focal Pokemon ' +
-      'need to out-attack (attack at or above a threshold wins), with the shield scenarios.</p>' +
-      `<ul class="shared">${lines}</ul>`;
-  }
-
-  function renderGrid(sum) {
-    const scen = [];
-    for (let f = 0; f < 3; f++) for (let o = 0; o < 3; o++) scen.push(`${f}v${o}`);
-    const decided = cl => DECIDED_CLASSES.indexOf(cl) >= 0;
-    const rowsShown = sum.grid.map((r, fi) => [r, fi]).filter(([r]) => r.cells.some(g => g.classes.some(decided)));
-    const colsShown = sum.opponents.map((o, oi) => oi).filter(oi => sum.grid.some(r => r.cells[oi].classes.some(decided)));
-    const c = sum.counts;
-    const dec = DECIDED_CLASSES.reduce((a, k) => a + c[k], 0);
-    if (!dec) return '';
-    const hiddenF = sum.grid.filter(r => !r.cells.some(g => g.classes.some(decided))).map(r => r.focal);
-    const hiddenO = sum.opponents.filter((o, oi) => colsShown.indexOf(oi) < 0);
-    const caption = `Rows: focal Pokemon; columns: opponents; both in the order listed. ` +
-      `${dec} of ${sum.headline.simulated} simulated scenario matchups are decided by IVs: rank 1 wins ${c.win}, loses ${c.loss}, ` +
-      `ties ${c.tie}, depends on opponent IVs ${c.depends}` + (c.bait ? `, depends on baiting ${c.bait}` : '') +
-      (c.na ? `, rank 1 not in the export ${c.na}` : '') + '. Select a square for its threshold rows.';
-    const head = '<tr><th scope="col" class="mg-corner">focal \\ opponent</th>' + colsShown.map(oi =>
-      `<th scope="col" class="mg-col"><span class="vt">${esc(sum.opponents[oi])}</span></th>`).join('') + '</tr>';
-    const body = rowsShown.map(([row, fi]) => `<tr><th scope="row" class="mg-row">${esc(row.focal)}</th>` + colsShown.map(oi => {
-      const g = row.cells[oi];
-      const what = `${row.focal} vs ${g.opponent}`;
-      if (!g.simulated) {
-        return `<td><span class="mg nosim" role="img" aria-label="${esc(what)}: not simulated (not in the opponent pool)">` +
-          g.classes.map((cl, k) => mini(cl, `${scen[k]}: ${CLASS_INFO[cl][1]}`)).join('') + '</span></td>';
-      }
-      const n = {};
-      g.classes.forEach(cl => { n[cl] = (n[cl] || 0) + 1; });
-      const d = DECIDED_CLASSES.reduce((a, k) => a + (n[k] || 0), 0);
-      const sim = 9 - (n.nosim || 0);
-      const parts = DECIDED_CLASSES.filter(k => n[k]).map(k => `${CLASS_INFO[k][1].replace('decided by IVs; ', '')} ${n[k]}`);
-      const label = d ? `${what}: decided by IVs in ${d} of ${sim} simulated shield scenarios (${parts.join(', ')}). Opens its threshold rows.`
-        : `${what}: not decided by IVs in any of ${sim} simulated shield scenarios. Opens this Pokemon's details.`;
-      return `<td><a class="mg" href="${d ? `#f${fi}-o${oi}` : `#focal-${fi}`}" aria-label="${esc(label)}">` +
-        g.classes.map((cl, k) => mini(cl, `${scen[k]}: ${CLASS_INFO[cl][1]}`)).join('') + '</a></td>';
-    }).join('') + '</tr>').join('');
-    const hidden = (hiddenF.length || hiddenO.length)
-      ? '<p class="small muted">Not shown, no square decided by IVs: ' + [
-        hiddenF.length ? `${hiddenF.length} of ${sum.grid.length} focal Pokemon (${esc(hiddenF.join(', '))})` : '',
-        hiddenO.length ? `${hiddenO.length} of ${sum.opponents.length} opponents (${esc(hiddenO.join(', '))})` : '']
-        .filter(x => x).join('; ') + '.</p>' : '';
-    const keyCls = ['win', 'loss', 'tie', 'depends', 'bait', 'na', 'none', 'nosim']
-      .filter(k => ['bait', 'na'].indexOf(k) < 0 || c[k] > 0);
-    const key = '<p class="mg-key small">' + keyCls.map(k => `<span class="kk">${mini(k)} ${esc(CLASS_INFO[k][1])}</span>`).join(' ') +
-      '<br>Each square holds the 9 shield scenarios: down, the focal Pokemon\'s shields (0, 1, 2); across, the ' +
-      'opponent\'s (0, 1, 2). "1v2" = focal 1 shield, opponent 2.</p>';
-    return '<h3 id="mgrid">Where IVs decide the matchup</h3>' +
-      `<div class="scroll"><table class="mgrid"><caption>${esc(caption)}</caption>` +
-      `<thead>${head}</thead><tbody>${body}</tbody></table></div>${key}${hidden}`;
-  }
-
-  // ---- charge-move priority between Pokemon: matrix + lazy pair panel ----
-  const CMP_CLASS = {           // glyph, CSS class, words (row Pokemon's view)
-    always: ['+', 'k-always', 'always first'],
-    never: ['-', 'k-never', 'never first'],
-    depends: ['~', 'k-depends', 'depends on IVs'],
-  };
-  const CMP_OUT = { wins: 'wins', ties: 'ties', loses: 'loses' };
-
   /** The default pair: top-200 class "depends on IVs", the two attack
    *  distributions not identical (skips mirrors and shadow / regular forms
    *  of one species), and the top-vs-top first-plus-half-tie share closest
@@ -1832,467 +1471,603 @@
     return best;
   }
   MR.cmpDefaultPair = cmpDefaultPair;
+  MR.cellClass = cellClass;
+  MR.parseMonToken = parseMonToken;
+  MR.WIN_SCORE = WIN_SCORE;
 
-  function cmpShare(p, A) {      // % of the row's top spreads above the column's rank 1
-    return p.top.above_b_rank1 === null ? '?' : displayPct(p.top.above_b_rank1, A.top_n, 0);
+  // ---- redesign analysis (SPEC.md section 3; Python references in
+  // scripts/meta_analysis.py, parity-tested in tests/test_meta_report_js.py)
+  // Index i: a Pokemon of model.cmp.pokemon (= model.damage.pokemon: the
+  // first file per display name, in file order); fi: a file / report focal.
+  const SETTINGS = ['pvpoke', 'rank1'];   // opponent-IV settings; index = a robust row's setting index
+  const MIN_STORY_SWING = 10;             // storyline S6: the smallest |rp - rr| told
+  const MIN_QUOTE_MINORITY = 10;          // quotable step line: the smallest minority side
+  MR.MIN_STORY_SWING = MIN_STORY_SWING;
+  MR.MIN_QUOTE_MINORITY = MIN_QUOTE_MINORITY;
+  MR.SETTINGS = SETTINGS;
+
+  function settingIndex(setting) {
+    const k = SETTINGS.indexOf(setting);
+    if (k < 0) throw new Error(`unknown opponent-IV setting "${setting}"`);
+    return k;
   }
 
-  function cmpCellLabel(cmp, p) {
-    const A = cmp.pokemon[p.a], B = cmp.pokemon[p.b], top = CMP_CLASS[p.top.class][2], all = CMP_CLASS[p.class][2];
-    const share = p.top.above_b_rank1 === null ? `rank 1 ${B.name} is not in the export`
-      : `${p.top.above_b_rank1} of ${A.name}'s top ${A.top_n} spreads (${cmpShare(p, A)}%) are above rank 1 ` +
-        `${B.name}'s pre-shadow attack (${p.top.tie_b_rank1} tie)`;
-    return `${A.name} vs ${B.name}, top ${cmp.top_n} by stat product: ${A.name} ${top}` +
-      (p.top.class === 'depends' ? `; ${share}` : '') + `. All spreads: ${all}.` +
-      (p.form_change ? ' Form change: see the glossary.' : '') + ' Shows the distributions.';
+  /** The files' display names deduped in file order -> [{name, fi}] (the
+   *  order of cmpPairs / damageSteps). */
+  function firstFiles(model) {
+    const out = [], seen = new Set();
+    model.files.forEach((f, fi) => {
+      const name = focalName(f.core.header);
+      if (!seen.has(name)) { seen.add(name); out.push({ name, fi }); }
+    });
+    return out;
   }
 
-  /** The matrix of every ordered pair (rows go first against columns). */
-  function renderCmp(model) {
-    const cmp = model.cmp;
-    if (!cmp || !cmp.pokemon.length) return '';
-    const n = cmp.pokemon.length, T = cmp.top_n;
-    const have = new Set(cmp.pokemon.map(m => m.name));
-    const left = [];
-    for (const m of model.mons) if (m.name && !have.has(m.name) && left.indexOf(m.name) < 0) left.push(m.name);
-    const counts = { top: { always: 0, never: 0, depends: 0 }, all: { always: 0, never: 0, depends: 0 } };
-    for (const p of cmp.pairs) { counts.top[p.top.class]++; counts.all[p.class]++; }
-    const head = '<tr><th scope="col" class="mg-corner">row vs column</th>' + cmp.pokemon.map(m =>
-      `<th scope="col" class="mg-col"><span class="vt">${esc(m.name)}</span></th>`).join('') + '</tr>';
-    const body = cmp.pokemon.map((A, i) => `<tr><th scope="row" class="mg-row">${esc(A.name)}${A.form_change ? ' *' : ''}</th>` +
-      cmp.pokemon.map((B, j) => {
-        const k = i * n + j, p = cmp.pairs[k], c = CMP_CLASS[p.top.class];
-        const num = p.top.class === 'depends' ? `<span class="cn">${esc(cmpShare(p, A))}</span>` : '';
-        const sec = p.class !== p.top.class ? `<sup class="cs">${esc(CMP_CLASS[p.class][0])}</sup>` : '';
-        return `<td><button type="button" class="cc ${c[1]}" data-cmp="${k}" aria-label="${esc(cmpCellLabel(cmp, p))}">` +
-          `<span aria-hidden="true">${esc(c[0])}${num}${sec}</span></button></td>`;
-      }).join('') + '</tr>').join('');
-    const caption = `Rows vs columns, in the order listed: which Pokemon throws first on a same-turn charged move, by ` +
-      `pre-shadow attack over the top ${T} spreads by stat product. Top ${T}: always first ${counts.top.always}, never ` +
-      `first ${counts.top.never}, depends on IVs ${counts.top.depends}; all spreads: ${counts.all.always}, ` +
-      `${counts.all.never}, ${counts.all.depends} of ${cmp.pairs.length} ordered pairs.`;
-    const key = '<p class="mg-key small">' + ['always', 'never', 'depends'].map(c =>
-      `<span class="kk"><span class="cc ${CMP_CLASS[c][1]} ck" aria-hidden="true">${CMP_CLASS[c][0]}</span> ${CMP_CLASS[c][2]}</span>`).join(' ') +
-      `<br>Square: top ${T} spreads by stat product of both Pokemon; number: % of the row's top ${T} spreads above the ` +
-      `column's SP rank 1 attack; raised glyph: the class over all spreads, where it differs.` +
-      (cmp.pokemon.some(m => m.form_change) ? ' *: changes form in battle (see the glossary).' : '') + '</p>';
-    const notIn = left.length ? `<p class="small muted">Not shown, no export file: ${esc(left.join(', '))}.</p>` : '';
-    const d = cmpDefaultPair(cmp);
-    return `<h3 id="cmp">${gl('Charge-move priority', 'cmp')} between Pokemon</h3>` +
-      `<div class="cmp-wrap"><div class="scroll"><table class="mgrid cmpm"><caption>${esc(caption)}</caption>` +
-      `<thead>${head}</thead><tbody>${body}</tbody></table></div>` +
-      `<div id="cmp-panel" class="cmp-panel" aria-live="polite">` +
-      (d === null ? '<p class="small muted">Hover, focus or select a square for the two attack distributions.</p>'
-        : renderCmpPanel(cmp, d, false)) + '</div></div>' + key + notIn;
+  const REGION_SHORT = { Alolan: 'A.', Galarian: 'G.', Hisuian: 'H.', Paldean: 'P.' };
+  /** 'Quagsire (Shadow)' -> 'Quagsire (S)'; 'Corsola (Galarian)' -> 'G. Corsola'. */
+  function shortName(species, shadow) {
+    const m = /^(.*?) \((Alolan|Galarian|Hisuian|Paldean)\)$/.exec(species);
+    return (m ? `${REGION_SHORT[m[2]]} ${m[1]}` : species) + (shadow ? ' (S)' : '');
   }
-  MR.renderCmp = renderCmp;
 
-  function trimNum(v) { return String(+v.toFixed(2)); }
+  /** Presentation glue: one record per Pokemon (index i), maps by display
+   *  name and by mon key (every file's key, so ':m<k>' ids resolve too). */
+  function metaIndex(model) {
+    const byName = new Map(), byKey = new Map();
+    const keyOf = f => (f.id !== undefined && f.id !== null ? monKey(f.id, f.moveset)
+      : monKey(monIdFromSpecies(f.core.header.species, f.core.header.shadow), f.core.header.moveset.index));
+    const mons = firstFiles(model).map(({ name, fi }, i) => {
+      const f = model.files[fi], h = f.core.header;
+      const dp = model.damage && model.damage.pokemon[i];
+      const m = { i, name, short: shortName(h.species, !!h.shadow), species: h.species, shadow: !!h.shadow,
+        key: keyOf(f), fi, types: dp ? dp.types.slice() : null, form_change: !!h.focal.form_change,
+        moveset_label: h.moveset.label };
+      byName.set(name, m);
+      return m;
+    });
+    model.files.forEach(f => {
+      const m = byName.get(focalName(f.core.header));
+      if (!byKey.has(keyOf(f))) byKey.set(keyOf(f), m);
+    });
+    return { mons, byName, byKey };
+  }
 
-  /** One pair's panel: overlaid histograms on one pre-shadow-attack axis
-   *  (row Pokemon filled, column Pokemon hatched and outlined; each bar
-   *  stacked: top spreads strong, all other spreads light), reference
-   *  markers, and the numbers in words. Rendered only when shown. */
-  function renderCmpPanel(cmp, k, pinned) {
-    const p = cmp.pairs[k], A = cmp.pokemon[p.a], B = cmp.pokemon[p.b], b = p.bins, T = cmp.top_n;
-    const W = 560, H = 250, L = 46, R = 14, TOP = 40, BOT = 64, pw = W - L - R, ph = H - TOP - BOT;
-    const x0 = b.start * b.width, span = b.n * b.width;
-    const X = v => L + (v - x0) / span * pw;
-    let ymax = 1;
-    for (let i = 0; i < b.n; i++) ymax = Math.max(ymax, b.a[i], b.b[i]);
-    const Y = c => TOP + ph - c / ymax * ph;
-    const bw = pw / b.n, f2 = v => v.toFixed(2);
-    const rect = (i, lo, hi, attrs) => hi > lo
-      ? `<rect x="${f2(L + i * bw + 0.5)}" y="${f2(Y(hi))}" width="${f2(Math.max(bw - 1, 0.5))}" height="${f2(Y(lo) - Y(hi))}" ${attrs}/>` : '';
-    let bars = '';
-    for (let i = 0; i < b.n; i++) {
-      bars += rect(i, 0, b.a_top[i], 'class="sa-top"') + rect(i, b.a_top[i], b.a[i], 'class="sa-rest"');
+  function nTopNonzero(r) { let k = 0; for (const c of r.n_top) if (c) k++; return k; }
+  function sum(a, from) { let s = 0; for (let k = from || 0; k < a.length; k++) s += a[k]; return s; }
+  function variedOf(e) { return e.view === 'bulk' ? e.defender : e.attacker; }
+  function fixedOf(e) { return e.view === 'bulk' ? e.attacker : e.defender; }
+  /** False for an entry whose stored stats do not give the damage dealt at
+   *  the start of a battle (form_change_status 'not_dealt_at_start'): the
+   *  pair-level counts, storylines, quotable lines and copy lines skip it. */
+  function dealtAtStart(e) { return e.form_change_status !== 'not_dealt_at_start'; }
+
+  /** meta_analysis.pair_facts: per ordered pair (row a, column b): cmp (top-200
+   *  attack ranges overlap), fast[setting] (fast-move damage entries with a as
+   *  the varied side that split a's top 200), decided / r1loss (a's focal cells
+   *  against b: IV-decided / SP rank 1 loses; null before the report) and
+   *  simulated (b is in a's opponent table). */
+  function pairFacts(model) {
+    const ff = firstFiles(model), n = ff.length;
+    const cells = [];
+    for (let a = 0; a < n; a++) {
+      const h = model.files[ff[a].fi].core.header;
+      const foc = model.report ? model.report.focals[ff[a].fi] : null;
+      const row = [];
+      for (let b = 0; b < n; b++) {
+        let decided = null, r1loss = null;
+        if (foc) {
+          decided = 0; r1loss = 0;
+          for (const c of foc.cells) {
+            if (c.opponent !== ff[b].name) continue;
+            const cl = cellClass(c);
+            if (cl !== 'none') decided++;
+            if (cl === 'loss') r1loss++;
+          }
+        }
+        row.push({ cmp: model.cmp.pairs[a * n + b].top.class === 'depends',
+          fast: model.damage ? { pvpoke: 0, rank1: 0 } : { pvpoke: null, rank1: null },
+          decided, r1loss, simulated: h.opponent_names.indexOf(ff[b].name) >= 0 });
+      }
+      cells.push(row);
     }
-    for (let i = 0; i < b.n; i++) {
-      bars += rect(i, 0, b.b_top[i], 'class="sb-top" fill="url(#cmph-s)"') +
-        rect(i, b.b_top[i], b.b[i], 'class="sb-rest" fill="url(#cmph-l)"') + rect(i, 0, b.b[i], 'class="sb-edge" fill="none"');
+    if (model.damage) {
+      for (const e of model.damage.entries) {
+        if (e.kind !== 'fast' || !dealtAtStart(e)) continue;
+        const a = variedOf(e), b = fixedOf(e);
+        for (const s of Object.keys(e.by_setting)) if (nTopNonzero(e.by_setting[s]) >= 2) cells[a][b].fast[s]++;
+      }
     }
-    // x ticks: a multiple of the bin width, at most 8
-    const step = [1, 2, 4, 5, 10, 20, 40].find(m => b.n / m <= 8) * b.width;
-    let ticks = '';
-    for (let t = Math.ceil(x0 / step - 1e-9) * step; t <= x0 + span + 1e-9; t += step) {
-      const x = f2(X(t));
-      ticks += `<line class="ax" x1="${x}" x2="${x}" y1="${TOP + ph}" y2="${TOP + ph + 4}"/>` +
-        `<text x="${x}" y="${TOP + ph + 15}" text-anchor="middle">${trimNum(t)}</text>`;
+    return { n, cells };
+  }
+
+  /** meta_analysis.headline_counts: the four headline tiles' numbers. */
+  function headlineCounts(facts, summary) {
+    const n = facts.n, C = facts.cells;
+    let cmpNon = 0, fastKnown = true;
+    const fe = { pvpoke: 0, rank1: 0 };
+    for (let a = 0; a < n; a++) {
+      for (let b = 0; b < n; b++) {
+        if (a < b && C[a][b].cmp) cmpNon++;
+        for (const s of SETTINGS) {
+          if (C[a][b].fast[s] === null) fastKnown = false;
+          else if (a !== b) fe[s] += C[a][b].fast[s];
+        }
+      }
     }
-    const marks = [];
-    const mark = (m, which, cls, y) => {
-      const v = m[which];
-      if (v === null) return;
-      const x = Math.min(Math.max(X(v), L), L + pw);
-      marks.push(`<line class="${cls}" x1="${f2(x)}" x2="${f2(x)}" y1="${TOP}" y2="${TOP + ph}"/>` +
-        `<text x="${f2(Math.min(Math.max(x, L + 40), L + pw - 40))}" y="${y}" text-anchor="middle">` +
-        `${esc(m.name)} ${which === 'sp_rank_1' ? 'rank 1' : 'default'} ${trimNum(v)}</text>`);
-    };
-    mark(A, 'sp_rank_1', 'ma', TOP - 22); mark(A, 'pvpoke_default', 'ma ma-d', TOP - 8);
-    mark(B, 'sp_rank_1', 'mb', TOP + ph + 30); mark(B, 'pvpoke_default', 'mb mb-d', TOP + ph + 43);
-    const defs = '<defs><pattern id="cmph-s" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
-      '<rect width="2.5" height="5" class="hs"/></pattern>' +
-      '<pattern id="cmph-l" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
-      '<rect width="1" height="5" class="hl"/></pattern></defs>';
-    const svg = `<svg class="cmp-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(
-      `Histogram of pre-shadow attack, ${A.name} filled, ${B.name} hatched; ${b.n} bins of ${trimNum(b.width)}.`)}">` + defs +
-      `<line class="ax" x1="${L}" x2="${L + pw}" y1="${TOP + ph}" y2="${TOP + ph}"/>` +
-      `<text x="${L - 4}" y="${TOP + 4}" text-anchor="end">${ymax}</text><text x="${L - 4}" y="${TOP + ph}" text-anchor="end">0</text>` +
-      bars + ticks + marks.join('') +
-      `<text x="${L + pw}" y="${H - 4}" text-anchor="end" class="yl">pre-shadow attack</text></svg>`;
-    const sw = (cls, fill) => `<svg class="sw" width="22" height="12" aria-hidden="true">` +
-      `<rect x="1" y="1" width="20" height="10" class="${cls}"${fill ? ` fill="url(#${fill})"` : ''}/></svg>`;
-    const key = '<p class="small cmp-key">' +
-      `<span class="kk">${sw('sa-top')}${sw('sa-rest')} ${esc(A.name)}, row (filled, solid lines)</span> ` +
-      `<span class="kk">${sw('sb-top sb-edge', 'cmph-s')}${sw('sb-rest sb-edge', 'cmph-l')} ${esc(B.name)}, column (hatched, dashed lines)</span>` +
-      `<br>Strong shade: top ${T} by stat product; light shade: all other spreads. Bar height: spreads per ` +
-      `${trimNum(b.width)} of attack.</p>`;
-    const vsRef = (st, who) => st.above_b_rank1 === null ? `rank 1 ${B.name} is not in the export`
-      : `${st.above_b_rank1} of ${who} ${A.name} spreads out-prioritize rank 1 ${B.name} (${st.tie_b_rank1} tie)`;
-    const ref = (o, what) => o === null ? `${what}: not in the export` : `${what}: ${CMP_OUT[o]}`;
-    const sentence = `<p class="small">All spreads: ${esc(vsRef(p, A.n))}; ${esc(A.name)}: ${esc(CMP_CLASS[p.class][2])}. ` +
-      `Top ${T} by stat product: ${esc(vsRef(p.top, A.top_n))}; ${esc(A.name)}: ${esc(CMP_CLASS[p.top.class][2])}. ` +
-      `${esc(ref(p.rank1_vs_rank1, `Rank 1 ${A.name} vs rank 1 ${B.name}`))}; ` +
-      `${esc(ref(p.default_vs_default, `PvPoke default ${A.name} vs PvPoke default ${B.name}`))}.` +
-      (p.form_change ? ' Form change in battle: attack of the starting form (see the glossary).' : '') + '</p>';
-    return `<div class="cmp-head"><b>${esc(A.name)} vs ${esc(B.name)}</b>` +
-      (pinned ? ' <button type="button" class="cmp-close" data-cmp-close="1" aria-label="Unpin this pair">x</button>' : '') +
-      `</div>${key}${svg}${sentence}`;
+    const out = { pairs: n * (n + 1) / 2, nonmirror: n * (n - 1) / 2, pairs_any: null, cmp_nonmirror: cmpNon,
+      fast_entries: fastKnown ? fe : { pvpoke: null, rank1: null }, decided: null, r1_loses: null, simulated: null };
+    if (!summary) return out;
+    const fast = (a, b) => SETTINGS.some(s => (C[a][b].fast[s] || 0) > 0);
+    let any = 0;
+    for (let a = 0; a < n; a++) {
+      for (let b = a; b < n; b++) {
+        if (C[a][b].cmp || fast(a, b) || fast(b, a) || C[a][b].decided + C[b][a].decided > 0) any++;
+      }
+    }
+    out.pairs_any = any;
+    out.decided = summary.headline.decided;
+    out.r1_loses = summary.headline.rank1_loses;
+    out.simulated = summary.headline.simulated;
+    return out;
   }
-  MR.renderCmpPanel = renderCmpPanel;
 
-  /** The at-a-glance section for a model with a report: headline, the
-   *  findings (rank-1-loses rows highlighted), shared targets, the trimmed
-   *  grid, then the terms pointer. */
-  function renderGlance(model) {
-    const sum = summarizeReport(model.report);
-    const st = model.report.stamps;
-    const nHi = sum.findings.filter(f => f.highlight).length;
-    return '<section id="at-a-glance" class="glance">' + renderHeadline(sum) +
-      `<h3 id="findings">Matchups decided by IVs (${sum.findings.length} ${sum.findings.length === 1 ? 'row' : 'rows'})</h3>` +
-      (sum.findings.length ? `<p class="small hl-key"><span class="hl-swatch" aria-hidden="true"></span> ${nHi} highlighted ` +
-        `${nHi === 1 ? 'row' : 'rows'}: the ${gl('SP rank 1', 'rank1')} spread loses under both opponent-IV settings and ` +
-        `another spread wins.</p>` + renderFindingKinds(sum.findings) : '<p class="muted">None in this meta.</p>') +
-      '<p class="small muted">A threshold is the best single-stat split of wins from losses (at least 97% of spreads ' +
-      'sorted correctly under both opponent-IV settings); it may or may not coincide with a damage breakpoint or bulkpoint. ' +
-      '"&gt;=" means spreads at or above it win, "&lt;=" means spreads at or below it win. Spreads that win: the share of the focal\'s ' +
-      'spreads that win, lowest to highest over the two opponent-IV settings (and the shield scenarios and baiting merged ' +
-      'into the row).</p>' +
-      renderShared(sum) + renderCmp(model) + renderGrid(sum) + TERMS_NOTE +
-      `<p class="muted small">League: ${esc(model.report.league)}. Bake: engine ${esc(st.engine_hash)}, ` +
-      `gamemaster ${esc(st.gamemaster_hash)}.</p></section>`;
+  /** The most even split of the varied side's top spreads over the fast
+   *  entries `indices` (meta_analysis._even_step). */
+  function evenStep(damage, indices, setting) {
+    let best = null, bestV = null;
+    for (const ei of indices) {
+      const e = damage.entries[ei], r = e.by_setting[setting];
+      if (!r) continue;
+      const T = damage.pokemon[variedOf(e)].top_n;
+      for (let k = 1; k < r.damage.length; k++) {
+        const reach = sum(r.n_top, k);
+        if (reach > 0 && reach < T && (bestV === null || Math.abs(2 * reach - T) < bestV)) {
+          bestV = Math.abs(2 * reach - T);
+          best = { entry: ei, k, reach, below: T - reach, d0: r.damage[k - 1], d1: r.damage[k], min: r.min_stat[k] };
+        }
+      }
+    }
+    return best;
   }
-  MR.renderGlance = renderGlance;
 
-  /** The whole report body for a model: at a glance first, then the
-   *  detail sections, each in a <details> (collapsed), then the glossary. */
-  function renderReport(model, ctx, scoresStates) {
+  /** meta_analysis.select_storylines: S1..S6 in order, numbers only. */
+  function selectStorylines(model, facts, setting) {
+    settingIndex(setting);
+    const cmp = model.cmp, damage = model.damage, report = model.report;
+    const n = facts.n, C = facts.cells, P = cmp.pokemon, ff = firstFiles(model);
     const out = [];
-    if (model.errors.length) out.push(`<div class="err">${model.errors.map(esc).join('<br>')}</div>`);
-    const problems = model.mons.filter(m => m.error || m.loadError || m.unknown).length;
-    const withFile = model.mons.filter(m => m.entry).length;
-    const metaDetails = open => `<details id="detail-meta"${open ? ' open' : ''}><summary>The meta as entered: ` +
-      `${model.mons.length} Pokemon, ${withFile} with an export file${problems ? `, ${problems} with a problem` : ''}</summary>` +
-      renderMetaTable(model, ctx) + '</details>';
-    if (model.refusal || !model.report) {
-      out.push(metaDetails(true));
-      if (model.refusal) {
-        out.push('<div class="err"><b>These files cannot be combined in one report:</b><ul>' +
-          model.refusal.map(p => `<li>${esc(p)}</li>`).join('') + '</ul></div>');
-      } else {
-        out.push('<p class="muted">No Pokemon in this meta has an export file, so there is no report.</p>');
+    const k = cmpDefaultPair(cmp);
+    if (k !== null) {
+      const a = Math.floor(k / n), b = k % n;
+      const [x, y] = cmp.pairs[b * n + a].top.pairs_first > cmp.pairs[a * n + b].top.pairs_first ? [b, a] : [a, b];
+      const px = cmp.pairs[x * n + y];
+      out.push({ kind: 'S1', a: x, b: y, cell: null, nums: { p_first: px.top.pairs_first, p_tie: px.top.pairs_tie,
+        n_pairs: px.top.n_pairs, r1: px.rank1_vs_rank1 } });
+    }
+    const hdr = ff.map(f => model.files[f.fi].core.header);
+    const same = (x, y) => x.length === y.length && x.every((v, j) => v === y[j]);
+    s2: for (let a = 0; a < n; a++) {
+      for (let b = a + 1; b < n; b++) {
+        const p = cmp.pairs[a * n + b];
+        if (hdr[a].species === hdr[b].species && !!hdr[a].shadow !== !!hdr[b].shadow && same(p.bins.a_top, p.bins.b_top)) {
+          out.push({ kind: 'S2', a, b, cell: null, nums: { a_first: p.top.pairs_first,
+            b_first: cmp.pairs[b * n + a].top.pairs_first, ties: p.top.pairs_tie, n_pairs: p.top.n_pairs } });
+          break s2;
+        }
       }
-      out.push(HOW_TO_READ);
-      return out.join('');
     }
-    try {
-      out.push(renderGlance(model));
-    } catch (e) {
-      out.push(`<p class="err">At a glance is unavailable: ${esc(e.message)}</p>`);
-    }
-    out.push('<h2 id="details">Details</h2>');
-    out.push(metaDetails(problems > 0));
-    const groups = attackTargets(model);
-    const nT = groups.reduce((a, g) => a + g.rows.length, 0);
-    out.push(`<details id="detail-targets"><summary>Charge-move-priority attack thresholds, by opponent: ${nT} row${nT === 1 ? '' : 's'}, ` +
-      `${groups.length} opponent${groups.length === 1 ? '' : 's'}</summary>` + renderTargets(model) + '</details>');
-    out.push('<h3>Thresholds per focal Pokemon</h3>');
-    model.report.focals.forEach((_, fi) => out.push(renderFocal(model, fi, scoresStates ? scoresStates[fi] : 'loading', ctx)));
-    out.push(HOW_TO_READ);
-    return out.join('');
-  }
-  MR.renderReport = renderReport;
-
-  const PICKER_HELP = '<p class="muted small">Pick a named meta or enter a league and a list of Pokemon. The report ' +
-    'lists the single-stat thresholds that decide matchups inside that meta, computed in your browser from the exported ' +
-    'simulation files. The address bar always holds the current meta: copy it to share the report.</p>';
-
-  /** The picker as HTML: a <details> whose summary is one line (the named
-   *  meta's title or "Custom meta", the league, the Pokemon as chips, "edit")
-   *  and whose body is the full editor. p: {state, metas (config list),
-   *  known (index entries of the league), moveNames, names (chip name per
-   *  state.mons entry, or null), open}. */
-  function renderPickerHtml(p) {
-    const st = p.state;
-    const nm = st.meta ? p.metas.find(m => m.id === st.meta) : null;
-    const opts = ['<option value="">(custom)</option>'].concat(p.metas.map(m =>
-      `<option value="${esc(m.id)}"${st.meta === m.id ? ' selected' : ''}>${esc(m.title)}</option>`)).join('');
-    const lg = LEAGUES.map(l => `<option value="${l}"${st.league === l ? ' selected' : ''}>${l}</option>`).join('');
-    const dl = p.known.map(e => `<option value="${esc(e.key)}">${esc(e.species + (e.shadow ? ' (Shadow)' : '') + ' - ' +
-      movesetName(e.label, p.moveNames))}</option>`).join('');
-    const tok = m => (m.error ? m.token : monKey(m.id, m.moveset));
-    const rows = st.mons.map((m, i) => `<div class="mon-row" data-i="${i}"><input class="mon-id" list="mon-ids" value="${esc(tok(m))}" aria-label="Pokemon id"> ` +
-      `<button type="button" data-action="remove" data-i="${i}" aria-label="remove ${esc(tok(m)) || `row ${i + 1}`}">remove</button></div>`).join('');
-    const chips = st.mons.map((m, i) => (m.error && m.token.trim() === '' ? '' :
-      `<span class="chip">${esc((p.names && p.names[i]) || tok(m))}</span>`)).join(' ');
-    return `<details class="picker"${p.open ? ' open' : ''}><summary><b>${esc(nm ? nm.title : 'Custom meta')}</b> ` +
-      `<span class="muted">${esc(st.league || '')} league</span> <span class="chips">${chips}</span> <span class="pk-edit">edit</span></summary>` +
-      PICKER_HELP + `<label>Named meta <select id="pick-meta">${opts}</select></label> ` +
-      `<label>League <select id="pick-league">${lg}</select></label>` +
-      (nm && nm.source ? `<p class="muted small" id="meta-source">Source: ${esc(nm.source)}</p>` : '') +
-      `<datalist id="mon-ids">${dl}</datalist><div class="mons">${rows}</div>` +
-      '<button type="button" data-action="add">add a Pokemon</button></details>';
-  }
-  MR.renderPickerHtml = renderPickerHtml;
-
-  // ---- DOM controller ----------------------------------------------------
-
-  function startPage(doc, win) {
-    const cfgEl = doc.getElementById('meta-config');
-    const cfg = JSON.parse(cfgEl.textContent);
-    const root = doc.getElementById('meta-app');
-    const status = doc.getElementById('meta-status');
-    const reportEl = doc.getElementById('meta-report');
-    const ctx = { existingDives: cfg.existingDives ? new Set(cfg.existingDives) : null,
-      slugExceptions: cfg.slugExceptions || {}, moveNames: cfg.moveNames || {} };
-    const metas = new Map(cfg.metas.map(m => [m.id, m]));
-    if (typeof DecompressionStream === 'undefined') {
-      status.innerHTML = '<p class="err">This browser is too old for this page (it has no DecompressionStream). ' +
-        'Any current version of Chrome, Edge, Firefox or Safari works.</p>';
-      return;
-    }
-    const session = createSession({
-      dataPath: cfg.dataPath, damageData: cfg.damageData || null,
-      fetchJson: async p => { const r = await fetch(p, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${p}: HTTP ${r.status}`); return r.json(); },
-      fetchBytes: async p => {
-        const r = await fetch(p);
-        if (!r.ok) throw new Error(`${p}: HTTP ${r.status} (the data may have been updated; reload the page)`);
-        return new Uint8Array(await r.arrayBuffer());
-      },
-    });
-    let gen = 0, model = null, scoresStates = [], timer = null;
-    let state = null;   // {meta: id|null, league, mons: [parsed]}
-
-    function stateFromUrl() {
-      const q = parseQuery(win.location.search);
-      if (q.meta !== null) {
-        const nm = metas.get(q.meta);
-        if (!nm) return { meta: null, league: 'great', mons: [], errors: [`unknown named meta "${q.meta}"`] };
-        return { meta: nm.id, league: nm.league, errors: [], mons: nm.entries.map(e => parseMonToken(e.mon)) };
+    if (report) {
+      let best = null, bk = -1, bf = -1;
+      for (let a = 0; a < n; a++) {
+        for (let b = a + 1; b < n; b++) {
+          const kk = C[a][b].decided + C[b][a].decided;
+          const kf = (C[a][b].fast.pvpoke || 0) + (C[b][a].fast.pvpoke || 0);
+          if (kk >= 1 && (kk > bk || (kk === bk && kf > bf))) { best = [a, b]; bk = kk; bf = kf; }
+        }
       }
-      return { meta: null, league: q.league || 'great', mons: q.mons, errors: q.errors, fromUrl: true };
+      if (best) {
+        const [a, b] = best;
+        out.push({ kind: 'S3', a, b, cell: null, nums: { k: bk, ka: C[a][b].decided, kb: C[b][a].decided } });
+      }
+      best = null;
+      for (let f = 0; f < n; f++) {
+        for (let o = 0; o < n; o++) {
+          if (f !== o && C[f][o].r1loss >= 1 && (best === null || C[f][o].r1loss > C[best[0]][best[1]].r1loss)) best = [f, o];
+        }
+      }
+      if (best) {
+        const [f, o] = best, foc = report.focals[ff[f].fi];
+        const scen = foc.cells.filter(c => c.opponent === P[o].name && cellClass(c) === 'loss').map(c => c.scenario);
+        const r1 = foc.references.find(r => r.name === 'sp_rank_1');
+        out.push({ kind: 'S4', a: f, b: o, cell: scen[0], nums: { k: scen.length, scenarios: scen, ivs: r1 ? r1.ivs : null } });
+      }
     }
-
-    // picker rows still being typed (empty) stay in `state` so row indices
-    // line up with the DOM, but never reach the URL or the report
-    function committed() {
-      const keep = state.mons.map((m, i) => i).filter(i => !(state.mons[i].error && state.mons[i].token.trim() === ''
-        && !state.fromUrl));
-      return { meta: state.meta, league: state.league, errors: state.errors || [],
-        mons: keep.map(i => state.mons[i]) };
+    if (damage) {
+      const fast = [];
+      damage.entries.forEach((e, ei) => { if (e.kind === 'fast' && e.attacker !== e.defender && dealtAtStart(e)) fast.push(ei); });
+      const st = evenStep(damage, fast, setting);
+      if (st) {
+        const e = damage.entries[st.entry];
+        out.push({ kind: 'S5', a: variedOf(e), b: fixedOf(e), cell: null, nums: st });
+      }
+      let best = null, bestV = null;
+      for (const ei of fast) {
+        const e = damage.entries[ei], rp = e.by_setting.pvpoke, rr = e.by_setting.rank1;
+        if (!rp || !rr) continue;
+        for (let kp = 1; kp < rp.damage.length; kp++) {
+          const d = rp.damage[kp], kr = rr.damage.indexOf(d);
+          if (kr < 1) continue;
+          const vp = sum(rp.n_top, kp), vr = sum(rr.n_top, kr);
+          if (Math.abs(vp - vr) >= MIN_STORY_SWING && (bestV === null || Math.abs(vp - vr) > bestV)) {
+            bestV = Math.abs(vp - vr);
+            best = { entry: ei, d, rp: vp, rr: vr };
+          }
+        }
+      }
+      if (best) {
+        const e = damage.entries[best.entry];
+        out.push({ kind: 'S6', a: variedOf(e), b: fixedOf(e), cell: null, nums: best });
+      }
     }
+    return out;
+  }
 
-    function writeUrl() {
-      const s = state.meta ? { meta: state.meta } : committed();
-      win.history.replaceState(null, '', serializeQuery(s) + win.location.hash);
+  /** meta_analysis.quotable_lines: the pair card's 'From the numbers' lines. */
+  function quotableLines(model, facts, a, b, setting) {
+    const si = settingIndex(setting);
+    const cmp = model.cmp, damage = model.damage, report = model.report, P = cmp.pokemon, n = P.length;
+    const p = cmp.pairs[a * n + b], q = cmp.pairs[b * n + a];
+    const out = [];
+    if (a === b) {
+      out.push({ kind: 'cmp_mirror', nums: { p_first: p.top.pairs_first, p_tie: p.top.pairs_tie, n_pairs: p.top.n_pairs } });
+    } else if (p.top.class === 'depends') {
+      const [x, y] = q.top.pairs_first > p.top.pairs_first ? [b, a] : [a, b];
+      const px = cmp.pairs[x * n + y];
+      out.push({ kind: 'cmp', nums: { x, y, p_first: px.top.pairs_first, p_tie: px.top.pairs_tie,
+        n_pairs: px.top.n_pairs, r1: px.rank1_vs_rank1 } });
+    } else {
+      const [x, y] = p.top.class === 'always' ? [a, b] : [b, a];
+      out.push({ kind: 'cmp_settled', nums: { x, y, lo: P[x].top_min, hi: P[x].top_max, lo2: P[y].top_min, hi2: P[y].top_max } });
     }
-
-    // chip names: the named meta's entries, else the report's names, else
-    // the export index, else the id
-    function chipNames() {
-      const nm = state.meta && metas.get(state.meta);
-      const ix = (session.index && session.index[state.league]) || {};
-      return state.mons.map((m, i) => {
-        if (m.error) return null;
-        const suf = m.moveset ? ` (m${m.moveset})` : '';
-        if (nm && nm.entries[i]) return nm.entries[i].species + (nm.entries[i].shadow ? ' (Shadow)' : '') + suf;
-        const r = model && model.mons.find(x => x.id === m.id && x.name);
-        if (r) return r.name + suf;
-        const e = ix[monKey(m.id, m.moveset)] || ix[monKey(m.id, 0)];
-        return e ? e.species + (e.shadow ? ' (Shadow)' : '') + suf : null;
+    if (damage) {
+      const idx = [];
+      damage.entries.forEach((e, ei) => {
+        if (e.kind === 'fast' && dealtAtStart(e) &&
+            ((e.attacker === a && e.defender === b) || (e.attacker === b && e.defender === a))) idx.push(ei);
       });
+      const st = evenStep(damage, idx, setting);
+      if (st && Math.min(st.reach, st.below) >= MIN_QUOTE_MINORITY) { out.push({ kind: 'step', nums: st }); return out; }
     }
-
-    // the picker starts open with no Pokemon and collapsed with a meta;
-    // a re-render keeps whatever the reader set
-    function renderPicker() {
-      const cur = root.querySelector('details.picker');
-      root.innerHTML = renderPickerHtml({ state, metas: cfg.metas, known: session.leagueMons(state.league),
-        moveNames: cfg.moveNames, names: chipNames(), open: cur ? cur.open : !committed().mons.length });
-    }
-
-    function readPicker() {
-      const ids = Array.from(root.querySelectorAll('.mon-id')).map(x => x.value);
-      state = { meta: null, league: root.querySelector('#pick-league').value, fromUrl: false,
-        mons: ids.map(parseMonToken), errors: [] };
-    }
-
-    function changed(rerenderPicker) {
-      writeUrl();
-      if (rerenderPicker) {
-        const a = doc.activeElement;
-        const row = a && a.closest && root.contains && root.contains(a) ? a.closest('.mon-row') : null;
-        const cls = row ? ['mon-id'].find(c => a.classList.contains(c)) : null;
-        renderPicker();
-        if (cls) {
-          const el = root.querySelector(`.mon-row[data-i="${row.dataset.i}"] .${cls}`);
-          if (el && el.focus) el.focus();
+    if (!report) return out;
+    const ff = firstFiles(model);
+    const fis = Array.from(new Set([ff[a].fi, ff[b].fi])).sort((x, y) => x - y);
+    const rankOf = { both: 0, one: 1 };
+    let best = null, bestKey = null;
+    for (const fi of fis) {
+      const foc = report.focals[fi];
+      const f = foc.name === P[a].name ? a : b, o = f === a ? b : a;
+      for (const { cell: c, rec: r, baits } of focalRows(foc)) {
+        if (c.opponent !== P[o].name) continue;
+        const r1l = rank1Class(rank1Outcomes(c, r)) === 'loss';
+        const key = [r1l ? 0 : 1, r.cmp in rankOf ? rankOf[r.cmp] : 2];
+        if (bestKey === null || key[0] < bestKey[0] || (key[0] === bestKey[0] && key[1] < bestKey[1])) {
+          bestKey = key;
+          best = { f, o, scenario: c.scenario, stat: r.stat, direction: r.direction, t: r.thresholds[si],
+            t2: r.thresholds[1 - si], cmp: r.cmp === undefined ? null : r.cmp, r1_loses: r1l, baits };
         }
       }
-      clearTimeout(timer);
-      timer = setTimeout(rebuild, 300);
     }
+    if (best) out.push({ kind: 'rule', nums: best });
+    return out;
+  }
 
-    // a link into a closed <details> opens every <details> around its target
-    function openTo(id) {
-      const el = id ? doc.getElementById(id) : null;
-      for (let e = el; e; e = e.parentElement) if (e.tagName === 'DETAILS') e.open = true;
-      return el;
-    }
-    let hashDone = false;
-    let cmpPinned = null;          // the pinned CMP pair, or null
-    function paint() {
-      if (!model) return;
-      cmpPinned = null;
-      reportEl.innerHTML = renderReport(model, ctx, scoresStates);
-      if (!hashDone && win.location.hash.length > 1) {      // a shared link with a #target
-        hashDone = true;
-        const el = openTo(decodeURIComponent(win.location.hash.slice(1)));
-        if (el && el.scrollIntoView) el.scrollIntoView();
-      }
-    }
+  /** The top spreads (CMP_TOP_N lowest sp_rank, ties by row) as a 0/1 mask. */
+  function topMask(spRank) {
+    const n = spRank.length, o = new Int32Array(n), top = new Uint8Array(n);
+    for (let i = 0; i < n; i++) o[i] = i;
+    o.sort((p, q) => (spRank[p] - spRank[q]) || (p - q));
+    for (let k = 0; k < Math.min(n, CMP_TOP_N); k++) top[o[k]] = 1;
+    return top;
+  }
 
-    async function rebuild() {
-      const my = ++gen;
-      const stale = () => my !== gen;
-      const meta = committed();
-      if (!meta.mons.length) {
-        model = null; reportEl.innerHTML = '';
-        status.innerHTML = meta.errors.map(e => `<p class="err">${esc(e)}</p>`).join('') + 'Add Pokemon to build a report.';
-        return;
-      }
-      status.textContent = 'Loading...';
-      scoresStates = [];
-      const res = await runMeta(session, meta, {
-        isStale: stale,
-        onCores: () => { if (!stale()) status.textContent = 'Analyzing...'; },
-        onReport: m => {
-          if (stale()) return;
-          model = m; scoresStates = m.files.map(() => 'loading'); status.textContent = ''; paint();
-          const pk = root.querySelector('details.picker');
-          if (!pk || !pk.open) renderPicker();             // chips get the report's names
-        },
-        onScores: (m, i, err) => {
-          if (stale()) return;
-          scoresStates[i] = err ? err : 'ready';
-          const sec = reportEl.querySelector('#focal-' + i);
-          if (sec) {
-            const open = sec.open;           // keep a section the reader opened open
-            sec.outerHTML = renderFocal(model, i, scoresStates[i], ctx);
-            const now = reportEl.querySelector('#focal-' + i);
-            if (open && now) now.open = true;
-          } else paint();
-        },
-      }).catch(e => { if (!stale()) status.innerHTML = `<p class="err">${esc(e.message)}</p>`; return null; });
-      if (res === null && !stale() && !model) status.textContent = '';
-    }
+  /** meta_analysis.top_on_win_side: top spreads on the winning side of a
+   *  robust row's threshold under setting index 0 (pvpoke) / 1 (rank1). */
+  function topOnWinSide(core, rec, setIx) {
+    const x = core.spreads[STAT_COLUMN[rec.stat]], t = rec.thresholds[setIx], top = topMask(core.spreads.sp_rank);
+    let k = 0;
+    for (let i = 0; i < x.length; i++) if (top[i] && (rec.direction === 1 ? x[i] >= t : x[i] <= t)) k++;
+    return k;
+  }
 
-    root.addEventListener('change', ev => {
-      const t = ev.target;
-      if (t.id === 'pick-meta') {
-        const nm = metas.get(t.value);
-        if (nm) {
-          state = { meta: nm.id, league: nm.league, errors: [], mons: nm.entries.map(e => parseMonToken(e.mon)) };
-        } else {
-          state = Object.assign({}, state, { meta: null });
+  /** One copyLines line (meta_analysis._line). */
+  function statLine(kind, opponent, name, statColumn, direction, value, x, top, row, strict, extra) {
+    let tc = 0, ac = 0, T = 0;
+    const ok = strict ? (v => v > value) : (direction === 1 ? (v => v >= value) : (v => v <= value));
+    for (let i = 0; i < x.length; i++) {
+      if (top[i]) T++;
+      if (ok(x[i])) { ac++; if (top[i]) tc++; }
+    }
+    const clears = strict ? (x[row] > value ? true : (x[row] === value ? 'tie' : false)) : ok(x[row]);
+    return Object.assign({ kind, opponent, opponent_name: name, move: null, move_kind: null, stat_column: statColumn,
+      direction, value, from: null, to: null, scenario: null, cmp_tag: null, r1_loses: false, baits: null, won: null,
+      in_top: tc > 0 && tc < T, clears, top_clear: tc, all_clear: ac }, extra || {});
+  }
+
+  const OUTCOME_NAME = ['loss', 'tie', 'win'];
+
+  /** meta_analysis.copy_lines: every stat line of Pokemon i and where one
+   *  copy (IVs [atk, def, hp]) sits on it, at one opponent-IV setting.
+   *  Needs model.report. {row: -1, ivs} when the triple is not in the export. */
+  function copyLines(model, i, ivs, setting) {
+    const si = settingIndex(setting);
+    const ff = firstFiles(model), names = ff.map(f => f.name), fi = ff[i].fi;
+    const core = model.files[fi].core, foc = model.report.focals[fi], h = core.header, sp = core.spreads;
+    ivs = ivs.slice(0, 3).map(Number);
+    const row = findSpread(core, ivs[0], ivs[1], ivs[2]);
+    if (row < 0) return { row: -1, ivs };
+    const top = topMask(sp.sp_rank);
+    const opp = new Map();
+    for (const f of model.files) {
+      for (const o of f.core.header.opponents) if (o.variant === null && !opp.has(o.name)) opp.set(o.name, o);
+    }
+    const lines = [];
+    names.forEach((nm, j) => {
+      const o = opp.get(nm);
+      if (o) lines.push(statLine('cmp', j, nm, 'raw_atk', 1, o.by_iv_setting[setting].raw_atk, sp.raw_atk, top, row, true));
+    });
+    if (model.damage) {
+      for (const e of model.damage.entries) {
+        const r = e.by_setting[setting];
+        if (variedOf(e) !== i || !r || !dealtAtStart(e)) continue;
+        const kind = e.view === 'bulk' ? 'bulk' : 'break', sc = e.view === 'bulk' ? 'def' : 'atk', j = fixedOf(e);
+        for (let k = 1; k < r.damage.length; k++) {
+          lines.push(statLine(kind, j, names[j], sc, 1, r.min_stat[k], sp[sc], top, row, false,
+            { move: e.move, move_kind: e.kind, from: r.damage[k - 1], to: r.damage[k] }));
         }
-        changed(true);
-      } else if (t.id === 'pick-league') {
-        readPicker(); changed(true);
-      } else if (t.classList.contains('mon-id')) {
-        // an edit turns a named meta into a custom one: re-render the picker
-        // (select back to "(custom)", no Source line), keeping focus in place
-        const wasNamed = state.meta !== null;
-        readPicker(); changed(wasNamed);
-      }
-    });
-    root.addEventListener('click', ev => {
-      const t = ev.target;
-      if (t.dataset.action === 'add') { readPicker(); state.mons.push(parseMonToken('')); renderPicker(); }
-      else if (t.dataset.action === 'remove') {
-        readPicker(); const i = +t.dataset.i; state.mons.splice(i, 1); changed(true);
-      }
-    });
-    // CMP pair panel: hover or focus shows a pair unless one is pinned;
-    // a click pins it (again: unpins); Escape or the close control unpins
-    function showCmp(k, pin) {
-      const panel = reportEl.querySelector('#cmp-panel');
-      if (!model || !model.cmp || !panel) return;
-      if (pin === undefined && cmpPinned !== null) return;
-      if (pin !== undefined) cmpPinned = pin ? k : null;
-      panel.innerHTML = renderCmpPanel(model.cmp, k, cmpPinned !== null);
-      for (const c of reportEl.querySelectorAll('[data-cmp]')) {
-        c.setAttribute('aria-pressed', String(cmpPinned !== null && +c.dataset.cmp === cmpPinned));
       }
     }
-    const cmpCell = t => (t && t.closest) ? t.closest('[data-cmp]') : null;
-    const onCmpHover = ev => { const c = cmpCell(ev.target); if (c) showCmp(+c.dataset.cmp); };
-    reportEl.addEventListener('mouseover', onCmpHover);
-    reportEl.addEventListener('focusin', onCmpHover);
-    if (doc.addEventListener) doc.addEventListener('keydown', ev => {
-      if (ev.key === 'Escape' && cmpPinned !== null) showCmp(cmpPinned, false);
-    });
+    const mi = new Map(h.modes.map(m => [m.name, m.index]));
+    const oi = new Map(h.opponent_names.map((o, k) => [o, k]));
+    const sci = new Map(h.scenarios.map((s, k) => [s.label, k]));
+    const outcome = (mode, c) => OUTCOME_NAME[outcomeAt(core, mi.get(mode), oi.get(c.opponent), sci.get(c.scenario), row)];
+    for (const { cell: c, rec: r, baits } of focalRows(foc)) {
+      const sc = STAT_COLUMN[r.stat], j = names.indexOf(c.opponent);
+      lines.push(statLine('threshold', j < 0 ? null : j, c.opponent, sc, r.direction, r.thresholds[si], sp[sc], top, row, false,
+        { scenario: c.scenario, cmp_tag: r.cmp === undefined ? null : r.cmp,
+          r1_loses: rank1Class(rank1Outcomes(c, r)) === 'loss', baits, won: outcome(r.modes[si], c) }));
+    }
+    const groups = { cmp: x => x.kind === 'cmp', fast: x => x.move_kind === 'fast',
+      charged: x => x.move_kind === 'charged', threshold: x => x.kind === 'threshold' };
+    const decided = foc.cells.filter(c => cellClass(c) !== 'none');
+    const totals = {};
+    for (const g of Object.keys(groups)) {
+      totals[g] = { lines: lines.filter(groups[g]).length, in_top: lines.filter(x => groups[g](x) && x.in_top).length };
+    }
+    totals.decided = decided.length;
+    totals.r1_loses = decided.filter(c => cellClass(c) === 'loss').length;
+    const cm = lines.filter(groups.cmp);
+    const counts = { cmp: { first: cm.filter(x => x.clears === true).length, tie: cm.filter(x => x.clears === 'tie').length,
+      of: cm.length } };
+    for (const g of ['fast', 'charged']) {
+      const L = lines.filter(x => groups[g](x) && x.in_top);
+      counts[g] = { reached: L.filter(x => x.clears).length, of: L.length };
+    }
+    const th = lines.filter(groups.threshold);
+    counts.threshold = { cleared: th.filter(x => x.clears).length, of: th.length };
+    counts.decided = { won: decided.filter(c => outcome(setting, c) === 'win').length, of: decided.length };
+    return { row, ivs, level: sp.level_x2[row] / 2, cp: sp.cp[row], sp_rank: sp.sp_rank[row],
+      stats: { raw_atk: sp.raw_atk[row], atk: sp.atk[row], def: sp.def[row], hp: sp.hp[row] }, lines, counts, totals };
+  }
 
-    reportEl.addEventListener('click', ev => {
-      const t = ev.target;
-      if (t.dataset.action !== 'check') {
-        if (t.closest && t.closest('[data-cmp-close]')) { if (cmpPinned !== null) showCmp(cmpPinned, false); return; }
-        const cc = cmpCell(t);
-        if (cc) { const k = +cc.dataset.cmp; showCmp(k, cmpPinned !== k); return; }
-        const a = t.closest ? t.closest('a[href^="#"]') : null;
-        if (a) openTo(decodeURIComponent(a.getAttribute('href').slice(1)));
-        return;
+  /** Presentation regrouping of model.damage for the pair card (no new
+   *  arithmetic): column ab = a hits b (break: a's dive moveset, a varies;
+   *  bulk: a's opponent moveset, b varies), ba the reverse; per move one
+   *  card, fast moves first, then entry order. */
+  function pairDamage(model, a, b, setting) {
+    const si = settingIndex(setting), other = SETTINGS[1 - si];
+    if (!model.damage) return { ab: [], ba: [] };
+    const column = (x, y) => {
+      const cards = [], byMove = new Map();
+      model.damage.entries.forEach((e, ei) => {
+        if (e.attacker !== x || e.defender !== y || !e.by_setting[setting]) return;
+        if (!byMove.has(e.move)) { const c = { move: e.move, kind: e.kind, views: [] }; byMove.set(e.move, c); cards.push(c); }
+        const r = e.by_setting[setting], ro = e.by_setting[other] || null;
+        const steps = [];
+        for (let k = 1; k < r.damage.length; k++) {
+          let oth = null;
+          if (ro) {
+            for (let j = 1; j < ro.damage.length; j++) {
+              if (ro.damage[j - 1] === r.damage[k - 1] && ro.damage[j] === r.damage[k]) {
+                oth = { min: ro.min_stat[j], reach: sum(ro.n_top, j) };
+                break;
+              }
+            }
+          }
+          steps.push({ k, d_from: r.damage[k - 1], d_to: r.damage[k], min: r.min_stat[k], reach: sum(r.n_top, k), other: oth });
+        }
+        byMove.get(e.move).views.push({ view: e.view, entry: ei, setting, other, steps,
+          segments: r.damage.map((d, k) => ({ d, n_top: r.n_top[k] })), sp_rank_1: r.sp_rank_1,
+          pvpoke_default: r.pvpoke_default, split: nTopNonzero(r) >= 2 });
+      });
+      return cards.filter(c => c.kind === 'fast').concat(cards.filter(c => c.kind !== 'fast'));
+    };
+    return { ab: column(a, b), ba: column(b, a) };
+  }
+
+  const SCEN_LABELS = ['0v0', '0v1', '0v2', '1v0', '1v1', '1v2', '2v0', '2v1', '2v2'];
+
+  /** Presentation: the pair card's 3 x 3 shield grid, A's shields first.
+   *  a_rows / b_rows: focalRows of A's focal (opponent B, scenario xvy) and of
+   *  B's focal (opponent A, scenario yvx); a_class / b_class: cellClass, or
+   *  'nosim' when that file has no such opponent. baseline: PvPoke-default A
+   *  vs B in A's file (mode `setting`, baits): 'A' | 'B' | 'tie'; null when
+   *  A's file has no score. seat_checked: B's file holds the same matchup (the
+   *  pvpoke setting, and each side's dive moveset equals its moveset as the
+   *  other file's opponent); then a disagreement makes the baseline 'seat'.
+   *  With different movesets the two files simulate different matchups and
+   *  are never compared. */
+  function pairCells(model, a, b, setting) {
+    settingIndex(setting);
+    const ff = firstFiles(model), rep = model.report;
+    const fa = rep.focals[ff[a].fi], fb = rep.focals[ff[b].fi], nA = ff[a].name, nB = ff[b].name;
+    const hA = model.files[ff[a].fi].core.header, hB = model.files[ff[b].fi].core.header;
+    const asOpp = (h, name) => { const o = (h.opponents || []).find(x => x.name === name && x.variant === null); return o ? o.moveset : null; };
+    const msKey = ms => JSON.stringify([ms[0], ms[1].slice().sort()]);     // charged moves in any order
+    const sameMs = (h, oppMs) => oppMs !== null && oppMs !== undefined && msKey(parseMovesetLabel(h.moveset.label)) === msKey(oppMs);
+    const seatChecked = setting === 'pvpoke' && sameMs(hA, asOpp(hB, nA)) && sameMs(hB, asOpp(hA, nB));
+    const rowsA = focalRows(fa), rowsB = focalRows(fb);
+    const find = (foc, opp, scen) => foc.cells.find(c => c.opponent === opp && c.scenario === scen) || null;
+    const res = (score, mine) => (score === null || score === undefined ? null
+      : score > WIN_SCORE ? mine : (score === WIN_SCORE ? 'tie' : (mine === 'A' ? 'B' : 'A')));
+    return SCEN_LABELS.map(scen => {
+      const m = SCEN_RE.exec(scen), mirror = `${m[2]}v${m[1]}`;
+      const ca = find(fa, nB, scen), cb = find(fb, nA, mirror);
+      let baseline = ca ? res(ca.modes[setting].ref_scores.pvpoke_default, 'A') : null;
+      if (baseline !== null && seatChecked && cb) {
+        const other = res(cb.modes[setting].ref_scores.pvpoke_default, 'B');
+        if (other !== null && other !== baseline) baseline = 'seat';
       }
-      if (!model) return;
-      const box = t.closest('.check');
-      const fi = +box.dataset.focal;
-      const ivs = parseIvInputs(Array.from(box.querySelectorAll('.iv')).map(x => x.value));
-      const out = box.querySelector('.check-out');
-      if (!ivs) { out.innerHTML = '<p class="err small">Enter three IVs from 0 to 15.</p>'; return; }
-      const res = checkModelSpread(model, fi, ivs);
-      out.innerHTML = res ? renderCheckResult(res) : '<p class="err small">Exact scores are not loaded yet.</p>';
-    });
-
-    if (win.addEventListener) win.addEventListener('hashchange', () => openTo(decodeURIComponent(win.location.hash.slice(1))));
-    state = stateFromUrl();
-    status.textContent = 'Loading the data index...';
-    session.loadManifest().then(() => {
-      status.textContent = '';
-      renderPicker();
-      if (state.mons.length) rebuild();
-      else status.innerHTML = (state.errors || []).map(e => `<p class="err">${esc(e)}</p>`).join('') +
-        'Pick a named meta or add Pokemon to build a report.';
-    }, e => {
-      status.innerHTML = `<p class="err">Could not load the data index (${esc(e.message)}). ` +
-        'If you opened the file directly: this page must be served over HTTP to fetch its data.</p>';
+      return { scen, a_rows: rowsA.filter(x => x.cell === ca && ca !== null),
+        b_rows: rowsB.filter(x => x.cell === cb && cb !== null),
+        a_class: ca ? cellClass(ca) : 'nosim', b_class: cb ? cellClass(cb) : 'nosim',
+        baseline, simulated: ca !== null, b_simulated: cb !== null, seat_checked: seatChecked && cb !== null };
     });
   }
-  MR.startPage = startPage;
+
+  // ---- view state in the URL (SPEC.md section 4.4) -----------------------
+  const CELL_RE = /^[0-2]v[0-2]$/, IVS_RE = /^(\d{1,2})-(\d{1,2})-(\d{1,2})$/;
+  const MAX_COPIES = 6;
+  const COMPARE_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'R1', 'PD'];
+
+  function emptyView() {
+    return { pair: [null, null], cell: null, setting: 'pvpoke', hist: 'top', stream: false, mode: 'board',
+      mon: null, ivs: [], cmp: null };
+  }
+  MR.emptyView = emptyView;
+
+  /** The redesign's view keys of a query string (parseQuery reads the meta
+   *  keys); index = metaIndex(model). Every invalid value is dropped with a
+   *  message: {view, errors}. */
+  function parseView(search, index) {
+    const q = new URLSearchParams(search || '');
+    const view = emptyView(), errors = [];
+    const mon = (tok, what) => {
+      const t = parseMonToken(tok);
+      const m = t.error ? null : index.byKey.get(monKey(t.id, t.moveset));
+      if (!m) { errors.push(`${what}: no Pokemon "${tok.trim()}" in this meta`); return null; }
+      return m.i;
+    };
+    if (q.has('pair')) {
+      const toks = q.get('pair').split(',');
+      if (toks.length > 2) errors.push(`pair: at most two Pokemon, got ${toks.length}`);
+      const got = toks.slice(0, 2).map(t => mon(t, 'pair'));
+      if (got[0] === null && got[1] !== undefined && got[1] !== null) { got[0] = got[1]; got[1] = null; }
+      view.pair = [got[0], got[1] === undefined ? null : got[1]];
+    }
+    if (q.has('cell')) {
+      const c = q.get('cell');
+      if (!CELL_RE.test(c)) errors.push(`cell: "${c}" is not a shield scenario (0v0 to 2v2)`);
+      else if (view.pair[1] === null) errors.push('cell: needs a pair of two Pokemon');
+      else view.cell = c;
+    }
+    const enumKey = (key, ok, set) => {
+      if (!q.has(key)) return;
+      const v = q.get(key);
+      if (ok.indexOf(v) >= 0) set(v); else errors.push(`${key}: unknown value "${v}"`);
+    };
+    enumKey('setting', ['pvpoke', 'rank1'], v => { view.setting = v; });
+    enumKey('hist', ['top', 'all'], v => { view.hist = v; });
+    enumKey('view', ['stream'], () => { view.stream = true; });
+    enumKey('mode', ['board', 'mine'], v => { view.mode = v; });
+    if (q.has('mon')) {
+      const m = mon(q.get('mon'), 'mon');
+      if (m !== null) { view.mon = m; view.mode = 'mine'; }
+    }
+    if (q.has('ivs')) {
+      if (view.mon === null) errors.push('ivs: needs mon');
+      else {
+        for (const t of q.get('ivs').split(',')) {
+          const m = IVS_RE.exec(t.trim());
+          const v = m ? [+m[1], +m[2], +m[3]] : null;
+          if (!v || v.some(x => x > 15)) errors.push(`ivs: "${t}" is not three IVs from 0 to 15 (like 2-14-7)`);
+          else if (view.ivs.length >= MAX_COPIES) errors.push(`ivs: at most ${MAX_COPIES} copies; "${t}" dropped`);
+          else view.ivs.push(v);
+        }
+      }
+    }
+    if (q.has('cmp')) {
+      const c = q.get('cmp'), k = COMPARE_KEYS.indexOf(c);
+      if (view.mon === null) errors.push('cmp: needs mon');
+      else if (k < 0 || (k < MAX_COPIES && k >= view.ivs.length)) errors.push(`cmp: no copy "${c}"`);
+      else view.cmp = c;
+    }
+    return { view, errors };
+  }
+
+  /** Inverse of parseView: '&key=value...' to append to serializeQuery's
+   *  output (empty for the default view). */
+  function serializeView(view, index) {
+    const id = i => encodeURIComponent(index.mons[i].key).replace(/%3A/gi, ':');
+    const parts = [];
+    const pair = (view.pair || []).filter(x => x !== null && x !== undefined);
+    if (pair.length) parts.push('pair=' + pair.map(id).join(','));
+    if (view.cell && pair.length === 2) parts.push('cell=' + view.cell);
+    if (view.setting === 'rank1') parts.push('setting=rank1');
+    if (view.hist === 'all') parts.push('hist=all');
+    if (view.stream) parts.push('view=stream');
+    if (view.mode === 'mine') parts.push('mode=mine');
+    if (view.mon !== null && view.mon !== undefined) {
+      parts.push('mon=' + id(view.mon));
+      if (view.ivs && view.ivs.length) parts.push('ivs=' + view.ivs.map(v => v.join('-')).join(','));
+      if (view.cmp) parts.push('cmp=' + view.cmp);
+    }
+    return parts.map(p => '&' + p).join('');
+  }
+
+  const OLD_SECTIONS = ['findings', 'findings-attack', 'findings-defhp', 'how-to-read'];
+  const OLD_LANDING = ['cmp', 'mgrid', 'shared', 'detail-targets'];
+  /** The current page's hash anchors -> {pair, mode, mon, scroll} (the app
+   *  applies it once and drops the hash); null for any other hash.
+   *  '#f{fi}-o{oi}': fi a report focal (model.files), oi an index into
+   *  model.opponents (an opponent without an export file leaves B empty). */
+  function mapOldHash(hash, model) {
+    const h = String(hash || '').replace(/^#/, '');
+    const index = metaIndex(model);
+    const out = { pair: null, mode: null, mon: null, scroll: null };
+    const byFi = fi => (model.files[fi] ? index.byName.get(focalName(model.files[fi].core.header)) : null);
+    let m = /^f(\d+)-o(\d+)$/.exec(h);
+    if (m) {
+      const a = byFi(+m[1]), o = model.opponents[+m[2]], b = o === undefined ? null : index.byName.get(o);
+      if (!a) return null;
+      out.pair = [a.i, b ? b.i : null];
+      return out;
+    }
+    m = /^focal-(\d+)$/.exec(h);
+    if (m) {
+      const a = byFi(+m[1]);
+      if (!a) return null;
+      out.mode = 'mine'; out.mon = a.i;
+      return out;
+    }
+    if (OLD_SECTIONS.indexOf(h) >= 0) { out.scroll = h; return out; }
+    if (OLD_LANDING.indexOf(h) >= 0) return out;
+    return null;
+  }
+
+  MR.metaIndex = metaIndex;
+  MR.shortName = shortName;
+  MR.pairFacts = pairFacts;
+  MR.headlineCounts = headlineCounts;
+  MR.selectStorylines = selectStorylines;
+  MR.quotableLines = quotableLines;
+  MR.pairDamage = pairDamage;
+  MR.pairCells = pairCells;
+  MR.topOnWinSide = topOnWinSide;
+  MR.copyLines = copyLines;
+  MR.parseView = parseView;
+  MR.serializeView = serializeView;
+  MR.mapOldHash = mapOldHash;
 
   if (typeof module !== 'undefined' && module.exports) module.exports = MR;
   if (typeof window !== 'undefined') window.MetaReport = MR;
-  if (typeof document !== 'undefined' && document.getElementById && document.getElementById('meta-config')) {
-    startPage(document, window);
-  }
 })();

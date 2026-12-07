@@ -16,6 +16,9 @@ node on the same bytes:
   URL contract, mon ids and dive-page slugs;
 * the page pipeline (manifest -> CORE -> report -> SCORES -> spread check)
   on a synthetic export directory;
+* the redesign's analysis (pairFacts, headlineCounts, selectStorylines,
+  quotableLines, topOnWinSide, copyLines) against meta_analysis.py, the
+  Vegas headline numbers, the URL view keys and the on-demand SCORES path;
 * the built page: engine inlined, named metas embedded, no absolute or
   outside-site URL besides the fixed attribution links.
 """
@@ -44,7 +47,11 @@ EXPORT_DIR = REPO_ROOT / 'userdata' / 'meta_export'
 pytestmark = pytest.mark.node
 
 HARNESS = r"""
-const MR = require(process.argv[2]);
+// the page's namespaces merged: engine (MR), views (MRV: common + every view), controller
+const MR = Object.assign({}, require(process.argv[2] + '/meta_report_engine.js'),
+  require(process.argv[2] + '/meta_report_common.js'), require(process.argv[2] + '/meta_report_landing.js'),
+  require(process.argv[2] + '/meta_report_pair.js'), require(process.argv[2] + '/meta_report_mine.js'),
+  require(process.argv[2] + '/meta_report_app.js'));
 const fs = require('fs');
 const job = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
 const buf = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
@@ -78,81 +85,62 @@ async function until(pred, what) {
   for (let t = 0; t < 600; t++) { if (pred()) return; await sleep(25); }
   throw new Error('timed out waiting for ' + what);
 }
-/* A minimal fake DOM that drives the page controller (startPage): the picker
-   and report are innerHTML strings; inputs are read back from that HTML. */
-async function domScenario(j) {
-  const urls = [];
-  const loc = { search: j.query, hash: '' };
-  const el = id => ({ id, innerHTML: '', textContent: '', listeners: {},
-    addEventListener(t, f) { this.listeners[t] = f; }, querySelector: () => null, querySelectorAll: () => [] });
-  const root = el('meta-app'), status = el('meta-status'), report = el('meta-report');
-  const unq = v => v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-  const input = (cls, v) => ({ value: unq(v), classList: { contains: c => c === cls } });
-  let cacheHtml = null, cache = null;
-  const picker = () => {
-    if (cacheHtml !== root.innerHTML) {
-      cacheHtml = root.innerHTML;
-      const lg = /<select id="pick-league">[\s\S]*?<option value="(\w+)" selected/.exec(cacheHtml);
-      cache = { ids: [...cacheHtml.matchAll(/<input class="mon-id"[^>]*value="([^"]*)"/g)].map(m => input('mon-id', m[1])),
-        league: { id: 'pick-league', value: lg ? lg[1] : '', classList: { contains: () => false } } };
-    }
-    return cache;
-  };
-  root.querySelectorAll = s => (s === '.mon-id' ? picker().ids : []);
-  root.querySelector = s => (s === '#pick-league' ? picker().league : null);
-  const els = { 'meta-config': Object.assign(el('meta-config'), { textContent: JSON.stringify(j.config) }),
-    'meta-app': root, 'meta-status': status, 'meta-report': report };
-  const docListeners = {};
-  global.document = { getElementById: id => els[id] || null, addEventListener: (t, f) => { docListeners[t] = f; } };
-  global.window = { location: loc, history: { replaceState: (a, b, u) => { urls.push(u); loc.search = u.replace(/#.*$/, ''); } } };
-  global.fetch = async p => {
-    const b = fs.readFileSync(j.data + '/' + p.replace(/^data\//, ''));
-    return { ok: true, status: 200, json: async () => JSON.parse(b),
-      arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
-  };
-  MR.startPage(global.document, global.window);
-  if (j.picker_only) {
-    await until(() => root.innerHTML !== '', 'the picker');
-    return { picker: root.innerHTML };
-  }
-  const ready = () => report.innerHTML.includes('data-action="check"');
-  await until(ready, 'the first report');
-  const out = { named_before: root.innerHTML.includes(`<option value="${j.meta_id}" selected`),
-    source_before: root.innerHTML.includes('Source:'), picker_before: root.innerHTML };
-  // the CMP pair panel: hover / focus show, click pins, hover leaves a pin alone, Escape and close unpin
-  const panel = { innerHTML: '' }, cell = { dataset: { cmp: '0' }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
-  report.querySelector = s => (s === '#cmp-panel' ? panel : null);
-  report.querySelectorAll = s => (s === '[data-cmp]' ? [cell] : []);
-  const tgt = sel => ({ dataset: {}, closest: q => (q === sel ? cell : null) });
-  const closeT = { dataset: {}, closest: q => (q === '[data-cmp-close]' ? {} : null) };
-  const snap = () => ({ html: panel.innerHTML, pressed: cell.attrs['aria-pressed'] || null });
-  out.cmp_initial = report.innerHTML.slice(report.innerHTML.indexOf('<h3 id="cmp">'), report.innerHTML.indexOf('<h3 id="mgrid">'));
-  out.cmp = [];
-  report.listeners.mouseover({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
-  panel.innerHTML = 'reset'; report.listeners.focusin({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
-  report.listeners.click({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
-  panel.innerHTML = 'pinned'; report.listeners.mouseover({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
-  docListeners.keydown({ key: 'Escape' }); out.cmp.push(snap());
-  report.listeners.click({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
-  report.listeners.click({ target: closeT }); out.cmp.push(snap());
-  report.listeners.click({ target: tgt('[data-cmp]') }); report.listeners.click({ target: tgt('[data-cmp]') }); out.cmp.push(snap());
-  report.querySelector = () => null; report.querySelectorAll = () => [];
-  const p = picker();
-  p.ids[0].value = j.edit_id;
-  root.listeners.change({ target: p.ids[0] });
-  out.url_after_edit = urls[urls.length - 1];
-  out.named_after = root.innerHTML.includes(`<option value="${j.meta_id}" selected`);
-  out.source_after = root.innerHTML.includes('Source:');
-  report.innerHTML = '';
-  await until(ready, 'the rebuilt report');
-  out.checks = {};
-  for (const vals of j.iv_inputs) {
-    const o = { innerHTML: '' };
-    const box = { dataset: { focal: '0' }, querySelectorAll: () => vals.map(v => ({ value: v })), querySelector: () => o };
-    report.listeners.click({ target: { dataset: { action: 'check' }, closest: () => box } });
-    out.checks[JSON.stringify(vals)] = o.innerHTML;
-  }
-  out.status_html = status.innerHTML;
+/* The redesign's analysis over decoded cores (a runMeta-shaped model). */
+async function wp1(j) {
+  const cores = [];
+  for (const p of j.cores) cores.push(await MR.readCore(fs.readFileSync(p)));
+  const report = MR.compileMetaReport(cores, j.opponents);
+  const model = { files: cores.map(c => ({ core: c })), report, opponents: j.opponents,
+    cmp: MR.cmpPairs(cores), damage: MR.damageSteps(cores, j.static) };
+  for (const k of j.undealt || []) model.damage.entries[k].form_change_status = 'not_dealt_at_start';
+  const facts = MR.pairFacts(model);
+  const pre = Object.assign({}, model, { report: null });
+  const out = { facts, headline: MR.headlineCounts(facts, MR.summarizeReport(report)),
+    facts_pre: MR.pairFacts(pre), headline_pre: MR.headlineCounts(MR.pairFacts(pre), null),
+    stories: {}, quotes: j.quotes.map(([a, b, s]) => MR.quotableLines(model, facts, a, b, s)),
+    top: report.focals.map((f, fi) => f.cells.map(c => c.robust.map(r => [0, 1].map(k => MR.topOnWinSide(cores[fi], r, k))))),
+    copies: j.copies.map(([i, ivs, s]) => MR.copyLines(model, i, ivs, s)),
+    pair_damage: j.pair_damage.map(([a, b, s]) => MR.pairDamage(model, a, b, s)),
+    pair_cells: (j.pair_cells || []).map(([a, b, s]) => MR.pairCells(model, a, b, s)) };
+  for (const s of ['pvpoke', 'rank1']) out.stories[s] = MR.selectStorylines(model, facts, s);
+  const ix = MR.metaIndex(model);
+  out.index = { mons: ix.mons, by_name: Array.from(ix.byName.keys()), by_key: Array.from(ix.byKey, ([k, m]) => [k, m.i]) };
+  return out;
+}
+/* parseView / serializeView / mapOldHash over a hand-built model's index. */
+function viewCases(j) {
+  const index = MR.metaIndex(j.model);
+  return { parse: j.parse.map(q => MR.parseView(q, index)),
+    round: j.round.map(v => { const q = MR.serializeView(v, index); return { q, back: MR.parseView(q, index) }; }),
+    hash: j.hash.map(h => MR.mapOldHash(h, j.model)) };
+}
+/* runMeta's hook order and the on-demand SCORES path, with a fetch spy. */
+async function onDemand(j) {
+  const fetched = [];
+  let gen = 1, flipOnScores = false;
+  const session = MR.createSession({ dataPath: j.data + '/', damageData: j.damage_data,
+    fetchJson: async p => JSON.parse(fs.readFileSync(p, 'utf8')),
+    fetchBytes: async p => {
+      fetched.push(p.slice(p.lastIndexOf('/') + 1));
+      if (flipOnScores && p.includes('.scores.')) gen = 2;     // the meta changes while this file loads
+      return new Uint8Array(fs.readFileSync(p));
+    } });
+  await session.loadManifest();
+  const events = [];
+  const model = await MR.runMeta(session, MR.parseQuery(j.query), { isStale: () => gen !== 1,
+    onCores: m => events.push(['cores', !!m.cmp, m.report !== null]),
+    onPairs: m => events.push(['pairs', !!m.cmp && m.damage !== undefined, m.report !== null]),
+    onReport: m => events.push(['report', !!m.cmp, m.report !== null]) });
+  const out = { events, after_run: fetched.filter(f => f.includes('.scores.')).length };
+  const got = await MR.loadFocalScores(session, model, 0);
+  out.loaded = { keys: Object.keys(got).sort(), stored: model.scores[0] === got,
+    cells: MR.listedCells(model.report.focals[0], model.files[0].core).map(c => c.join('|')).sort(),
+    fetched: fetched.filter(f => f.includes('.scores.')).length,
+    check: checkRows(MR.checkModelSpread(model, 0, j.ivs)) };
+  flipOnScores = true;
+  const late = await MR.loadFocalScores(session, model, 1);
+  out.stale = { returned: late, stored: model.scores[1] === undefined ? 'unset' : 'set',
+    fetched: fetched.filter(f => f.includes('.scores.')).length };
   return out;
 }
 async function run(j) {
@@ -199,8 +187,14 @@ async function run(j) {
     const q = MR.parseQuery(j.query);
     const events = [];
     const model = await MR.runMeta(session, q, {
-      onCores: () => events.push('cores'), onReport: () => events.push('report'),
-      onScores: (m, i, err) => events.push('scores' + i + (err ? ':' + err : '')) });
+      onCores: () => events.push('cores'), onReport: () => events.push('report') });
+    // SCORES on demand, every focal in turn (what "Show exact scores" does for one)
+    if (model.report) {
+      for (let i = 0; i < model.files.length; i++) {
+        try { await MR.loadFocalScores(session, model, i); events.push('scores' + i); }
+        catch (e) { events.push('scores' + i + ':' + e.message); }
+      }
+    }
     const out = { events, refusal: model.refusal, report: model.report,
       mons: model.mons.map(m => ({ token: m.token, id: m.id, name: m.name || null, focal: !!m.entry,
         unknown: !!m.unknown, note: m.note || null, error: m.error, loadError: m.loadError || null })),
@@ -208,13 +202,10 @@ async function run(j) {
       damage: model.damage === undefined ? 'unset' : model.damage, damage_error: model.damageError || null };
     if (model.report) {
       out.checks = model.files.map((m, i) => { const r = MR.checkModelSpread(model, i, j.ivs); return r && checkRows(r); });
-      const ctx = { existingDives: new Set(), slugExceptions: {} };
-      out.html = MR.renderReport(model, ctx, model.files.map(() => 'ready'));
-      const cav = Object.assign({}, model, { report: JSON.parse(JSON.stringify(model.report)) });
-      cav.report.focals.forEach(f => f.cells.forEach(c => { c.form_change_caveat = true; }));
-      out.html_caveat = MR.renderReport(cav, ctx, model.files.map(() => 'ready'));
-    } else if (model.files.length === 0) {
-      out.html = MR.renderReport(model, { existingDives: new Set(), slugExceptions: {} }, []);
+      out.html = MR.renderDetail({ model, index: MR.metaIndex(model), summary: MR.summarizeReport(model.report),
+        cfg: { existingDives: [], slugExceptions: {} } });
+    } else {
+      out.html = MR.renderDetail({ model, index: null, summary: null, cfg: {} });
     }
     return out;
   }
@@ -238,19 +229,26 @@ async function run(j) {
         return b;
       } });
     await session.loadManifest();
-    let gen = 1, aReported;
-    const reported = new Promise(r => { aReported = r; });
-    const pA = MR.runMeta(session, MR.parseQuery(j.queryA), { isStale: () => gen !== 1, onReport: () => aReported() });
-    await reported;
-    await new Promise(r => setTimeout(r, 20));     // A is now waiting on the gate
+    let gen = 1;
+    const mA = await MR.runMeta(session, MR.parseQuery(j.queryA), { isStale: () => gen !== 1 });
+    const pA = MR.loadFocalScores(session, mA, 0);            // "Show exact scores" in run A ...
+    await new Promise(r => setTimeout(r, 20));                // ... now waiting on the gate
     gen = 2; hold = false;
     const mB = await MR.runMeta(session, MR.parseQuery(j.queryB), { isStale: () => gen !== 2 });
+    for (let i = 0; i < mB.files.length; i++) await MR.loadFocalScores(session, mB, i);
     release();
-    const mA = await pA;
-    return { a_stale: mA === null, files: mB.files.map(m => m.entry.core.file),
+    const lateA = await pA;
+    return { a_stale: lateA === null && mA.scores[0] === undefined, files: mB.files.map(m => m.entry.core.file),
       checks: mB.files.map((m, i) => checkRows(MR.checkModelSpread(mB, i, j.ivs))) };
   }
-  if (j.op === 'dom') return domScenario(j);
+  if (j.op === 'wp1') return wp1(j);
+  if (j.op === 'view') return viewCases(j);
+  if (j.op === 'ondemand') return onDemand(j);
+  if (j.op === 'detail') {
+    const m = j.model;
+    return MR.renderDetail({ model: m, index: m.cmp ? MR.metaIndex(m) : null,
+      summary: m.report ? MR.summarizeReport(m.report) : null, cfg: j.cfg });
+  }
   throw new Error('unknown op ' + j.op);
 }
 run(job).then(r => process.stdout.write(JSON.stringify(r)),
@@ -269,7 +267,7 @@ def node_run(tmp_path_factory):
         counter[0] += 1
         jp = d / f'job{counter[0]}.json'
         jp.write_text(json.dumps(job))
-        res = subprocess.run(['node', str(h), str(ENGINE), str(jp)], capture_output=True,
+        res = subprocess.run(['node', str(h), str(ENGINE.parent), str(jp)], capture_output=True,
                              text=True, timeout=timeout)
         assert res.returncode == 0, res.stdout[-3000:] + res.stderr[-3000:]
         return json.loads(res.stdout)
@@ -833,31 +831,17 @@ def test_pipeline_on_a_synthetic_export(node_run, synth_export):
             n_rows += 1
         assert chk['ivs'] == [5, 10, 12]
     assert n_rows >= 1
-    html = js['html']
+    html = js['html']                   # the detail section (renderDetail) of the same model
     assert 'undefined' not in html and 'NaN' not in html
-    assert 'Charge-move-priority attack thresholds, by opponent' in html and 'unknown id "bogus_mon"' in html
-    assert 'Check a spread' in html and '<td>Registeel</td>' in html
-    # every paired column names its opponent-IV setting order; section 2's
-    # attack thresholds are in that fixed order (PvPoke IVs first), not sorted
-    for hdr in ('Attack to clear', 'Spreads clearing', 'SP rank 1 clears', 'Spreads winning',
-                'SP rank 1 score', 'PvPoke default score'):
-        assert f'<th>{hdr} (PvPoke IVs / rank 1 IVs)</th>' in html, hdr
-    pairs = [r['thresholds'] for f in js['report']['focals'] for c in f['cells'] for r in c['robust']
-             if r['stat'] == 'atk' and r['cmp'] != 'none']
-    assert pairs and any(a != b for a, b in pairs)
-    for a, b in pairs:
-        assert f'<td class="num">{MA.display_fixed(a)} / {MA.display_fixed(b)}</td>' in html
-    # terms: a pointer before the first section that uses them, the defs at the end
-    assert html.index('href="#how-to-read"') < html.index('Charge-move-priority attack thresholds') \
-        < html.index('id="how-to-read"')
-    for term in ('Focal Pokemon', 'PvPoke default (spread)', 'Pre-shadow attack', 'Bake',
-                 'Moveset suffix (:m1, :m2, ...)', 'Attack to clear', 'Scenarios won'):
+    assert 'unknown id "bogus_mon"' in html and '<td>Registeel</td>' in html
+    assert html.index('id="findings"') < html.index('id="detail-meta"') < html.index('id="how-to-read"')
+    for term in ('Spread', 'Top 200', 'Opponent-IV setting', 'Fresh 1v1', 'Damage step', 'Coin-flip partners',
+                 'Bait or no bait', 'Bake', 'Moveset suffix (:m1, :m2, ...)'):
         assert f'<dt>{term}</dt>' in html, term
+    for gone in ('Attack to clear', 'Scenarios won', 'Focal baits'):    # the dropped tables' terms
+        assert f'<dt>{gone}</dt>' not in html, gone
     # each table scrolls on its own (the report container does not)
-    assert html.count('<table') >= 3 and html.count('<table') == html.count('<div class="scroll"><table')
-    # live region for the spread check; the caveat mark carries readable text
-    assert 'class="check-out" role="status" aria-live="polite"' in html
-    assert '(form change)' not in html and '<span class="sr-only"> (form change)</span>' in js['html_caveat']
+    assert html.count('<table') >= 1 and html.count('<table') == html.count('<div class="scroll"><table')
 
 
 def test_pipeline_reports_stale_files_per_mon(node_run, synth_export, tmp_path):
@@ -884,7 +868,7 @@ def test_pipeline_reports_stale_files_per_mon(node_run, synth_export, tmp_path):
     assert 'header CRC32' in mons['azumarill:m1']['loadError'] and 'stale data' in mons['azumarill:m1']['loadError']
     assert mons['azumarill:m5']['loadError'] is None and len(js['files']) == 1
     assert js['report'] and js['report']['focals'][0]['cells']
-    assert js['html'].count('could not load:') == 2
+    assert js['html'].count('could not load:') == 2 and 'with a problem' in js['html']
 
 
 def test_stale_run_does_not_overwrite_the_current_runs_scores(node_run, synth_export):
@@ -907,50 +891,6 @@ def test_stale_run_does_not_overwrite_the_current_runs_scores(node_run, synth_ex
         assert r['opponent'] == 'Registeel'          # run A listed no cells for this file
         oi, si = h['opponent_names'].index(r['opponent']), [s['label'] for s in h['scenarios']].index(r['scenario'])
         assert r['scores'] == [int(sc['scores'][mi[m], oi, si, chk['row']]) for m in r['modes']]
-
-
-def test_page_controller_named_meta_edit_and_spread_check(node_run, synth_export, tmp_path):
-    """Drives startPage through a fake DOM: with a named meta loaded the
-    picker is collapsed to its one-line summary; editing a Pokemon id turns
-    the picker to "(custom)" and drops its Source line; the spread check
-    refuses blank IV boxes (they used to read as 0) and names the spread it
-    checked."""
-    md = tmp_path / 'metas'
-    md.mkdir()
-    (md / 'test-meta.toml').write_text('id = "test-meta"\ntitle = "Test meta"\nleague = "great"\n'
-                                       'source = "a test source"\n[[entries]]\nspecies = "Azumarill"\n'
-                                       '[[entries]]\nspecies = "Registeel"\n')
-    cfg = {'dataPath': 'data/', 'metas': BP.load_metas(md), 'existingDives': [], 'slugExceptions': {}}
-    js = node_run({'op': 'dom', 'data': str(synth_export), 'config': cfg, 'query': '?meta=test-meta', 'meta_id': 'test-meta',
-                   'edit_id': 'azumarill:m1',
-                   'iv_inputs': [['', '', ''], ['5', '10', ''], [' ', '10', '12'], ['5', '10', '12'],
-                                 ['1.5', '2', '3']]})
-    assert js['named_before'] and js['source_before']                  # positive control
-    assert js['picker_before'].startswith('<details class="picker"><summary><b>Test meta</b>')
-    assert '<span class="chip">Azumarill</span> <span class="chip">Registeel</span>' in js['picker_before']
-    assert js['url_after_edit'] == '?league=great&mons=azumarill:m1,registeel'
-    assert not js['named_after'] and not js['source_after']
-    ch = js['checks']
-    for bad in (['', '', ''], ['5', '10', ''], [' ', '10', '12'], ['1.5', '2', '3']):
-        assert 'Enter three IVs from 0 to 15' in ch[json.dumps(bad, separators=(',', ':'))], bad
-    good = ch[json.dumps(['5', '10', '12'], separators=(',', ':'))]
-    assert 'Spread 5/10/12 (attack / defense / HP IVs), SP rank' in good and '<table' in good
-    # CMP section: one Pokemon with a file (Azumarill) -> one mirror square, Registeel named as left out;
-    # the only pair is a mirror, so the panel starts with the prompt line
-    ini = js['cmp_initial']
-    assert ini.count('data-cmp="') == 1 and 'Not shown, no export file: Registeel.' in ini
-    assert 'Hover, focus or select a square' in ini and 'class="cmp-svg"' not in ini
-    head = '<div class="cmp-head"><b>Azumarill vs Azumarill</b>'
-    unpinned, pinned = (lambda c: c['html'].startswith(head) and 'data-cmp-close' not in c['html'] and 'cmp-svg' in c['html'],
-                        lambda c: c['html'].startswith(head) and 'data-cmp-close' in c['html'])
-    hover, focus, click, hover_pinned, esc, click2, close, toggle = js['cmp']
-    assert unpinned(hover) and hover['pressed'] == 'false'
-    assert unpinned(focus)                                   # focus re-renders over 'reset'
-    assert pinned(click) and click['pressed'] == 'true'
-    assert hover_pinned['html'] == 'pinned'                  # hover does not replace a pinned pair
-    assert unpinned(esc) and esc['pressed'] == 'false'
-    assert pinned(click2) and unpinned(close)
-    assert unpinned(toggle)                                  # clicking the pinned square again unpins
 
 
 def test_iv_inputs_parse(node_run):
@@ -1006,8 +946,13 @@ def test_built_page_has_engine_metas_and_no_outside_urls(synth_export, tmp_path)
     import re
     from gopvpsim.attribution import PVPOKE_ATTRIBUTION_HTML
     from gopvpsim.theme import GRUVBOX_CREDIT_HTML
+    from PIL import Image
     out = tmp_path / 'site' / 'meta'
-    page, n = BP.build(out, data_dir=synth_export)
+    cache = tmp_path / 'sprite_cache'          # one plain hit, one -home hit
+    cache.mkdir()
+    Image.new('RGBA', (256, 256), (200, 40, 40, 255)).save(cache / 'azumarill.png')
+    Image.new('RGBA', (256, 200), (40, 40, 200, 255)).save(cache / 'registeel-home.png')
+    page, n = BP.build(out, data_dir=synth_export, sprite_cache=cache)
     text = page.read_text()
     assert ENGINE.read_text() in text
     cfg = json.loads(re.search(r'<script type="application/json" id="meta-config">(.*?)</script>',
@@ -1018,7 +963,16 @@ def test_built_page_has_engine_metas_and_no_outside_urls(synth_export, tmp_path)
     assert {m['id'] for m in cfg['metas']} >= {'vegas-2027-day2'}
     assert 'Auto-generated from simulation data.' in text
     assert '<div id="meta-status" class="muted" role="status" aria-live="polite"></div>' in text
-    assert '<div id="meta-report"></div>' in text      # tables scroll one by one, not the report
+    # the controller's regions, empty (tables scroll one by one, not the report)
+    for region in ('<div id="meta-head">', '<div id="meta-app" hidden></div>', '<main id="meta-report"></main>',
+                   '<div id="meta-pop" hidden></div>'):
+        assert region in text, region
+    # sprites: the config names only staged files, each a 128 px palette PNG
+    assert cfg['sprites'] == {'Azumarill': 'sprites/azumarill.png', 'Registeel': 'sprites/registeel.png'}
+    for rel in cfg['sprites'].values():
+        im = Image.open(out / rel)
+        assert im.size == (128, 128) and im.mode == 'P'
+    assert sorted(x.name for x in (out / 'sprites').iterdir()) == ['azumarill.png', 'registeel.png']
     man = json.loads((out / 'data' / 'manifest.json').read_text())
     assert n == len(man['files']) >= 4 and all((out / 'data' / f['file']).is_file() for f in man['files'])
     url = re.compile(r'''https?://|\bhref\s*=\s*["']?(?:/|[a-z][a-z0-9+.-]*:)|\bsrc\s*=\s*["']?(?:/|[a-z]+:)''', re.I)
@@ -1029,8 +983,11 @@ def test_built_page_has_engine_metas_and_no_outside_urls(synth_export, tmp_path)
     # link mode: one symlink to the export directory, nothing copied
     BP.build(out, data_dir=synth_export, link=True)
     assert (out / 'data').is_symlink() and (out / 'data').resolve() == synth_export.resolve()
-    BP.build(out, data_dir=synth_export)         # back to a copy; the export is untouched
+    BP.build(out, data_dir=synth_export, sprites=False)      # back to a copy; the export is untouched
     assert not (out / 'data').is_symlink() and (synth_export / 'manifest.json').is_file()
+    # --no-sprites: an empty map; the old sprites directory is not left behind as if staged
+    cfg2 = json.loads(re.search(r'id="meta-config">(.*?)</script>', (out / 'index.html').read_text(), re.S).group(1))
+    assert cfg2['sprites'] == {} and not (out / 'sprites').exists()
 
 
 # ------------------------------------------------------ real exports (local)
@@ -1297,138 +1254,8 @@ def _cells(row):
             for c in re.findall(r'<td[^>]*>(.*?)</td>', row)]
 
 
-def test_identical_bait_pairs_collapse_to_one_row(node_run):
-    """F1 vs A 0v0: the focal-baits yes and no rows show the same numbers ->
-    one row "bait or no bait"; 1v0: they differ -> two rows (yes, no)."""
-    rep = glance_report()
-    rows = _tbody_rows(node_run({'op': 'calls', 'calls': [
-        {'fn': 'renderFocal', 'args': [glance_model(rep), 0, 'loading', {'moveNames': {}}]}]})[0]['value'])
-    cols = [r.split('</td><td>')[:3] for r in rows]
-    assert len(rows) == 7
-    assert cols[0] == ['<td>A', '0v0', 'bait or no bait'] and sum('bait or no bait' in r for r in rows) == 1
-    assert [c[2] for c in cols if c[1] == '1v0'] == ['yes', 'no']
-    # the same pair with one score changed no longer collapses
-    rep['focals'][0]['cells'][0]['modes']['pvpoke:nobait']['wins'] = 41
-    rows = _tbody_rows(node_run({'op': 'calls', 'calls': [
-        {'fn': 'renderFocal', 'args': [glance_model(rep), 0, 'loading', {'moveNames': {}}]}]})[0]['value'])
-    assert len(rows) == 8 and not any('bait or no bait' in r for r in rows)
-
-
 GLANCE_CTX = {'existingDives': None, 'slugExceptions': {},
               'moveNames': {'MUD_SHOT': 'Mud Shot', 'WEATHER_BALL_FIRE': 'Weather Ball (Fire)'}}
-
-
-def _render(node_run, *reports):
-    got = node_run({'op': 'calls', 'calls': [{'fn': 'renderReport', 'args': [glance_model(r), GLANCE_CTX, ['loading', 'loading']]}
-                                             for r in reports]})
-    assert all(g['ok'] for g in got), got
-    return [g['value'] for g in got]
-
-
-def test_report_leads_with_headline_and_findings(node_run):
-    import re
-    html, = _render(node_run, glance_report())
-    assert 'undefined' not in html and 'NaN' not in html and '%)' not in html.split('<h2 id="details">')[0]
-    order = ['<section id="at-a-glance"', '<p class="headline">', '<h3 id="findings">', '<p class="small hl-key">',
-             '<h4 id="findings-attack">', '<h4 id="findings-defhp">', '<h3 id="mgrid">', 'href="#how-to-read"',
-             '<h2 id="details">', '<details id="detail-meta">', '<details id="detail-targets">',
-             '<details class="focal" id="focal-0">']
-    pos = [html.index(x) for x in order]
-    assert pos == sorted(pos), list(zip(order, pos))
-    assert html.count('<details') == 4          # meta, targets, two focals: the findings are not collapsed
-    assert 'class="quiet"' not in html and 'findings-other' not in html
-    # headline: the four numbers with their denominators, one paragraph
-    hl = re.sub(r'<[^>]+>', '', re.search(r'<p class="headline">(.*?)</p>', html).group(1))
-    assert hl == ('6 of 27 simulated matchups in this meta are decided by IVs (2 focal Pokemon x 3 opponents x 9 '
-                  'shield scenarios; 3 focal-opponent pairs not in an opponent pool, not counted) - 3 on charge-move '
-                  'priority. In 1 of those 6 the SP rank 1 spread loses under both opponent-IV settings.')
-    # one merged section: heading counts rows, the key counts highlighted rows
-    assert '<h3 id="findings">Matchups decided by IVs (6 rows)</h3>' in html
-    key = re.sub(r'<[^>]+>', '', re.search(r'<p class="small hl-key">(.*?)</p>', html).group(1))
-    assert key == ' 2 highlighted rows: the SP rank 1 spread loses under both opponent-IV settings and another spread wins.'
-    glance = html[:html.index('<h3 id="mgrid">')]
-    assert re.findall(r'<h4 id="([^"]+)">([^<]*)</h4>', glance) == [('findings-attack', 'Attack thresholds (4)'),
-                                                                    ('findings-defhp', 'Defense / HP thresholds (2)')]
-    assert '<th>Needs</th>' not in html and 'reakpoints (' not in html
-    assert ('<th>Pokemon</th><th><span class="gl" title="threshold: the best single-stat split of wins from losses; '
-            'see How to read this">Attack threshold</span></th><th>Wins vs (shields)</th><th>Spreads that win</th>'
-            '<th>SP rank 1</th><th></th>') in glance
-    brk, blk = glance[glance.index('<h4 id="findings-attack">'):].split('<h4 id="findings-defhp">')
-    assert '>Attack threshold</span></th>' in brk and '>Defense / HP threshold</span></th>' in blk
-    # within a Pokemon: highlighted (rank 1 loses) first, then share of winning spreads ascending
-    assert [_cells(r) for r in _tbody_rows(brk)] == [
-        ['F1', 'Attack >= 100.00 (101.00 vs rank 1-IV opponent)', 'A 1v0', '10.0-15.0%', '- loses', 'CMP'],
-        ['F1', 'Attack >= 102.00 (103.00 vs rank 1-IV opponent)', 'A 1v1', '50.0-70.0%', '- loses', ''],
-        ['F1', 'Attack >= 100.00 (101.00 vs rank 1-IV opponent)', 'A 0v0 1v0', '20.0-60.0%', '+ wins', 'CMP'],
-        ['F1', 'Attack >= 104.00', 'A 0v1', '30.0-35.0%', '~ wins vs PvPoke IVs, loses vs rank 1 IVs', 'CMP, one setting']]
-    # the highlight class on exactly the rank-1-loses rows
-    trs = re.findall(r'<tr( class="r1loss")?><td><a', glance)
-    assert trs == [' class="r1loss"', ' class="r1loss"', '', '', '', '']
-    assert '<a href="#f0-o0">F1</a>' in brk and '<tr id="f0-o0">' in html and '<tr id="f0-o1">' in html
-    # defense / HP thresholds: the stat named in the cell, "<=" kept visible
-    assert [_cells(r) for r in _tbody_rows(blk)] == [
-        ['F1', 'Defense >= 80.00 (81.00 vs rank 1-IV opponent)', 'A 2v2', '45.0%', '= ties', ''],
-        ['F1', 'HP <= 150.00', 'B 2v0', '90.0-95.0%', '? not in the export', '']]
-    assert '(on this page)' not in html and 'may or may not coincide with a damage breakpoint or bulkpoint' in html
-    # one focal in several scenarios is not a shared target: no section
-    assert 'id="shared"' not in html and 'id="cards"' not in html and 'class="dp' not in html
-    # move names from the embedded map, tidied ids where the map has none
-    assert 'Mud Shot / Weather Ball (Fire), Zzz Unknown Move' in html
-    assert 'WEATHER BALL FIRE' not in html and 'WEATHER_BALL_FIRE' not in html
-    assert node_run({'op': 'calls', 'calls': [{'fn': 'movesetName', 'args': [
-        'MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE', {}]}]})[0]['value'] == 'Mud Shot / Weather Ball Fire, Zzz Unknown Move'
-    # every table after the glance sits inside a <details>
-    d = html.index('<h2 id="details">')
-    depth, tables = 0, 0
-    for m in re.finditer(r'<(/?)(details|table)\b', html[d:html.index('id="how-to-read"')]):
-        if m.group(2) == 'details':
-            depth += -1 if m.group(1) else 1
-        elif not m.group(1):
-            tables += 1
-            assert depth > 0
-    assert tables >= 3
-
-
-def test_shared_targets_and_trimmed_grid(node_run):
-    import re
-    base, two, same = _render(node_run, glance_report(), with_f2_beating_a(glance_report()),
-                              with_f2_beating_a(glance_report(), 'F1'))
-    # the grid drops focal rows and opponent columns with no IV-decided square, and names them
-    grid = base[base.index('<h3 id="mgrid">'):base.index('href="#how-to-read"')]
-    assert '<th scope="row" class="mg-row">F1</th>' in grid and '>F2</th>' not in grid
-    assert '<span class="vt">A</span>' in grid and '<span class="vt">B</span>' in grid and '>C</span>' not in grid
-    assert ('Not shown, no square decided by IVs: 1 of 2 focal Pokemon (F2); 1 of 3 opponents (C).') in grid
-    assert grid.index('</table>') < grid.index('class="mg-key small"')          # the key sits below the grid
-    assert 'class="mc c-bait"' in grid and 'class="mc c-na"' in grid
-    # with F2 decided vs A, its row is back and its unsimulated B square is hatched, not a loss
-    g2 = two[two.index('<h3 id="mgrid">'):]
-    assert '>F2</th>' in g2 and 'aria-label="F2 vs B: not simulated (not in the opponent pool)"' in g2
-    assert 'Not shown, no square decided by IVs: 1 of 3 opponents (C).' in g2
-    # shared targets: two different focals out-attack A; one focal twice (F1, F1) is not shared
-    assert 'id="shared"' not in same
-    line = re.sub(r'<[^>]+>', '', re.search(r'<ul class="shared"><li>(.*?)</li></ul>', two).group(1))
-    assert line == ('A (pre-shadow attack 99.50 / 98.50, PvPoke IVs / rank 1 IVs) - F1: 0v0 CMP, 0v1 CMP, 1v0 CMP, '
-                    '1v1; F2: 0v0 CMP')
-    assert two.index('id="shared"') < two.index('<h3 id="mgrid">')
-    # the attack table ends with F2's finding (list order before highlight and share)
-    att = two[two.index('<h4 id="findings-attack">'):two.index('<h4 id="findings-defhp">')]
-    assert _cells(_tbody_rows(att)[-1])[:3] == ['F2', 'Attack >= 99.60', 'A 0v0']
-
-
-def test_picker_collapses_with_a_meta_and_opens_without(node_run, synth_export):
-    cfg = {'dataPath': 'data/', 'metas': [], 'existingDives': [], 'slugExceptions': {}}
-    st = {'meta': None, 'league': 'great', 'errors': [], 'mons': [
-        {'token': 'quagsire_shadow', 'id': 'quagsire_shadow', 'moveset': 0, 'error': None},
-        {'token': 'melmetal:m1', 'id': 'melmetal', 'moveset': 1, 'error': None}]}
-    got = node_run({'op': 'calls', 'calls': [
-        {'fn': 'renderPickerHtml', 'args': [{'state': st, 'metas': [], 'known': [], 'moveNames': {},
-                                             'names': ['Quagsire (Shadow)', None], 'open': False}]}]})[0]['value']
-    assert got.startswith('<details class="picker"><summary><b>Custom meta</b> <span class="muted">great league</span> '
-                          '<span class="chips"><span class="chip">Quagsire (Shadow)</span> <span class="chip">melmetal:m1</span>')
-    assert 'usage' not in got and 'class="mon-id"' in got and 'The address bar always holds the current meta' in got
-    # the controller: no meta in the URL -> open; a named meta -> collapsed (test above)
-    js = node_run({'op': 'dom', 'data': str(synth_export), 'config': cfg, 'query': '', 'picker_only': True})
-    assert js['picker'].startswith('<details class="picker" open><summary><b>Custom meta</b>')
 
 
 def _cmp_page_model():
@@ -1447,62 +1274,73 @@ def _cmp_page_model():
     return model, cmp
 
 
-def test_cmp_section_matrix_and_lazy_panel(node_run):
+def _detail(node_run, model):
+    """renderDetail with a metaIndex over the model's files (F1, F2)."""
+    model = copy.deepcopy(model)
+    for m in model['mons']:
+        if 'entry' not in m:
+            m['note'] = 'no export file'
+    for f, sp in zip(model['files'], ('F1', 'F2')):
+        f['id'], f['moveset'] = sp.lower(), 0
+        f['core'] = dict(f['core'], header=dict(f['core']['header']))       # glance_model shares one header
+        f['core']['header'].update(species=sp, shadow=False, focal={'form_change': False},
+                                   moveset={'index': 0, 'label': 'MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE'})
+    return node_run({'op': 'detail', 'model': model, 'cfg': GLANCE_CTX})
+
+
+def test_detail_section_threshold_tables_and_terms(node_run):
+    """renderDetail on the hand-built report: one table per kind, rows in
+    summarizeReport's order, the highlight on exactly the rank-1-loses rows,
+    each row a button opening its pair (and scenario), the setting named."""
     import re
-    model, cmp = _cmp_page_model()
-    got = node_run({'op': 'calls', 'calls': [
-        {'fn': 'renderReport', 'args': [model, GLANCE_CTX, ['loading', 'loading']]},
-        {'fn': 'renderCmpPanel', 'args': [cmp, 2, True]},
-        {'fn': 'cmpDefaultPair', 'args': [cmp]}]})
-    assert all(g['ok'] for g in got), got
-    html, panel, default = (g['value'] for g in got)
-    # placement: after shared targets, before the matchup grid
-    assert html.index('id="shared"') < html.index('<h3 id="cmp">') < html.index('<h3 id="mgrid">')
-    sec = html[html.index('<h3 id="cmp">'):html.index('<h3 id="mgrid">')]
-    # one square per ordered pair, row-major; top-200 class and number, all-spreads glyph raised where it differs
-    cells = re.findall(r'<button type="button" class="cc (k-\w+)" data-cmp="(\d+)" aria-label="([^"]*)">'
-                       r'<span aria-hidden="true">(.*?)</span></button>', sec)
-    assert [int(c[1]) for c in cells] == list(range(9))
-    assert [(c[0], re.sub(r'<[^>]+>', '|', c[3])) for c in cells] == [
-        ('k-depends', '~|0|'), ('k-always', '+|~|'), ('k-depends', '~|100|'),
-        ('k-never', '-|~|'), ('k-depends', '~|50|'), ('k-depends', '~|50|'),
-        ('k-depends', '~|33|'), ('k-depends', '~|100|'), ('k-depends', '~|67|')]
-    assert cells[6][2] == ("H vs F1, top 200 by stat product: H depends on IVs; 1 of H&#39;s top 3 spreads (33%) are above "
-                           "rank 1 F1&#39;s pre-shadow attack (1 tie). All spreads: depends on IVs. Shows the distributions.")
-    assert cells[1][2] == 'F1 vs F2, top 200 by stat product: F1 always first. All spreads: depends on IVs. Shows the distributions.'
-    assert ('Top 200: always first 1, never first 1, depends on IVs 7; all spreads: 0, 0, 9 of 9 ordered pairs.') in sec
-    assert 'raised glyph: the class over all spreads, where it differs' in sec
-    assert 'Not shown, no export file: Z.' in sec and 'Not shown, no export file: Z, ' not in sec
-    # the panel is in an aria-live region and starts with the default pair, the only SVG rendered
-    assert default == 2 and '<div id="cmp-panel" class="cmp-panel" aria-live="polite">' in sec
-    assert html.count('class="cmp-svg"') == 1 and '<b>F1 vs H</b>' in sec
-    # the pair panel, rendered on demand: names, close control when pinned, stacked shared bins
-    assert panel.startswith('<div class="cmp-head"><b>F1 vs H</b> <button type="button" class="cmp-close" data-cmp-close="1"')
-    assert 'F1, row (filled, solid lines)' in panel and 'H, column (hatched, dashed lines)' in panel
-    assert 'Strong shade: top 200 by stat product; light shade: all other spreads.' in panel
-    assert '16 bins of 1.' in panel                       # 40..55: width 1, the same 16 bins for both
-    L, bw = 46, (560 - 46 - 14) / 16
-    rects = {}
-    for x, y, h_, cls in re.findall(r'<rect x="([\d.]+)" y="([\d.]+)" width="[\d.]+" height="([\d.]+)" class="([\w-]+)"',
-                                   panel[panel.index('<svg class="cmp-svg"'):]):
-        k = (float(x) - L - 0.5) / bw
-        assert abs(k - round(k)) < 1e-6, (x, cls)          # every bar sits on the shared bin grid
-        rects.setdefault(cls, []).append((round(k), float(y), float(h_)))
-    assert sorted(b for b, _, _ in rects['sa-top']) == [10] and sorted(b for b, _, _ in rects['sa-rest']) == [0, 10]
-    assert sorted(b for b, _, _ in rects['sb-top']) == [5, 10, 15] and 'sb-rest' not in rects
-    assert sorted(b for b, _, _ in rects['sb-edge']) == [5, 10, 15]
-    # bin 10 stacks F1's 200 top spreads under its 3 others: the rest bar sits directly on the top bar
-    (_, ty, th), = [r for r in rects['sa-top'] if r[0] == 10]
-    (_, ry, rh), = [r for r in rects['sa-rest'] if r[0] == 10]
-    assert abs(ry + rh - ty) < 0.02 and abs(th / rh - 200 / 3) < 0.5
-    for words in ('F1 rank 1 50', 'F1 default 40', 'H rank 1 45', 'H default 55'):
-        assert words in panel, words
-    text = re.sub(r'<[^>]+>', '', panel[panel.rindex('<p class="small">'):])
-    assert text == ('All spreads: 203 of 208 F1 spreads out-prioritize rank 1 H (0 tie); F1: depends on IVs. '
-                    'Top 200 by stat product: 200 of 200 F1 spreads out-prioritize rank 1 H (0 tie); F1: depends on IVs. '
-                    'Rank 1 F1 vs rank 1 H: wins; PvPoke default F1 vs PvPoke default H: loses.')
-    # the glossary entry
-    assert '<dt>Charge-move priority between Pokemon</dt>' in html and 'independent of the simulated matchups' in html
+    model, _ = _cmp_page_model()
+    model['report'] = glance_report()
+    html = _detail(node_run, model)
+    assert 'undefined' not in html and 'NaN' not in html
+    order = ['<section id="detail"', '<h2 id="findings">', '<p class="small hl-key">', '<h4 id="findings-attack">',
+             '<h4 id="findings-defhp">', '<details id="detail-meta">', '<h2 id="how-to-read">', 'Bake: engine e0']
+    pos = [html.index(x) for x in order]
+    assert pos == sorted(pos), list(zip(order, pos))
+    assert '<h2 id="findings">IV thresholds (6 rows)</h2>' in html
+    key = re.sub(r'<[^>]+>', '', re.search(r'<p class="small hl-key">(.*?)</p>', html).group(1))
+    assert key == (' 2 highlighted rows: the SP rank 1 spread loses under both opponent-IV settings and another '
+                   'spread wins ("!" on the board). Tap a row for its pair.')
+    # the term help is a "?" button (keyboard and touch), not a hover-only title
+    gq = lambda k, t: f'<button type="button" class="gq" data-action="gloss" data-gloss="{k}" aria-label="Explain: {t}">?</button>'
+    assert (f'<th>Pokemon</th><th>Attack threshold {gq("threshold", "Threshold")} (vs PvPoke-default opponent)</th>'
+            f'<th>Wins vs (shields)</th><th>Spreads that win {gq("winshare", "Spreads that win")}</th><th>SP rank 1</th>'
+            '<th></th>') in html
+    assert 'class="gl" title=' not in html
+    brk, blk = html[html.index('<h4 id="findings-attack">'):html.index('<details id="detail-meta">')].split(
+        '<h4 id="findings-defhp">')
+    assert [_cells(r) for r in _tbody_rows(brk)] == [
+        ['F1', 'pre-shadow Attack >= 100.00 (101.00 vs SP-rank-1-IV opponent)', 'A 1v0', '10.0-15.0%', '- loses', 'CMP'],
+        ['F1', 'pre-shadow Attack >= 102.00 (103.00 vs SP-rank-1-IV opponent)', 'A 1v1', '50.0-70.0%', '- loses', ''],
+        ['F1', 'pre-shadow Attack >= 100.00 (101.00 vs SP-rank-1-IV opponent)', 'A 0v0 1v0', '20.0-60.0%', '+ wins', 'CMP'],
+        ['F1', 'pre-shadow Attack >= 104.00', 'A 0v1', '30.0-35.0%',
+         '~ wins vs PvPoke-default opponent, loses vs SP-rank-1-IV opponent', 'CMP, one setting']]
+    assert [_cells(r) for r in _tbody_rows(blk)] == [
+        ['F1', 'Defense >= 80.00 (81.00 vs SP-rank-1-IV opponent)', 'A 2v2', '45.0%', '= ties', ''],
+        ['F1', 'HP <= 150.00', 'B 2v0', '90.0-95.0%', '? not in the export', '']]
+    # the highlight class on exactly the rank-1-loses rows
+    assert re.findall(r'<tr( class="r1loss")?><td><button', brk) == [' class="r1loss"', ' class="r1loss"', '', '']
+    # rows open their pair: F1 is index 0; A and B have no export file -> F1 alone, no scenario
+    assert brk.count('<button type="button" class="rowlink" data-pair="0">F1</button>') == 4
+    # move names from the embedded map, tidied ids where the map has none
+    assert 'Mud Shot / Weather Ball (Fire), Zzz Unknown Move' in html and 'WEATHER_BALL_FIRE' not in html
+    assert node_run({'op': 'calls', 'calls': [{'fn': 'movesetName', 'args': [
+        'MUD_SHOT / WEATHER_BALL_FIRE, ZZZ_UNKNOWN_MOVE', {}]}]})[0]['value'] == 'Mud Shot / Weather Ball Fire, Zzz Unknown Move'
+    # a finding against an opponent with a file opens both and the scenario
+    rep = with_f2_beating_a(glance_report())
+    rep['opponents'].append({'name': 'F1'})
+    rep['focals'][1]['cells'][0]['opponent'] = 'F1'
+    model['report'] = rep
+    two = _detail(node_run, model)
+    assert '<button type="button" class="rowlink" data-pair="1,0" data-cell="0v0">F2</button>' in two
+    # before the report (no summary): no threshold tables, the meta table still there
+    model['report'] = None
+    pre = _detail(node_run, model)
+    assert 'id="findings"' not in pre and '<details id="detail-meta" open>' in pre and 'id="how-to-read"' in pre
 
 
 # ------------------------------------------------------------- damage steps
@@ -1733,3 +1571,800 @@ def test_form_change_status_matches_python(node_run):
     want = [MA.form_change_status(*x) for x in args]
     assert [g['value'] for g in got] == want
     assert {'not_dealt_at_start', 'starting_form', None} == set(want)
+
+
+# ------------------------------------------------- the split page (WP0)
+
+# The redesign's frozen interface (userdata/analysis/meta_export/ux/
+# INTERFACES.md): every name exists as a function, on the namespace it is
+# listed under; the bodies may still be stubs.
+MR_INTERFACE = ('metaIndex', 'pairFacts', 'headlineCounts', 'selectStorylines', 'quotableLines',
+                'pairDamage', 'pairCells', 'topOnWinSide', 'copyLines', 'parseView', 'serializeView',
+                'runMeta', 'loadFocalScores')
+MRV_INTERFACE = ('renderMasthead', 'renderTiles', 'ladderRows', 'renderLadder', 'renderMatrix',
+                 'renderSelectionBar', 'renderStorylines', 'renderPairCard', 'renderCmpChart',
+                 'renderDamage', 'renderShieldGrid', 'renderMine', 'renderCopyCards', 'renderRulers',
+                 'renderDetail', 'spriteHtml', 'resolveTypeahead', 'nameKeys', 'parseIvList',
+                 'compareCopies', 'settingPhrase', 'settingAdj')
+
+SPLIT_PROBE = r"""
+const D = process.argv[1];
+const MR = require(D + '/meta_report_engine.js');
+const MRV = require(D + '/meta_report_common.js');
+const views = ['landing', 'pair', 'mine'].map(v => require(D + '/meta_report_' + v + '.js'));
+const APP = require(D + '/meta_report_app.js');
+const fn = (o, k) => typeof o[k] === 'function';
+const job = JSON.parse(process.argv[2]);
+MRV.sprites = { Corsola: 'sprites/corsola.png' };
+const out = {
+  same_mrv: views.map(v => v === MRV), app_keys: Object.keys(APP).sort(),
+  mr_missing: job.mr.filter(k => !fn(MR, k)), mrv_missing: job.mrv.filter(k => !fn(MRV, k)),
+  phrases: [MRV.settingPhrase('pvpoke', 'Altaria'), MRV.settingPhrase('rank1', 'Altaria'),
+    MRV.settingAdj('pvpoke'), MRV.settingAdj('rank1')],
+  bad_setting: (() => { try { MRV.settingAdj('pvp'); return null; } catch (e) { return e.message; } })(),
+  sprites: [MRV.spriteHtml({ species: 'Corsola', shadow: false }, 56),
+    MRV.spriteHtml({ species: 'Quagsire', shadow: true }, 24),
+    MRV.spriteHtml({ species: 'A"<b', shadow: false }, 24)],
+  form_notes: MRV.FORM_NOTES,
+};
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def split_probe(scripts_dir):
+    """Load the split page files from ``scripts_dir`` in node; see SPLIT_PROBE."""
+    res = subprocess.run(['node', '-e', SPLIT_PROBE, str(scripts_dir),
+                          json.dumps({'mr': MR_INTERFACE, 'mrv': MRV_INTERFACE})],
+                         capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr[-3000:]
+    return json.loads(res.stdout)
+
+
+def check_split_probe(got):
+    assert got['same_mrv'] == [True, True, True]          # the views extend one MRV object
+    assert got['mr_missing'] == [] and got['mrv_missing'] == []
+    assert 'startPage' in got['app_keys']
+    assert got['phrases'] == ['vs PvPoke-default Altaria', 'vs SP-rank-1-IV Altaria',
+                              'PvPoke-default', 'SP-rank-1-IV']
+    assert got['bad_setting'] == 'unknown opponent-IV setting "pvp"'
+    staged, shadow, odd = got['sprites']
+    assert ('<img src="sprites/corsola.png" alt="" width="56" height="56"' in staged
+            and 'spr-fb' not in staged and 'shb' not in staged)
+    # no staged file: the first three letters on the disc; a shadow gets the badge and the sr text
+    assert '<img' not in shadow and '>Qua</span>' in shadow
+    assert '<b class="shb" aria-hidden="true">S</b><span class="sr-only"> (Shadow)</span>' in shadow
+    assert '>A&quot;&lt;</span>' in odd
+    assert got['form_notes'] == {'Cramorant': 'Gulp Missile damage is not in the damage steps.'}
+
+
+def test_split_files_load_and_carry_the_frozen_interface():
+    check_split_probe(split_probe(ENGINE.parent))
+
+
+def test_builder_inlines_the_split_files_in_order_and_refuses_bad_sources(tmp_path):
+    scripts, styles = BP.read_sources(BP.SCRIPT_FILES), BP.read_sources(BP.CSS_FILES)
+    assert [n for n, _ in scripts] == list(BP.SCRIPT_FILES) and len(scripts) == 6 and len(styles) == 4
+    page = BP.render_page([], None, scripts, styles, {})
+    pos = [page.index(text) for _, text in scripts]
+    assert pos == sorted(pos) and page.index('<script>\n') < pos[0]
+    css = [page.index(text) for _, text in styles]
+    assert css == sorted(css) and page.index('<style>') < css[0] < css[-1] < page.index('</style>')
+    with pytest.raises(ValueError, match='in that order'):
+        BP.render_page([], None, scripts[::-1], styles, {})
+    with pytest.raises(ValueError, match='in that order'):
+        BP.render_page([], None, scripts[:-1], styles, {})
+    bad = [(n, t + '\n// </script>' if n.endswith('_pair.js') else t) for n, t in scripts]
+    with pytest.raises(ValueError, match='meta_report_pair.js contains "</script"'):
+        BP.render_page([], None, bad, styles, {})
+    bad = [(n, t.rstrip().rstrip(';') if n.endswith('_mine.js') else t) for n, t in scripts]
+    with pytest.raises(ValueError, match='meta_report_mine.js must end with ";"'):
+        BP.render_page([], None, bad, styles, {})
+    bad = [(n, t + '</STYLE>' if n.endswith('_pair.css') else t) for n, t in styles]
+    with pytest.raises(ValueError, match='meta_report_pair.css contains "</style"'):
+        BP.render_page([], None, scripts, bad, {})
+
+
+# ------------------------------------- redesign analysis (WP1, SPEC.md section 3)
+#
+# meta_report_engine.js pairFacts, headlineCounts, selectStorylines,
+# quotableLines, topOnWinSide and copyLines against their Python references
+# in meta_analysis.py (strict_equal), on synthetic CORE files and on the real
+# Vegas meta; the presentation regroupings (metaIndex, pairDamage, pairCells)
+# against the data they regroup; the URL view keys; runMeta's hook order and
+# the on-demand SCORES path.
+
+WP1_MONS = [  # species, shadow, dive moveset label, opponent moveset
+    ('Azumarill', False, 'BUBBLE / ICE_BEAM, PLAY_ROUGH', ('BUBBLE', ['ICE_BEAM', 'HYDRO_PUMP'])),
+    ('Registeel', False, 'LOCK_ON / FLASH_CANNON, ZAP_CANNON', ('LOCK_ON', ['FLASH_CANNON', 'FOCUS_BLAST'])),
+    ('Medicham', False, 'COUNTER / ICE_PUNCH, PSYCHIC', ('COUNTER', ['ICE_PUNCH', 'PSYCHIC'])),
+    ('Medicham', True, 'COUNTER / ICE_PUNCH, PSYCHIC', ('COUNTER', ['ICE_PUNCH', 'PSYCHIC'])),
+]
+WP1_NAMES = [sp + (' (Shadow)' if sh else '') for sp, sh, _, _ in WP1_MONS]
+WP1_OPPONENTS = WP1_NAMES + ['Lickitung']           # an opponent without an export file
+SCEN9_PAIRS = [(f, o) for f in range(3) for o in range(3)]
+
+
+def _wp1_meta(species, shadow, ivs):
+    ix = {(e['atk_iv'], e['def_iv'], e['sta_iv']): e for e in P.iv_rank(species, league='great', shadow=shadow)}
+    return [[a, d, s, ix[(a, d, s)]['level'], ix[(a, d, s)]['cp'], ix[(a, d, s)]['atk'],
+             ix[(a, d, s)]['def_'], ix[(a, d, s)]['hp']] for a, d, s in ivs]
+
+
+def _wp1_scores(core, k):
+    """Per (opponent, scenario) one rule, cycling with the focal index k: win
+    iff pre-shadow attack beats the opponent's (a CMP threshold); attack above
+    a quantile (baiting and not baiting differ); defense above / below a
+    quantile; everything won; random. Exactly 500 once (a tie)."""
+    rng = np.random.default_rng(20 + k)
+    h, sp = core['header'], core['spreads']
+    raw, df = sp['raw_atk'], sp['def']
+    n = len(raw)
+    noise = rng.integers(0, 2, size=(len(h['opponents']), 9, n))
+    out = {}
+    for m in h['modes']:
+        st, baits = m['opp_iv_setting'], m['focal_baits']
+        S = np.empty((n, 9, len(h['opponents'])), int)
+        for oi, o in enumerate(h['opponents']):
+            for si in range(9):
+                code = (3 * k + oi + 2 * si) % 6
+                if code == 0:
+                    w = raw > o['by_iv_setting'][st]['raw_atk']
+                elif code == 1:
+                    w = raw >= np.quantile(raw, (0.55 if st == 'pvpoke' else 0.6) + (0 if baits else 0.1))
+                elif code == 2:
+                    w = df >= np.quantile(df, 0.5 if st == 'pvpoke' else 0.45)
+                elif code == 3:
+                    w = df <= np.quantile(df, 0.4)
+                elif code == 4:
+                    w = np.ones(n, bool)
+                else:
+                    w = noise[oi, si].astype(bool)
+                S[:, si, oi] = np.where(w, 600, 400)
+        if m['name'] == 'pvpoke':
+            S[0, 0, 0] = 500
+        out[m['name']] = S.reshape(-1).tolist()
+    return out
+
+
+@pytest.fixture(scope='module')
+def wp1_synth(tmp_path_factory):
+    """Four synthetic CORE files (a shadow / regular pair among them), all nine
+    shield scenarios, 302 spreads each incl. both reference spreads; the
+    Registeel file has no 'Medicham (Shadow)' opponent (not simulated);
+    'Lickitung' is an opponent without a file. -> (paths, cores, static)."""
+    d = tmp_path_factory.mktemp('wp1')
+    base = make_state()
+    paths = []
+    for k, (sp, sh, label, _) in enumerate(WP1_MONS):
+        refs = []                                   # both forms' reference spreads: the pair shares a table
+        for shf in (False, True):
+            r1 = next(e for e in P.iv_rank(sp, league='great', shadow=shf) if e['rank'] == 1)
+            _, da, dd, ds = P.pvpoke_default_ivs(sp, 'great', shadow=shf)
+            refs += [(r1['atk_iv'], r1['def_iv'], r1['sta_iv']), (da, dd, ds)]
+        seed = 30 + [m[0] for m in WP1_MONS].index(sp)
+        ivs = list(dict.fromkeys([iv for iv in _random_ivs(300, seed) if iv not in refs] + refs))
+        opps = [o for o in WP1_OPPONENTS if not (sp == 'Registeel' and o == 'Medicham (Shadow)')]
+        oms = {nm: ms for nm, (_, _, _, ms) in zip(WP1_NAMES, WP1_MONS)}
+        oms['Lickitung'] = ('LICK', ['BODY_SLAM', 'POWER_WHIP'])
+        st = dict(base, species=sp, shadow=sh, opponent_names=opps, opp_movesets=[oms[o] for o in opps],
+                  shield_scenarios=SCEN9_PAIRS,
+                  moveset_data=[{'label': label, 'meta': _wp1_meta(sp, sh, ivs), 'scores': _scores_placeholder(ivs, opps)}])
+        core = ME.read_core(ME.build_core(st, 0))
+        st['moveset_data'][0]['scores'] = _wp1_scores(core, k)
+        p = d / f'c{k}.pgdx'
+        p.write_bytes(ME.build_core(st, 0))
+        paths.append(p)
+    cores = [ME.read_core(p.read_bytes()) for p in paths]
+    return paths, cores, MA.damage_static_for_headers([c['header'] for c in cores])
+
+
+def _scores_placeholder(ivs, opps):
+    flat = [500] * (len(ivs) * 9 * len(opps))
+    return {m: flat for m in ('pvpoke', 'pvpoke:nobait', 'rank1', 'rank1:nobait')}
+
+
+def _wp1_python(cores, opponents, static, undealt=()):
+    rep = MA.compile_meta_report(cores, opponents)
+    model = {'report': rep, 'cmp': MA.cmp_pairs(cores), 'damage': MA.damage_steps(cores, static), 'files': cores}
+    for k in undealt:          # entries marked as not dealt at the start of a battle (a form change)
+        model['damage']['entries'][k]['form_change_status'] = 'not_dealt_at_start'
+    return model, MA.pair_facts(rep, model['cmp'], model['damage'])
+
+
+def _wp1_parity(node_run, paths, cores, opponents, static, copies, pair_damage, undealt=(), pair_cells=()):
+    """Run the JS analysis and the Python references on the same files;
+    strict_equal every output. Returns (python model, facts, js output)."""
+    model, facts = _wp1_python(cores, opponents, static, undealt)
+    n = facts['n']
+    quotes = [[a, b, s] for a in range(n) for b in range(n) for s in MA.SETTINGS]
+    js = node_run({'op': 'wp1', 'cores': [str(p) for p in paths], 'opponents': opponents, 'static': static,
+                   'quotes': quotes, 'copies': copies, 'pair_damage': pair_damage, 'undealt': list(undealt),
+                   'pair_cells': list(pair_cells)})
+    strict_equal(_jsonable(facts), js['facts'])
+    strict_equal(_jsonable(MA.headline_counts(facts, model['report'])), js['headline'])
+    strict_equal(_jsonable(MA.headline_counts(facts, None)), js['headline_pre'])
+    for s in MA.SETTINGS:
+        strict_equal(_jsonable(MA.select_storylines(model, facts, s)), js['stories'][s])
+    strict_equal(_jsonable([MA.quotable_lines(model, facts, a, b, s) for a, b, s in quotes]), js['quotes'])
+    strict_equal([[[[MA.top_on_win_side(cores[fi], r, k) for k in (0, 1)] for r in c['robust']] for c in f['cells']]
+                  for fi, f in enumerate(model['report']['focals'])], js['top'])
+    strict_equal(_jsonable([MA.copy_lines(model, i, ivs, s) for i, ivs, s in copies]), js['copies'])
+    # before the report: CORE-only facts, decided / r1loss unknown, simulated already known
+    for a, row in enumerate(js['facts_pre']['cells']):
+        for b, c in enumerate(row):
+            full = js['facts']['cells'][a][b]
+            assert c['decided'] is None and c['r1loss'] is None
+            assert {k: c[k] for k in ('cmp', 'fast', 'simulated')} == {k: full[k] for k in ('cmp', 'fast', 'simulated')}
+    return model, facts, js
+
+
+def _check_pair_damage(model, js, pair_damage):
+    """pairDamage is a regrouping: every number is the entry's own."""
+    dmg = model['damage']
+    seen = 0
+    for (a, b, s), got in zip(pair_damage, js['pair_damage']):
+        other = 'rank1' if s == 'pvpoke' else 'pvpoke'
+        for col, (x, y) in (('ab', (a, b)), ('ba', (b, a))):
+            want = [ei for ei, e in enumerate(dmg['entries']) if e['attacker'] == x and e['defender'] == y]
+            assert sorted(v['entry'] for c in got[col] for v in c['views']) == want
+            kinds = [c['kind'] for c in got[col]]
+            assert kinds == sorted(kinds, key=lambda k: k != 'fast')            # fast moves first
+            for c in got[col]:
+                for v in c['views']:
+                    e = dmg['entries'][v['entry']]
+                    r, ro = e['by_setting'][s], e['by_setting'][other]
+                    assert (e['move'], e['kind'], e['view'], v['setting'], v['other']) == (c['move'], c['kind'], v['view'], s, other)
+                    assert v['segments'] == [{'d': d, 'n_top': t} for d, t in zip(r['damage'], r['n_top'])]
+                    assert (v['sp_rank_1'], v['pvpoke_default']) == (r['sp_rank_1'], r['pvpoke_default'])
+                    assert v['split'] == (sum(t > 0 for t in r['n_top']) >= 2)
+                    assert [st['k'] for st in v['steps']] == list(range(1, len(r['damage'])))
+                    for st in v['steps']:
+                        k = st['k']
+                        assert (st['d_from'], st['d_to'], st['min'], st['reach']) == \
+                            (r['damage'][k - 1], r['damage'][k], r['min_stat'][k], sum(r['n_top'][k:]))
+                        j = next((j for j in range(1, len(ro['damage']))
+                                  if (ro['damage'][j - 1], ro['damage'][j]) == (r['damage'][k - 1], r['damage'][k])), None)
+                        assert st['other'] == (None if j is None else {'min': ro['min_stat'][j], 'reach': sum(ro['n_top'][j:])})
+                        seen += st['other'] is not None
+    return seen
+
+
+def test_wp1_analysis_matches_python_on_synthetic_cores(node_run, wp1_synth):
+    paths, cores, static = wp1_synth
+    copies = [[i, ivs, s] for i in range(4) for ivs in ([15, 15, 15], [0, 14, 15], [5, 10, 12], [9, 9, 9])
+              for s in MA.SETTINGS]
+    copies = [c for c in copies if c[1] in [list(x) for x in zip(cores[c[0]]['spreads']['atk_iv'].tolist(),
+                                                                   cores[c[0]]['spreads']['def_iv'].tolist(),
+                                                                   cores[c[0]]['spreads']['hp_iv'].tolist())]][:12]
+    copies += [[i, [int(v) for v in r['ivs']], s] for i in range(4) for r in cores[i]['header']['references']
+               for s in MA.SETTINGS]
+    pd = [[0, 1, 'pvpoke'], [1, 0, 'rank1'], [2, 3, 'pvpoke'], [3, 3, 'rank1']]
+    model, facts, js = _wp1_parity(node_run, paths, cores, WP1_OPPONENTS, static, copies, pd)
+    C = facts['cells']
+    # non-trivial: every fact kind occurs, both ways, and the headline is not degenerate
+    assert any(c['cmp'] for r in C for c in r) and not all(c['cmp'] for r in C for c in r)
+    assert sum(c['fast']['pvpoke'] > 0 for r in C for c in r) >= 2
+    assert any(c['decided'] for r in C for c in r) and any(c['r1loss'] for r in C for c in r)
+    assert C[1][3]['simulated'] is False and sum(not c['simulated'] for r in C for c in r) == 1
+    h = js['headline']
+    assert 0 < h['pairs_any'] <= h['pairs'] == 10 and h['nonmirror'] == 6 and h['r1_loses'] >= 1
+    kinds = {x['kind'] for s in MA.SETTINGS for x in js['stories'][s]}
+    assert {'S2', 'S3', 'S4', 'S5'} <= kinds
+    qk = {q['kind'] for qs in js['quotes'] for q in qs}
+    assert {'cmp_mirror', 'rule'} <= qk and qk & {'cmp', 'cmp_settled'}
+    assert any(t != [0, 0] for f in js['top'] for c in f for t in c)
+    # copy lines: every kind, both sides of some line, a tie on a CMP line is possible but not forced
+    ok = [c for c in js['copies'] if c['row'] >= 0]
+    assert len(ok) >= 8
+    lines = [x for c in ok for x in c['lines']]
+    assert {'cmp', 'break', 'bulk', 'threshold'} <= {x['kind'] for x in lines}
+    assert any(x['clears'] is True for x in lines) and any(x['clears'] is False for x in lines)
+    assert any(x['opponent'] is None for x in lines if x['kind'] == 'threshold')     # Lickitung: no file
+    assert {x['won'] for x in lines if x['kind'] == 'threshold'} >= {'win', 'loss'}
+    assert any(x['baits'] is None for x in lines) and any(x['baits'] is False for x in lines)
+    assert _check_pair_damage(model, js, pd) >= 1
+    # metaIndex: one record per display name, in file order, keyed by mon id
+    ix = js['index']
+    assert [m['name'] for m in ix['mons']] == WP1_NAMES and ix['by_name'] == WP1_NAMES
+    assert [m['key'] for m in ix['mons']] == ['azumarill', 'registeel', 'medicham', 'medicham_shadow']
+    assert [m['short'] for m in ix['mons']] == ['Azumarill', 'Registeel', 'Medicham', 'Medicham (S)']
+    assert [m['fi'] for m in ix['mons']] == [0, 1, 2, 3] and ix['mons'][0]['types'] == ['water', 'fairy']
+
+
+def _undealt_uses(js, dmg, undealt):
+    """Damage entries the analysis output points at: storylines S5 / S6 and
+    quotable step lines by entry index; copy lines by (move, opponent, view)."""
+    used = {x['nums']['entry'] for s in MA.SETTINGS for x in js['stories'][s] if x['kind'] in ('S5', 'S6')}
+    used |= {q['nums']['entry'] for qs in js['quotes'] for q in qs if q['kind'] == 'step'}
+    return used & set(undealt)
+
+
+def test_wp1_skips_damage_not_dealt_at_start(node_run, wp1_synth):
+    """A damage entry whose stored stats do not give the damage dealt at the
+    start of a battle (form_change_status 'not_dealt_at_start': Minior (Core)
+    starts as Meteor, Aegislash (Shield) throws in Blade form, Mimikyu's first
+    charged hit is absorbed) is never counted or told as a plain value: not in
+    pairFacts' fast counts (tiles, dots), not in S5 / S6 or the quotable step
+    line, not in copyLines. Here every entry with Azumarill (index 0) on
+    either side is marked. Before the fix row / column 0 had fast counts and
+    Azumarill's copy had break / bulk lines (asserted on the unmarked run)."""
+    paths, cores, static = wp1_synth
+    dmg = MA.damage_steps(cores, static)
+    undealt = [k for k, e in enumerate(dmg['entries']) if 0 in (e['attacker'], e['defender'])]
+    ivs = [int(v) for v in cores[0]['header']['references'][0]['ivs']]
+    copies = [[0, ivs, s] for s in MA.SETTINGS] + [[1, [int(v) for v in cores[1]['header']['references'][0]['ivs']], 'pvpoke']]
+    _, facts0, js0 = _wp1_parity(node_run, paths, cores, WP1_OPPONENTS, static, copies, [])
+    model, facts, js = _wp1_parity(node_run, paths, cores, WP1_OPPONENTS, static, copies, [], undealt)
+    C0, C = facts0['cells'], facts['cells']
+    n = facts['n']
+    fast0 = sum(C0[a][b]['fast'][s] for a in range(n) for b in range(n) if 0 in (a, b) for s in MA.SETTINGS)
+    assert fast0 >= 1                                              # the unmarked run counts them ...
+    assert all(C[a][b]['fast'][s] == 0 for a in range(n) for b in range(n) if 0 in (a, b) for s in MA.SETTINGS)
+    assert all(C[a][b]['fast'] == C0[a][b]['fast'] for a in range(1, n) for b in range(1, n))     # ... the rest unchanged
+    assert js['headline']['fast_entries']['pvpoke'] < js0['headline']['fast_entries']['pvpoke']
+    assert _undealt_uses(js0, dmg, undealt) and not _undealt_uses(js, dmg, undealt)
+    steps = lambda c: [x for x in c['lines'] if x['kind'] in ('break', 'bulk')]
+    assert steps(js0['copies'][0]) and not any(steps(c) for c in js['copies'][:2])
+    assert [x for x in steps(js['copies'][2]) if x['opponent'] == 0] == []                 # Registeel vs Azumarill
+    assert steps(js['copies'][2]) == [x for x in steps(js0['copies'][2]) if x['opponent'] != 0]
+    assert js['copies'][0]['totals']['fast']['lines'] == 0 < js0['copies'][0]['totals']['fast']['lines']
+
+
+def test_wp1_copy_lines_rules_on_a_hand_checked_copy(node_run, wp1_synth):
+    """The copy-line rules against a direct count, independent of both
+    implementations: CMP is strict (> clears, == ties), damage steps are >=,
+    top / all counts are the spreads on the clearing side."""
+    paths, cores, static = wp1_synth
+    model, facts = _wp1_python(cores, WP1_OPPONENTS, static)
+    core = cores[2]                                                     # Medicham
+    sp = core['spreads']
+    row = 7
+    ivs = [int(sp['atk_iv'][row]), int(sp['def_iv'][row]), int(sp['hp_iv'][row])]
+    js = node_run({'op': 'wp1', 'cores': [str(p) for p in paths], 'opponents': WP1_OPPONENTS, 'static': static,
+                   'quotes': [], 'copies': [[2, ivs, 'rank1']], 'pair_damage': []})['copies'][0]
+    strict_equal(_jsonable(MA.copy_lines(model, 2, ivs, 'rank1')), js)
+    assert js['row'] == row
+    top = np.zeros(len(sp['sp_rank']), bool)
+    top[np.lexsort((np.arange(len(top)), sp['sp_rank']))[:200]] = True
+    raw = sp['raw_atk']
+    opp = {o['name']: o for o in core['header']['opponents']}
+    cm = [x for x in js['lines'] if x['kind'] == 'cmp']
+    assert [x['opponent_name'] for x in cm] == WP1_NAMES               # mirror included, list order
+    for x in cm:
+        v = opp[x['opponent_name']]['by_iv_setting']['rank1']['raw_atk']
+        assert x['value'] == v and x['top_clear'] == int((raw[top] > v).sum()) and x['all_clear'] == int((raw > v).sum())
+        assert x['clears'] == (True if raw[row] > v else 'tie' if raw[row] == v else False)
+    steps = [x for x in js['lines'] if x['kind'] in ('break', 'bulk')]
+    assert steps
+    for x in steps:
+        col = sp['atk' if x['kind'] == 'break' else 'def']
+        assert x['clears'] == bool(col[row] >= x['value']) and x['all_clear'] == int((col >= x['value']).sum())
+        assert x['to'] > x['from'] if x['kind'] == 'break' else x['to'] < x['from']     # more dealt / less taken
+    c = js['counts']
+    assert c['cmp']['first'] == sum(x['clears'] is True for x in cm) and c['cmp']['of'] == len(cm)
+    assert c['fast']['of'] == sum(x['move_kind'] == 'fast' and x['in_top'] for x in js['lines'])
+    # a triple that is not in the export
+    absent = next([a, d, h] for a in range(16) for d in range(16) for h in range(16)
+                  if not ((sp['atk_iv'] == a) & (sp['def_iv'] == d) & (sp['hp_iv'] == h)).any())
+    js2 = node_run({'op': 'wp1', 'cores': [str(p) for p in paths], 'opponents': WP1_OPPONENTS, 'static': static,
+                    'quotes': [], 'copies': [[2, absent, 'pvpoke']], 'pair_damage': []})['copies'][0]
+    assert js2 == {'row': -1, 'ivs': absent} == MA.copy_lines(model, 2, absent, 'pvpoke')
+
+
+@pytest.mark.local_artifacts
+def test_wp1_analysis_matches_python_on_the_vegas_meta(node_run):
+    """Parity on the real Vegas meta, and the spec's acceptance values
+    (SPEC.md section 5.2, WP1): the four headline tiles, the closest CMP
+    race, Cramorant's owner-checked bulkpoints, the copy-card numbers."""
+    import tomllib
+    paths = _vegas_paths(_real_manifest())
+    meta = tomllib.loads((REPO_ROOT / 'metas' / 'vegas-2027-day2.toml').read_text())
+    names = [e['species'] + (' (Shadow)' if e.get('shadow') else '') for e in meta['entries']]
+    cores = [ME.read_core(p.read_bytes()) for p in paths]
+    static = MA.damage_static_for_headers([c['header'] for c in cores])
+    cr = names.index('Cramorant')
+    copies = [[cr, ivs, s] for ivs in ([2, 14, 7], [0, 15, 14], [0, 14, 11], [5, 15, 13]) for s in MA.SETTINGS]
+    copies += [[names.index('Quagsire (Shadow)'), [0, 15, 15], 'pvpoke'], [names.index('Altaria'), [0, 14, 15], 'rank1']]
+    pd = [[cr, names.index('Altaria'), 'pvpoke'], [names.index('Quagsire'), names.index('Clefable'), 'rank1']]
+    pcs = [[a, b, 'pvpoke'] for a in range(len(names)) for b in range(len(names))]
+    model, facts, js = _wp1_parity(node_run, paths, cores, names, static, copies, pd, pair_cells=pcs)
+    # headline tiles: 78 / 105 pairings, 16 / 91 CMP races, 89 (76 at SP rank 1) fast-move steps, 22 / 49
+    assert js['headline'] == {'pairs': 105, 'nonmirror': 91, 'pairs_any': 78, 'cmp_nonmirror': 16,
+                              'fast_entries': {'pvpoke': 89, 'rank1': 76}, 'decided': 49, 'r1_loses': 22,
+                              'simulated': 1764}
+    # every storyline kind; S1 is Cramorant first vs Melmetal in 61.5% of top-200 pairings
+    for s in MA.SETTINGS:
+        assert [x['kind'] for x in js['stories'][s]] == ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']
+    s1 = js['stories']['pvpoke'][0]
+    assert (names[s1['a']], names[s1['b']]) == ('Cramorant', 'Melmetal')
+    assert MA.display_pct(s1['nums']['p_first'], s1['nums']['n_pairs']) == '61.5'
+    s4 = js['stories']['pvpoke'][3]
+    assert (names[s4['a']], names[s4['b']], s4['cell'], s4['nums']['k']) == ('Quagsire', 'Clefable', '0v0', 2)
+    # Cramorant's owner-checked bulkpoints, pvpoke / rank1: Defense and top-200 reach
+    want = {('Altaria', 'DRAGON_BREATH'): (('121.03', 96), ('118.70', 169)),
+            ('Quagsire (Shadow)', 'MUD_SHOT'): (('122.17', 50), ('120.08', 135)),
+            ('Clefable', 'FAIRY_WIND'): (('121.48', 74), ('119.89', 140))}
+    for k, s in enumerate(MA.SETTINGS):
+        got = {(x['opponent_name'], x['move']): (MA.display_fixed(x['value']), x['top_clear'])
+               for x in js['copies'][k]['lines'] if x['kind'] == 'bulk' and x['move_kind'] == 'fast'
+               and (x['opponent_name'], x['move']) in want}
+        assert got == {key: v[k] for key, v in want.items()}
+    # copy cards vs PvPoke-default opponents: CMP firsts and fast-move steps reached
+    cards = {tuple(c['ivs']): c['counts'] for c in js['copies'][0:8:2]}
+    assert {k: (v['cmp']['first'], v['cmp']['of'], v['fast']['reached'], v['fast']['of'])
+            for k, v in cards.items()} == {(2, 14, 7): (13, 14, 10, 10), (0, 15, 14): (10, 14, 5, 10),
+                                           (0, 14, 11): (11, 14, 6, 10), (5, 15, 13): (12, 14, 8, 10)}
+    assert js['copies'][4]['sp_rank'] == 1
+    assert _check_pair_damage(model, js, pd) >= 1
+    assert [m['short'] for m in js['index']['mons']][8] == 'G. Corsola'
+    # "depends on seat" only where both files hold the same matchup: each side's dive moveset equals
+    # its moveset as the other file's opponent (7 of the 14 differ; the old code said 'seat' in 182
+    # cells, every one of them a moveset difference)
+    def same(i, j):
+        o = next(x for x in cores[j]['header']['opponents'] if x['name'] == names[i] and x['variant'] is None)
+        f, ch = MA.parse_moveset_label(cores[i]['header']['moveset']['label'])
+        return (f, sorted(ch)) == (o['moveset'][0], sorted(o['moveset'][1]))      # charged moves in any order
+    differ = {i for i in range(len(names)) if not same(i, i)}
+    assert len(differ) == 7 and names.index('Cramorant') in differ
+    checked = 0
+    for (a, b, _), cells in zip(pcs, js['pair_cells']):
+        comparable = same(a, b) and same(b, a)
+        assert all(c['seat_checked'] == comparable for c in cells), (names[a], names[b])
+        checked += comparable
+        assert comparable or not any(c['baseline'] == 'seat' for c in cells)
+    assert checked == 7 * 7                                  # the comparable pairs are still compared
+    ca = js['pair_cells'][cr * len(names) + names.index('Altaria')]
+    assert [c['baseline'] for c in ca].count('seat') == 0 and not ca[0]['seat_checked']
+
+
+ULTRA_FORMS = ['Cresselia', 'Registeel', 'Mimikyu', 'Minior (Core)', 'Cramorant', 'Clefable']
+
+
+@pytest.mark.local_artifacts
+def test_wp1_ultra_meta_with_form_changes_skips_damage_not_dealt_at_start(node_run):
+    """Parity on a real Ultra meta with three form-change kinds: Minior (Core)
+    starts as Meteor (every entry with it on either side is not dealt at the
+    start), Mimikyu absorbs the first charged hit (charged moves into it),
+    Cramorant keeps its starting form. No such entry is counted in the pair
+    facts or told by a storyline, a quotable line or a copy line."""
+    man = _real_manifest()
+    fs = {(f['species'], f['shadow']): f for f in _real_cores(man, 'ultra')}
+    keys = [(n, False) for n in ULTRA_FORMS]
+    if not all(k in fs for k in keys):
+        pytest.skip('the Ultra exports of this meta are not all present')
+    paths = [EXPORT_DIR / fs[k]['file'] for k in keys]
+    cores = [ME.read_core(p.read_bytes()) for p in paths]
+    static = MA.damage_static_for_headers([c['header'] for c in cores])
+    mi, mk = ULTRA_FORMS.index('Minior (Core)'), ULTRA_FORMS.index('Mimikyu')
+    copies = [[i, [int(v) for v in cores[i]['header']['references'][0]['ivs']], s]
+              for i in (mi, mk, ULTRA_FORMS.index('Cramorant')) for s in MA.SETTINGS]
+    model, facts, js = _wp1_parity(node_run, paths, cores, ULTRA_FORMS, static, copies,
+                                   [[ULTRA_FORMS.index('Cramorant'), mi, 'pvpoke']])
+    ents = model['damage']['entries']
+    undealt = {k for k, e in enumerate(ents) if e['form_change_status'] == 'not_dealt_at_start'}
+    # non-trivial: some not-dealt fast entries split a top 200 (the old code counted them)
+    split = [k for k in undealt if ents[k]['kind'] == 'fast'
+             and any(sum(t > 0 for t in r['n_top']) >= 2 for r in ents[k]['by_setting'].values())]
+    assert len(split) >= 5
+    assert all(mi in (ents[k]['attacker'], ents[k]['defender']) or
+               (ents[k]['defender'] == mk and ents[k]['kind'] == 'charged') for k in undealt)
+    C = facts['cells']
+    assert all(C[a][b]['fast'][s] == 0 for a in range(6) for b in range(6) if mi in (a, b) for s in MA.SETTINGS)
+    assert sum(C[a][b]['fast']['pvpoke'] for a in range(6) for b in range(6) if a != b) == \
+        js['headline']['fast_entries']['pvpoke'] >= 5
+    assert not _undealt_uses(js, model['damage'], undealt)
+    steps = lambda c: [x for x in c['lines'] if x['kind'] in ('break', 'bulk')]
+    mn, mm, cr = js['copies'][0:2], js['copies'][2:4], js['copies'][4:6]
+    assert all(c['row'] >= 0 for c in js['copies'])
+    assert not any(steps(c) for c in mn)                                      # Minior: nothing dealt at the start
+    assert all(x['opponent'] != mi for c in cr for x in steps(c)) and any(steps(c) for c in cr)
+    assert not any(x['kind'] == 'bulk' and x['move_kind'] == 'charged' for c in mm for x in steps(c))
+    assert any(x['kind'] == 'bulk' and x['move_kind'] == 'fast' for c in mm for x in steps(c))
+
+
+def _pair_cells_model(f2_label='A / B'):
+    """glance_report with F1's opponent A renamed F2 and F2's opponent A
+    renamed F1, so F1 / F2 is a pair. F1's PvPoke-default spread loses
+    everywhere (450); F2's wins everywhere (600) except its 1v0 (= F1's 0v1)."""
+    rep = glance_report()
+    for c in rep['focals'][0]['cells']:
+        if c['opponent'] == 'A':
+            c['opponent'] = 'F2'
+    for c in rep['focals'][1]['cells']:
+        c['opponent'] = 'F1'
+        for m in c['modes'].values():
+            m['ref_scores']['pvpoke_default'] = 450 if c['scenario'] == '1v0' else 600
+    rep['focals'][1]['cells'][4]['robust'] = [_grob(True, 'def', (80, 81))]     # F2 vs F1 1v1: decided, rank 1 loses
+    opps = [{'name': nm, 'variant': None, 'moveset': ['A', ['B']]} for nm in ('F1', 'F2')]
+    hdr = lambda sp, lab: {'species': sp, 'shadow': False, 'focal': {'form_change': False},
+                           'moveset': {'index': 0, 'label': lab}, 'opponent_names': ['F1', 'F2'], 'opponents': opps}
+    return {'report': rep, 'files': [{'core': {'header': hdr('F1', 'A / B')}}, {'core': {'header': hdr('F2', f2_label)}}]}
+
+
+def test_pair_cells_on_a_hand_built_report(node_run):
+    m = _pair_cells_model()
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'pairCells', 'args': [m, 0, 1, s]} for s in ('pvpoke', 'rank1')]
+                    + [{'fn': 'pairCells', 'args': [m, 1, 0, 'pvpoke']}, {'fn': 'pairCells', 'args': [m, 0, 1, 'pvp']},
+                       {'fn': 'pairCells', 'args': [_pair_cells_model('A / C'), 0, 1, 'pvpoke']}]})
+    pv, r1, rev, bad, other = got
+    assert pv['ok'] and r1['ok'] and rev['ok'] and other['ok'], got
+    pv, r1, rev, other = pv['value'], r1['value'], rev['value'], other['value']
+    # F2's dive moveset (A / C) differs from its moveset as F1's opponent (A / B): F2's file holds a
+    # different matchup, so it is never compared and no cell says 'seat'
+    assert [c['baseline'] for c in other] == ['B'] * 9 and not any(c['seat_checked'] for c in other)
+    assert all(c['seat_checked'] for c in pv) and not any(c['seat_checked'] for c in r1)
+    assert [c['scen'] for c in pv] == SCEN9
+    assert [c['a_class'] for c in pv] == ['win', 'depends', 'none', 'bait', 'loss', 'none', 'none', 'none', 'tie']
+    assert [c['b_class'] for c in pv] == ['none'] * 4 + ['loss'] + ['none'] * 4     # F2's 1v1 seen from F1's 1v1
+    assert [len(c['a_rows']) for c in pv] == [1, 1, 0, 2, 1, 0, 0, 0, 1]          # the 0v0 bait pair merged
+    assert [len(c['b_rows']) for c in pv] == [0, 0, 0, 0, 1, 0, 0, 0, 0]
+    assert pv[0]['a_rows'][0]['baits'] is None and pv[3]['a_rows'][0]['baits'] is True
+    # A's file: PvPoke-default A loses everywhere -> 'B'. B's file agrees except at its 1v0 (A's
+    # 0v1), where B loses too: the two seats disagree -> 'seat'. Under rank1 the two files hold
+    # different matchups, so A's file alone decides.
+    assert [c['baseline'] for c in pv] == ['B', 'seat', 'B', 'B', 'B', 'B', 'B', 'B', 'B']
+    assert [c['baseline'] for c in r1] == ['B'] * 9
+    assert all(c['simulated'] and c['b_simulated'] for c in pv)
+    assert [c['a_class'] for c in rev] == ['none'] * 4 + ['loss'] + ['none'] * 4
+    assert [c['baseline'] for c in rev] == ['A', 'A', 'A', 'seat', 'A', 'A', 'A', 'A', 'A']
+    assert bad == {'ok': False, 'name': 'Error', 'message': 'unknown opponent-IV setting "pvp"'}
+
+
+def test_short_names(node_run):
+    cases = [('Quagsire', True, 'Quagsire (S)'), ('Corsola (Galarian)', False, 'G. Corsola'),
+             ('Ninetales (Alolan)', True, 'A. Ninetales (S)'), ('Typhlosion (Hisuian)', False, 'H. Typhlosion'),
+             ('Tauros (Paldean)', False, 'P. Tauros'), ('Aegislash (Shield)', False, 'Aegislash (Shield)'),
+             ('Melmetal', False, 'Melmetal')]
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'shortName', 'args': [sp, sh]} for sp, sh, _ in cases]})
+    assert [g['value'] for g in got] == [w for _, _, w in cases]
+
+
+def _view_model():
+    def f(sp, sh, mi, id_):
+        return {'id': id_, 'moveset': mi, 'core': {'header': {'species': sp, 'shadow': sh, 'focal': {'form_change': False},
+                                                              'moveset': {'index': mi, 'label': 'A / B'}}}}
+    return {'files': [f('Quagsire', False, 0, 'quagsire'), f('Quagsire', True, 0, 'quagsire_shadow'),
+                      f('Clefable', False, 0, 'clefable'), f('Quagsire', False, 1, 'quagsire'),
+                      f('Corsola (Galarian)', False, 0, 'corsola_galarian')],
+            'opponents': ['Quagsire', 'Quagsire (Shadow)', 'Clefable', 'Corsola (Galarian)', 'Lickitung'],
+            'damage': None}
+
+
+def test_view_url_round_trip_errors_and_old_hashes(node_run):
+    V = lambda **kw: dict({'pair': [None, None], 'cell': None, 'setting': 'pvpoke', 'hist': 'top', 'stream': False,
+                           'mode': 'board', 'mon': None, 'ivs': [], 'cmp': None}, **kw)
+    rounds = [V(), V(pair=[0, None]), V(pair=[0, 2], cell='1v2', setting='rank1', hist='all', stream=True),
+              V(pair=[3, 3], cell='0v0'), V(mode='mine'), V(mode='mine', mon=1, ivs=[[2, 14, 7], [0, 15, 15]], cmp='B'),
+              V(mode='mine', mon=2, cmp='R1')]
+    parse = ['', '?meta=x&pair=quagsire,clefable&cell=2v1&setting=rank1&hist=all&view=stream',
+             '?pair=quagsire:m1,quagsire_shadow',                          # a second moveset file: same Pokemon
+             '?pair=quagsire,nope', '?pair=quagsire,clefable,clefable', '?pair=quagsire&cell=1v1', '?pair=quagsire,clefable&cell=3v0',
+             '?setting=rank2&hist=some&view=tv&mode=mini', '?ivs=1-2-3', '?mon=clefable&ivs=1-2-3,1-16-3,x,4-5-6&cmp=C',
+             '?mon=clefable&ivs=' + ','.join(['1-1-1'] * 7), '?mon=lickitung', '?cmp=A',
+             '?pair=quagsire%3Am1,clefable']
+    hashes = ['#f0-o2', '#f3-o1', '#f2-o4', '#focal-1', '#focal-3', '#findings-defhp', '#how-to-read', '#cmp',
+              '#detail-targets', '#f9-o0', '#nonsense', '']
+    got = node_run({'op': 'view', 'model': _view_model(), 'parse': parse, 'round': rounds, 'hash': hashes})
+    for v, r in zip(rounds, got['round']):
+        assert r['back'] == {'view': v, 'errors': []}, (v, r)
+    assert [r['q'] for r in got['round']] == [
+        '', '&pair=quagsire', '&pair=quagsire,clefable&cell=1v2&setting=rank1&hist=all&view=stream',
+        '&pair=corsola_galarian,corsola_galarian&cell=0v0', '&mode=mine',
+        '&mode=mine&mon=quagsire_shadow&ivs=2-14-7,0-15-15&cmp=B', '&mode=mine&mon=clefable&cmp=R1']
+    p = got['parse']
+    assert p[0] == {'view': V(), 'errors': []}
+    assert p[1] == {'view': V(pair=[0, 2], cell='2v1', setting='rank1', hist='all', stream=True), 'errors': []}
+    assert p[2] == {'view': V(pair=[0, 1]), 'errors': []}
+    assert p[3] == {'view': V(pair=[0, None]), 'errors': ['pair: no Pokemon "nope" in this meta']}
+    assert p[4] == {'view': V(pair=[0, 2]), 'errors': ['pair: at most two Pokemon, got 3']}
+    assert p[5] == {'view': V(pair=[0, None]), 'errors': ['cell: needs a pair of two Pokemon']}
+    assert p[6]['errors'] == ['cell: "3v0" is not a shield scenario (0v0 to 2v2)'] and p[6]['view']['cell'] is None
+    assert p[7] == {'view': V(), 'errors': ['setting: unknown value "rank2"', 'hist: unknown value "some"',
+                                            'view: unknown value "tv"', 'mode: unknown value "mini"']}
+    assert p[8] == {'view': V(), 'errors': ['ivs: needs mon']}
+    assert p[9] == {'view': V(mode='mine', mon=2, ivs=[[1, 2, 3], [4, 5, 6]]),
+                    'errors': ['ivs: "1-16-3" is not three IVs from 0 to 15 (like 2-14-7)',
+                               'ivs: "x" is not three IVs from 0 to 15 (like 2-14-7)', 'cmp: no copy "C"']}
+    assert len(p[10]['view']['ivs']) == 6 and p[10]['errors'] == ['ivs: at most 6 copies; "1-1-1" dropped']
+    assert p[11] == {'view': V(), 'errors': ['mon: no Pokemon "lickitung" in this meta']}
+    assert p[12] == {'view': V(), 'errors': ['cmp: needs mon']}
+    assert p[13] == {'view': V(pair=[0, 2]), 'errors': []}
+    h = got['hash']
+    E = lambda **kw: dict({'pair': None, 'mode': None, 'mon': None, 'scroll': None}, **kw)
+    assert h == [E(pair=[0, 2]), E(pair=[0, 1]), E(pair=[2, None]), E(mode='mine', mon=1), E(mode='mine', mon=0),
+                 E(scroll='findings-defhp'), E(scroll='how-to-read'), E(), E(), None, None, None]
+
+
+def test_run_meta_paints_pairs_first_and_loads_scores_on_demand(node_run, synth_export):
+    """onPairs fires with cmp / damage and before the report; no SCORES file
+    is fetched until loadFocalScores; that call fetches one file, keeps the
+    listed cells and drops the result when the run went stale meanwhile."""
+    man = json.loads((synth_export / 'manifest.json').read_text())
+    heads = [ME.read_core((synth_export / f['file']).read_bytes())['header'] for f in man['files']
+             if f['kind'] == 'core' and f['variant'] == 'default']
+    js = node_run({'op': 'ondemand', 'data': str(synth_export), 'ivs': [5, 10, 12],
+                   'query': '?league=great&mons=azumarill,azumarill:m1,registeel',
+                   'damage_data': MA.damage_static_for_headers(heads)})
+    assert js['events'] == [['cores', False, False], ['pairs', True, False], ['report', True, True]]
+    assert js['after_run'] == 0
+    ld = js['loaded']
+    assert ld['fetched'] == 1 and ld['stored'] and ld['keys'] == ld['cells'] and len(ld['keys']) >= 1
+    assert ld['check']['row'] >= 0 and ld['check']['rows']
+    assert js['stale'] == {'returned': None, 'stored': 'unset', 'fetched': 2}
+
+
+def test_wp1_editorial_constants_match_python():
+    """SPEC.md section 7, item 10: the storyline swing and the quotable
+    line's minority are 10 spreads, the same constants on both sides."""
+    res = subprocess.run(['node', '-e', 'const MR = require(process.argv[1]); process.stdout.write(JSON.stringify('
+                          '[MR.MIN_STORY_SWING, MR.MIN_QUOTE_MINORITY, MR.SETTINGS]))', str(ENGINE)],
+                         capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout) == [MA.MIN_STORY_SWING, MA.MIN_QUOTE_MINORITY, list(MA.SETTINGS)] == \
+        [10, 10, ['pvpoke', 'rank1']]
+
+
+def _edge_model():
+    """A regular and a shadow X whose top-200 attack bins differ (no S2), no
+    report, one fast entry that never splits the top 200 (all top spreads on
+    one side under each setting) and whose step differs between the settings
+    (4 -> 2 at PvPoke-default IVs, 3 -> 2 at rank 1). Python files are cores;
+    the JS model wraps each as {core}."""
+    hdr = lambda sh: {'species': 'X', 'shadow': sh, 'focal': {'form_change': False},
+                      'moveset': {'index': 0, 'label': 'F / C'}, 'opponent_names': ['X', 'X (Shadow)']}
+    bins = {'width': 1.0, 'start': 100, 'n': 2, 'a': [5, 0], 'b': [0, 5], 'a_top': [5, 0], 'b_top': [0, 5]}
+    mirror = dict(bins, b=[5, 0], b_top=[5, 0])
+    pk = lambda nm, lo: {'name': nm, 'top_min': lo, 'top_max': lo + 0.5}
+    st = lambda d, m, t: {'fixed_stat': 100.0, 'damage': d, 'min_stat': m, 'n_all': [3000, 1096], 'n_top': t,
+                          'sp_rank_1': d[0], 'pvpoke_default': d[0]}
+    ent = {'view': 'bulk', 'attacker': 0, 'defender': 1, 'move': 'F', 'kind': 'fast',
+           'by_setting': {'pvpoke': st([4, 2], [100.0, 110.0], [200, 0]), 'rank1': st([3, 2], [100.0, 108.0], [0, 200])}}
+    cmp = {'pokemon': [pk('X', 100.0), pk('X (Shadow)', 101.0)],
+           'pairs': [{'a': a, 'b': b, 'top': {'class': 'never' if a < b else 'always' if a > b else 'depends',
+                                              'pairs_first': 0, 'pairs_tie': 25, 'n_pairs': 25},
+                      'rank1_vs_rank1': None, 'bins': bins if a != b else mirror} for a in range(2) for b in range(2)]}
+    damage = {'pokemon': [{'top_n': 200}, {'top_n': 200}], 'entries': [ent]}
+    files = [{'header': hdr(False)}, {'header': hdr(True)}]
+    return {'report': None, 'cmp': cmp, 'damage': damage, 'files': files}
+
+
+def test_wp1_edges_no_split_no_padding_and_unmatched_steps(node_run):
+    """A kind with no candidate is omitted, never padded: a step with every
+    top spread on one side is no 'most even split' (S5, quotable step); S6
+    still sees the 200-spread swing. A step from 4 to 2 has no counterpart
+    in a setting that steps from 3 to 2."""
+    py = _edge_model()
+    js_model = dict(py, files=[{'core': f} for f in py['files']])
+    facts = {'n': 2, 'cells': [[{'cmp': a == b, 'fast': {'pvpoke': 0, 'rank1': 0}, 'decided': None, 'r1loss': None,
+                                 'simulated': True} for b in range(2)] for a in range(2)]}
+    calls = [{'fn': 'selectStorylines', 'args': [js_model, facts, s]} for s in MA.SETTINGS]
+    calls += [{'fn': 'quotableLines', 'args': [js_model, facts, 1, 0, s]} for s in MA.SETTINGS]
+    calls += [{'fn': 'pairDamage', 'args': [js_model, 0, 1, s]} for s in MA.SETTINGS]
+    got = node_run({'op': 'calls', 'calls': calls})
+    assert all(g['ok'] for g in got), got
+    stories, quotes, pdmg = [g['value'] for g in got[0:2]], [g['value'] for g in got[2:4]], [g['value'] for g in got[4:]]
+    for k, s in enumerate(MA.SETTINGS):
+        strict_equal(MA.select_storylines(py, facts, s), stories[k])
+        strict_equal(_jsonable(MA.quotable_lines(py, facts, 1, 0, s)), quotes[k])
+    assert stories[0] == [{'kind': 'S6', 'a': 1, 'b': 0, 'cell': None, 'nums': {'entry': 0, 'd': 2, 'rp': 0, 'rr': 200}}]
+    assert quotes[0] == [{'kind': 'cmp_settled', 'nums': {'x': 1, 'y': 0, 'lo': 101.0, 'hi': 101.5, 'lo2': 100.0,
+                                                          'hi2': 100.5}}]
+    (card,) = pdmg[0]['ab']
+    assert card['views'][0]['steps'] == [{'k': 1, 'd_from': 4, 'd_to': 2, 'min': 110.0, 'reach': 0, 'other': None}]
+    assert pdmg[1]['ab'][0]['views'][0]['steps'] == [{'k': 1, 'd_from': 3, 'd_to': 2, 'min': 108.0, 'reach': 200,
+                                                      'other': None}]
+    assert pdmg[0]['ba'] == [] and card['views'][0]['split'] is False
+
+
+def test_wp1_edges_with_a_report_mirrors_and_first_values(node_run):
+    """S3 / S4 never pick a mirror (here the mirror has the most SP-rank-1
+    losses); S6 compares reach only at damage values that are a step (index
+    >= 1) under both settings: 3 is a step at PvPoke-default IVs (2 -> 3) but
+    the first value at rank 1."""
+    py = _edge_model()
+    e0 = py['damage']['entries'][0]
+    e0['by_setting']['rank1']['n_top'] = [190, 10]
+    py['damage']['entries'].append(dict(e0, view='break', move='G', by_setting={
+        'pvpoke': dict(e0['by_setting']['pvpoke'], damage=[2, 3], n_top=[150, 50]),
+        'rank1': dict(e0['by_setting']['rank1'], damage=[3, 4], n_top=[100, 100])}))
+    loss = _gcell('X (Shadow)', '0v0', wins={'pvpoke': 40, 'rank1': 40}, r1={'pvpoke': 400, 'rank1': 400},
+                  robust=[_grob(True, 'atk', (100, 101), 'both')])
+    foc = lambda nm, cells: {'name': nm, 'references': [{'name': 'sp_rank_1', 'ivs': [0, 1, 2]}], 'cells': cells,
+                             'missing_opponents': []}
+    py['report'] = {'focals': [foc('X', [loss]), foc('X (Shadow)', [])]}
+    facts = {'n': 2, 'cells': [[{'cmp': False, 'fast': {'pvpoke': 0, 'rank1': 0}, 'simulated': True,
+                                 'decided': [[3, 1], [0, 3]][a][b], 'r1loss': [[3, 1], [0, 0]][a][b]}
+                                for b in range(2)] for a in range(2)]}
+    js_model = dict(py, files=[{'core': f} for f in py['files']])
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'selectStorylines', 'args': [js_model, facts, s]}
+                                             for s in MA.SETTINGS]})
+    assert all(g['ok'] for g in got), got
+    for g, s in zip(got, MA.SETTINGS):
+        strict_equal(_jsonable(MA.select_storylines(py, facts, s)), g['value'])
+    pv = {x['kind']: x for x in got[0]['value']}
+    assert list(pv) == ['S3', 'S4', 'S5', 'S6']
+    assert (pv['S3']['a'], pv['S3']['b'], pv['S3']['nums']) == (0, 1, {'k': 1, 'ka': 1, 'kb': 0})
+    assert pv['S4'] == {'kind': 'S4', 'a': 0, 'b': 1, 'cell': '0v0', 'nums': {'k': 1, 'scenarios': ['0v0'], 'ivs': [0, 1, 2]}}
+    assert pv['S5']['nums'] == {'entry': 1, 'k': 1, 'reach': 50, 'below': 150, 'd0': 2, 'd1': 3, 'min': 110.0}
+    assert pv['S6'] == {'kind': 'S6', 'a': 1, 'b': 0, 'cell': None, 'nums': {'entry': 0, 'd': 2, 'rp': 0, 'rr': 10}}
+
+
+def test_quotable_rule_prefers_cmp_both_over_an_earlier_one(node_run):
+    """With no SP-rank-1 loss anywhere, the quotable rule is the row whose CMP
+    label ranks best (both < one < none), not the first row: X vs X (Shadow)
+    lists a 'one' row (0v0) before a 'both' row (1v1); JS and Python both
+    quote the 'both' row. The edge model's damage step never splits the top
+    200 at PvPoke-default IVs, so the rule line is what gets quoted."""
+    py = _edge_model()
+    win = dict(wins={'pvpoke': 40, 'rank1': 40}, r1={'pvpoke': 600, 'rank1': 600})
+    cells = [_gcell('X (Shadow)', '0v0', **win, robust=[_grob(True, 'atk', (100, 101), 'one')]),
+             _gcell('X (Shadow)', '1v1', **win, robust=[_grob(True, 'atk', (102, 103), 'both')])]
+    foc = lambda nm, cells: {'name': nm, 'references': [{'name': 'sp_rank_1', 'ivs': [0, 1, 2]}], 'cells': cells,
+                             'missing_opponents': []}
+    py['report'] = {'focals': [foc('X', cells), foc('X (Shadow)', [])]}
+    facts = {'n': 2, 'cells': [[{'cmp': False, 'fast': {'pvpoke': 0, 'rank1': 0}, 'simulated': True,
+                                 'decided': 2, 'r1loss': 0} for b in range(2)] for a in range(2)]}
+    js_model = dict(py, files=[{'core': f} for f in py['files']])
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'quotableLines', 'args': [js_model, facts, 0, 1, 'pvpoke']}]})
+    assert got[0]['ok'], got
+    strict_equal(_jsonable(MA.quotable_lines(py, facts, 0, 1, 'pvpoke')), got[0]['value'])
+    (rule,) = [q for q in got[0]['value'] if q['kind'] == 'rule']
+    assert (rule['nums']['scenario'], rule['nums']['cmp'], rule['nums']['r1_loses']) == ('1v1', 'both', False)
+
+
+def test_cell_class_and_focal_rows_match_python(node_run):
+    """meta_analysis.cell_class / focal_rows (the Python side of the WP1
+    references) against the page's cellClass / focalRows, on the hand-built
+    report that holds one cell of every class and a merged bait pair."""
+    rep = glance_report()
+    cells = [c for f in rep['focals'] for c in f['cells']]
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'cellClass', 'args': [c]} for c in cells]
+                    + [{'fn': 'focalRows', 'args': [f]} for f in rep['focals']]})
+    assert all(g['ok'] for g in got), got
+    want = [MA.cell_class(c) for c in cells]
+    assert [g['value'] for g in got[:len(cells)]] == want
+    assert {'win', 'loss', 'tie', 'depends', 'bait', 'na', 'none'} == set(want)
+    for f, g in zip(rep['focals'], got[len(cells):]):
+        py = MA.focal_rows(f)
+        assert [(r['cell']['opponent'], r['cell']['scenario'], r['rec'], r['baits']) for r in g['value']] == \
+            [(c['opponent'], c['scenario'], r, b) for c, r, b in py]
+    assert any(b is None for _, _, b in MA.focal_rows(rep['focals'][0]))
+
+
+def test_identical_bait_pairs_collapse_to_one_row(node_run):
+    """F1 vs A 0v0: the focal-baits yes and no rows show the same numbers ->
+    one row (baits null, "bait or no bait"); 1v0: they differ -> two rows.
+    One changed no-bait score splits the merged pair again (JS and Python)."""
+    rep = glance_report()
+    changed = copy.deepcopy(rep)
+    changed['focals'][0]['cells'][0]['modes']['pvpoke:nobait']['wins'] = 41
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'focalRows', 'args': [r['focals'][0]]} for r in (rep, changed)]})
+    assert all(g['ok'] for g in got), got
+    for r, g in zip((rep, changed), got):
+        py = [(c['scenario'], b) for c, _, b in MA.focal_rows(r['focals'][0]) if c['opponent'] == 'A']
+        assert [(x['cell']['scenario'], x['baits']) for x in g['value'] if x['cell']['opponent'] == 'A'] == py
+    rows = lambda g, sc: [x['baits'] for x in g['value'] if x['cell']['opponent'] == 'A' and x['cell']['scenario'] == sc]
+    assert rows(got[0], '0v0') == [None] and rows(got[0], '1v0') == [True, False]
+    assert rows(got[1], '0v0') == [True, False]
+
+
+def test_picker_summary_chips_and_open_state(node_run):
+    """The picker's one-line summary: the title (or "Custom meta"), the league
+    and one chip per Pokemon (its name, else its id token); closed unless
+    asked open."""
+    st = {'meta': None, 'league': 'great', 'errors': [], 'mons': [
+        {'token': 'quagsire_shadow', 'id': 'quagsire_shadow', 'moveset': 0, 'error': None},
+        {'token': 'melmetal:m1', 'id': 'melmetal', 'moveset': 1, 'error': None}]}
+    metas = [{'id': 'm', 'title': 'A meta', 'source': 'a source'}]
+    arg = lambda **kw: dict({'state': st, 'metas': [], 'known': [], 'moveNames': {},
+                             'names': ['Quagsire (Shadow)', None], 'open': False}, **kw)
+    got = node_run({'op': 'calls', 'calls': [
+        {'fn': 'renderPickerHtml', 'args': [arg()]}, {'fn': 'renderPickerHtml', 'args': [arg(open=True)]},
+        {'fn': 'renderPickerHtml', 'args': [arg(state=dict(st, meta='m'), metas=metas)]}]})
+    assert all(g['ok'] for g in got), got
+    closed, opened, named = (g['value'] for g in got)
+    assert closed.startswith('<details class="picker"><summary><b>Custom meta</b> <span class="muted">great league</span> '
+                             '<span class="chips"><span class="chip">Quagsire (Shadow)</span> <span class="chip">melmetal:m1</span>')
+    assert 'class="mon-id"' in closed and 'The address bar always holds the current meta' in closed
+    assert opened.startswith('<details class="picker" open><summary><b>Custom meta</b>')
+    assert named.startswith('<details class="picker"><summary><b>A meta</b>') and 'Source: a source' in named
