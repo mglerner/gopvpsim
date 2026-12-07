@@ -48,7 +48,7 @@
     const tools = `<button type="button" class="mh-btn" data-action="mode" data-mode="${mine ? 'board' : 'mine'}">${mine ? 'Board' : 'My Pokemon'}</button>` +
       '<button type="button" class="mh-btn" data-action="copy-link">Copy link</button>';
     return '<header class="mh compact">' +
-      '<p class="mh-crumb"><a href="../index.html">pogodives</a> / meta report</p>' +
+      '<p class="mh-crumb"><a href="../index.html">pogodives</a> / meta explorer</p>' +
       `<h1 class="mh-title">${esc(named ? named.title : 'Custom meta')}</h1>` +
       `<div class="mh-meta"><span>${esc(LEAGUE_NAME[model.league] || model.league)} League . ${n} Pokemon</span>` +
       `<button type="button" class="mh-change" data-action="change-meta" aria-controls="meta-app" aria-expanded="${!!ctx.pickerOpen}">` +

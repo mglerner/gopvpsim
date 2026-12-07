@@ -209,3 +209,22 @@ def test_load_entries_valid_page_not_dropped(tmp_path):
     entries = load_entries(tmp_path, dropped_pages=dropped)
     assert [e['slug'] for e in entries] == ['good-great-league']
     assert dropped == []
+
+
+def test_index_section_order_meta_explorer_and_ml_guides():
+    import build_website_index as bwi
+    """The Meta Explorer is listed right under the Matchup Web, and the ML
+    IV guides are their own section above the Articles (owner request);
+    before this they were an <h3> inside Articles and the Meta Explorer had
+    no entry. Without a built meta/ page the section is absent."""
+    art = [{'slug': 'a', 'href': 'articles/a/index.html', 'title': 'An article', 'description': 'd'}]
+    guides = [{'slug': 'florges-ml-iv-guide', 'href': 'articles/florges-ml-iv-guide/index.html',
+               'title': 'Florges ML IV guide', 'description': 'd'}]
+    me = {'href': 'meta/index.html', 'title': 'Meta Explorer', 'description': 'd'}
+    out = bwi.render_index([], art, [], iv_guides=guides, meta_explorer=me)
+    order = [out.index(h) for h in ('<h2>Matchup Web</h2>', '<h2>Meta Explorer</h2>',
+                                    '<h2>Master League IV Guides</h2>', '<h2>Articles</h2>')]
+    assert order == sorted(order)
+    assert 'href="meta/index.html"' in out and '<h3>Master League IV Guides</h3>' not in out
+    assert 'articles/florges-ml-iv-guide/index.html' in out
+    assert '<h2>Meta Explorer</h2>' not in bwi.render_index([], art, [], iv_guides=guides)

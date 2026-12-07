@@ -1,4 +1,10 @@
-# Meta-report page
+# Meta-report page (public name: Meta Explorer)
+
+Published as "Meta Explorer" at `meta/` on the site, listed on the index
+under the Matchup Web. The bake chain builds it (`overnight_redive.sh`, step
+"Building Meta Explorer": `meta_export.py --all --verify`, then this
+page's builder with `--out userdata/website/meta`). A bare address opens the
+first named meta.
 
 A static page where a reader enters a meta (a league and a list of Pokemon)
 and explores, pair by pair, where IVs (individual values) change something

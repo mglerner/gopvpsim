@@ -235,6 +235,10 @@ async function controller() {
   const E = load('?meta=test-meta&pair=bogus&cell=9v9&ivs=1-2-3');
   await E.report();
   out.errors = { url: E.url(), status: txt(E.status) };
+  // ---- a bare address opens the first named meta, not an empty picker
+  const B0 = load('');
+  await B0.report();
+  out.bare = { title: txt(B0.q('.mh-title')), matrix: B0.qa('table.mx [data-pair]').length };
   // ---- a matrix click pins the pair and keeps the focus on the cell; a second click releases it
   const PN = load('?meta=test-meta');
   await PN.report();
@@ -403,6 +407,13 @@ def test_every_state_survives_a_reload(walk):
     assert r['pair']['url'] == walk['hist']['url'] and r['pair']['pair'] and r['pair']['hist_all'] == 'false'
     assert r['pair']['setting'] == 'true'
     assert r['mine']['url'].endswith('&mon=registeel&ivs=5-10-12,15-15-15') and r['mine']['copies'] == 2
+
+
+@pytest.mark.node
+def test_bare_address_opens_the_first_named_meta(walk):
+    """The site index links the page with no query; it used to show an empty
+    "Custom meta" picker there."""
+    assert walk['bare']['title'] != 'Custom meta' and walk['bare']['matrix'] > 0
 
 
 @pytest.mark.node

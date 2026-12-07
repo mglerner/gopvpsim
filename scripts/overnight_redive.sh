@@ -271,6 +271,16 @@ step "Building Ultra League matchup web" \
         --pool opponent_pools/ul_top60.txt \
         --out userdata/website/matchups-ultra/index.html
 
+# 6c. Meta Explorer (userdata/website/meta/). Two commands in one step:
+#     meta_export.py re-exports every dive's newest replay blob into
+#     userdata/meta_export (--verify checks each file against its blob; it
+#     re-exports all dives each run, about an hour), then
+#     build_meta_report_page.py writes the page and copies the export files
+#     next to it. Runs after the dives because it reads their blobs. Added
+#     with the Meta Explorer's first publish.
+step "Building Meta Explorer" \
+    bash -c 'python scripts/meta_export.py --all --verify && python scripts/build_meta_report_page.py --out userdata/website/meta --data-dir userdata/meta_export'
+
 # 7b. Master-league ML IV guides (run_iv_guides.py, whole master_top60 pool).
 #     Independent COLD job (the float32 engine fix + fresh PvPoke pull orphaned
 #     the caches), sequenced AFTER the dives so the two never oversubscribe the

@@ -78,6 +78,8 @@
     } else {
       const segs = [['a', t.pairs_first, nA], ['t', t.pairs_tie, 'tie'], ['b', q.top.pairs_first, nB]];
       const narrow = [];
+      // a share that is not zero or all never prints as 0.0% or 100.0%
+      const pct = (k, n) => { const v = MR.displayPct(k, n); return k > 0 && v === '0.0' ? '<0.1%' : k < n && v === '100.0' ? '>99.9%' : `${v}%`; };
       h += `<div class="pc-tug" role="img" aria-label="${esc(`${nA} wins CAP ${pct(t.pairs_first, N)}, exact tie ${pct(t.pairs_tie, N)}, ` +
         `${nB} wins CAP ${pct(q.top.pairs_first, N)}`)}">` + segs.map(([cls, k, who]) => {
         if (!k) return '';

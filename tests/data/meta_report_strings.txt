@@ -99,7 +99,7 @@ Outlined: one stat decides it. "!": that side's SP rank 1 loses.
 Per-hit damage from stats at the start of battle (no buffs or debuffs); not a simulated battle.
 Pick B in the matrix
 Pick a named meta or add Pokemon to build a report.
-Pick a named meta or enter a league and a list of Pokemon. The report
+Pick a named meta or enter a league and a list of Pokemon. Everything
 Point at a cell to preview the pair. Click to keep it open; click it again to release it.
 Pokemon as a focal; no suffix is the export\'s primary moveset (m0).
 Pre-shadow Attack of every spread, one row per Pokemon
@@ -193,12 +193,12 @@ header length / CRC32 mismatch
 header length runs past the end of the file
 highest share over the opponent-IV settings, shield scenarios and baiting the row covers.
 hist must be "top" or "all", got "
+holds the current view: copy it to share.
 in the export for "
 its SP rank 1 IVs. In damage steps the same two settings fix the side whose IVs do not vary. Numbers that depend
 ladderRows: model.files and model.cmp.pokemon disagree
 less damage per hit. Per-hit arithmetic from stats at the start of battle, not a simulated battle.
 lines in view cleared by
-lists the single-stat thresholds that decide matchups inside that meta, computed in your browser from the exported
 loses it; a number = that many merged);
 manifest.json is not a pgdx-manifest v1
 mixed bake stamps (engine, gamemaster): [
@@ -216,6 +216,7 @@ not_dealt_at_start
 of 9 fresh-1v1 shield scenarios
 of its top 200 vs PvPoke-default
 of the 18 shield scenarios of
+on the page is computed in your browser from the simulation files behind the dive pages. The address bar always
 on the setting name it.
 on the setting names it ("vs PvPoke-default ..." or "vs SP-rank-1-IV ...").
 on the winning side:
@@ -235,7 +236,6 @@ pre-shadow Attack goes first; an exact tie is random. A shadow Pokemon and its r
 ref_scores shape does not match the header
 settings while other spreads win.
 simulated Pokemon x opponent x shield 1v1s,
-simulation files. The address bar always holds the current meta: copy it to share the report.
 spreads into win / no win, under both opponent-IV settings.
 spreads win, under both opponent-IV settings.
 starts the battle in another form: its CAP numbers use the stats of

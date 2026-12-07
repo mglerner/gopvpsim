@@ -694,6 +694,7 @@ def render_index(dives: list[dict],
                  comparisons: list[dict],
                  *,
                  matchup_web: list[dict] | None = None,
+                 meta_explorer: dict | None = None,
                  iv_guides: list[dict] | None = None,
                  guides_landing: dict | None = None,
                  cups: list[dict] | None = None,
@@ -718,9 +719,34 @@ def render_index(dives: list[dict],
         '</ul>\n'
     )
 
-    # The "Articles" section also HOSTS the ML IV guides as a labeled chip-row
-    # sub-group (merged from the former standalone "Master League IV Guides"
-    # section; they live at articles/<species>-ml-iv-guide already).
+    # Meta Explorer (scripts/build_meta_report_page.py -> meta/): one
+    # interactive page, listed right under the matchup web. Absent until built.
+    meta_explorer_section = ''
+    if meta_explorer:
+        meta_explorer_section = (
+            '\n<h2>Meta Explorer</h2>\n'
+            '<p class="section-intro">Pick a meta (a league and a list of '
+            'Pokemon) and see which IVs matter inside it: who wins CAP, the '
+            'damage breakpoints and bulkpoints, and the shield scenarios one '
+            'stat decides, for every pairing.</p>\n'
+            f'<ul>\n{_render_entry_list([meta_explorer])}\n</ul>\n'
+        )
+
+    # The ML IV guides are their own section, above the articles (they live
+    # at articles/<species>-ml-iv-guide; archived ones stay in the Articles
+    # archive block below).
+    iv_guides_section = ''
+    if iv_guides:
+        iv_guides_section = (
+            '\n<h2>Master League IV Guides</h2>\n'
+            '<p class="section-intro">XehrFelrose-style "what IVs do you '
+            'actually need" guides for the Master League meta (PvPoke '
+            'top-60): attack breakpoints, defense bulkpoints, CMP, and the '
+            'exact matchups each IV gives up from 15 down to 12, across the '
+            'full best-buddy grid. AI-drafted from this project\'s '
+            'simulator, pending human review.</p>\n'
+            f'<p>{_render_iv_guides(iv_guides)}</p>\n')
+
     parts = [
         '\n<h2>Articles</h2>\n',
         '<p class="section-intro">Editorial writeups: Community Day move '
@@ -730,17 +756,7 @@ def render_index(dives: list[dict],
     ]
     if articles:
         parts.append(f'<ul>\n{articles_html}\n</ul>\n')
-    if iv_guides:
-        parts.append(
-            '<h3>Master League IV Guides</h3>\n'
-            '<p class="section-intro">XehrFelrose-style "what IVs do you '
-            'actually need" guides for the Master League meta (PvPoke '
-            'top-60): attack breakpoints, defense bulkpoints, CMP, and the '
-            'exact matchups each IV gives up from 15 down to 12, across the '
-            'full best-buddy grid. AI-drafted from this project\'s '
-            'simulator, pending human review.</p>\n'
-            f'<p>{_render_iv_guides(iv_guides)}</p>\n')
-    if not articles and not iv_guides:
+    if not articles:
         parts.append(f'<ul>\n{articles_html}\n</ul>\n')
     # Superseded snapshots (scripts/archive_article.py) render last, inside a
     # collapsed <details>, so they stay reachable from nav without swamping
@@ -852,7 +868,7 @@ open it.</p>
 </ul>
 </div>
 </div>
-{matchup_web_section}{worlds_section}{iv_rob_section}{cups_section}{articles_section}{comparisons_section}{guides_section}""",
+{matchup_web_section}{meta_explorer_section}{worlds_section}{iv_rob_section}{cups_section}{iv_guides_section}{articles_section}{comparisons_section}{guides_section}""",
         extra_about_html='<p class="about">If you find something broken or '
                          'surprising, reach out on Discord: '
                          '<a href="https://discord.com/users/460510521112920105">'
@@ -1098,7 +1114,7 @@ def main() -> int:
     dropped_pages: list = []
     dives = load_entries(
         WEBSITE_DIR,
-        exclude=frozenset({'articles', 'comparisons', 'guides', 'cups'}),
+        exclude=frozenset({'articles', 'comparisons', 'guides', 'cups', 'meta'}),
         dropped_pages=dropped_pages,
     )
     # The matchup web lives at the site root (userdata/website/matchups/) with
@@ -1194,8 +1210,17 @@ def main() -> int:
         except Exception:
             iv_rob['others'] = []
 
+    # Meta Explorer: a single built page at meta/index.html (not a dive).
+    meta_explorer = None
+    if (WEBSITE_DIR / 'meta' / 'index.html').exists():
+        meta_explorer = {
+            'href': 'meta/index.html', 'title': 'Meta Explorer',
+            'description': 'Starts on the top 12 of day 2 of the 2027 Las '
+                           'Vegas regional; any list of Pokemon with a dive '
+                           'page works.'}
     index_html = render_index(dives, articles, comparisons,
                               matchup_web=matchup_web,
+                              meta_explorer=meta_explorer,
                               iv_guides=iv_guides,
                               guides_landing=guides_landing,
                               cups=cup_dives,

@@ -55,6 +55,10 @@
     // ---- the meta (picker) state, as before the redesign -----------------
     function stateFromUrl() {
       const q = parseQuery(win.location.search);
+      // a bare address opens the first named meta instead of an empty picker
+      if (q.meta === null && !q.mons.length && !/[?&](league|mons)=/.test(win.location.search) && cfg.metas.length) {
+        q.meta = cfg.metas[0].id;
+      }
       if (q.meta !== null) {
         const nm = metas.get(q.meta);
         if (!nm) return { meta: null, league: 'great', mons: [], errors: [`unknown named meta "${q.meta}"`] };
@@ -222,7 +226,7 @@
     /** No report to draw (no export file, or files that cannot be combined):
      *  the picker, the meta table and the refusal. */
     function paintShell(m) {
-      head.innerHTML = '<header class="mh"><p class="mh-crumb"><a href="../index.html">pogodives</a> / meta report</p>' +
+      head.innerHTML = '<header class="mh"><p class="mh-crumb"><a href="../index.html">pogodives</a> / meta explorer</p>' +
         `<h1 class="mh-title">${esc(state.meta && metas.get(state.meta) ? metas.get(state.meta).title : 'Custom meta')}</h1></header>`;
       let msg = '';
       if (m && m.errors.length) msg += `<div class="err">${m.errors.map(esc).join('<br>')}</div>`;

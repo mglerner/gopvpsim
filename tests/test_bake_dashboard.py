@@ -81,6 +81,7 @@ TAIL = [("Rendering Aegislash Blade-vs-Shield GL comparison", 1),
         ("Rendering Kanto Ninetales regular-vs-Shadow comparison", 1),
         ("Building Great League matchup web", 8),
         ("Building Ultra League matchup web", 5),
+        ("Building Meta Explorer", 40),
         ("ML IV guides (run_iv_guides.py, master_top60, serial / all cores each)", 204),
         ("Building Reader's Guides", 29),
         ("Rebuilding website index", 0),
@@ -1520,8 +1521,8 @@ def test_heavy_master_start_and_burn_down_projection(tmp_path):
     ultra = next(r for r in con.file.getvalue().split("\n") if r.startswith("| Ultra"))
     glyphs = "".join(ultra.split()[3:])                                         # (2-cell LEDs: a glyph and a space each)
     assert glyphs.startswith("o.") and "o" not in glyphs[1:]                  # the heavy waiting dive's glyph
-    # the Master step starts after the dive block plus the tail steps before it (1 + 1 + 8 + 5 s)
-    assert (t["master_start"] - t["dives_end"]).total_seconds() == pytest.approx(15)
+    # the Master step starts after the dive block plus the tail steps before it (1 + 1 + 8 + 5 + 40 s)
+    assert (t["master_start"] - t["dives_end"]).total_seconds() == pytest.approx(55)
     st0, actual, proj = bd.histograms.burn_points(s)
     assert proj[0] == (s["now"], len(sl) - 4) and proj[-1][1] == 0
     assert abs((proj[-1][0] - t["dives_end"]).total_seconds()) < 1e-3

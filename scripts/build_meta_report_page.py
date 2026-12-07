@@ -252,13 +252,13 @@ def render_page(metas, dives, scripts, styles, exceptions, moves=None, damage=No
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {theme_head_script()}
-<title>Meta report - pogo-dives</title>
+<title>Meta Explorer - pogo-dives</title>
 <style>{theme_css()}
 {css}</style>
 </head>
 <body>
 {theme_picker_html()}
-<div id="meta-head"><p class="mh-crumb"><a href="../index.html">pogodives</a> / meta report</p></div>
+<div id="meta-head"><p class="mh-crumb"><a href="../index.html">pogodives</a> / meta explorer</p></div>
 <noscript><p class="err">This page needs JavaScript.</p></noscript>
 <div id="meta-app" hidden></div>
 <div id="meta-status" class="muted" role="status" aria-live="polite"></div>

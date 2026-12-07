@@ -234,9 +234,9 @@
       '</tbody></table></div>';
   }
 
-  const PICKER_HELP = '<p class="muted small">Pick a named meta or enter a league and a list of Pokemon. The report ' +
-    'lists the single-stat thresholds that decide matchups inside that meta, computed in your browser from the exported ' +
-    'simulation files. The address bar always holds the current meta: copy it to share the report.</p>';
+  const PICKER_HELP = '<p class="muted small">Pick a named meta or enter a league and a list of Pokemon. Everything ' +
+    'on the page is computed in your browser from the simulation files behind the dive pages. The address bar always ' +
+    'holds the current view: copy it to share.</p>';
 
   /** The picker as HTML: a <details> whose summary is one line (the named
    *  meta's title or "Custom meta", the league, the Pokemon as chips, "edit")

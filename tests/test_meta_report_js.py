@@ -2365,6 +2365,6 @@ def test_picker_summary_chips_and_open_state(node_run):
     closed, opened, named = (g['value'] for g in got)
     assert closed.startswith('<details class="picker"><summary><b>Custom meta</b> <span class="muted">great league</span> '
                              '<span class="chips"><span class="chip">Quagsire (Shadow)</span> <span class="chip">melmetal:m1</span>')
-    assert 'class="mon-id"' in closed and 'The address bar always holds the current meta' in closed
+    assert 'class="mon-id"' in closed and 'The address bar always ' in closed
     assert opened.startswith('<details class="picker" open><summary><b>Custom meta</b>')
     assert named.startswith('<details class="picker"><summary><b>A meta</b>') and 'Source: a source' in named
