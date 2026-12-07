@@ -1232,18 +1232,32 @@ def test_report_leads_with_headline_and_findings(node_run):
                   'priority. In 1 of those 6 the SP rank 1 spread loses under both opponent-IV settings.')
     # the lead table: rank 1 loses, by Pokemon then share of winning spreads
     assert 'spread loses and another spread wins (2)</h3>' in html
-    lead = html[html.index('<table class="t finds">'):]
+    # split by kind: only attack rows lose here, so no Bulkpoints sub-section in the lead group
+    glance = html[:html.index('<details class="quiet"')]
+    assert re.findall(r'<h4 id="([^"]+)">([^<]*)</h4>', glance) == [('findings-breakpoints', 'Breakpoints (2)')]
+    assert 'Bulkpoint' not in glance and '<th>Needs</th>' not in html
+    assert ('<th>Pokemon</th><th><span class="gl" title="breakpoint (this page): an attack threshold that decides '
+            'the matchup; see How to read this">Breakpoint</span></th>') in glance
+    lead = html[html.index('<h4 id="findings-breakpoints">'):]
     assert [_cells(r) for r in _tbody_rows(lead)] == [
         ['F1', 'Attack >= 100.00 (101.00 vs rank 1-IV opponent)', 'A 1v0', '10.0-15.0%', 'CMP'],
         ['F1', 'Attack >= 102.00 (103.00 vs rank 1-IV opponent)', 'A 1v1', '50.0-70.0%', '']]
     assert '<a href="#f0-o0">F1</a>' in lead and '<tr id="f0-o0">' in html and '<tr id="f0-o1">' in html
     quiet = html[html.index('<details class="quiet"'):]
     assert re.match(r'<details class="quiet" id="findings-other"><summary>[^<]*\(4\)</summary>', quiet)
-    assert [_cells(r) for r in _tbody_rows(quiet)] == [
+    quiet = quiet[:quiet.index('</details>')]
+    assert re.findall(r'<h4 id="([^"]+)">([^<]*)</h4>', quiet) == [('other-breakpoints', 'Breakpoints (2)'),
+                                                                   ('other-bulkpoints', 'Bulkpoints (2)')]
+    brk, blk = quiet.split('<h4 id="other-bulkpoints">')
+    assert '>Breakpoint</span></th>' in brk and '>Bulkpoint</span></th>' in blk
+    assert [_cells(r) for r in _tbody_rows(brk)] == [
         ['F1', 'Attack >= 100.00 (101.00 vs rank 1-IV opponent)', 'A 0v0 1v0', '20.0-60.0%', '+ wins', 'CMP'],
-        ['F1', 'Attack >= 104.00', 'A 0v1', '30.0-35.0%', '~ wins vs PvPoke IVs, loses vs rank 1 IVs', 'CMP, one setting'],
+        ['F1', 'Attack >= 104.00', 'A 0v1', '30.0-35.0%', '~ wins vs PvPoke IVs, loses vs rank 1 IVs', 'CMP, one setting']]
+    # bulkpoints: defense and HP, the stat named in the cell, "<=" kept visible
+    assert [_cells(r) for r in _tbody_rows(blk)] == [
         ['F1', 'Defense >= 80.00 (81.00 vs rank 1-IV opponent)', 'A 2v2', '45.0%', '= ties', ''],
         ['F1', 'HP <= 150.00', 'B 2v0', '90.0-95.0%', '? not in the export', '']]
+    assert '<dt>Breakpoint (on this page)</dt>' in html and '<dt>Bulkpoint (on this page)</dt>' in html
     # one focal in several scenarios is not a shared target: no section
     assert 'id="shared"' not in html and 'id="cards"' not in html and 'class="dp' not in html
     # move names from the embedded map, tidied ids where the map has none

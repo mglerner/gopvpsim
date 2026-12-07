@@ -166,6 +166,7 @@ PAGE_CSS = """
   .headline { font-size: 16px; margin: 10px 0 4px; }
   .headline b { color: var(--title); }
   h3#findings { margin-top: 10px; }
+  .glance h4 { color: var(--heading); font-size: 0.95em; margin: 8px 0 2px; }
   table.finds td { white-space: nowrap; }
   .sbar { display: inline-block; position: relative; width: 60px; height: 8px; vertical-align: middle;
        background: var(--bar-track); border-radius: 1px; }

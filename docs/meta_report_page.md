@@ -130,21 +130,34 @@ analysis; the parity-pinned report structure is unchanged):
    pairs outside a focal's opponent pool are stated and not counted), how
    many are on charge-move priority (an attack row with CMP "both" or "one"),
    and in how many SP rank 1 loses under both opponent-IV settings.
-2. The lead table, "Where the SP rank 1 spread loses and another spread
+2. The lead group, "Where the SP rank 1 spread loses and another spread
    wins": one row per merged finding whose rank 1 result is a loss under
-   both settings. Columns: Pokemon (links to its detail row), needs (e.g.
-   `Attack >= 116.64 (115.35 vs rank 1-IV opponent)`), wins vs (opponent and
-   shield scenarios), spreads that win (the share of the focal's spreads that
-   win, lowest to highest, with a small bar), and a CMP tag ("CMP" or "CMP,
-   one setting"). Rows are ordered by Pokemon in list order, then by the
-   lowest share. A finding merges rows of one focal and opponent with the
-   same stat, rule, thresholds and rank 1 results across scenarios and
-   baiting; its share is the range over every merged simulation. The table
-   counts findings, the headline counts matchups, so the two numbers can
-   differ.
+   both settings, split into sub-sections, each its own table with a count,
+   omitted when empty: "Breakpoints" (attack thresholds; column header
+   "Breakpoint") then "Bulkpoints" (defense and HP thresholds; column header
+   "Bulkpoint", the cell names the stat). Other columns: Pokemon (links to its
+   detail row), wins vs (opponent and shield scenarios), spreads that win
+   (the share of the focal's spreads that win, lowest to highest, with a
+   small bar), and a CMP tag ("CMP" or "CMP, one setting"). A cell reads e.g.
+   `Attack >= 116.64 (115.35 vs rank 1-IV opponent)`; a "<=" rule (spreads
+   at or below win) stays in its stat's section with the "<=" printed. Rows
+   are ordered by Pokemon in list order, then by the lowest share. A finding
+   merges rows of one focal and opponent with the same stat, rule,
+   thresholds and rank 1 results across scenarios and baiting; its share is
+   the range over every merged simulation. The tables count findings, the
+   headline counts matchups, so the two numbers can differ. There is no
+   "combination" section: the analysis is single-stat only.
 3. The other IV-decided findings (rank 1 wins, ties, depends on opponent IVs,
-   depends on baiting, not in the export), in the same format plus an SP rank
-   1 column, in a `<details>` collapsed by default with its count.
+   depends on baiting, not in the export), split the same way, plus an SP
+   rank 1 column, in a `<details>` collapsed by default with its count.
+
+   "Breakpoint" and "bulkpoint" are used loosely here, and the glossary says
+   so: they are outcome thresholds (the best single-stat split, at least 97%
+   accurate), not the damage steps of `docs/concepts.md`. An attack
+   threshold may be a damage breakpoint, a CMP threshold or neither; it is
+   pre-shadow attack, while damage breakpoints turn on effective attack. An
+   HP threshold is never a damage step (concepts.md: HP has no bulkpoint
+   mechanic).
 4. Shared targets: each opponent that two or more differently named focals
    must out-attack (a robust attack rule "at or above wins"), one line: its
    pre-shadow attack under both settings, then each focal with its shield

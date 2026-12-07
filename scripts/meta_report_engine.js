@@ -1303,6 +1303,13 @@
     '<dt>Shield scenario</dt><dd>"1v2" means the focal Pokemon has 1 shield and the opponent 2.</dd>' +
     '<dt>Opponent-IV settings</dt><dd>Every matchup is simulated twice: with the opponent at PvPoke\'s default IVs and at its SP rank 1 IVs.</dd>' +
     '<dt>Focal baits</dt><dd>Whether the focal Pokemon uses PvPoke\'s shield-baiting logic in that simulation.</dd>' +
+    '<dt>Breakpoint (on this page)</dt><dd>An attack threshold that decides a matchup: one stat value that separates ' +
+    'the focal spreads that win from those that do not (see Threshold). It can be a damage breakpoint (one of the focal\'s ' +
+    'moves deals one more damage), a charge-move-priority threshold (tagged CMP), or any other attack value the outcome ' +
+    'turns on; the page does not say which damage step, if any, it is. Attack here is pre-shadow attack.</dd>' +
+    '<dt>Bulkpoint (on this page)</dt><dd>A defense or HP threshold that decides a matchup, in the same sense. A defense ' +
+    'threshold can be a damage bulkpoint (one of the opponent\'s moves deals one less damage); HP changes how much damage ' +
+    'the focal can take, not the damage of each hit, so an HP threshold is never a damage step.</dd>' +
     '<dt>Threshold</dt><dd>The single stat value that best separates the focal spreads that win a matchup from those that do not. ' +
     'Rule "&gt;=" means spreads at or above it win.</dd>' +
     '<dt>Robust</dt><dd>A threshold is listed only when, under both opponent-IV settings, between 2% and 98% of spreads win ' +
@@ -1496,7 +1503,26 @@
   }
 
   /** One findings table (merged findings, already in display order). */
-  function renderFindings(list, withRank1) {
+  // the findings tables split by stat: attack thresholds are breakpoints,
+  // defense and HP thresholds bulkpoints (both defined in the glossary in
+  // this page's sense; there is no two-stat "combination" analysis)
+  const KINDS = [
+    { key: 'breakpoints', title: 'Breakpoints', header: 'Breakpoint', stats: ['atk'],
+      gloss: 'breakpoint (this page): an attack threshold that decides the matchup; see How to read this' },
+    { key: 'bulkpoints', title: 'Bulkpoints', header: 'Bulkpoint', stats: ['def', 'hp'],
+      gloss: 'bulkpoint (this page): a defense or HP threshold that decides the matchup; see How to read this' },
+  ];
+
+  /** One sub-section per kind with rows (row order kept), each its own table. */
+  function renderFindingKinds(list, withRank1, idPrefix) {
+    return KINDS.map(k => {
+      const rows = list.filter(f => k.stats.indexOf(f.stat) >= 0);
+      if (!rows.length) return '';
+      return `<h4 id="${idPrefix}-${k.key}">${esc(k.title)} (${rows.length})</h4>` + renderFindings(rows, withRank1, k);
+    }).join('');
+  }
+
+  function renderFindings(list, withRank1, kind) {
     const rows = list.map(f => {
       const lo = (100 * f.win_lo[0] / f.win_lo[1]), hi = (100 * f.win_hi[0] / f.win_hi[1]);
       const bar = `<span class="sbar" aria-hidden="true"><span style="left:${lo.toFixed(2)}%;width:${(hi - lo).toFixed(2)}%"></span></span>`;
@@ -1504,7 +1530,8 @@
         `<td>${esc(f.opponent)} ${esc(f.scenarios.join(' '))}</td><td class="num">${bar} ${esc(pctRange(f.win_lo, f.win_hi))}</td>` +
         (withRank1 ? `<td>${mini(f.rank1)} ${esc(rank1Text(f.rank1, f.rank1_outcomes))}</td>` : '') + `<td>${cmpTag(f.cmp)}</td></tr>`;
     }).join('');
-    return '<div class="scroll"><table class="t finds"><thead><tr><th>Pokemon</th><th>Needs</th><th>Wins vs (shields)</th>' +
+    return '<div class="scroll"><table class="t finds"><thead><tr><th>Pokemon</th>' +
+      `<th><span class="gl" title="${esc(kind.gloss)}">${esc(kind.header)}</span></th><th>Wins vs (shields)</th>` +
       '<th>Spreads that win</th>' + (withRank1 ? '<th>SP rank 1</th>' : '') + '<th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
@@ -1580,11 +1607,13 @@
     const lose = sum.findings.filter(f => f.rank1 === 'loss'), rest = sum.findings.filter(f => f.rank1 !== 'loss');
     return '<section id="at-a-glance" class="glance">' + renderHeadline(sum) +
       `<h3 id="findings">Where the ${gl('SP rank 1', 'rank1')} spread loses and another spread wins (${lose.length})</h3>` +
-      (lose.length ? renderFindings(lose, false) : '<p class="muted">None in this meta.</p>') +
+      (lose.length ? renderFindingKinds(lose, false, 'findings') : '<p class="muted">None in this meta.</p>') +
       (rest.length ? `<details class="quiet" id="findings-other"><summary>Other matchups decided by IVs: rank 1 wins, ties ` +
-        `or depends on opponent IVs (${rest.length})</summary>${renderFindings(rest, true)}</details>` : '') +
-      '<p class="small muted">Spreads that win: the share of the focal\'s spreads that win, lowest to highest over the ' +
-      'two opponent-IV settings (and the shield scenarios and baiting merged into the row).</p>' +
+        `or depends on opponent IVs (${rest.length})</summary>${renderFindingKinds(rest, true, 'other')}</details>` : '') +
+      '<p class="small muted">Breakpoint: an attack threshold; bulkpoint: a defense or HP threshold; "&gt;=" means ' +
+      'spreads at or above it win, "&lt;=" means spreads at or below it win. Spreads that win: the share of the focal\'s ' +
+      'spreads that win, lowest to highest over the two opponent-IV settings (and the shield scenarios and baiting merged ' +
+      'into the row).</p>' +
       renderShared(sum) + renderGrid(sum) + TERMS_NOTE +
       `<p class="muted small">League: ${esc(model.report.league)}. Bake: engine ${esc(st.engine_hash)}, ` +
       `gamemaster ${esc(st.gamemaster_hash)}.</p></section>`;
