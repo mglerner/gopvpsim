@@ -866,6 +866,12 @@ def _twin_ok(pb, pn):
             and pb.chunks == pn.chunks)
 
 
+# Keywords two calls may differ in and still pair as twins or tier siblings:
+# the opp-IV mode (compared axis by axis) and ``want_results``, which only
+# says what the sweep's own ``_sweep_finish`` returns.
+_PAIR_FREE_KEYS = ('opp_iv_mode', 'want_results')
+
+
 def _tier_candidate(calls, i):
     """The index of the pogodives-tier call that differs from the
     pvpoke-tier ``calls[i]`` only by the policy axis of its opp-IV mode,
@@ -874,14 +880,14 @@ def _tier_candidate(calls, i):
     mode = kw.get('opp_iv_mode', 'pvpoke')
     if parse_policy(mode) != 'pvpoke':
         return None
-    rest = {k: v for k, v in kw.items() if k != 'opp_iv_mode'}
+    rest = {k: v for k, v in kw.items() if k not in _PAIR_FREE_KEYS}
     for j, kj in enumerate(calls):
         mj = kj.get('opp_iv_mode', 'pvpoke')
         if (parse_policy(mj) == 'pogodives'
                 and parse_mode(mj) == parse_mode(mode)
                 and parse_energy(mj) == parse_energy(mode)
                 and {k: v for k, v in kj.items()
-                     if k != 'opp_iv_mode'} == rest):
+                     if k not in _PAIR_FREE_KEYS} == rest):
             return j
     return None
 
@@ -892,7 +898,7 @@ def _twin_candidate(calls, i):
     runs jointly when its prepared sweeps pass ``_twin_ok``."""
     kw = calls[i]
     mode = kw.get('opp_iv_mode', 'pvpoke')
-    rest = {k: v for k, v in kw.items() if k != 'opp_iv_mode'}
+    rest = {k: v for k, v in kw.items() if k not in _PAIR_FREE_KEYS}
     om, bm = parse_mode(mode)
     for j in range(i + 1, len(calls)):
         kj = calls[j]
@@ -902,7 +908,7 @@ def _twin_candidate(calls, i):
                 and parse_energy(mj) == parse_energy(mode)
                 and parse_policy(mj) == parse_policy(mode)
                 and {k: v for k, v in kj.items()
-                     if k != 'opp_iv_mode'} == rest):
+                     if k not in _PAIR_FREE_KEYS} == rest):
             return j
     return None
 
@@ -964,7 +970,7 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
              use_sweep_cache=False, mechanics='new',
              focal_max_level=None, opp_max_level=None, capture_energy=False,
              capture_metrics=False, opp_ivs=None, column_memo=None,
-             iv_subset=None, base_max_level=None):
+             iv_subset=None, base_max_level=None, want_results=True):
     """
     Sim all 4096 IV spreads for one moveset against all opponents.
     Parallelized across focal stat profiles (deduped by atk/def/hp) using
@@ -1050,6 +1056,11 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
     cached, a profile's representative differs) the sweep sims everything.
     Only ``n_sims`` differs from a full sweep (it counts the sims run).
 
+    ``want_results=False`` (opt-in) says the caller discards ``results``:
+    when every column is a cache hit, the sweep then returns None in its
+    place and builds no per-IV dicts; every other return value is the same.
+    A sweep that sims anything still returns ``results``.
+
     Returns (results, n_sims, canonical_scores, canonical_meta, canonical_energy)
     where results is one dict per IV, sorted by avg_score desc, and
     canonical_energy is None unless ``capture_energy``.
@@ -1064,7 +1075,7 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
         opp_max_level=opp_max_level, capture_energy=capture_energy,
         capture_metrics=capture_metrics, opp_ivs=opp_ivs,
         column_memo=column_memo, iv_subset=iv_subset,
-        base_max_level=base_max_level)
+        base_max_level=base_max_level, want_results=want_results)
 
     import time as _time
     sim_start = _time.time()
@@ -1580,7 +1591,8 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
                    signature_dedup=True, use_sweep_cache=False,
                    mechanics='new', focal_max_level=None, opp_max_level=None,
                    capture_energy=False, capture_metrics=False, opp_ivs=None,
-                   column_memo=None, iv_subset=None, base_max_level=None):
+                   column_memo=None, iv_subset=None, base_max_level=None,
+                   want_results=True):
     """``iv_sweep``'s parent-side setup, up to the chunks for the pool."""
     # Split composite mode into opponent-IV, bait, and energy-lead axes.
     opp_iv_mode_simple, bait_mode = parse_mode(opp_iv_mode)
@@ -1809,7 +1821,8 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
         log_path=log_path, verbose=verbose, focal_mon=focal_mon,
         iv_meta=iv_meta, focal_per_iv=focal_per_iv,
         profile_to_indices=profile_to_indices, n_ivs_total=n_ivs_total,
-        cached_cols=cached_cols, base_cols=base_cols, moved_pks=moved_pks))
+        cached_cols=cached_cols, base_cols=base_cols, moved_pks=moved_pks,
+        want_results=want_results))
 
 
 def _sweep_prepare_twin(p, kw):
@@ -1828,7 +1841,9 @@ def _sweep_prepare_twin(p, kw):
         return _sweep_prepare(**kw)
     _om, bait_mode = parse_mode(kw.get('opp_iv_mode', 'pvpoke'))
     return _sweep_prepare_tail(dict(head, bait_mode=bait_mode,
-                                    column_memo=kw.get('column_memo')))
+                                    column_memo=kw.get('column_memo'),
+                                    want_results=kw.get('want_results',
+                                                        True)))
 
 
 def _sweep_prepare_tail(head):
@@ -1951,7 +1966,8 @@ def _sweep_prepare_tail(head):
         profile_metrics_per_opp={}, n_sims=0, rep_members=None,
         column_memo=column_memo, memo_keys=memo_keys, memo_rows=memo_rows,
         rep_scores={}, rep_energy={}, head=head,
-        base_cols=head['base_cols'], moved_pks=head['moved_pks'])
+        base_cols=head['base_cols'], moved_pks=head['moved_pks'],
+        want_results=head['want_results'])
     if memo_rows:
         # The stored rows as a chunk of the pool's results would return them
         # (Python ints, one row per representative), merged the same way.
@@ -2112,14 +2128,14 @@ class _TierShare:
             if (parse_policy(mode) != 'pogodives' or kw.get('use_sweep_cache')
                     or not _tier_skip_si(kw['shield_scenarios'])):
                 continue
-            rest = {k: v for k, v in kw.items() if k != 'opp_iv_mode'}
+            rest = {k: v for k, v in kw.items() if k not in _PAIR_FREE_KEYS}
             for k in range(i):
                 mk = calls[k].get('opp_iv_mode', 'pvpoke')
                 if (parse_policy(mk) == 'pvpoke'
                         and parse_mode(mk) == parse_mode(mode)
                         and parse_energy(mk) == parse_energy(mode)
                         and {a: v for a, v in calls[k].items()
-                             if a != 'opp_iv_mode'} == rest):
+                             if a not in _PAIR_FREE_KEYS} == rest):
                     self.sib[i] = k
                     self.needed[k] = self.needed.get(k, 0) + 1
                     break
@@ -2243,29 +2259,35 @@ def _sweep_finish(p):
                               dtype=_np.float64) for oi in hit_ois}
         en = {oi: _np.asarray(cached_cols[oi]['energy'][rep_rows]
                               ).astype(_np.int64) for oi in hit_ois}
-        hit_keys = [(si, oi) for oi in hit_ois for si in range(n_sc)]
-        sc_rows = _np.concatenate([sc[oi] for oi in hit_ois], axis=1).tolist()
-        en_rows = _np.concatenate([en[oi] for oi in hit_ois], axis=1).tolist()
-        m_rows = None
-        if capture_metrics:
-            m_rows = _np.concatenate(
-                [_np.stack([_np.asarray(cached_cols[oi][m][rep_rows]
-                                        ).astype(_np.int64)
-                            for m in _METRIC_NAMES], axis=-1)
-                 for oi in hit_ois], axis=1).tolist()
-        for r, pk in enumerate(pks):
-            profile_per_opp[pk] = dict(zip(hit_keys, sc_rows[r]))
-            profile_energy_per_opp[pk] = dict(zip(hit_keys, en_rows[r]))
+        # A caller that discards ``results`` (want_results=False) needs
+        # none of the per-profile dicts: only the canonical planes below.
+        if p.want_results:
+            hit_keys = [(si, oi) for oi in hit_ois for si in range(n_sc)]
+            sc_rows = _np.concatenate([sc[oi] for oi in hit_ois],
+                                      axis=1).tolist()
+            en_rows = _np.concatenate([en[oi] for oi in hit_ois],
+                                      axis=1).tolist()
+            m_rows = None
             if capture_metrics:
-                profile_metrics_per_opp[pk] = dict(
-                    zip(hit_keys, map(tuple, m_rows[r])))
+                m_rows = _np.concatenate(
+                    [_np.stack([_np.asarray(cached_cols[oi][m][rep_rows]
+                                            ).astype(_np.int64)
+                                for m in _METRIC_NAMES], axis=-1)
+                     for oi in hit_ois], axis=1).tolist()
+            for r, pk in enumerate(pks):
+                profile_per_opp[pk] = dict(zip(hit_keys, sc_rows[r]))
+                profile_energy_per_opp[pk] = dict(zip(hit_keys, en_rows[r]))
+                if capture_metrics:
+                    profile_metrics_per_opp[pk] = dict(
+                        zip(hit_keys, map(tuple, m_rows[r])))
         n_opp = len(opp_cache)
         sc_canon = _np.stack([sc[oi] for oi in range(n_opp)],
                              axis=2).reshape(len(pks), n_sc * n_opp)
         en_canon = _np.stack([en[oi] for oi in range(n_opp)],
                              axis=2).reshape(len(pks), n_sc * n_opp)
         hit_canon = ({pk: r for r, pk in enumerate(pks)},
-                     sc_canon.tolist(), sc_canon, en_canon)
+                     sc_canon.tolist() if p.want_results else None,
+                     sc_canon, en_canon)
     elif cached_cols:
         iv_idx_by_profile = {pk: idxs[0]
                              for pk, idxs in profile_to_indices.items()}
@@ -2339,6 +2361,23 @@ def _sweep_finish(p):
                                     sc.astype(_np.int32),
                                     en.astype(_np.int32))
         p.rep_scores = p.rep_energy = None
+
+    if hit_canon is not None and not p.want_results and iv_meta:
+        # All hits and the caller discards ``results``: the canonical lists
+        # the loops below would build, straight from the planes. Each IV
+        # reads its profile's row (the profile keys are the ones the loop
+        # below looks up; profile_to_indices was grouped from iv_meta).
+        rows = _np.empty(len(iv_meta), dtype=_np.intp)
+        for r, idxs in enumerate(profile_to_indices.values()):
+            rows[idxs] = r
+        canonical_meta = [(m['atk_iv'], m['def_iv'], m['sta_iv'],
+                           m['level'], m['cp'], m['atk'], m['def_'], m['hp'])
+                          for m in iv_meta]
+        canonical_scores = _np.rint(hit_canon[2][rows]).astype(
+            _np.int64).ravel().tolist()
+        canonical_energy = (hit_canon[3][rows].ravel().tolist()
+                            if capture_energy else None)
+        return None, n_sims, canonical_scores, canonical_meta, canonical_energy
 
     # Build per-IV results by expanding profile sims to all matching IVs.
     # The list is built in canonical iteration order (matches iv_meta order).

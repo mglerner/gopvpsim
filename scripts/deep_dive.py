@@ -4250,6 +4250,7 @@ def _resweep_calls(args, movesets, cached_mode, opp_iv_modes_to_run,
                 shield_scenarios=shield_scenarios,
                 opp_iv_mode=mode,
                 capture_energy=args.compare_energy,
+                want_results=False,     # the page keeps (n, scores, energy)
                 **sweep_kwargs,
             )))
     return out
@@ -5839,7 +5840,7 @@ def main():
                 _, _bn, _bcs, _, _ = iv_sweep(
                     _base_species, _b_fast, _b_charged, args.league, _base_shadow,
                     opponents, opp_movesets_full, shield_scenarios,
-                    opp_iv_mode=mode,
+                    opp_iv_mode=mode, want_results=False,
                     **sweep_kwargs,
                 )
                 logger.info(f"    base {_bn:,} sims in {time.time() - t0:.1f}s "
@@ -5933,7 +5934,7 @@ def main():
                             opp_iv_mode=mode,
                             focal_max_level=_bb_alt_cap,
                             capture_energy=args.compare_energy,
-                            iv_subset=_moved,
+                            iv_subset=_moved, want_results=False,
                             **_kw,
                         )
                         assert _sub_m == [_meta_alt[i] for i in _moved]
@@ -5956,6 +5957,7 @@ def main():
                             focal_max_level=_bb_alt_cap,
                             capture_energy=args.compare_energy,
                             base_max_level=_bb_default_cap,
+                            want_results=False,
                             **sweep_kwargs,
                         )
                     logger.info(f"    L{_bb_alt_cap:g} {_bn51:,} sims in "

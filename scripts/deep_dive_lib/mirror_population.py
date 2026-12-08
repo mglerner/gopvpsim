@@ -580,7 +580,7 @@ def bake(state, movesets, bait_modes, sweep_batch_fn, sweep_kwargs,
             opp_movesets=[(c['fast'], c['charged']) for c in cols],
             shield_scenarios=state['shield_scenarios'],
             opp_iv_mode=mode,
-            opp_ivs=[c['ivs'] for c in cols],
+            opp_ivs=[c['ivs'] for c in cols], want_results=False,
             **sweep_kwargs) for mode in bait_modes.values()]
 
     # The rank-list columns (select_population's first members, the same
