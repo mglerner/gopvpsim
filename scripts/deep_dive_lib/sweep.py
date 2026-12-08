@@ -2223,7 +2223,50 @@ def _sweep_finish(p):
     # stats, hence identical battles, so the profile's first IV index
     # reads the stored per-IV column exactly.
     iv_idx_by_profile = None
-    if cached_cols:
+    # All-hit fast path: when every column is a cache hit (nothing simmed,
+    # base-seeded or tier-filled), read the planes at the representative
+    # rows with numpy once. The dicts get the same keys in the same order
+    # and the same Python float / int values as the per-cell loop below;
+    # ``hit_canon`` keeps each profile's cells in canonical (si, oi) order
+    # for avg_score and the canonical lists further down.
+    hit_canon = None
+    if (cached_cols and not missing_ois and p.base_cols is None
+            and fill is None and not profile_per_opp
+            and len(cached_cols) == len(opp_cache)):
+        import numpy as _np
+        n_sc = len(shield_scenarios)
+        pks = list(profile_to_indices)
+        rep_rows = _np.array([idxs[0] for idxs in profile_to_indices.values()],
+                             dtype=_np.intp)
+        hit_ois = list(cached_cols)
+        sc = {oi: _np.asarray(cached_cols[oi]['score'][rep_rows],
+                              dtype=_np.float64) for oi in hit_ois}
+        en = {oi: _np.asarray(cached_cols[oi]['energy'][rep_rows]
+                              ).astype(_np.int64) for oi in hit_ois}
+        hit_keys = [(si, oi) for oi in hit_ois for si in range(n_sc)]
+        sc_rows = _np.concatenate([sc[oi] for oi in hit_ois], axis=1).tolist()
+        en_rows = _np.concatenate([en[oi] for oi in hit_ois], axis=1).tolist()
+        m_rows = None
+        if capture_metrics:
+            m_rows = _np.concatenate(
+                [_np.stack([_np.asarray(cached_cols[oi][m][rep_rows]
+                                        ).astype(_np.int64)
+                            for m in _METRIC_NAMES], axis=-1)
+                 for oi in hit_ois], axis=1).tolist()
+        for r, pk in enumerate(pks):
+            profile_per_opp[pk] = dict(zip(hit_keys, sc_rows[r]))
+            profile_energy_per_opp[pk] = dict(zip(hit_keys, en_rows[r]))
+            if capture_metrics:
+                profile_metrics_per_opp[pk] = dict(
+                    zip(hit_keys, map(tuple, m_rows[r])))
+        n_opp = len(opp_cache)
+        sc_canon = _np.stack([sc[oi] for oi in range(n_opp)],
+                             axis=2).reshape(len(pks), n_sc * n_opp)
+        en_canon = _np.stack([en[oi] for oi in range(n_opp)],
+                             axis=2).reshape(len(pks), n_sc * n_opp)
+        hit_canon = ({pk: r for r, pk in enumerate(pks)},
+                     sc_canon.tolist(), sc_canon, en_canon)
+    elif cached_cols:
         iv_idx_by_profile = {pk: idxs[0]
                              for pk, idxs in profile_to_indices.items()}
         for oi, planes in cached_cols.items():
@@ -2302,6 +2345,8 @@ def _sweep_finish(p):
     n_scenarios = len(shield_scenarios)
     n_opponents = len(opp_cache)
     results = []
+    iv_rows = [] if hit_canon is not None else None
+    avg_by_row = {}
     for idx, meta in enumerate(iv_meta):
         pk = _stat_profile_key(meta, per_iv=focal_per_iv)
         per_opp = profile_per_opp[pk]
@@ -2309,11 +2354,22 @@ def _sweep_finish(p):
         # profile). Sum in canonical (si, oi) order, not dict insertion
         # order: with the sweep cache, insertion order depends on which
         # columns were hits, and float accumulation order must not.
-        total_score = sum(per_opp[(si, oi)]
-                          for si in range(n_scenarios)
-                          for oi in range(n_opponents))
-        count = len(per_opp)
-        avg_score = total_score / count if count else 0
+        if hit_canon is not None:
+            # The same builtin sum over the same values in the same order,
+            # once per profile.
+            row = hit_canon[0][pk]
+            iv_rows.append(row)
+            avg_score = avg_by_row.get(row)
+            if avg_score is None:
+                count = len(per_opp)
+                avg_score = avg_by_row[row] = (
+                    sum(hit_canon[1][row]) / count if count else 0)
+        else:
+            total_score = sum(per_opp[(si, oi)]
+                              for si in range(n_scenarios)
+                              for oi in range(n_opponents))
+            count = len(per_opp)
+            avg_score = total_score / count if count else 0
         result = dict(meta)  # copy a, d, s, level, cp, atk, def_, hp, stat_product
         result['avg_score'] = avg_score
         result['per_opp'] = per_opp
@@ -2337,11 +2393,20 @@ def _sweep_finish(p):
             r['level'], r['cp'],
             r['atk'], r['def_'], r['hp'],
         ))
+        if hit_canon is not None:
+            continue
         for si in range(n_scenarios):
             for oi in range(n_opponents):
                 canonical_scores.append(round(r['per_opp'][(si, oi)]))
                 if capture_energy:
                     canonical_energy.append(round(r['per_opp_energy'][(si, oi)]))
+    if hit_canon is not None and results:
+        # round() is half-to-even, as np.rint; energies are already ints.
+        rows = _np.asarray(iv_rows, dtype=_np.intp)
+        canonical_scores = _np.rint(hit_canon[2][rows]).astype(
+            _np.int64).ravel().tolist()
+        if capture_energy:
+            canonical_energy = hit_canon[3][rows].ravel().tolist()
 
     # Now sort and rank
     results.sort(key=lambda r: r['avg_score'], reverse=True)
