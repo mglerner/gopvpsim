@@ -3902,11 +3902,14 @@ def _render_split_pages(pages):
 # page's inputs against its own and writes only the pages whose inputs all
 # match, with the real section put in the marker's place.
 _SPEC_OPEN, _SPEC_CLOSE = '<!--dd-spec-wb-->', '<!--/dd-spec-wb-->'
+# The same pair for a best-buddy dive's L51 section (in its <template>).
+_SPEC_OPEN51, _SPEC_CLOSE51 = '<!--dd-spec-wb51-->', '<!--/dd-spec-wb51-->'
 # Everything the page's assembly reads in its own text after the section is
 # in place: the slot and layout markers it replaces once, and the ids its
 # section nav looks for. A section carrying one of them is not swapped in.
 _SPEC_UNSAFE = ('<!-- WHICH_BUILD_SLOT -->', '<!-- MATCHUP_CLUSTERS_SLOT -->',
                 '<!-- DD_LAYOUT_OPEN -->', _SPEC_OPEN, _SPEC_CLOSE,
+                _SPEC_OPEN51, _SPEC_CLOSE51,
                 'id="dd-scatter"', 'id="dd-recommendations"',
                 'id="dd-opp-threats"', 'id="dd-notable-ivs"',
                 'id="dd-stat-thresholds"', 'id="dd-slayer-builds"')
@@ -3938,9 +3941,21 @@ _WB_KEYS = ('which_build_html', 'which_build_presets', 'which_build_cards',
 def _page_inputs(pages, registry):
     """Per page: the pickled ``(args, kwargs, registry)`` with the five
     which-build inputs set to None, and the pickled which-build inputs the
-    page reads (the two sections only by whether they exist)."""
+    page reads (the two sections only by whether they exist). The latter
+    are pickled without the memo, so the same values of the same types give
+    the same bytes whichever objects they share: on a best-buddy dive the
+    selection's inputs and the render's are equal, of the same types, and
+    still pickled to different bytes with the memo."""
+    import io
     import pickle
     hp = pickle.HIGHEST_PROTOCOL
+
+    def flat(obj):
+        buf = io.BytesIO()
+        p = pickle.Pickler(buf, protocol=hp)
+        p.fast = True
+        p.dump(obj)
+        return buf.getvalue()
     out = []
     for args, kwargs in pages:
         base = dict(kwargs)
@@ -3951,22 +3966,25 @@ def _page_inputs(pages, registry):
               bool(kwargs['which_build_html_l51']),
               kwargs['which_build_cards_l51'])
         out.append((pickle.dumps((args, base, registry), protocol=hp),
-                    pickle.dumps(wb, protocol=hp)))
+                    flat(wb)))
     return out
 
 
 def _speculate_pages(state):
     """Render a split dive's pages on the pool now, from the selection's
     builds, for ``render_dive_html`` to check and use. Does nothing for a
-    dive the render would not split, one with a best-buddy section or a
-    dive card file, or without an idle spawn pool."""
+    dive the render would not split, one with a dive card file, or without
+    an idle spawn pool. A best-buddy dive's L51 section gets a marker pair
+    of its own, and its pages queue behind the population's sweeps rather
+    than ahead of them: there the population is short and the two
+    which-build passes after the blob are long, so the pages render beside
+    those passes."""
     import hashlib
     _SPEC['state'] = None
     md = state['moveset_data']
     if not (state['split_movesets'] and len(md) > 1) or state.get('card_path'):
         return
-    if _bb_section_active(state):
-        return
+    bb = _bb_section_active(state)
     pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
     if pool is None or getattr(
             sys.modules.get(_speculative_page_job.__module__),
@@ -3975,6 +3993,7 @@ def _speculate_pages(state):
     early = mirror_population.early_inputs(state)
     if early is None:
         return
+    early51 = mirror_population.early_cards_l51(state) if bb else {}
     slug = state.get('article_slug') or article_slug_from_thresholds(
         state['species'], state.get('shadow', False))
     split_files = _build_split_file_list(md, state['reference_idx'],
@@ -3984,6 +4003,10 @@ def _speculate_pages(state):
         wb[0][arm] = _SPEC_OPEN + '<!-- MATCHUP_CLUSTERS_SLOT -->' + _SPEC_CLOSE
         wb[1][arm] = presets
         wb[2][arm] = cards
+        if arm in early51:
+            wb[3][arm] = (_SPEC_OPEN51 + '<!-- MATCHUP_CLUSTERS_SLOT -->'
+                          + _SPEC_CLOSE51)
+            wb[4][arm] = early51[arm]
     pages = _split_pages(dict(state, article_slug=slug), split_files, wb)
     registry = dict(_OPPONENT_VARIANT_REGISTRY)
     calls, keys = [], []
@@ -3993,13 +4016,48 @@ def _speculate_pages(state):
         keys.append((hashlib.blake2b(blob).digest(), wbp))
     # Sweeps still running on the pool's stream (the population's): the
     # pages go on that stream ahead of their queued chunks; otherwise
-    # straight onto the pool, ahead of the sweeps to come.
-    jobs = sweep.submit_background(_speculative_page_job, calls)
+    # straight onto the pool, ahead of the sweeps to come. A best-buddy
+    # dive's go straight onto the pool, which starts them once the stream
+    # ends (the population waits for its stream's tasks, not for these).
+    jobs = None if bb else sweep.submit_background(_speculative_page_job,
+                                                   calls)
     if jobs is None:
         jobs = [pool.apply_async(_speculative_page_job, c) for c in calls]
     _SPEC.update(state=state, pool=pool, jobs=jobs, keys=keys)
-    logger.info(f"  Split pages: {len(jobs)} rendering on the pool beside "
-                f"the mirror population")
+    if bb:
+        logger.info(f"  Split pages: {len(jobs)} queued on the pool behind "
+                    f"the mirror population (best-buddy dive)")
+    else:
+        logger.info(f"  Split pages: {len(jobs)} rendering on the pool "
+                    f"beside the mirror population")
+
+
+def _spec_put_sections(html, wb50, wb51):
+    """A speculative page with its real which-build section(s) in place of
+    the marker pair(s), each filled with the clusters the page put between
+    its markers; None when a pair is not where it should be (exactly once
+    each, the L51 pair after the L50 one and only when ``wb51``) or a
+    section carries a token the assembly reads."""
+    pairs = [(_SPEC_OPEN, _SPEC_CLOSE, wb50)]
+    if wb51:
+        pairs.append((_SPEC_OPEN51, _SPEC_CLOSE51, wb51))
+    elif html.count(_SPEC_OPEN51) or html.count(_SPEC_CLOSE51):
+        return None
+    out, pos = [], 0
+    for op, cl, sec in pairs:
+        a = html.find(op)
+        b = html.find(cl)
+        if (a < pos or b < a or html.count(op) != 1
+                or html.count(cl) != 1):
+            return None
+        sec = sec.replace('<!-- MATCHUP_CLUSTERS_SLOT -->',
+                          html[a + len(op):b], 1)
+        if any(t in sec for t in _SPEC_UNSAFE):
+            return None
+        out += [html[pos:a], sec]
+        pos = b + len(cl)
+    out.append(html[pos:])
+    return ''.join(out)
 
 
 def _finish_speculative_pages(state, pages):
@@ -4033,19 +4091,8 @@ def _finish_speculative_pages(state, pages):
                     (rendering._flip_toggle_seq, deep_dive_card._toggle_seq))
             del got
         if html is not None and kwargs['which_build_html']:
-            wb50 = kwargs['which_build_html']
-            a = html.find(_SPEC_OPEN)
-            b = html.find(_SPEC_CLOSE)
-            if (a < 0 or b < a or html.count(_SPEC_OPEN) != 1
-                    or html.count(_SPEC_CLOSE) != 1):
-                html = None
-            else:
-                wb50 = wb50.replace('<!-- MATCHUP_CLUSTERS_SLOT -->',
-                                    html[a + len(_SPEC_OPEN):b], 1)
-                if any(t in wb50 for t in _SPEC_UNSAFE):
-                    html = None
-                else:
-                    html = html[:a] + wb50 + html[b + len(_SPEC_CLOSE):]
+            html = _spec_put_sections(html, kwargs['which_build_html'],
+                                      kwargs['which_build_html_l51'])
         if html is None:
             generate_interactive_html(*args, **kwargs)
             continue

@@ -72,6 +72,10 @@ LEVEL = 'l50'
 # The builds are computed exactly as the page computes them: the page's
 # section reads mode 'pvpoke' (deep_dive_which_build.prepare's default).
 RENDER_MODE = 'pvpoke'
+# The best-buddy level: on a dive whose page carries a best-buddy (L51)
+# which-build section, the selection also computes each arm's brief and
+# builds at this level, for that pass and the speculative page render.
+LEVEL_BB = 'l51'
 # brief.compute_brief quotes the blob's basename in its provenance fields;
 # the blob does not exist yet when the population is chosen. Nothing the
 # builds read depends on it.
@@ -81,7 +85,8 @@ PRE_RENDER_BLOB = 'pre-render-mirror-population'
 # deep_dive_which_build.prepare's pass at the same mode and level on the
 # same state, which would otherwise compute the same brief again: only
 # the two provenance fields quoting the blob differ (see take_brief).
-# ``facts`` maps an arm to an untouched copy of its compute_brief output.
+# ``facts`` maps ``(level, arm)`` to an untouched copy of its compute_brief
+# output.
 _BRIEFS = {'state': None, 'facts': {}}
 
 
@@ -89,7 +94,18 @@ _BRIEFS = {'state': None, 'facts': {}}
 # builds give them (deep_dive_which_build.card_specs and the preset keys),
 # for deep_dive's speculative split-page render, which checks them against
 # the render's own before it uses a page (see deep_dive._speculate_pages).
-_EARLY = {'state': None, 'inputs': {}}
+# ``l51`` maps an arm to its card specs at LEVEL_BB, on a best-buddy dive.
+_EARLY = {'state': None, 'inputs': {}, 'l51': {}}
+
+
+def bb_section_active(state):
+    """deep_dive._bb_section_active: the page renders a best-buddy (L51)
+    which-build section. Read in the parent only (a worker's trimmed state
+    may hide ``meta_l51``)."""
+    bb = state.get('best_buddy')
+    md = state.get('moveset_data') or []
+    return bool(bb and bb.get('active') and not bb.get('noop')
+                and md and md[0].get('meta_l51'))
 
 
 def early_inputs(state):
@@ -101,19 +117,29 @@ def early_inputs(state):
     return dict(_EARLY['inputs'])
 
 
-def _keep_early(state, arm, early):
+def early_cards_l51(state):
+    """``{arm: card specs at LEVEL_BB}`` from this state's selection, for
+    every arm whose best-buddy builds computed; None when the selection did
+    not run on this state."""
+    if _EARLY['state'] is not state:
+        return None
+    return dict(_EARLY['l51'])
+
+
+def _keep_early(state, arm, early, level=LEVEL):
     if _EARLY['state'] is not state:
         _EARLY['state'] = state
         _EARLY['inputs'] = {}
+        _EARLY['l51'] = {}
     if early is not None:
-        _EARLY['inputs'][arm] = early
+        _EARLY['inputs' if level == LEVEL else 'l51'][arm] = early
 
 
-def _keep_brief(state, arm, facts):
+def _keep_brief(state, arm, facts, level=LEVEL):
     if _BRIEFS['state'] is not state:
         _BRIEFS['state'] = state
         _BRIEFS['facts'] = {}
-    _BRIEFS['facts'][arm] = facts
+    _BRIEFS['facts'][(level, arm)] = facts
 
 
 def take_brief(state, arm, blob_path, mode, level):
@@ -122,10 +148,10 @@ def take_brief(state, arm, blob_path, mode, level):
     blob's name and date filled in; None when the selection kept none for
     this arm, mode and level. Each kept brief is handed out once."""
     import deep_dive_brief as brief
-    if (mode != RENDER_MODE or level != LEVEL
+    if (mode != RENDER_MODE or level not in (LEVEL, LEVEL_BB)
             or _BRIEFS['state'] is not state):
         return None
-    facts = _BRIEFS['facts'].pop(arm, None)
+    facts = _BRIEFS['facts'].pop((level, arm), None)
     if facts is None:
         return None
     # compute_brief uses blob_path only for these two fields (and in guard
@@ -184,6 +210,40 @@ def arm_build_members(state, arm):
         _keep_brief(state, arm, facts)
     _keep_early(state, arm, early)
     return res
+
+
+def _keep_bb(state, arm, got):
+    """Keep one arm's :func:`_arm_builds_bb` result."""
+    facts, cards = got
+    if facts is not None:
+        _keep_brief(state, arm, facts, LEVEL_BB)
+    _keep_early(state, arm, cards, LEVEL_BB)
+
+
+def _arm_builds_bb(state, arm):
+    """One arm's brief and dive-card specs at LEVEL_BB, as the page's
+    best-buddy which-build pass computes them: ``(untouched copy of the
+    brief facts or None, card specs or None)``; ``(None, None)`` when the
+    brief fails a guard (that pass then computes and logs it itself). The
+    builds at this level do not read the mirror population (it is swept at
+    LEVEL only: deep_dive_builds.population_arm)."""
+    import deep_dive_brief as brief
+    import deep_dive_builds as builds
+    try:
+        facts = brief.compute_brief(state, arm, PRE_RENDER_BLOB,
+                                    mode=RENDER_MODE, level=LEVEL_BB)
+        kept = copy.deepcopy(facts)
+        res = builds.compute_builds(state, arm, mode=RENDER_MODE,
+                                    level=LEVEL_BB, facts=facts)
+    except brief.GuardError:
+        return None, None
+    try:
+        import deep_dive_which_build as which_build
+        cards = which_build.card_specs(facts, res)
+    except Exception:                                    # noqa: BLE001
+        # Only a speculative render reads it, and none is made without it.
+        cards = None
+    return kept, cards
 
 
 def _arm_builds(state, arm):
@@ -326,6 +386,20 @@ def _arm_job(shared, own, arm):
     return run_on_trimmed(registry, _arm_builds, state, arm)
 
 
+def _arm_job_bb(shared, own, arm):
+    """:func:`_arm_job` for :func:`_arm_builds_bb`, on a state trimmed at
+    LEVEL_BB (:func:`_trim_bb`)."""
+    state, registry = trimmed_state(shared, own, arm)
+    return run_on_trimmed(registry, _arm_builds_bb, state, arm)
+
+
+def _trim_bb(state):
+    """:func:`trim_state` at LEVEL_BB, as deep_dive_which_build's parallel
+    pass trims it for the same brief."""
+    return trim_state(state, RENDER_MODE, 'scores_l51',
+                      ('label', 'meta', 'meta_l51'), ('scores', 'energy'))
+
+
 _ARM_SHARED = None      # worker side: the shared payload of _arm_init
 
 
@@ -335,9 +409,13 @@ def _arm_init(shared):
 
 
 def _arm_task(item):
-    """Priority-task form of :func:`_arm_job`: ``(arm, its result)``."""
-    own, arm = item
-    return arm, _arm_job(_ARM_SHARED, own, arm)
+    """Priority-task form of :func:`_arm_job` (``level`` LEVEL) or
+    :func:`_arm_job_bb` (LEVEL_BB, against the second shared payload):
+    ``(arm, level, its result)``."""
+    own, arm, level = item
+    if level == LEVEL:
+        return arm, level, _arm_job(_ARM_SHARED[0], own, arm)
+    return arm, level, _arm_job_bb(_ARM_SHARED[1], own, arm)
 
 
 def trim_state(state, mode, skey='scores', keep=_ARM_KEYS, own_extra=()):
@@ -377,32 +455,56 @@ def _all_arm_builds(state):
     from deep_dive_lib import sweep
     n = len(state['moveset_data'])
     _BRIEFS['state'], _BRIEFS['facts'] = state, {}
-    _EARLY['state'], _EARLY['inputs'] = state, {}
+    _EARLY['state'], _EARLY['inputs'], _EARLY['l51'] = state, {}, {}
+    # On a best-buddy dive every arm's LEVEL_BB brief and card specs are
+    # computed beside its builds. Nothing here reads them: the page's
+    # best-buddy which-build pass (take_brief) and deep_dive's speculative
+    # page render (early_cards_l51) do.
+    bb = bb_section_active(state)
     if sweep._background is not None:
         # Sweeps fill the pool (bake's rank columns): every arm runs as a
         # priority task ahead of their chunks, while the parent feeds and
         # merges them.
         shared, own = trim_state(state, RENDER_MODE)
-        got = dict(sweep.pool_imap_unordered(
-            None, _arm_init, (shared,), _arm_task,
-            [(own[arm], arm) for arm in range(n)]))
+        items = [(own[arm], arm, LEVEL) for arm in range(n)]
+        shared_bb = None
+        if bb:
+            shared_bb, own_bb = _trim_bb(state)
+            items += [(own_bb[arm], arm, LEVEL_BB) for arm in range(n)]
+        got = {(arm, level): r for arm, level, r in sweep.pool_imap_unordered(
+            None, _arm_init, ((shared, shared_bb),), _arm_task, items)}
         out = []
         for arm in range(n):
-            if got[arm] is None:
+            r = got[(arm, LEVEL)]
+            if r is None:
                 out.append(arm_build_members(state, arm))
-                continue
-            _log_guard(arm, got[arm][1])
-            if got[arm][2] is not None:
-                _keep_brief(state, arm, got[arm][2])
-            _keep_early(state, arm, got[arm][3])
-            out.append(got[arm][0])
+            else:
+                _log_guard(arm, r[1])
+                if r[2] is not None:
+                    _keep_brief(state, arm, r[2])
+                _keep_early(state, arm, r[3])
+                out.append(r[0])
+            if bb:
+                r = got[(arm, LEVEL_BB)]
+                _keep_bb(state, arm,
+                         _arm_builds_bb(state, arm) if r is None else r)
         return out
     pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
     if n < 2 or pool is None or sweep._background is not None:
-        return [arm_build_members(state, arm) for arm in range(n)]
+        out = [arm_build_members(state, arm) for arm in range(n)]
+        if bb:
+            for arm in range(n):
+                _keep_bb(state, arm, _arm_builds_bb(state, arm))
+        return out
     shared, own = trim_state(state, RENDER_MODE)
     jobs = [pool.apply_async(_arm_job, (shared, own[arm], arm))
             for arm in range(1, n)]
+    jobs_bb = []
+    if bb:
+        shared_bb, own_bb = _trim_bb(state)
+        jobs_bb = [pool.apply_async(_arm_job_bb,
+                                    (shared_bb, own_bb[arm], arm))
+                   for arm in range(n)]
     out = [arm_build_members(state, 0)]
     for arm in range(1, n):
         got = jobs[arm - 1].get()
@@ -414,6 +516,10 @@ def _all_arm_builds(state):
             _keep_brief(state, arm, got[2])
         _keep_early(state, arm, got[3])
         out.append(got[0])
+    for arm, job in enumerate(jobs_bb):
+        got = job.get()
+        _keep_bb(state, arm,
+                 _arm_builds_bb(state, arm) if got is None else got)
     return out
 
 
