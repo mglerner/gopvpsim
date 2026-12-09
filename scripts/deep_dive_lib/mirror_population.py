@@ -284,12 +284,17 @@ def _log_guard(arm, guard):
 
 
 # What one arm's builds read of ``moveset_data`` (level LEVEL, mode
-# RENDER_MODE): its own label, meta and every scores mode, and each other
-# arm's label, meta and scores[RENDER_MODE] (deep_dive_brief.compute_brief's
-# cross-arm holds). A worker gets only that; every other key is present
-# but raises _Trimmed.Missing when read, and the parent then computes that
-# arm itself, so a read this list misses costs time, never a value.
-_ARM_KEYS = ('label', 'meta')
+# RENDER_MODE): its own label, meta, meta_l51, every scores mode and the
+# RENDER_MODE entry of its scores_l51 and energy (the brief's floor prints
+# the level-51 cut and the energy note beside it), and each other arm's
+# label, meta, meta_l51 and scores[RENDER_MODE] (deep_dive_brief.
+# compute_brief's cross-arm holds), as deep_dive_which_build's parallel
+# pass trims it for the same brief. A worker gets only that; every other
+# key is present but raises _Trimmed.Missing when read, and the parent then
+# computes that arm itself, so a read this list misses costs time, never a
+# value.
+_ARM_KEYS = ('label', 'meta', 'meta_l51')
+_ARM_EXTRA = ('scores_l51', 'energy')
 
 
 class _Trimmed(dict):
@@ -418,7 +423,8 @@ def _arm_task(item):
     return arm, level, _arm_job_bb(_ARM_SHARED[1], own, arm)
 
 
-def trim_state(state, mode, skey='scores', keep=_ARM_KEYS, own_extra=()):
+def trim_state(state, mode, skey='scores', keep=_ARM_KEYS,
+               own_extra=_ARM_EXTRA):
     """``(shared, [own per arm])``, pickled: the whole state but
     ``moveset_data``, plus each arm's ``keep`` keys (those it has) and
     ``skey[mode]``, and, per arm, its other ``skey`` modes and the
@@ -467,6 +473,7 @@ def _all_arm_builds(state):
         # merges them.
         shared, own = trim_state(state, RENDER_MODE)
         items = [(own[arm], arm, LEVEL) for arm in range(n)]
+        n_parent = 0
         shared_bb = None
         if bb:
             shared_bb, own_bb = _trim_bb(state)
@@ -477,6 +484,7 @@ def _all_arm_builds(state):
         for arm in range(n):
             r = got[(arm, LEVEL)]
             if r is None:
+                n_parent += 1
                 out.append(arm_build_members(state, arm))
             else:
                 _log_guard(arm, r[1])
@@ -486,8 +494,10 @@ def _all_arm_builds(state):
                 out.append(r[0])
             if bb:
                 r = got[(arm, LEVEL_BB)]
+                n_parent += r is None
                 _keep_bb(state, arm,
                          _arm_builds_bb(state, arm) if r is None else r)
+        _log_arm_split(len(items), n_parent)
         return out
     pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
     if n < 2 or pool is None or sweep._background is not None:
@@ -506,9 +516,11 @@ def _all_arm_builds(state):
                                     (shared_bb, own_bb[arm], arm))
                    for arm in range(n)]
     out = [arm_build_members(state, 0)]
+    n_parent = 0
     for arm in range(1, n):
         got = jobs[arm - 1].get()
         if got is None:
+            n_parent += 1
             out.append(arm_build_members(state, arm))
             continue
         _log_guard(arm, got[1])
@@ -518,9 +530,16 @@ def _all_arm_builds(state):
         out.append(got[0])
     for arm, job in enumerate(jobs_bb):
         got = job.get()
+        n_parent += got is None
         _keep_bb(state, arm,
                  _arm_builds_bb(state, arm) if got is None else got)
+    _log_arm_split(len(jobs) + len(jobs_bb), n_parent)
     return out
+
+
+def _log_arm_split(n_tasks, n_parent):
+    logger.info(f"  Arm builds: {n_tasks - n_parent} of {n_tasks} on the "
+                f"pool, {n_parent} recomputed in the parent")
 
 
 def _member(species, shadow, ivs, league, name, moveset, rank):
