@@ -4133,9 +4133,15 @@ def _speculate_pages(state):
     import hashlib
     _SPEC['state'] = None
     md = state['moveset_data']
-    if not (state['split_movesets'] and len(md) > 1) or state.get('card_path'):
+    split = state['split_movesets'] and len(md) > 1
+    if state.get('card_path'):
         return
     bb = _bb_section_active(state)
+    # A one-page dive's page is rendered the same way when it is a
+    # best-buddy page: its two level passes on the pool beside the
+    # which-build passes, instead of one after the other in the parent.
+    if not (split or bb):
+        return
     pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
     if pool is None or getattr(
             sys.modules.get(_speculative_page_job.__module__),
@@ -4147,8 +4153,6 @@ def _speculate_pages(state):
     early51 = mirror_population.early_cards_l51(state) if bb else {}
     slug = state.get('article_slug') or article_slug_from_thresholds(
         state['species'], state.get('shadow', False))
-    split_files = _build_split_file_list(md, state['reference_idx'],
-                                         state['html_path'])
     wb = ({}, {}, {}, {}, {})
     for arm, (cards, presets) in early.items():
         wb[0][arm] = _SPEC_OPEN + '<!-- MATCHUP_CLUSTERS_SLOT -->' + _SPEC_CLOSE
@@ -4158,7 +4162,13 @@ def _speculate_pages(state):
             wb[3][arm] = (_SPEC_OPEN51 + '<!-- MATCHUP_CLUSTERS_SLOT -->'
                           + _SPEC_CLOSE51)
             wb[4][arm] = early51[arm]
-    pages = _split_pages(dict(state, article_slug=slug), split_files, wb)
+    if split:
+        split_files = _build_split_file_list(md, state['reference_idx'],
+                                             state['html_path'])
+        pages = _split_pages(dict(state, article_slug=slug), split_files, wb)
+    else:
+        pages = [_single_page(dict(state, article_slug=slug), wb)]
+    label = 'Split pages' if split else 'One-page dive'
     registry = dict(_OPPONENT_VARIANT_REGISTRY)
     calls, keys = [], []
     for (args, kwargs), (blob, wbp) in zip(pages,
@@ -4181,7 +4191,7 @@ def _speculate_pages(state):
                 for c in calls]
     _SPEC.update(state=state, pool=pool, jobs=jobs, keys=keys)
     if bb:
-        logger.info(f"  Split pages: {len(jobs)} queued on the pool behind "
+        logger.info(f"  {label}: {len(jobs)} queued on the pool behind "
                     f"the mirror population (best-buddy dive)")
     else:
         logger.info(f"  Split pages: {len(jobs)} rendering on the pool "
@@ -4216,7 +4226,7 @@ def _spec_put_sections(html, wb50, wb51):
     return ''.join(out)
 
 
-def _finish_speculative_pages(state, pages):
+def _finish_speculative_pages(state, pages, label='Split pages'):
     """Write ``pages`` from the speculative renders where each page's inputs
     match the ones it was rendered with, and render the others here, in page
     order; False (nothing written) when there are no speculative renders
@@ -4265,10 +4275,10 @@ def _finish_speculative_pages(state, pages):
         _write_dive_html(html, args[3])
         rendering._flip_toggle_seq += n_flip
         deep_dive_card._toggle_seq += n_card
-    logger.info(f"  Split pages: {n_spec} of {len(pages)} from the "
+    logger.info(f"  {label}: {n_spec} of {len(pages)} from the "
                 f"speculative render, {len(pages) - n_spec} re-rendered")
     if n_bb_joined or n_bb_refused:
-        logger.info(f"  Split pages: {n_bb_joined} best-buddy pages joined "
+        logger.info(f"  {label}: {n_bb_joined} best-buddy pages joined "
                     f"from their two level passes, {n_bb_refused} refused")
     return True
 
@@ -4322,6 +4332,44 @@ def _split_pages(state, split_files, wb):
     return pages
 
 
+def _single_page(state, wb):
+    """``(args, kwargs)`` of ``generate_interactive_html`` for a dive's one
+    page, with ``wb`` the five maps ``_which_build_sections`` returns."""
+    (which_build, which_build_presets, which_build_cards, which_build_l51,
+     which_build_cards_l51) = wb
+    return ((state['species'], state['league'], state['moveset_data'],
+             state['html_path']), dict(
+        thresholds=state['thresholds'],
+        opponent_label=state['opponent_label'],
+        shield_scenarios=state['shield_scenarios'],
+        opponent_names=state['opponent_names'],
+        opp_iv_modes=state['opp_iv_modes'],
+        reference_idx=state['reference_idx'],
+        standalone=state['standalone'],
+        slayer_iter_result=state['slayer_iter_result'],
+        cli_args_str=state['cli_args_str'],
+        has_toml_tiers=state['has_toml_tiers'],
+        shadow=state['shadow'],
+        article_slug=state['article_slug'],
+        threshold_registry=state['threshold_registry'],
+        species_narrative=state['species_narrative'],
+        shared_plotly_dir=state['shared_plotly_dir'],
+        card_out_path=state.get('card_path'),
+        card_robust_k=state.get('card_robust_k', DEFAULT_CARD_ROBUST_K),
+        opp_movesets=state.get('opp_movesets'),
+        mechanics=state.get('mechanics', 'new'),
+        best_buddy=state.get('best_buddy'),
+        slayer_iter_result_l51=state.get('slayer_iter_result_l51'),
+        cup=state.get('cup'),
+        cup_label=state.get('cup_label'),
+        which_build_html=which_build.get(0),
+        which_build_presets=which_build_presets.get(0),
+        which_build_cards=which_build_cards.get(0),
+        which_build_html_l51=which_build_l51.get(0),
+        which_build_cards_l51=which_build_cards_l51.get(0),
+    ))
+
+
 def render_dive_html(state):
     """Render the interactive HTML output (split or single) from a
     replayable state dict. Keys mirror generate_interactive_html's
@@ -4372,37 +4420,12 @@ def render_dive_html(state):
             logger.warning("--split-movesets: only one moveset surviving - "
                            "writing a single file")
         _remove_stale_split_siblings(state['html_path'], [])
-        generate_interactive_html(
-            state['species'], state['league'], moveset_data, state['html_path'],
-            thresholds=state['thresholds'],
-            opponent_label=state['opponent_label'],
-            shield_scenarios=state['shield_scenarios'],
-            opponent_names=state['opponent_names'],
-            opp_iv_modes=state['opp_iv_modes'],
-            reference_idx=reference_idx,
-            standalone=state['standalone'],
-            slayer_iter_result=state['slayer_iter_result'],
-            cli_args_str=state['cli_args_str'],
-            has_toml_tiers=state['has_toml_tiers'],
-            shadow=state['shadow'],
-            article_slug=state['article_slug'],
-            threshold_registry=state['threshold_registry'],
-            species_narrative=state['species_narrative'],
-            shared_plotly_dir=state['shared_plotly_dir'],
-            card_out_path=state.get('card_path'),
-            card_robust_k=state.get('card_robust_k', DEFAULT_CARD_ROBUST_K),
-            opp_movesets=state.get('opp_movesets'),
-            mechanics=state.get('mechanics', 'new'),
-            best_buddy=state.get('best_buddy'),
-            slayer_iter_result_l51=state.get('slayer_iter_result_l51'),
-            cup=state.get('cup'),
-            cup_label=state.get('cup_label'),
-            which_build_html=which_build.get(0),
-            which_build_presets=which_build_presets.get(0),
-            which_build_cards=which_build_cards.get(0),
-            which_build_html_l51=which_build_l51.get(0),
-            which_build_cards_l51=which_build_cards_l51.get(0),
-        )
+        args, kwargs = _single_page(state, (
+            which_build, which_build_presets, which_build_cards,
+            which_build_l51, which_build_cards_l51))
+        if not _finish_speculative_pages(state, [(args, kwargs)],
+                                         'One-page dive'):
+            generate_interactive_html(*args, **kwargs)
         write_vintage_stamp(state['html_path'], state['league'],
                             state.get('cup'),
                             state.get('mirror_population'))
