@@ -1296,12 +1296,18 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                               which_build_html_l51=None,
                               which_build_cards_l51=None,
                               write_file=True,
+                              bb_split=None,
                               ):
     """Generate a single-page interactive HTML with JS-driven dropdowns.
 
     write_file: False returns the page's text instead of writing it to
         ``html_path`` (render_dive_html's concurrent split pages, which the
         caller writes with ``_write_dive_html``).
+
+    bb_split: None renders the page. On a page with a best-buddy (L51)
+        pass, and with write_file False, 'l50' renders it with placeholders
+        where the L51 pass's output goes and 'l51' renders only that output,
+        so the two can run side by side; ``_bb_join`` puts them together.
 
     moveset_data: list of dicts, each with:
         'label': str (e.g. "COUNTER / DYNAMIC_PUNCH, ICE_PUNCH")
@@ -1665,7 +1671,9 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                     energy_arrays[score_key(mi, mode, l51=True)] = md['energy_l51'][mode]
     # Pack the grids for the embed below on threads while the page renders
     # (zlib releases the GIL); nothing writes them in between.
-    _packed = _pack_grids_async(score_arrays, energy_arrays)
+    # (An 'l51' render embeds no grids, so it packs none.)
+    _packed = (None if bb_split == 'l51'
+               else _pack_grids_async(score_arrays, energy_arrays))
 
     # Item 5: base-form score arrays (only the movesets that carry a
     # 'scores_base' -- currently moveset 0 on shadow/Female-sex focals).
@@ -2849,6 +2857,34 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                    if md.get('scores_l51')
                    for mode in opp_iv_modes if mode in md['scores_l51']}
 
+    _bb_split = bb_split if _bb_pass2 and not write_file else None
+    if _bb_split == 'l51':
+        # Only the L51 pass, from the clean snapshot: its toggle ids from
+        # _BB51_ID_BASE, and the tooltips this pass adds to the page's
+        # (those registered so far keep their ids) as numbered tokens, so
+        # _bb_join can give both the numbers the serial render gives them.
+        _reg = rendering._TOOLTIPS
+        _n_pre = len(_reg._ordered)
+        _enc = _reg._encode
+        _reg._encode = (lambda n: _enc(n) if n < _n_pre
+                        else f'{_BB51_TIP}{n - _n_pre}x')
+        rendering._flip_toggle_seq, _ddcard._toggle_seq = _BB51_ID_BASE
+        try:
+            rendering.reset_opp_anchor_registry()
+            (_results51, _analysis51, _card51_html, _, _,
+             _clusters51) = _render_level_body(
+                _dobj51, _sarr51, write_card_out=False,
+                robust_max_level=best_buddy.get('alt_cap'),
+                base_scores=None, base_info=None,
+                builds_pinned=which_build_cards_l51 is None,
+                card_builds=which_build_cards_l51)
+        finally:
+            del _reg._encode
+        return ((_results51 + _analysis51, _card51_html, _clusters51 or ''),
+                list(_reg._ordered[:_n_pre]), list(_reg._ordered[_n_pre:]),
+                rendering._flip_toggle_seq - _BB51_ID_BASE[0],
+                _ddcard._toggle_seq - _BB51_ID_BASE[1])
+
     # ---- Level-default pass: drives the embedded DATA + scatter ----
     (results_html, analysis_html, _card50_html, analysis_css, _sink50,
      _clusters50) = \
@@ -2862,7 +2898,13 @@ def generate_interactive_html(species, league, moveset_data, html_path,
 
     # ---- Best-buddy (L51) pass: rendered into <template>s for the toggle ----
     _results51 = _analysis51 = _card51_html = _clusters51 = ''
-    if _bb_pass2:
+    if _bb_split == 'l50':
+        # The L51 pass renders elsewhere ('l51'): placeholders in its place,
+        # and where the counters and the tooltip table stood at this point.
+        _results51, _card51_html, _clusters51 = _BB51_SLOTS[:3]
+        _bb51_at = (rendering._flip_toggle_seq, _ddcard._toggle_seq,
+                    len(rendering._TOOLTIPS._ordered))
+    elif _bb_pass2:
         # The L51 body is a second, independent copy of the prose, so it needs
         # its own id="opp-<slug>" set: without this reset the first-mention-wins
         # registry (already fully claimed by the L50 pass) suppresses every
@@ -2975,6 +3017,11 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         for sid, label, full in _nav_candidates
         if f'id="{sid}"' in html
     )
+    if _bb_split == 'l50':
+        # The L51 output is not in html yet: _bb_join refuses the page when
+        # it carries an id the nav looked for and did not find.
+        _bb51_nav_missing = [sid for sid, _, _ in _nav_candidates
+                             if f'id="{sid}"' not in html]
     _nav_html = (f'<nav class="dd-toc"><strong>On this page</strong>\n'
                  f'{_nav_links}{_bb_nav_ctrl}</nav>\n')
     # Open the flex layout right after the card (DD_LAYOUT_OPEN marker) and
@@ -3000,7 +3047,8 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     # DOMContentLoaded pass (below) populates el.title from the
     # lookup. Saves ~18 MB on an Oinkologne-shape dive by collapsing
     # 87k repeated title= values to 1.6k unique strings.
-    data_obj['tooltips'] = rendering.dump_tooltip_registry()
+    data_obj['tooltips'] = (_BB51_SLOTS[3] if _bb_split == 'l50'
+                            else rendering.dump_tooltip_registry())
     # Tier-card anchor slugs, stamped LAST so they reflect the final tier
     # names (the analysis pass renames tiers and stashes the pre-rename name
     # in `original_name`, which is what the card anchor slugs off). The JS
@@ -3222,6 +3270,10 @@ _energyReady.then(function() { if (window.cmpRender) window.cmpRender(); });
 
     html += '</body>\n</html>\n'
 
+    if _bb_split == 'l50':
+        return html, {'at': _bb51_at,
+                      'texts': list(rendering._TOOLTIPS._ordered),
+                      'nav_missing': _bb51_nav_missing}
     if not write_file:
         return html
     _write_dive_html(html, html_path)
@@ -3916,9 +3968,11 @@ _SPEC_UNSAFE = ('<!-- WHICH_BUILD_SLOT -->', '<!-- MATCHUP_CLUSTERS_SLOT -->',
 _SPEC = {'state': None}
 
 
-def _speculative_page_job(blob, wb):
+def _speculative_page_job(blob, wb, bb_split=None):
     """Worker side of ``_speculate_pages``: one page with its which-build
-    inputs ``wb`` (a marker section), ids numbered from ``_SPLIT_ID_BASE``.
+    inputs ``wb`` (a marker section), ids numbered from ``_SPLIT_ID_BASE``;
+    with ``bb_split``, that half of a best-buddy page (``_bb_join``), whose
+    'l50' half returns ``(html, n_flip, n_card, meta)``.
     Packs its grids on one thread: sweep chunks share this worker's cores."""
     import pickle
     import deep_dive_card
@@ -3929,9 +3983,106 @@ def _speculative_page_job(blob, wb):
     _OPPONENT_VARIANT_REGISTRY.clear()
     _OPPONENT_VARIANT_REGISTRY.update(registry)
     rendering._flip_toggle_seq, deep_dive_card._toggle_seq = _SPLIT_ID_BASE
-    html = generate_interactive_html(*args, write_file=False, **kwargs)
-    return (html, rendering._flip_toggle_seq - _SPLIT_ID_BASE[0],
-            deep_dive_card._toggle_seq - _SPLIT_ID_BASE[1])
+    html = generate_interactive_html(*args, write_file=False,
+                                     bb_split=bb_split, **kwargs)
+    if bb_split == 'l51':
+        return html if isinstance(html, tuple) else None
+    meta = None
+    if isinstance(html, tuple):
+        html, meta = html
+    out = (html, rendering._flip_toggle_seq - _SPLIT_ID_BASE[0],
+           deep_dive_card._toggle_seq - _SPLIT_ID_BASE[1])
+    return out + (meta,) if bb_split else out
+
+
+# A best-buddy page in two halves (``generate_interactive_html``'s
+# ``bb_split``): the 'l50' half holds a placeholder for each L51 output (the
+# prose, the card, the clusters) and for the tooltip table; the 'l51' half
+# numbers its toggle ids from _BB51_ID_BASE (above every id of the 'l50'
+# half, in the same sentinel form) and the tooltips it adds as
+# _BB51_TIP<n>x.
+_BB51_SLOTS = ('<!--dd-bb51-prose-->', '<!--dd-bb51-card-->',
+               '<!--dd-bb51-clusters-->', 'dd-bb51-tooltips')
+_BB51_OFF = 5000000000000000
+_BB51_ID_BASE = (_SPLIT_ID_BASE[0] + _BB51_OFF, _SPLIT_ID_BASE[1] + _BB51_OFF)
+_BB51_TIP = 'ddbb51tip'
+# Text the 'l50' half's assembly still replaces or counts after the L51
+# output's place: an L51 output carrying one is not put in. (The ids the
+# section nav looks for are checked against what it did not find.)
+_BB51_UNSAFE = tuple(t for t in _SPEC_UNSAFE if not t.startswith('id=')) + \
+    _BB51_SLOTS + ('<!-- DIVE_CARD_SLOT -->',)
+
+
+def _bb_join(r50, r51):
+    """One best-buddy page from its two halves, as ``(html, n_flip,
+    n_card)`` with ids in ``_SPLIT_ID_BASE`` form, the same text the serial
+    render gives; None when they cannot be joined exactly. ``r51`` is None
+    when the page has no L51 pass, and then the 'l50' half is the page."""
+    import re
+    html, n_flip, n_card, meta = r50
+    if meta is None or r51 is None:
+        return None if (meta is None) != (r51 is None) else (html, n_flip,
+                                                              n_card)
+    parts, pre_texts, new_texts, m_flip, m_card = r51
+    a_flip, a_card, n_at = meta['at']
+    a = (a_flip - _SPLIT_ID_BASE[0], a_card - _SPLIT_ID_BASE[1])
+    n, m = (n_flip, n_card), (m_flip, m_card)
+    texts = meta['texts']
+    # The serial table: the 'l50' half's, then the L51 pass's new texts.
+    if len(texts) != n_at or texts[:len(pre_texts)] != pre_texts:
+        return None
+    unsafe = _BB51_UNSAFE + tuple(f'id="{s}"' for s in meta['nav_missing'])
+    if any(t in p for p in parts for t in unsafe) or _BB51_TIP in html:
+        return None
+    enc = rendering._TooltipRegistry._encode
+    sid = {t: enc(i) for i, t in enumerate(texts)}
+    merged = list(texts)
+    local = []
+    for t in new_texts:
+        if t not in sid:
+            sid[t] = enc(len(merged))
+            merged.append(t)
+        local.append(sid[t])
+    tip = re.compile(r'data-t="' + _BB51_TIP + r'(\d+)x"')
+    out = []
+    for slot, p in zip(_BB51_SLOTS, parts):
+        if html.count(slot) > 1 or len(tip.findall(p)) != p.count(_BB51_TIP):
+            return None
+        try:
+            p = tip.sub(lambda mt: f'data-t="{local[int(mt.group(1))]}"', p)
+        except IndexError:
+            return None
+        out.append((slot, p))
+    tt = json.dumps(_BB51_SLOTS[3])
+    if html.count(tt) != 1:
+        return None
+    for slot, p in out:
+        html = html.replace(slot, p, 1)
+    html = html.replace(tt, json.dumps(
+        {enc(i): t for i, t in enumerate(merged)}), 1)
+    # Toggle ids: the 'l50' half's up to the L51 pass, then the L51 pass's,
+    # then the 'l50' half's after it.
+    res = []
+    pos = 0
+    for mt in re.finditer(r'73([12])(\d{16})(?![0-9])', html):
+        c = int(mt.group(1)) - 1
+        k = int(mt.group(2))
+        st = mt.start()
+        if not (st and html[st - 1].isascii() and html[st - 1].isalpha()):
+            return None
+        if 1 <= k <= a[c]:
+            pass
+        elif a[c] < k <= n[c]:
+            k += m[c]
+        elif _BB51_OFF < k <= _BB51_OFF + m[c]:
+            k = a[c] + k - _BB51_OFF
+        else:
+            return None
+        res.append(html[pos:st])
+        res.append(f'73{c + 1}{k:016d}')
+        pos = mt.end()
+    res.append(html[pos:])
+    return ''.join(res), n[0] + m[0], n[1] + m[1]
 
 
 _WB_KEYS = ('which_build_html', 'which_build_presets', 'which_build_cards',
@@ -4022,7 +4173,12 @@ def _speculate_pages(state):
     jobs = None if bb else sweep.submit_background(_speculative_page_job,
                                                    calls)
     if jobs is None:
-        jobs = [pool.apply_async(_speculative_page_job, c) for c in calls]
+        # A best-buddy page's two level passes are its two halves
+        # (_bb_join), each its own task, so they render side by side.
+        jobs = [(pool.apply_async(_speculative_page_job, c + ('l50',)),
+                 pool.apply_async(_speculative_page_job, c + ('l51',)))
+                if bb else pool.apply_async(_speculative_page_job, c)
+                for c in calls]
     _SPEC.update(state=state, pool=pool, jobs=jobs, keys=keys)
     if bb:
         logger.info(f"  Split pages: {len(jobs)} queued on the pool behind "
@@ -4076,13 +4232,22 @@ def _finish_speculative_pages(state, pages):
             or len(spec['jobs']) != len(pages)):
         return False
     registry = dict(_OPPONENT_VARIANT_REGISTRY)
-    n_spec = 0
+    n_spec = n_bb_joined = n_bb_refused = 0
     for i, ((args, kwargs), (blob, wbp)) in enumerate(
             zip(pages, _page_inputs(pages, registry))):
         html = None
         if (hashlib.blake2b(blob).digest(), wbp) == spec['keys'][i]:
             try:
-                got, n_flip, n_card = spec['jobs'][i].get()
+                job = spec['jobs'][i]
+                if isinstance(job, tuple):
+                    got = _bb_join(job[0].get(), job[1].get())
+                    if got is None:
+                        n_bb_refused += 1
+                    else:
+                        n_bb_joined += 1
+                    got, n_flip, n_card = got or (None, 0, 0)
+                else:
+                    got, n_flip, n_card = job.get()
             except Exception:                            # noqa: BLE001
                 got = None      # rendered here instead, raising there too
             if got is not None:
@@ -4102,6 +4267,9 @@ def _finish_speculative_pages(state, pages):
         deep_dive_card._toggle_seq += n_card
     logger.info(f"  Split pages: {n_spec} of {len(pages)} from the "
                 f"speculative render, {len(pages) - n_spec} re-rendered")
+    if n_bb_joined or n_bb_refused:
+        logger.info(f"  Split pages: {n_bb_joined} best-buddy pages joined "
+                    f"from their two level passes, {n_bb_refused} refused")
     return True
 
 
