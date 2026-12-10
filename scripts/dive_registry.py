@@ -318,7 +318,9 @@ def derive_cup_dives(cup):
 
 
 def all_dives():
-    out = derive_dives('great') + derive_dives('ultra')
+    # Cup dives run FIRST (Michael 2026-12-10): they are few and small, and
+    # a cup is the time-sensitive part of a bake.
+    out = []
     for cup in CUP_POOLS:
         out += derive_cup_dives(cup)
-    return out
+    return out + derive_dives('great') + derive_dives('ultra')
