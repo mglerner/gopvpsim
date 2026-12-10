@@ -23,11 +23,11 @@ detail lives in the sections below.
   `docs/validations/sweep_before_after_2026_12_06.md`. The snapshot
   `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
   2026-12-06, "don't delete the snapshot yet".
-- WARM-BAKE SEARCH (2026-12-07 to 12-10) awaits merge: local branches
-  `auto-optimize/2026-12-07-unit-tests` + `auto-optimize/optimized-2026-12-10`
-  (mini-bake 750 -> 357 s, no engine-hash change). Owed: merge, fast tier,
-  a real warm bake, CHANGELOG. Report + caveats:
-  `userdata/auto-optimize/2026-12-07-warm-bake/finish/final-report.md`.
+- WARM-BAKE SEARCH (2026-12-07 to 12-10) is on main (7ea2a23, fast tier
+  green): mini-bake 750 -> 357 s at 16 workers, no engine-hash change.
+  Owed: one real warm bake (18 workers, real cache; grep its logs for
+  "Split pages:", "Arm builds:", "One-page dive:"), then the CHANGELOG entry.
+  Report: `~/coding/reports/gopvpsim-warm-bake-speedup-2026-12-10.html`.
 - META EXPLORER published 2026-12-07 (CHANGELOG; `docs/meta_report_page.md`).
   Never tried with a real pointer or on a phone by Claude. Open:
   `MR.quotableLines` is unused by the page.
