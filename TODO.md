@@ -23,10 +23,11 @@ detail lives in the sections below.
   `docs/validations/sweep_before_after_2026_12_06.md`. The snapshot
   `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
   2026-12-06, "don't delete the snapshot yet".
-- Optimization post-mortem done 2026-12-06 (CHANGELOG; report
-  `~/coding/reports/gopvpsim-optimization-postmortem-2026-12-06.html`).
-  Michael's call: next search targets WARM bakes, just before the next warm
-  bake ("OPEN: Bake speed", NEXT SEARCH). numba is now 0.68.1 via `uv sync`.
+- WARM-BAKE SEARCH (2026-12-07 to 12-10) awaits merge: local branches
+  `auto-optimize/2026-12-07-unit-tests` + `auto-optimize/optimized-2026-12-10`
+  (mini-bake 750 -> 357 s, no engine-hash change). Owed: merge, fast tier,
+  a real warm bake, CHANGELOG. Report + caveats:
+  `userdata/auto-optimize/2026-12-07-warm-bake/finish/final-report.md`.
 - META EXPLORER published 2026-12-07 (CHANGELOG; `docs/meta_report_page.md`).
   Never tried with a real pointer or on a phone by Claude. Open:
   `MR.quotableLines` is unused by the page.
