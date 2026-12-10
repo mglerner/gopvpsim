@@ -969,6 +969,7 @@ def main(argv=None):
     missing = [] if a.all else sorted(set(a.slugs) - set(blobs))
     if missing:
         ap.error(f'no blob for: {", ".join(missing)}')
+    logger.info(f'exporting {len(blobs)} blob(s)')      # the bake dashboard's total for this step
     failed = []
     for slug, blob in blobs.items():
         t0 = time.time()

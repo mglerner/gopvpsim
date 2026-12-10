@@ -7470,3 +7470,135 @@ def _run_checks(tmp_path, monkeypatch, blob_file, *checks):
                             other=False, retry={}, cur_key=None, cmpq=[], cur_cmp=None, cmp_failed={})
             kw = {"tmp_path": sub, "blob_file": blob_file, "monkeypatch": mp}
             chk(**{k: kw[k] for k in inspect.signature(chk).parameters})
+
+
+# ---- the Meta Explorer step: per-blob progress, its ETA, a tail step with no history -------------
+META_EXCERPT = Path(__file__).resolve().parent / "fixtures" / "bake_dashboard_meta_explorer_excerpt.log"
+META_STEP_START = datetime(2026, 12, 10, 12, 4, 3)          # the excerpt's "[STEP] Building Meta Explorer"
+META_NOW = datetime(2026, 12, 10, 12, 5, 47)                 # 1 s after the excerpt's last line
+
+
+def meta_log(root, n_dives=10, extra=(), excerpt=True, total_line=False):
+    """A wrapper log of 2026-12-10: n_dives finished dives and the tail steps up to the UL matchup
+    web, then (excerpt) the real Meta Explorer lines cut from that day's chain log (the UL web's
+    DONE line, the STEP line, four blobs exported and a fifth in progress), then `extra` lines.
+    total_line: meta_export.py's "exporting N blob(s)" line after the STEP line (today's log lacks it)."""
+    L = ["2026-12-10 10:32:31 === overnight chain start ===", f"2026-12-10 10:32:31 [STEP] {DIVE_STEP}",
+         f"Found {n_dives} dive(s) to run:"] + [f"  - x{i}-great-league" for i in range(n_dives)]
+    for i in range(n_dives):
+        L += [f"[{i + 1}/{n_dives}] x{i}-great-league", f"[10:{33 + i}:00] Log file: /x/20261210_10{33 + i}00_x{i}_great.log",
+              f"[10:{33 + i}:30] Done.", "  Done in 0.5 min"]
+    L += [f"All {n_dives} dive(s) complete.", f"2026-12-10 12:03:55 [DONE] {DIVE_STEP} (5484s)"]
+    for label in [x for x, _ in TAIL[:3]]:
+        L += [f"2026-12-10 12:03:55 [STEP] {label}", f"2026-12-10 12:03:56 [DONE] {label} (1s)"]
+    L.append("2026-12-10 12:03:59 [STEP] Building Ultra League matchup web")
+    if excerpt:
+        ex = META_EXCERPT.read_text().splitlines()
+        if total_line:
+            ex.insert(2, "2026-12-10 12:04:03,500 exporting 149 blob(s)")
+        L += ex
+    L += list(extra)
+    return write_log(root, L, stamp="20261210_103231", now=META_NOW, age=1)
+
+
+def meta_history(root, with_meta=False):
+    """An older SUCCESS chain whose tail steps have durations: every TAIL step but the Meta Explorer
+    (the chains before it existed), or with it (with_meta)."""
+    steps = [(label.split(" (run_iv")[0], secs) for label, secs in TAIL if with_meta or not label.startswith("Building Meta")]
+    logs = Path(root) / "userdata" / "logs" / "2026-09"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "overnight_20260926_102139.log").write_text(
+        "\n".join([f"2026-09-27 16:27:37 [DONE] {lab} ({secs}s)" for lab, secs in steps]
+                  + ["2026-09-27 16:37:02 === overnight chain SUCCESS ==="]) + "\n")
+
+
+def test_meta_explorer_progress_parsed_from_the_real_log_excerpt(tmp_path):
+    """The excerpt of the 2026-12-10 chain (four blobs exported, Ampharos_ultra in progress): before
+    this the now panel showed only "step  Meta Explorer  running 1m44s" (no phase, count, last blob,
+    pace or ETA). The total: the export's own line when logged, else the dives this chain baked."""
+    meta_log(tmp_path)
+    p = bd.logparse.parser_for(next((tmp_path / "userdata" / "logs").rglob("overnight_*.log")))
+    assert p.meta["done"] == 4 and p.meta["failed"] == 0 and p.meta["verified"] and p.meta["n"] is None
+    assert p.meta["last"] == (datetime(2026, 12, 10, 12, 5, 15), "Altaria_great_shadow", 26.5)
+    assert p.meta["cur"] == "Ampharos_ultra"
+    s = state(tmp_path, now=META_NOW)
+    me = s["meta"]
+    assert me["n"] == 10 and me["n_src"] == "dives" and me["phase"] == "export + verify"
+    assert me["mean_s"] == pytest.approx(72 / 4)          # 12:04:03 -> 12:05:15 over 4 blobs
+    # 6 blobs left at 18 s, less the running blob's 18 s (it has run 32 s: capped at the mean)
+    assert me["remaining_s"] == pytest.approx(6 * 18 - 18)
+    out = render_text(s, 160, 60)
+    for want in ("export + verify", "4/10 exported", "now Ampharos_ultra", "Altaria_great_shadow  26.5 s",
+                 "18.0 s/blob", "export ETA ~1m30s", "total: dives baked", "4/10 blobs"):
+        assert want in out, want
+    # the export's own count wins over the dive count
+    meta_log(tmp_path, total_line=True)
+    bd.reset_state()
+    me = state(tmp_path, now=META_NOW)["meta"]
+    assert me["n"] == 149 and me["n_src"] == "export" and me["remaining_s"] == pytest.approx(145 * 18 - 18)
+    # a skipped blob (the shape of a real 2026-12-07 line) counts as finished, failed; the page build's
+    # "wrote" line ends the step's phases
+    meta_log(tmp_path, extra=["2026-12-10 12:05:50,432 Blastoise_great: ExportError: blob carries no bake stamp (neither "
+                              "bake_stamp nor mirror_population engine/gamemaster hashes)"])
+    bd.reset_state()
+    me = state(tmp_path, now=META_NOW + timedelta(seconds=5))["meta"]
+    assert me["done"] == 4 and me["failed"] == 1 and me["last"][1:] == ("Blastoise_great", None)
+    meta_log(tmp_path, n_dives=4, extra=["wrote userdata/website/meta/index.html; data: 2012 files copied"])
+    bd.reset_state()
+    assert state(tmp_path, now=META_NOW)["meta"]["phase"] == "page written"
+    # the same lines while another step runs are not the Meta Explorer's
+    p = bd.logparse.LogParser(tmp_path / "x.log")
+    p.feed("2026-12-10 12:03:59 [STEP] Building Ultra League matchup web")
+    for line in META_EXCERPT.read_text().splitlines()[2:]:
+        p.feed(line)
+    assert p.meta["done"] == 0 and p.meta["cur"] is None
+
+
+def test_tail_step_without_history_keeps_the_known_tail(tmp_path):
+    """History from a chain before the Meta Explorer existed: before the step starts the tail is the
+    known steps' total and names the missing one; while it runs, its live export rate counts. Before
+    this fix the whole tail was dropped: tail_s None, "time left: the dives (no tail history)"."""
+    meta_history(tmp_path)
+    known = sum(secs for label, secs in TAIL[6:])            # Reader's Guides, index rebuild, ship gates
+    meta_log(tmp_path, excerpt=False, extra=["2026-12-10 12:04:03 [DONE] Building Ultra League matchup web (4s)"])
+    s = state(tmp_path, now=META_NOW)
+    t = s["thr"]
+    assert not t["tail_known"] and t["tail_missing"] == ["Meta Explorer"]
+    assert t["tail_s"] == known == 346 and t["eta_s"] == known and s["meta"] is None
+    assert "the tail steps (Meta Explorer: no history)" in "".join(x.plain for x in bd.panels.hero(s, s["now"]))
+    con = Console(file=io.StringIO(), width=200, force_terminal=True, color_system=None)
+    con.print(bd.panels.throughput_panel(s, 200))
+    assert "+ tail ~5m46s (history; excludes Meta Explorer: no history)" in con.file.getvalue()
+    # running: its export's live rate fills the gap (and the label says so)
+    bd.reset_state()
+    meta_log(tmp_path)
+    s = state(tmp_path, now=META_NOW)
+    t = s["thr"]
+    assert t["tail_known"] and t["tail_missing"] == [] and t["tail_meta_s"] == pytest.approx(90)
+    assert t["tail_s"] == pytest.approx(known + 90) and t["eta_s"] == pytest.approx(known + 90)
+    con = Console(file=io.StringIO(), width=200, force_terminal=True, color_system=None)
+    con.print(bd.panels.throughput_panel(s, 200))
+    assert "Meta Explorer export ~1m30s at its live rate" in con.file.getvalue()
+    # with history for the step, its history figure is used as before (40 s, 104 s elapsed: 0)
+    bd.reset_state()
+    meta_history(tmp_path, with_meta=True)
+    t = state(tmp_path, now=META_NOW)["thr"]
+    assert t["tail_known"] and t["tail_meta_s"] is None and t["tail_s"] == known
+
+
+def test_logs_without_meta_explorer_lines_are_unchanged(tmp_path):
+    """No Meta Explorer progress in a log (the step never ran, or ran with history for it): no meta
+    figures, and the tail reads as before the Meta Explorer change (all history, or none at all)."""
+    make_bake(tmp_path, done=4)
+    s = state(tmp_path)
+    t = s["thr"]
+    assert s["meta"] is None and s["parser"].meta["done"] == 0
+    assert not t["tail_known"] and t["tail_s"] is None and t["tail_meta_s"] is None   # no history: as before
+    assert "(no tail history)" in "".join(x.plain for x in bd.panels.hero(s, s["now"]))
+    con = Console(file=io.StringIO(), width=200, force_terminal=True, color_system=None)
+    con.print(bd.panels.throughput_panel(s, 200))
+    assert ", excludes the tail steps (no history)" in con.file.getvalue()
+    meta_history(tmp_path, with_meta=True)                    # every tail step has history: as before
+    bd.reset_state()
+    t = state(tmp_path)["thr"]
+    assert t["tail_known"] and t["tail_s"] == sum(x[1] for x in TAIL) - ML_S and t["tail_meta_s"] is None

@@ -632,6 +632,35 @@ def now_panel(s, width, brief=False, shimmer=False, screen=True):
                     line.append("  ").append_text(widgets.gradient(done / ml["n"], 24, theme.mix(theme.BG, theme.LEAGUE_HUE["Master"], 0.8),
                                                            theme.LEAGUE_LED["Master"][1]))
             rows.append(("ML", line))
+        me = s.get("meta")
+        if st.short == "Meta Explorer" and me:
+            n, k = me["n"], me["done"] + me["failed"]
+            rows.append(("phase", Text(me["phase"], f"bold {theme.VALUE}")))
+            line = Text(f"{me['done']}/{n or '?'} exported", theme.VALUE)
+            if me["failed"]:
+                line.append(f"  {theme.G_BAD} {me['failed']} failed", f"bold {theme.RED}")
+            if me["cur"]:
+                line.append(f"  {theme.DOT} now {me['cur']}", theme.DIM)
+            if me["n_src"] == "dives" and n:
+                line.append("  (total: dives baked; the export logged none)", theme.FAINT)
+            rows.append(("blobs", line))
+            if me["last"]:
+                ts, slug, secs = me["last"]
+                rows.append(("last", Text(slug, theme.VALUE).append(f"  {secs:.1f} s" if secs is not None else f"  {theme.G_BAD} failed",
+                                                                      theme.DIM if secs is not None else f"bold {theme.RED}")
+                             .append(f"  at {ts:%H:%M:%S}", theme.FAINT)))
+            if me["mean_s"] is not None:
+                pace = Text(f"{me['mean_s']:.1f} s/blob", theme.VALUE)
+                if me["remaining_s"] is not None and n and k < n:
+                    pace.append("  export ETA ", theme.FAINT).append(f"~{textfmt.fmt_dur(me['remaining_s'])}", f"bold {theme.INK}")
+                    pace.append(f" {theme.ARROW} ", theme.FAINT).append(textfmt.fmt_when(now + timedelta(seconds=me["remaining_s"]), now),
+                                                                         f"bold {theme.ACC_BRIGHT}")
+                    pace.append("  (then the page build, unmeasured)", theme.FAINT)
+                rows.append(("pace", pace))
+            if n:                                # the bottom border: a rail of blobs done
+                r = rail(min(k / n, 1.0), width - 6, f"{k}/{n} blobs", theme.RUN_DARK, theme.RUN_BRIGHT, shimmer=shimmer)
+                if r is not None:
+                    kw = dict(subtitle=r, subtitle_align="left")
     elif ch["result"] == "none":
         rows.append(("chain", Text(ch["why"], f"bold {theme.RED}")))
     elif s["parser"] is not None and not s["parser"].steps:
@@ -845,14 +874,22 @@ def throughput_panel(s, width, brief=False, extra=0, vs_line=True, vs_rows=False
         if t["tail_known"]:
             mls = t.get("tail_ml_s")
             ml_ = s.get("ml") or {}
+            # a Meta Explorer step with no history is in it at its live export rate (said first)
+            me_ = (f"Meta Explorer export ~{textfmt.fmt_dur(t['tail_meta_s'])} at its live rate; "
+                   if t.get("tail_meta_s") is not None else "")
             if mls:                                  # this bake's measured Master remainder is in it
-                eta.append(f" + tail ~{textfmt.fmt_dur(t['tail_s'])} (Master ~{textfmt.fmt_dur(mls)} measured, rest history)", theme.FAINT)
+                eta.append(f" + tail ~{textfmt.fmt_dur(t['tail_s'])} ({me_}Master ~{textfmt.fmt_dur(mls)} measured, rest history)", theme.FAINT)
             elif t.get("tail_ml_cold") is not None:  # a cold run's measured Master step is in it
                 when = "" if ml_.get("cold_from") == cold_date(s) else f", measured {ml_.get('cold_from')}"   # (border)
-                eta.append(f" + tail ~{textfmt.fmt_dur(t['tail_s'])} (Master ~{textfmt.fmt_dur(t['tail_ml_cold'])} cold{when}; rest history)",
+                eta.append(f" + tail ~{textfmt.fmt_dur(t['tail_s'])} ({me_}Master ~{textfmt.fmt_dur(t['tail_ml_cold'])} cold{when}; rest history)",
                            theme.FAINT)
+            elif me_:
+                eta.append(f" + tail ~{textfmt.fmt_dur(t['tail_s'])} ({me_}rest history)", theme.FAINT)
             else:
                 eta.append(f" + tail ~{textfmt.fmt_dur(t['tail_s'])} (history)", theme.FAINT)
+        elif t.get("tail_s") is not None:            # some tail steps have history, the rest are named
+            eta.append(f" + tail ~{textfmt.fmt_dur(t['tail_s'])} (history; excludes {', '.join(t['tail_missing'])}: no history)",
+                       theme.FAINT)
         else:
             eta.append(", excludes the tail steps (no history)", theme.FAINT)
     elif s["chain"]["result"] in ("success", "failed", "dead"):
@@ -1271,7 +1308,9 @@ def hero(s, now):
     cols = [theme.ACC_BRIGHT, theme.ACCENT, theme.ACC_DARK] if not theme.MONO else [None] * 3
     when = textfmt.fmt_when(now + timedelta(seconds=t["eta_s"]), now) if t["eta_s"] < 6 * 86400 else "-"
     side = [Text("ETA ", theme.FAINT).append(f"{theme.ARROW} ", theme.FAINT).append(when, f"bold {theme.ACC_BRIGHT}"),
-            Text("time left: the dives" + (" + the tail steps" if t["tail_known"] else " (no tail history)"), theme.FAINT),
+            Text("time left: the dives" + (" + the tail steps" if t["tail_known"] else
+                                           f" + the tail steps ({', '.join(t['tail_missing'])}: no history)" if t.get("tail_s") is not None
+                                           else " (no tail history)"), theme.FAINT),
             Text("excl. Master" if t.get("eta_excl_ml") else "", f"italic {theme.DIM}")]
     if any(a > t["dives_end"] and snapshot.pace_flagged(o, u) for o, u, _, a in (t.get("pace_alt") or {}).values()):
         side[2].append("  low?" if side[2].plain else "low?", f"bold {theme.WARN}")

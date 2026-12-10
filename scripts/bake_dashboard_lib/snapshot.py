@@ -56,6 +56,7 @@ def collect(root=config.ROOT, log_path=None, now=None, probes=True, use_history=
     hist = logparse.history(all_logs, exclude=log) if use_history and all_logs else dict(logparse.NO_HISTORY)
     s["history"] = hist
     s["ml"] = ml_info(s, p, root, hist, now_dt)
+    s["meta"] = meta_info(s, p, now_dt)
     s["thr"] = throughput(s, dives, hist, now_dt)
     s["totals"] = totals(dives, p)
     s["alerts"] = alerts(s)
@@ -265,7 +266,7 @@ def throughput(s, dives, hist, now_dt):
     live_p = t["pred"][live.slug][0] if live else None
     complete = all(t["pred"][d.slug][0] is not None for d in waiting) and (live is None or live_p is not None)
     t["tail_known"], t["tail_s"], t["eta_excl_ml"], t["tail_ml_s"], t["tail_ml_cold"] = False, None, False, None, None
-    t["pace_alt"] = {}
+    t["pace_alt"], t["tail_missing"], t["tail_meta_s"] = {}, [], None
     if chain["result"] in ("running", "stalled") and listed and (complete or s["n_done"] == s["n_total"]):
         secs = 0.0
         if live is not None:
@@ -309,7 +310,11 @@ def throughput(s, dives, hist, now_dt):
                 t["eta_parts"].append((lg, len(ws), sum(m for m, _ in p_) / len(ws), why))
         tail = [st for st in s["steps"][1:] if st.state in ("pending", "running")]
         others = [st for st in tail if st.short != "ML IV guides"]
-        t["tail_known"] = all(st.short in tail_hist for st in others)
+        # a running Meta Explorer step with no history counts at its live export rate (meta_info)
+        meta_live = (s.get("meta") or {}).get("remaining_s")
+        t["tail_missing"] = [st.short for st in others if st.short not in tail_hist
+                             and not (st.short == "Meta Explorer" and st.state == "running" and meta_live is not None)]
+        t["tail_known"] = not t["tail_missing"]
         ts_, before_ml, ml_seen = 0.0, 0.0, False
         for st in tail:
             if st.short == "ML IV guides":
@@ -325,14 +330,20 @@ def throughput(s, dives, hist, now_dt):
                     t["eta_excl_ml"] = True
                 continue
             h = tail_hist.get(st.short)
-            if h is None:
+            if h is None and st.short == "Meta Explorer" and st.state == "running" and meta_live is not None:
+                t["tail_meta_s"] = left_s = meta_live
+            elif h is None:
                 continue
-            left_s = max(h - (now_dt - st.start).total_seconds(), 0) if st.state == "running" and st.start else h
+            else:
+                left_s = max(h - (now_dt - st.start).total_seconds(), 0) if st.state == "running" and st.start else h
             ts_ += left_s
             if not ml_seen:
                 before_ml += left_s
-        t["tail_s"] = ts_ if t["tail_known"] else None
-        if t["tail_known"]:
+        # a step with no history leaves itself out, not the whole tail: the known steps still count
+        # (and the screen names the missing ones); only a tail with no history at all is none
+        partial = len(t["tail_missing"]) < len(others)
+        t["tail_s"] = ts_ if t["tail_known"] or partial else None
+        if t["tail_s"] is not None:
             secs += ts_
         if any(st.short == "ML IV guides" and st.state == "pending" for st in tail) and t["tail_known"]:
             t["master_start"] = clock + timedelta(seconds=before_ml)
@@ -433,6 +444,37 @@ def ml_info(s, p, root, hist, now_dt):
         if out["mean_src"].startswith("step time"):
             cur = 0.0                                # (the upper bound already charges the running guide)
         out["remaining_s"] = max(0.0, left * out["mean_s"] - min(cur, out["mean_s"]))
+    return out
+
+
+def meta_info(s, p, now_dt):
+    """The running Meta Explorer step's progress, or None when it is not the running step: phase,
+    blobs done / failed of n, the last finished blob, the mean seconds per blob so far and the
+    export's time left at that rate (the page build after it is unmeasured: not in it)."""
+    st = next((x for x in s["steps"] if x.short == "Meta Explorer"), None)
+    if p is None or st is None or st.state != "running" or not st.start:
+        return None
+    me = p.meta
+    # n: the export's own "exporting N blob(s)" line; a log from before that line existed falls
+    # back on the dives this chain finished (--all --since <chain start> exports the newest blob
+    # of each slug baked since then: one per finished dive, unless a slug's blob is older or extra)
+    n, n_src = (me["n"], "export") if me["n"] is not None else (s["n_done"] or None, "dives")
+    k = me["done"] + me["failed"]
+    out = {"n": n, "n_src": n_src, "done": me["done"], "failed": me["failed"], "last": me["last"],
+           "cur": me["cur"], "mean_s": None, "remaining_s": None}
+    if me["wrote"]:
+        out["phase"] = "page written"
+    elif n and k >= n:
+        out["phase"] = "manifest + page build"
+    else:
+        out["phase"] = "export + verify" if me["verified"] else "export"
+    if k and me["last"]:
+        # every blob's share of the step so far, failures and gaps included: step start to the
+        # last finished blob over the blobs finished
+        out["mean_s"] = (me["last"][0] - st.start).total_seconds() / k
+        if n:
+            run = max(0.0, (now_dt - me["last"][0]).total_seconds())     # the blob in progress so far
+            out["remaining_s"] = max(0.0, (n - k) * out["mean_s"] - min(run, out["mean_s"])) if k < n else 0.0
     return out
 
 
