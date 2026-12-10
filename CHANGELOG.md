@@ -2,6 +2,42 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-10 -- Warm bake 2x faster (third auto-optimize search)
+
+Search 2026-12-07 to 12-10 on a warm mini-bake (7 dives + 2 ML guides,
+sweep cache fully warm, 16 workers): 750.1 -> 357.2 s, paired -372 s (12 of
+13 pairs; four of them overlapped lid closures, clean pairs -373 s). Six
+changes, all in `scripts/deep_dive.py`, `deep_dive_lib/sweep.py` and
+`deep_dive_lib/mirror_population.py` (commits 6ac2ceb..a76ffec, merge
+7ea2a23; 26 new warm-path tests, merge c892fdb): all-hit sweeps read with
+numpy; per-IV results skipped when the caller discards them; best-buddy
+split pages rendered speculatively and as two pool tasks; mirror-population
+arm builds kept on the pool; the one-page best-buddy page on the pool. No
+engine-hash, cache-format or replay-blob change, so no migration.
+
+Real warm chain 2026-12-10 (149 dives, 18 workers, real cache, 12-06
+gamemaster): dives step 5,484 s against 11,166 s (12-06) and 11,230 s
+(12-07), 2.04x; 7,372 of 7,372 sweeps fully served; "Split pages:" 334
+lines, "Arm builds:" on all 149 dives with 0 recomputed in the parent,
+"One-page dive:" on 1 dive. One run, not paired. First completed chain
+runs of the `--since` Meta Explorer export (5,135 s) and the Cramorant
+certification in the index step (11 s). The chain ran in Claude's sandbox:
+three sprite fetches failed and the ship gate's
+`test_ml_guide_progress` failed there, as it always does in the sandbox.
+
+Weak spots: three keeps rest on thin pairing (two changes on 2 pairs with
+gains near the machine's 15-20 s level shifts; the one-page change on 4 of
+5 with one pair disturbed); the skipped-results change has no log line.
+Dropped: serving all-hit sweeps on the idle pool (hung on a partly cold
+dive when the cold sweep resized the pool). Report:
+`~/coding/reports/gopvpsim-warm-bake-speedup-2026-12-10.html`; search
+record `userdata/auto-optimize/2026-12-07-warm-bake/finish/final-report.md`.
+
+Same day: the data cache had refetched PvPoke's 2026-12-09 gamemaster
+(one duplicate species `swalotm`, cosmetic fields on four species, three
+cups added); `migrate_cache.py --from-gamemaster f40441c8a657` kept all
+364,453 current sweep columns and 150 slayer entries, deleted none.
+
 ## 2026-12-10 -- Bake dashboard: Meta Explorer step progress and ETA
 
 In the 2026-12-10 warm chain the Meta Explorer step ran over an hour after

@@ -23,19 +23,19 @@ detail lives in the sections below.
   `docs/validations/sweep_before_after_2026_12_06.md`. The snapshot
   `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
   2026-12-06, "don't delete the snapshot yet".
-- WARM-BAKE SEARCH (2026-12-07 to 12-10) is on main (7ea2a23, fast tier
-  green): mini-bake 750 -> 357 s at 16 workers, no engine-hash change.
-  Owed: one real warm bake (18 workers, real cache; grep its logs for
-  "Split pages:", "Arm builds:", "One-page dive:"), then the CHANGELOG entry.
-  Report: `~/coding/reports/gopvpsim-warm-bake-speedup-2026-12-10.html`.
+- WARM BAKE 2x faster (search 2026-12-07..10, CHANGELOG 2026-12-10): dives
+  step 5,484 s vs 11,166 s. That bake ran in Claude's sandbox on the 12-06
+  gamemaster: NOT for publishing (3 sprites missing: greninja-mega,
+  minior-core, cramorant). Data cache then moved to PvPoke 2026-12-09
+  (gamemaster 03e5a8ab48f4, migrated, all warm; only great.json is new).
 - META EXPLORER published 2026-12-07 (CHANGELOG; `docs/meta_report_page.md`).
   Never tried with a real pointer or on a phone by Claude. Open:
   `MR.quotableLines` is unused by the page.
 - NEW SITE INDEX (league board, a958f06) is built locally, NOT PUBLISHED:
   Michael publishes himself. Find box and phone layout untested by hand.
   Three mockups it was chosen from: `userdata/dives/index_reorg/`.
-- First real run still owed for: the chain's Cramorant certification inside
-  the index step, `--since $TS` export, publish_website.sh's meta rebuild.
+- NEXT: sync ../pvpoke + all rankings, re-bake from Michael's shell, then
+  an EUIC 2027 mock meta as the Meta Explorer's first real test ("Bake speed").
 - Then: Reddit Post B (`docs/reddit/post_b/notes.md`; lead Shadow Vigoroth
   GL; the dive pages now carry the white SP-rank-1 ring, also unpublished).
 - Dashboard refactored into `scripts/bake_dashboard_lib/`; Michael should
@@ -126,15 +126,16 @@ engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
   1.9-2.0x cold, rank-1 only 1.55x (shares from Tinkaton GL only).
 - Pool-edit re-bakes: pass the league filter to `run_website_dives.py`
   instead of the whole chain (12-06 Wartortle run: 4,334 s vs 11,166 s).
-- NEXT SEARCH (Michael 2026-12-06): a third auto-optimize session aimed at
-  WARM bakes, run right before the next warm bake is needed. Unit = a warm
-  mini-bake in production configuration (cache on and warm, 18 workers,
-  about 6 dives incl. 3 Ultra best-buddy + Cramorant), paired timing as the
-  keep rule, a "fires in production" check per kept change. Known targets:
-  about 2.3 s of cache read + merge per served sweep (3,730 s drain + 1,096 s
-  L51 of the 10,920 s warm step), the uncached L51 slayer cohort (about
-  400 s), page writes on the 41 best-buddy dives (about 1,250 s). `--jobs N`
-  is a design task beside it, not search material. Post-mortem report s4.
+- After the 2026-12-10 warm-bake search (CHANGELOG): the best-buddy L51
+  slayer cohort still re-sims on every bake (`cache=None` by design; about
+  103 s per real re-bake by the search's A6 notes). Giving it a disk cache
+  needs a benchmark seeded with L51 entries. 16 smaller ideas (each under
+  3%) are listed in the search's `finish/final-report.md`.
+- EUIC 2027 mock meta (Michael 2026-12-10), the Meta Explorer's first real
+  test: the 12-09 gamemaster has cup `euic2027` (+ duplicate `swalotm`).
+  Needs `rankings/euic2027/` from an updated `../pvpoke`, an opponent pool
+  built from it, dives, then `meta_export.py` + the page build. Not yet run
+  for real: `publish_website.sh`'s meta rebuild.
 - Untested 1.1-1.3x: L51 sweeps on the batched/twin path (no Ultra
   best-buddy dive was in either search's benchmark).
 
