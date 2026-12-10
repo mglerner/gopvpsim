@@ -663,6 +663,10 @@ def _page_shell(*, title: str, heading: str, intro_html: str, body_html: str,
 # Variant-token labels the slug parser cannot produce on its own.
 _VARIANT_LABEL = {('minior_core', 'Only'): 'Core only'}
 
+# The chip a limited-cup page gets on its species' row of the league board
+# (the cup's display name when it has no short form here).
+_CUP_CHIP = {'euic2027': 'EUIC'}
+
 
 def _league_rows(dives: list[dict]) -> tuple[dict[str, list[dict]], list[dict]]:
     """The dive listing of the league board: ``({league_key: [row]}, leftovers)``.
@@ -689,16 +693,27 @@ def _league_rows(dives: list[dict]) -> tuple[dict[str, list[dict]], list[dict]]:
         if p['shadow']:
             label = f'Shadow {label}'.strip()
         label = DIVE_CHIP_OVERRIDES.get(d['slug'], label)
+        cup_chip = None
+        if p['cup']:
+            # A cup page is a chip on the species' row of the cup's league
+            # ("Guzzlord  EUIC"), led by the cup: "EUIC", "EUIC Shadow".
+            cup_chip = _CUP_CHIP.get(p['cup'], p['cup_pretty'])
+            label = f'{cup_chip} {label}'.strip()
         r = rows.setdefault((p['league_key'], key),
                             {'name': name, 'pages': [], 'female': False})
         r['female'] = r['female'] or p['gender'] == 'female'
         r['pages'].append((label, d))
+        if cup_chip:
+            r.setdefault('cup_labels', set()).add(label)
     out: dict[str, list[dict]] = {}
     for (league, _key), r in rows.items():
         # A genderless sibling of a Female form is the Male form (Oinkologne).
         if r['female']:
             r['pages'] = [('Male' if lab == '' else lab, e) for lab, e in r['pages']]
-        r['pages'].sort(key=lambda le: (le[0] != '', le[0] != 'Shadow', le[0].lower()))
+        # regular page, then cup pages, then Shadow, then the rest A-Z
+        cups = r.pop('cup_labels', set())
+        r['pages'].sort(key=lambda le: (le[0] != '', le[0] not in cups,
+                                        le[0] != 'Shadow', le[0].lower()))
         out.setdefault(league, []).append(r)
     for rs in out.values():
         rs.sort(key=lambda r: r['name'].lower())
@@ -889,7 +904,9 @@ def render_index(dives: list[dict],
     narrow last column. Nothing is hidden in a scroll box; descriptions are
     hover titles.
     """
-    by_league, leftovers = _league_rows(dives)
+    # Cup pages sit on their species' league row as chips, and are also
+    # listed per cup on cups.html.
+    by_league, leftovers = _league_rows(list(dives) + list(cups or []))
     webs = {_matchup_web_league(w): w for w in (matchup_web or [])}
 
     def n_pages(rows):

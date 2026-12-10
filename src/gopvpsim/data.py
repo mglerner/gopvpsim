@@ -107,6 +107,9 @@ class CupInfo(NamedTuple):
 CUP_REGISTRY = {
     # Cups with dive plumbing (league + verified display name).
     "equinox": CupInfo("great", "Equinox Cup"),
+    # EUIC 2027 Championship Series Cup (type-restricted GL; gamemaster cup
+    # `euic2027`). The short name is what the site index and page banners show.
+    "euic2027": CupInfo("great", "EUIC 2027"),
     # Mega editions. Display names and CP caps are the gamemaster's own
     # format titles, not derived: "Mega Great League" / "Mega Ultra League" /
     # "Mega Master League". All three read the single "mega" rankings cup.
@@ -535,8 +538,14 @@ def species_id(species_name, *, shadow=False):
     global _species_id_index
     if _species_id_index is None:
         gm = load_gamemaster()
-        _species_id_index = {p['speciesName']: p['speciesId']
-                             for p in gm['pokemon']}
+        # PvPoke lists a species twice when a cup ranks two of its movesets
+        # (`swalotm`, tags duplicate/duplicateeuic, beside `swalot`): the
+        # name belongs to the untagged entry.
+        _species_id_index = {}
+        for p in gm['pokemon']:
+            if 'duplicate' in p.get('tags', ()) and p['speciesName'] in _species_id_index:
+                continue
+            _species_id_index[p['speciesName']] = p['speciesId']
     # A synthetic variant ranks as its base species (PvPoke knows no such id).
     if species_name in SPECIES_VARIANTS:
         species_name = SPECIES_VARIANTS[species_name][0]
@@ -558,6 +567,12 @@ def _species_entry(sid):
     if _species_by_id is None:
         _species_by_id = {p['speciesId']: p for p in load_gamemaster()['pokemon']}
     return _species_by_id.get(sid)
+
+
+# Environment variable naming the limited cup whose rankings supply default
+# movesets when a caller passes no ``cup`` (set by deep_dive.py --cup and by
+# a cup blob's replay; empty or unset = the open league).
+DEFAULT_CUP_ENV = 'GOPVPSIM_CUP'
 
 
 def get_default_moveset(species_name, league='great', shadow=False, cup=None):
@@ -600,6 +615,12 @@ def get_default_moveset(species_name, league='great', shadow=False, cup=None):
         # as absent -- it is not a move id.
         return moveset[0], [m for m in moveset[1:] if m != 'none']
 
+    # A cup dive sets DEFAULT_CUP_ENV for its whole process tree (workers
+    # and replays included), so every default-moveset lookup in it -- focal,
+    # opponents, mirror, page links -- reads the cup rankings without each
+    # call site threading the cup through.
+    if cup is None:
+        cup = os.environ.get(DEFAULT_CUP_ENV) or None
     # Cup moveset wins; fall through to the overall-league moveset when the
     # species is unranked in the cup (decided policy, plan Decision 6).
     if cup is not None:
@@ -618,7 +639,7 @@ def get_default_moveset(species_name, league='great', shadow=False, cup=None):
     # other species' resolution changes. Added 2026-09-10 to let megas sit in
     # the ordinary opponent pools (Michael: "just include a handful of megas
     # in the pool", users filter them in the UI).
-    if cup is None and 'mega' in (_species_entry(sid) or {}).get('tags', ()):
+    if 'mega' in (_species_entry(sid) or {}).get('tags', ()):
         try:
             mega_index = _get_rankings_index(league, cup='mega')
         except Exception:

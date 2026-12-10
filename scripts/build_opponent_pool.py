@@ -385,8 +385,61 @@ def recipe_cup_meta(cup, league, cup_pretty):
     return lines, header
 
 
+def recipe_cup_pool(cup, league, cup_pretty):
+    """Curated cup meta as plain species names, in cup-rank order.
+
+    Unlike ``recipe_cup_meta`` the lines carry no moveset: a cup dive runs
+    with ``--cup``, which makes the cup rankings the default-moveset source
+    for the whole dive (gopvpsim.data.DEFAULT_CUP_ENV), so an opponent keeps
+    its plain name -- the name its own dive and the Meta Explorer know it by.
+    The one exception is a species PvPoke lists twice in the group with two
+    movesets (EUIC 2027 Swalot): the entry whose moveset is not the cup
+    rankings' gets an inline-override line, i.e. an extra opponent variant.
+    """
+    cp = LEAGUE_CAPS[league]
+    id_to_name = _id_to_name_map()
+    rankings = load_cup_rankings(cup, cp)
+    rank = {r['speciesId']: i + 1 for i, r in enumerate(rankings)}
+    mv = {r['speciesId']: r['moveset'] for r in rankings}
+    rows, seen = [], set()
+    for e in load_group(cup):
+        sid = e['speciesId']
+        # PvPoke marks a shadow either in the id or by shadowType on the
+        # base id (EUIC 2027 'greninja'); both mean the shadow entry.
+        if e.get('shadowType') == 'shadow' and not sid.endswith('_shadow'):
+            sid += '_shadow'
+        if sid not in rank:
+            raise ValueError(f'{sid!r} is in the {cup} group but not its rankings')
+        shadow = sid.endswith('_shadow')
+        name = id_to_name[sid[:-len('_shadow')] if shadow else sid]
+        if shadow:
+            name += ' (Shadow)'
+        if sid not in seen:
+            seen.add(sid)
+            rows.append((rank[sid], 0, name))
+            continue
+        moves = [e['fastMove']] + list(e['chargedMoves'])
+        if moves == mv[sid]:
+            raise ValueError(f'{sid!r} is in the {cup} group twice with one moveset')
+        rows.append((rank[sid], 1, f"{name} | fast={moves[0]} | charged={','.join(moves[1:])}"))
+    lines = [line for _, _, line in sorted(rows)]
+    header = (
+        f'{cup_pretty} ({league.capitalize()} League CP {cp}): PvPoke\'s curated '
+        f'{cup} meta group ({len(lines)} entries), ordered by cup rank. Dive '
+        f'with --cup {cup} --no-active-variants: default movesets then come '
+        f'from the {cup} cup rankings. An inline "| fast= | charged=" line is '
+        f'a second moveset of a species the group lists twice.')
+    return lines, header
+
+
+def recipe_euic2027_great():
+    """PvPoke's EUIC 2027 cup meta group, plain names in cup-rank order."""
+    return recipe_cup_pool('euic2027', 'great', 'EUIC 2027')
+
+
 RECIPES = {
     'gl_top50_plus_cs': recipe_gl_top50_plus_cs,
+    'euic2027_great': recipe_euic2027_great,
 }
 
 

@@ -50,7 +50,7 @@
     return '<header class="mh compact">' +
       '<p class="mh-crumb"><a href="../index.html">pogodives</a> / meta explorer</p>' +
       `<h1 class="mh-title">${esc(named ? named.title : 'Custom meta')}</h1>` +
-      `<div class="mh-meta"><span>${esc(LEAGUE_NAME[model.league] || model.league)} League . ${n} Pokemon</span>` +
+      `<div class="mh-meta"><span>${esc(LEAGUE_NAME[model.league] || model.league)} League${model.cup ? `, ${esc((cfg.cupNames || {})[model.cup] || model.cup)}` : ''} . ${n} Pokemon</span>` +
       `<button type="button" class="mh-change" data-action="change-meta" aria-controls="meta-app" aria-expanded="${!!ctx.pickerOpen}">` +
       'Change meta</button></div>' +
       `<div class="mh-ctl">${settingSwitch(settingOf(ctx))}<span class="mh-tools">${tools}</span>` +

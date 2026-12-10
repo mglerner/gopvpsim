@@ -221,10 +221,28 @@ def _pool_path(league):
     return DEFAULT_OPPONENTS[league]
 
 
-def read_pool(league):
-    """Species names from the league's opponent pool, in file order."""
+# Limited cups with dives: cup key (gopvpsim.data.CUP_REGISTRY) -> its pool
+# (build_opponent_pool recipe of the same name). Every species in the pool
+# gets a page `<species>-<cup>-cup`; remove the entry here to take a cup's
+# pages out of the bake (a take-down is not done until the roster entry goes).
+CUP_POOLS = {
+    # EUIC 2027 mock meta (Michael 2026-12-10): feeds the Meta Explorer's
+    # `euic-2027` meta and puts an EUIC link on each species' index line.
+    'euic2027': 'opponent_pools/euic2027_great.txt',
+}
+
+
+def cup_dive_slug(species, cup, shadow=False):
+    """`<species>-<cup>-cup`, the species half by dive_slug's rule."""
+    from gopvpsim.data import cup_slug_suffix
+    return dive_slug(species, 'x', shadow)[:-len('x-league')] + cup_slug_suffix(cup)
+
+
+def read_pool(league, path=None):
+    """Species names from the league's opponent pool (or the pool at
+    ``path``), in file order."""
     out = []
-    with open(os.path.join(REPO_ROOT, _pool_path(league))) as fh:
+    with open(os.path.join(REPO_ROOT, path or _pool_path(league))) as fh:
         for raw in fh:
             entry = raw.split('#')[0].strip()
             if entry:
@@ -275,5 +293,32 @@ def derive_dives(league):
     return dives
 
 
+def derive_cup_dives(cup):
+    """One dive per species of a cup's pool: mechanically its league's dive,
+    with the cup's pool as opponents and `cup` set (run_website_dives then
+    passes --cup, which makes the cup rankings the default-moveset source).
+    Nothing is pinned, and DIVE_OVERRIDES does not apply."""
+    from gopvpsim.data import cup_dive_league
+    league = cup_dive_league(cup)
+    dives, seen = [], set()
+    for name in read_pool(league, CUP_POOLS[cup]):
+        shadow = '(Shadow)' in name
+        species = name.replace('(Shadow)', '').strip()
+        slug = cup_dive_slug(species, cup, shadow)
+        if slug in seen:
+            continue
+        seen.add(slug)
+        d = dict(species=species, league=league, slug=slug, cup=cup,
+                 html_base=HTML_BASE, opponents_file=CUP_POOLS[cup],
+                 no_thresholds=True)
+        if shadow:
+            d['shadow'] = True
+        dives.append(d)
+    return dives
+
+
 def all_dives():
-    return derive_dives('great') + derive_dives('ultra')
+    out = derive_dives('great') + derive_dives('ultra')
+    for cup in CUP_POOLS:
+        out += derive_cup_dives(cup)
+    return out

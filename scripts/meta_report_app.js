@@ -61,17 +61,18 @@
       }
       if (q.meta !== null) {
         const nm = metas.get(q.meta);
-        if (!nm) return { meta: null, league: 'great', mons: [], errors: [`unknown named meta "${q.meta}"`] };
-        return { meta: nm.id, league: nm.league, errors: [], mons: nm.entries.map(e => parseMonToken(e.mon)) };
+        if (!nm) return { meta: null, league: 'great', cup: null, mons: [], errors: [`unknown named meta "${q.meta}"`] };
+        return { meta: nm.id, league: nm.league, cup: nm.cup || null, errors: [], mons: nm.entries.map(e => parseMonToken(e.mon)) };
       }
-      return { meta: null, league: q.league || 'great', mons: q.mons, errors: q.errors, fromUrl: true };
+      return { meta: null, league: q.league || 'great', cup: q.cup, mons: q.mons, errors: q.errors, fromUrl: true };
     }
     // picker rows still being typed (empty) stay in `state` so row indices
     // line up with the DOM, but never reach the URL or the report
     function committed() {
       const keep = state.mons.map((m, i) => i).filter(i => !(state.mons[i].error && state.mons[i].token.trim() === ''
         && !state.fromUrl));
-      return { meta: state.meta, league: state.league, errors: state.errors || [], mons: keep.map(i => state.mons[i]) };
+      return { meta: state.meta, league: state.league, cup: state.cup || null, errors: state.errors || [],
+        mons: keep.map(i => state.mons[i]) };
     }
     function writeUrl() {
       const s = state.meta ? { meta: state.meta } : committed();
@@ -80,7 +81,7 @@
     // chip names: the named meta's entries, else the report's names, else the export index, else the id
     function chipNames() {
       const nm = state.meta && metas.get(state.meta);
-      const ix = (session.index && session.index[state.league]) || {};
+      const ix = (session.index && session.index[MR.scopeKey(state.league, state.cup)]) || {};
       return state.mons.map((m, i) => {
         if (m.error) return null;
         const suf = m.moveset ? ` (m${m.moveset})` : '';
@@ -99,12 +100,14 @@
       pickerEl.hidden = !open;
       const cur = pickerEl.querySelector('details.picker');
       if (!open || (cur && !force)) return;
-      pickerEl.innerHTML = renderPickerHtml({ state, metas: cfg.metas, known: session.leagueMons(state.league),
+      pickerEl.innerHTML = renderPickerHtml({ state, metas: cfg.metas, known: session.leagueMons(state.league, state.cup),
         moveNames: cfg.moveNames, names: chipNames(), open: cur ? cur.open : true });
     }
     function readPicker() {
       const ids = Array.from(pickerEl.querySelectorAll('.mon-id')).map(x => x.value);
-      state = { meta: null, league: pickerEl.querySelector('#pick-league').value, fromUrl: false,
+      // an edited named meta stays in its cup; picking a league leaves the cup
+      const league = pickerEl.querySelector('#pick-league').value;
+      state = { meta: null, league, cup: league === state.league ? state.cup || null : null, fromUrl: false,
         mons: ids.map(parseMonToken), errors: [] };
     }
     function metaChanged(rerenderPicker) {
@@ -137,14 +140,14 @@
       if (view.mon === null) return [];
       try {
         const all = JSON.parse(win.localStorage.getItem(IVS_KEY) || '{}');
-        const list = all[`${model.league}|${index.mons[view.mon].key}`];
+        const list = all[`${MR.scopeKey(model.league, model.cup)}|${index.mons[view.mon].key}`];
         return Array.isArray(list) ? list : [];
       } catch (e) { return []; }
     }
     function saveIvs() {
       try {
         const all = JSON.parse(win.localStorage.getItem(IVS_KEY) || '{}');
-        const k = `${model.league}|${index.mons[view.mon].key}`;
+        const k = `${MR.scopeKey(model.league, model.cup)}|${index.mons[view.mon].key}`;
         if (view.ivs.length) all[k] = view.ivs.map(v => v.join('-')); else delete all[k];
         win.localStorage.setItem(IVS_KEY, JSON.stringify(all));
       } catch (e) { /* storage unavailable (private mode): copies stay in the URL only */ }
@@ -531,7 +534,7 @@
       const t = ev.target;
       if (t.id === 'pick-meta') {
         const nm = metas.get(t.value);
-        if (nm) state = { meta: nm.id, league: nm.league, errors: [], mons: nm.entries.map(e => parseMonToken(e.mon)) };
+        if (nm) state = { meta: nm.id, league: nm.league, cup: nm.cup || null, errors: [], mons: nm.entries.map(e => parseMonToken(e.mon)) };
         else state = Object.assign({}, state, { meta: null });
         metaChanged(true);
       } else if (t.id === 'pick-league') {

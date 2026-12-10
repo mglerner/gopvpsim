@@ -1,0 +1,174 @@
+# Named meta for the meta-report page (schema: docs/meta_report_page.md).
+# PvPoke's EUIC 2027 cup meta group in cup-rank order; the entries are the
+# species of opponent_pools/euic2027_great.txt (regenerate both together).
+# The group's second Swalot moveset (Mud Shot) is an opponent in every
+# file but has no entry of its own.
+id = "euic-2027"
+title = "EUIC 2027 cup, PvPoke meta group"
+league = "great"
+cup = "euic2027"
+source = "PvPoke's EUIC 2027 Championship Series Cup meta group, 2026-12-09"
+
+[[entries]]
+species = "Swalot"
+shadow = false
+
+[[entries]]
+species = "Garganacl"
+shadow = false
+
+[[entries]]
+species = "Raichu"
+shadow = false
+
+[[entries]]
+species = "Electabuzz"
+shadow = false
+
+[[entries]]
+species = "Regirock"
+shadow = false
+
+[[entries]]
+species = "Barbaracle"
+shadow = false
+
+[[entries]]
+species = "Bellibolt"
+shadow = false
+
+[[entries]]
+species = "Guzzlord"
+shadow = false
+
+[[entries]]
+species = "Armaldo"
+shadow = true
+
+[[entries]]
+species = "Sudowoodo"
+shadow = false
+
+[[entries]]
+species = "Eelektrik"
+shadow = false
+
+[[entries]]
+species = "Beedrill"
+shadow = false
+
+[[entries]]
+species = "Ariados"
+shadow = false
+
+[[entries]]
+species = "Electabuzz"
+shadow = true
+
+[[entries]]
+species = "Beedrill (Mega)"
+shadow = false
+
+[[entries]]
+species = "Muk (Alolan)"
+shadow = false
+
+[[entries]]
+species = "Boltund"
+shadow = false
+
+[[entries]]
+species = "Regice"
+shadow = false
+
+[[entries]]
+species = "Greninja"
+shadow = true
+
+[[entries]]
+species = "Cetitan"
+shadow = false
+
+[[entries]]
+species = "Hydreigon"
+shadow = true
+
+[[entries]]
+species = "Toxapex"
+shadow = false
+
+[[entries]]
+species = "Lunatone"
+shadow = false
+
+[[entries]]
+species = "Aurorus"
+shadow = false
+
+[[entries]]
+species = "Froslass"
+shadow = false
+
+[[entries]]
+species = "Beedrill"
+shadow = true
+
+[[entries]]
+species = "Walrein"
+shadow = true
+
+[[entries]]
+species = "Arctibax"
+shadow = false
+
+[[entries]]
+species = "Lapras"
+shadow = false
+
+[[entries]]
+species = "Spiritomb"
+shadow = false
+
+[[entries]]
+species = "Kleavor"
+shadow = false
+
+[[entries]]
+species = "Umbreon"
+shadow = false
+
+[[entries]]
+species = "Gyarados (Mega)"
+shadow = false
+
+[[entries]]
+species = "Galvantula"
+shadow = true
+
+[[entries]]
+species = "Sealeo"
+shadow = false
+
+[[entries]]
+species = "Qwilfish"
+shadow = true
+
+[[entries]]
+species = "Dewgong"
+shadow = false
+
+[[entries]]
+species = "Ampharos"
+shadow = false
+
+[[entries]]
+species = "Greninja (Mega)"
+shadow = false
+
+[[entries]]
+species = "Incineroar"
+shadow = false
+
+[[entries]]
+species = "Slowbro (Galarian)"
+shadow = false

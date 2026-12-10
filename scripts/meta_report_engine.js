@@ -959,14 +959,21 @@
   function monIdFromSpecies(species, shadow) {
     return (species.split(' ').join('_').replace(/[()]/g, '') + (shadow ? '_shadow' : '')).toLowerCase();
   }
-  /** 'Quagsire_great_shadow', 'great' -> 'quagsire_shadow'. */
-  function monIdFromSlug(slug, league) {
+  /** 'Quagsire_great_shadow', 'great' -> 'quagsire_shadow'; a cup file's
+   *  slug carries the cup after the league: 'Hydreigon_great_euic2027_shadow',
+   *  'great', 'euic2027' -> 'hydreigon_shadow'. */
+  function monIdFromSlug(slug, league, cup) {
     const t = slug.split('_');
     const i = t.lastIndexOf(league);
     if (i < 0) return null;
-    t.splice(i, 1);
+    if (cup && t[i + 1] !== cup) return null;
+    t.splice(i, cup ? 2 : 1);
     return t.join('_').toLowerCase();
   }
+  /** The key one set of comparable files is indexed under: a league, or a
+   *  limited cup of it ('great/euic2027'). */
+  function scopeKey(league, cup) { return cup ? `${league}/${cup}` : league; }
+  MR.scopeKey = scopeKey;
   function monKey(id, moveset) { return moveset ? `${id}:m${moveset}` : id; }
   MR.monIdFromSpecies = monIdFromSpecies;
   MR.monIdFromSlug = monIdFromSlug;
@@ -980,16 +987,21 @@
     return { token, id: m[1].toLowerCase(), moveset: m[2] === undefined ? 0 : parseInt(m[2], 10), error: null };
   }
 
-  /** '?meta=id' or '?league=..&mons=..' -> state; never drops a mon. A
-   *  'usage' parameter (old links) is ignored. */
+  /** '?meta=id' or '?league=..[&cup=..]&mons=..' -> state; never drops a
+   *  mon. A 'usage' parameter (old links) is ignored. */
   function parseQuery(search) {
     const q = new URLSearchParams(search || '');
-    const out = { meta: null, league: null, mons: [], errors: [] };
+    const out = { meta: null, league: null, cup: null, mons: [], errors: [] };
     if (q.has('meta')) { out.meta = q.get('meta'); return out; }
     const lg = q.get('league');
     if (lg !== null) {
       if (LEAGUES.indexOf(lg) >= 0) out.league = lg;
       else out.errors.push(`unknown league "${lg}"`);
+    }
+    const cup = q.get('cup');
+    if (cup !== null) {
+      if (/^[a-z0-9]+$/.test(cup)) out.cup = cup;
+      else out.errors.push(`unknown cup "${cup}"`);
     }
     const ms = q.get('mons');
     if (ms) out.mons = ms.split(',').map(parseMonToken);
@@ -1002,6 +1014,7 @@
     if (state.meta) return '?meta=' + encodeURIComponent(state.meta);
     const parts = [];
     if (state.league) parts.push('league=' + encodeURIComponent(state.league));
+    if (state.cup) parts.push('cup=' + encodeURIComponent(state.cup));
     const mons = state.mons || [];
     if (mons.length) {
       parts.push('mons=' + mons.map(m => (m.error ? encodeURIComponent(m.token)
@@ -1011,23 +1024,25 @@
   }
   MR.serializeQuery = serializeQuery;
 
-  /** dive_registry.dive_slug (+ SLUG_EXCEPTIONS, passed in by the builder). */
-  function diveSlug(species, league, shadow, exceptions) {
+  /** dive_registry.dive_slug (+ SLUG_EXCEPTIONS, passed in by the builder);
+   *  with a cup, dive_registry.cup_dive_slug ('<species>-<cup>-cup'). */
+  function diveSlug(species, league, shadow, exceptions, cup) {
     const key = `${species}|${league}|${shadow ? 1 : 0}`;
-    if (exceptions && Object.prototype.hasOwnProperty.call(exceptions, key)) return exceptions[key];
+    if (!cup && exceptions && Object.prototype.hasOwnProperty.call(exceptions, key)) return exceptions[key];
     const m = /^(.*?)\s*\((Alolan|Galarian|Hisuian|Paldean)\)$/.exec(species);
     let name = m ? `${m[2]} ${m[1]}` : species;
     if (shadow) name = 'Shadow ' + name;
     const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    return `${base}-${league}-league`;
+    return cup ? `${base}-${cup}-cup` : `${base}-${league}-league`;
   }
   MR.diveSlug = diveSlug;
 
   // =================================================================== (d)
   // ---- pipeline (pure; fetchers injected so node can drive it) ----------
 
-  /** Index a manifest: {league: {monKey: {id, moveset, species, shadow, core,
-   *  scores}}}; plain league dives, default level-cap variant only. */
+  /** Index a manifest: {scopeKey: {monKey: {id, moveset, species, shadow,
+   *  core, scores}}}; default level-cap variant only. A limited cup's files
+   *  are their own scope, apart from the plain league dives. */
   function indexManifest(manifest) {
     if (!manifest || manifest.format !== 'pgdx-manifest' || manifest.version !== 1) {
       throw new Error('manifest.json is not a pgdx-manifest v1');
@@ -1035,19 +1050,19 @@
     const idx = {};
     const byFile = new Map(manifest.files.map(f => [f.file, f]));
     for (const f of manifest.files) {
-      if (f.kind !== 'core' || f.variant !== 'default' || f.cup !== null) continue;
-      const id = monIdFromSlug(f.slug, f.league);
+      if (f.kind !== 'core' || f.variant !== 'default') continue;
+      const id = monIdFromSlug(f.slug, f.league, f.cup);
       if (id === null) continue;
-      const key = monKey(id, f.moveset_index);
-      (idx[f.league] = idx[f.league] || {})[key] = { key, id, moveset: f.moveset_index,
+      const key = monKey(id, f.moveset_index), sk = scopeKey(f.league, f.cup);
+      (idx[sk] = idx[sk] || {})[key] = { key, id, moveset: f.moveset_index,
         species: f.species, shadow: f.shadow, label: f.moveset_label, core: f, scores: null };
     }
     for (const f of manifest.files) {
       if (f.kind !== 'scores') continue;
       const c = byFile.get(f.core_file);
-      if (!c || c.kind !== 'core' || c.variant !== 'default' || c.cup !== null) continue;
-      const id = monIdFromSlug(c.slug, c.league);
-      const e = idx[c.league] && idx[c.league][monKey(id, c.moveset_index)];
+      if (!c || c.kind !== 'core' || c.variant !== 'default') continue;
+      const id = monIdFromSlug(c.slug, c.league, c.cup), sk = scopeKey(c.league, c.cup);
+      const e = idx[sk] && idx[sk][monKey(id, c.moveset_index)];
       if (e) e.scores = f;
     }
     return idx;
@@ -1069,21 +1084,21 @@
       return S.index;
     };
 
-    S.leagueMons = function (league) {
-      const ix = (S.index && S.index[league]) || {};
+    S.leagueMons = function (league, cup) {
+      const ix = (S.index && S.index[scopeKey(league, cup)]) || {};
       return Object.keys(ix).sort().map(k => ix[k]);
     };
 
     /** Resolve parsed mons; each gets entry (a focal file) or an error. */
-    S.resolve = function (league, mons) {
-      const ix = (S.index && S.index[league]) || {};
+    S.resolve = function (league, mons, cup) {
+      const ix = (S.index && S.index[scopeKey(league, cup)]) || {};
       return mons.map(m => {
         if (m.error) return Object.assign({}, m, { entry: null });
         const e = ix[monKey(m.id, m.moveset)] || null;
         let note = null;
         if (!e) {
           note = ix[monKey(m.id, 0)] ? `no moveset m${m.moveset} in the export for "${m.id}"`
-            : `no export file for "${m.id}" in ${league} league`;
+            : `no export file for "${m.id}" in ${cup ? `the ${cup} cup` : `${league} league`}`;
         }
         return Object.assign({}, m, { entry: e, note });
       });
@@ -1163,7 +1178,8 @@
   async function runMeta(session, meta, hooks) {
     hooks = hooks || {};
     const stale = hooks.isStale || (() => false);
-    const model = { league: meta.league, mons: session.resolve(meta.league, meta.mons),
+    const model = { league: meta.league, cup: meta.cup || null,
+      mons: session.resolve(meta.league, meta.mons, meta.cup || null),
       errors: (meta.errors || []).slice(), refusal: null, report: null, files: [], scores: [] };
     const withFile = model.mons.filter(m => m.entry);
     const seenFile = new Set();

@@ -66,7 +66,7 @@
       const shadow = m.entry ? m.entry.shadow : (m.name ? / \(Shadow\)$/.test(m.name) : false);
       let link = '';
       if (m.name && ctx.existingDives) {
-        const slug = diveSlug(species, model.league, shadow, ctx.slugExceptions);
+        const slug = diveSlug(species, model.league, shadow, ctx.slugExceptions, model.cup);
         if (ctx.existingDives.has(slug)) link = `<a href="../${esc(slug)}/index.html">dive page</a>`;
       }
       return `<tr><td>${esc(species)}</td><td>${shadow ? 'yes' : ''}</td>` +
@@ -373,7 +373,7 @@
     out.push(HOW_TO_READ);
     if (model.report) {
       const st = model.report.stamps;
-      out.push(`<p class="muted small">League: ${esc(model.report.league)}. Bake: engine ${esc(st.engine_hash)}, ` +
+      out.push(`<p class="muted small">League: ${esc(model.report.league)}${model.cup ? ` (${esc(model.cup)} cup)` : ''}. Bake: engine ${esc(st.engine_hash)}, ` +
         `gamemaster ${esc(st.gamemaster_hash)}.</p>`);
     }
     out.push('</section>');

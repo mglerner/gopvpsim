@@ -73,7 +73,7 @@ def load_meta(path):
     path = Path(path)
     with open(path, 'rb') as f:
         d = tomllib.load(f)
-    allowed = {'id', 'title', 'league', 'source', 'entries'}
+    allowed = {'id', 'title', 'league', 'cup', 'source', 'entries'}
     if set(d) - allowed:
         raise MetaError(f'{path.name}: unknown key(s) {sorted(set(d) - allowed)}')
     if not isinstance(d.get('id'), str) or not META_ID_RE.match(d['id']) or d['id'] != path.stem:
@@ -82,6 +82,11 @@ def load_meta(path):
         raise MetaError(f'{path.name}: title is required')
     if d.get('league') not in LEAGUES:
         raise MetaError(f'{path.name}: league must be one of {LEAGUES}')
+    if 'cup' in d:
+        from gopvpsim.data import cup_dive_league
+        if not isinstance(d['cup'], str) or cup_dive_league(d['cup']) != d['league']:
+            raise MetaError(f'{path.name}: cup must be a {d["league"]} league cup with '
+                            'dives (gopvpsim.data.CUP_REGISTRY)')
     if 'source' in d and not isinstance(d['source'], str):
         raise MetaError(f'{path.name}: source must be a string')
     entries = d.get('entries')
@@ -100,13 +105,24 @@ def load_meta(path):
         seen.add(key)
         out.append({'species': e['species'], 'shadow': shadow, 'mon': mon_id(e['species'], shadow)})
     meta = {'id': d['id'], 'title': d['title'], 'league': d['league'], 'entries': out}
+    if 'cup' in d:
+        meta['cup'] = d['cup']
     if 'source' in d:
         meta['source'] = d['source']
     return meta
 
 
+def cup_names(metas):
+    """{cup key: display name} for the cups the named metas use."""
+    from gopvpsim.data import cup_pretty_name
+    return {m['cup']: cup_pretty_name(m['cup']) for m in metas if m.get('cup')}
+
+
 def load_metas(metas_dir=METAS_DIR):
-    return [load_meta(p) for p in sorted(Path(metas_dir).glob('*.toml'))]
+    # league metas first: a bare address opens metas[0], and a cup meta
+    # (dozens of Pokemon) is a heavy first page
+    metas = [load_meta(p) for p in sorted(Path(metas_dir).glob('*.toml'))]
+    return sorted(metas, key=lambda m: 'cup' in m)
 
 
 def existing_dives(website_dir=WEBSITE_DIR):
@@ -116,7 +132,7 @@ def existing_dives(website_dir=WEBSITE_DIR):
     if not w.is_dir():
         return None
     return sorted(p.name for p in w.iterdir() if (p / 'index.html').is_file()
-                  and re.search(r'-(great|ultra|master)-league$', p.name))
+                  and re.search(r'-(great|ultra|master)-league$|-[a-z0-9]+-cup$', p.name))
 
 
 def move_names():
@@ -138,13 +154,14 @@ def damage_data(data_dir):
 
 
 def _plain_headers(data_dir):
-    """Headers of the CORE files the page can load from ``data_dir`` (plain
-    league dives, default level-cap variant: the files indexManifest keeps)."""
+    """Headers of the CORE files the page can load from ``data_dir`` (league
+    and limited-cup dives, default level-cap variant: the files indexManifest
+    keeps)."""
     from meta_export import unpack
     data_dir = Path(data_dir)
     manifest = json.loads((data_dir / 'manifest.json').read_text())
     return [unpack((data_dir / f['file']).read_bytes())[0] for f in manifest['files']
-            if f['kind'] == 'core' and f['variant'] == 'default' and f['cup'] is None]
+            if f['kind'] == 'core' and f['variant'] == 'default']
 
 
 def sprite_species(data_dir):
@@ -243,7 +260,7 @@ def render_page(metas, dives, scripts, styles, exceptions, moves=None, damage=No
     css = _inline(styles, CSS_FILES, '</style', 'style')
     cfg = {'dataPath': DATA_PATH, 'metas': metas, 'existingDives': dives,
            'slugExceptions': exceptions, 'moveNames': moves or {}, 'damageData': damage,
-           'sprites': sprites or {}}
+           'sprites': sprites or {}, 'cupNames': cup_names(metas)}
     cfg_json = json.dumps(cfg, sort_keys=True, ensure_ascii=True,
                           separators=(',', ':')).replace('<', '\\u003c')
     return f"""<!DOCTYPE html>

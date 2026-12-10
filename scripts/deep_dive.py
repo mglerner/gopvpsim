@@ -74,6 +74,7 @@ from gopvpsim.data import (
     load_gamemaster, get_default_moveset,
     sprite_data_uri, load_group as fetch_group,
     cup_pretty_name, get_rankings_for, rankings_cache_path,
+    DEFAULT_CUP_ENV,
 )
 from gopvpsim.moves import parse_types
 from gopvpsim.battle import WIN_RATING
@@ -3502,9 +3503,14 @@ def dump_replay_state(state, path=None, background=False):
             slug = (state['species'].replace(' ', '_')
                     .replace('(', '').replace(')', ''))
             shadow_tag = '_shadow' if state.get('shadow') else ''
+            # A cup dive's blob carries the cup after the league
+            # ('Guzzlord_great_euic2027'), so it never passes for the plain
+            # league dive of the same species (meta_export.state_slug is the
+            # same rule; the two are pinned together by a test).
+            cup_tag = f"_{state['cup']}" if state.get('cup') else ''
             path = os.path.join(
                 'userdata', 'replay',
-                f"{ts}_{slug}_{state['league']}{shadow_tag}.replay.pkl.gz")
+                f"{ts}_{slug}_{state['league']}{cup_tag}{shadow_tag}.replay.pkl.gz")
         data = pickle.dumps(state, protocol=pickle.HIGHEST_PROTOCOL)
         os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
         fh = open(path, 'wb')
@@ -4374,6 +4380,12 @@ def render_dive_html(state):
     """Render the interactive HTML output (split or single) from a
     replayable state dict. Keys mirror generate_interactive_html's
     kwargs plus the few main()/CLI fields the tail needs."""
+    # A replayed cup blob must resolve default movesets as its dive did
+    # (see main(): the cup rankings, via the environment).
+    if state.get('cup'):
+        os.environ[DEFAULT_CUP_ENV] = state['cup']
+    else:
+        os.environ.pop(DEFAULT_CUP_ENV, None)
     # Replay / rebake fallback: a blob baked before its species' article was
     # registered carries article_slug=''. The slug's durable home is the
     # thresholds TOML, so re-resolve it here instead of requiring a
@@ -4832,6 +4844,14 @@ def main():
                              'history runnable.')
 
     args = parser.parse_args()
+    # A cup dive reads every default moveset (focal, opponents, mirror, page
+    # links) from the cup rankings; the environment carries that to the
+    # spawned workers too. Cleared for a league dive so a stray value in the
+    # shell cannot turn it into a cup dive.
+    if args.cup:
+        os.environ[DEFAULT_CUP_ENV] = args.cup
+    else:
+        os.environ.pop(DEFAULT_CUP_ENV, None)
 
     # Fail-fast: ensure --html output directory exists (and is writable)
     # BEFORE running any simulation. Without this, a fresh dive slug

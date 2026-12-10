@@ -1,0 +1,46 @@
+# EUIC 2027 (Great League CP 1500): PvPoke's curated euic2027 meta group (42 entries), ordered by cup rank. Dive with --cup euic2027 --no-active-variants: default movesets then come from the euic2027 cup rankings. An inline "| fast= | charged=" line is a second moveset of a species the group lists twice.
+# Generated 2026-12-10 by scripts/build_opponent_pool.py
+# Format: one PvPoke speciesName per line; blank lines and # comments ignored.
+
+Swalot
+Swalot | fast=MUD_SHOT | charged=SLUDGE,ICE_BEAM
+Garganacl
+Raichu
+Electabuzz
+Regirock
+Barbaracle
+Bellibolt
+Guzzlord
+Armaldo (Shadow)
+Sudowoodo
+Eelektrik
+Beedrill
+Ariados
+Electabuzz (Shadow)
+Beedrill (Mega)
+Muk (Alolan)
+Boltund
+Regice
+Greninja (Shadow)
+Cetitan
+Hydreigon (Shadow)
+Toxapex
+Lunatone
+Aurorus
+Froslass
+Beedrill (Shadow)
+Walrein (Shadow)
+Arctibax
+Lapras
+Spiritomb
+Kleavor
+Umbreon
+Gyarados (Mega)
+Galvantula (Shadow)
+Sealeo
+Qwilfish (Shadow)
+Dewgong
+Ampharos
+Greninja (Mega)
+Incineroar
+Slowbro (Galarian)

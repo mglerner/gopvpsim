@@ -104,9 +104,11 @@ python scripts/build_meta_report_page.py --data-dir userdata/meta_export --link
 The page fetches `data/manifest.json` (with `cache: 'no-cache'`) and then the
 files it names, relative to the page. Data is whatever the export directory's
 manifest lists: run `scripts/meta_export.py` (which rewrites the manifest
-last), then rebuild or re-stage. The page only uses plain league files
-(`cup` null) at the default level cap (`variant` `default`); the `.l51`
-best-buddy files are not offered.
+last), then rebuild or re-stage. The page uses the files at the default
+level cap (`variant` `default`); the `.l51` best-buddy files are not offered.
+A limited cup's files (`cup` set) are indexed apart from the plain league
+files of the same league (`scopeKey`: `great` vs `great/euic2027`), so a
+meta is either a league meta or a cup meta and never mixes the two.
 
 ## URL contract
 
@@ -116,12 +118,15 @@ keys come first:
 
 - `?meta=<id>`: a named meta from `metas/<id>.toml`.
 - `?league=<great|ultra|master>&mons=<mon>,<mon>,...`: an ad-hoc meta. The
-  order of `mons` is the order of every list on the page. A `usage`
+  order of `mons` is the order of every list on the page. `&cup=<cup key>`
+  after the league picks that cup's files (the picker has no cup control:
+  a cup meta is reached through a named meta, and editing it keeps the cup). A `usage`
   parameter (links from before usage was dropped) is ignored, without a
   message, and is not written back.
-- A mon id is the export slug without its league token, lower-cased:
+- A mon id is the export slug without its league token (and, for a cup
+  file, the cup token after it), lower-cased:
   `Quagsire_great_shadow` -> `quagsire_shadow`, `Corsola_Galarian_great` ->
-  `corsola_galarian`. Append `:m<k>` for moveset k of the dive (`m0`, the
+  `corsola_galarian`, `Hydreigon_great_euic2027_shadow` -> `hydreigon_shadow`. Append `:m<k>` for moveset k of the dive (`m0`, the
   primary moveset, is the default and is never written).
 
 Then the view keys (`parseView` / `serializeView`), all optional:
@@ -159,6 +164,7 @@ sections, and the old section anchors (`#cmp`, `#mgrid`, `#shared`,
 id = "vegas-2027-day2"          # must equal the file name; [a-z0-9-]
 title = "2027 Las Vegas regional, day 2"
 league = "great"                # great | ultra | master
+cup = "euic2027"                # optional: a cup of that league with dives (CUP_REGISTRY)
 source = "Top 12 Pokemon, ..."  # optional, one short factual line
 
 [[entries]]
@@ -169,6 +175,9 @@ shadow = true                   # optional, default false
 One entry per (species, shadow) pair, in the order the page lists them; any
 other key (including the old `usage`) is refused. The builder adds each
 entry's mon id (`mon_id(species, shadow)`, the same rule as the export slug).
+A meta with `cup` reads only that cup's files, links the cup's dive pages
+(`<species>-<cup>-cup`), and is listed after the league metas, so a bare
+address still opens a league meta.
 
 ## What the page shows
 
@@ -330,7 +339,7 @@ The tests run under node (they skip without it):
 - No interpretive prose, advice or build recommendations: only data, fixed
   labels, templated sentences and the definitions block.
 - No 3v3, switching or energy carry-over: every battle is a fresh 1v1.
-- No `.l51` (best-buddy) variant and no limited-cup files.
+- No `.l51` (best-buddy) variant.
 - No re-simulation: the page reads the baked files only, so an opponent
   outside a focal's pool stays "not simulated".
 - No multi-stat or joint rules: one threshold on one stat per cell, as in

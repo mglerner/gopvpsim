@@ -527,6 +527,7 @@
       `${monAt(ctx, a).name} uses its dive's ${la} moveset and ${monAt(ctx, b).name} its dive's ${lb} moveset`;
     return `<p class="pc-foot">Simulated with gopvpsim${st ? ` (engine ${esc(st.engine_hash)}, gamemaster ${esc(st.gamemaster_hash)})` : ''}. ` +
       `${esc(leagueName(ctx.model.league))} League, level cap 50, no best buddy. ${esc(ms)}; as an opponent it uses PvPoke's ` +
+      (ctx.model.cup ? 'cup ' : '') +
       'default moveset. No 3v3, switching or energy carry-over is simulated. Shares count IV spreads, not what players run.</p>';
   }
 

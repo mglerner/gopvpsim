@@ -228,7 +228,8 @@ def blob_slug(path):
 def state_slug(state):
     """The slug dump_replay_state puts in a blob's file name."""
     s = state['species'].replace(' ', '_').replace('(', '').replace(')', '')
-    return f"{s}_{state['league']}" + ('_shadow' if state.get('shadow') else '')
+    cup = f"_{state['cup']}" if state.get('cup') else ''
+    return f"{s}_{state['league']}{cup}" + ('_shadow' if state.get('shadow') else '')
 
 
 def bake_stamps(state):

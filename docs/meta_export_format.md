@@ -47,7 +47,10 @@ One export directory holds, per (dive, moveset, level-cap variant):
 | `manifest.json` (one per directory)    | every file, with identity, size, SHA-256, stamps  |
 
 - `<slug>` is the replay blob's slug, e.g. `Melmetal_great`,
-  `Vigoroth_great_shadow`, `Aegislash_Shield_great`.
+  `Vigoroth_great_shadow`, `Aegislash_Shield_great`. A limited-cup dive
+  carries its cup after the league (`Guzzlord_great_euic2027`,
+  `Hydreigon_great_euic2027_shadow`), so it never shares a slug with the
+  plain league dive of the same species.
 - `m<k>`: moveset k of the dive, in the blob's `moveset_data` order. `m0` is
   the dive's primary moveset. `--movesets all` (the default) writes every
   moveset.
