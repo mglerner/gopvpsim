@@ -1,73 +1,71 @@
-# Top 60 GL overall rankings (PvPoke) unioned with the top 60 of the mega cup. 69 unique species.
-# Generated 2026-12-06 by scripts/build_opponent_pool.py
+# Top 60 GL overall rankings (PvPoke) unioned with the top 60 of the mega cup. 67 unique species.
+# Generated 2026-12-10 by scripts/build_opponent_pool.py
 # Format: one PvPoke speciesName per line; blank lines and # comments ignored.
 
 Melmetal
 Mimikyu
-Clefable
 Cramorant
+Quagsire (Shadow)
+Quagsire
 Ninetales (Shadow)
+Clefable
 Altaria
+Lopunny
 Florges
 Corsola (Galarian)
-Quagsire
-Quagsire (Shadow)
+Clodsire
 Corviknight
-Hydreigon (Shadow)
-Stunfisk (Galarian)
 Vigoroth
-Dunsparce
-Marowak
+Hydreigon (Shadow)
 Corviknight (Shadow)
 Vigoroth (Shadow)
-Clodsire
-Tinkaton
+Marowak
 Marowak (Shadow)
+Tinkaton
+Guzzlord
 Jellicent
+Toxapex
 Altaria (Shadow)
 Sableye (Shadow)
-Stunfisk
 Rillaboom
-Toxapex
-Lopunny
-Guzzlord
-Umbreon
-Azumarill
+Stunfisk
 Fearow
 Ninetales
+Stunfisk (Galarian)
 Annihilape (Shadow)
 Araquanid
-Charjabug
-Deoxys (Defense)
-Electrode (Hisuian)
+Empoleon
+Dunsparce
+Empoleon (Shadow)
 Machamp (Shadow)
 Malamar (Shadow)
-Sableye
-Empoleon
-Charjabug (Shadow)
-Empoleon (Shadow)
-Cradily
+Umbreon
+Azumarill
+Charjabug
+Electrode (Hisuian)
 Feraligatr
-Furret
-Malamar
-Thievul
-Annihilape
+Sableye
 Araquanid (Shadow)
+Deoxys (Defense)
+Malamar
+Charjabug (Shadow)
 Dondozo
-Hippowdon
-Hydreigon
-Lapras
 Mantine
+Annihilape
+Cradily
+Furret
+Lapras
+Thievul
+Hippowdon
 Medicham
-Cradily (Shadow)
+Hydreigon
+Pyukumuku
+Blastoise
 Kingdra
-Kingdra (Shadow)
 Sableye (Mega)
 Malamar (Mega)
-Gligar
-Jumpluff
-Mandibuzz
-Aromatisse
+Kingdra (Shadow)
+Muk (Alolan)
 Aegislash (Shield)
 Aegislash (Blade)
 Wartortle

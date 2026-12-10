@@ -62,24 +62,25 @@ def test_sableye_pair_resolves_both_ways(dives):
 
 
 def _with_plain_pin(dives):
-    """The registry with Cradily's plain page pinned to Acid, as it was
-    until the December 2026 move update (it now follows PvPoke's default,
-    so no live pair has a one-sided pin and the contract needs a synthetic
-    one)."""
+    """The registry with Quagsire's plain page given a one-sided pin. No
+    live pair has one (Cradily's plain page was pinned to Acid until the
+    December 2026 move update, and Shadow Cradily left the GL pool on
+    2026-12-10), so the contract needs a synthetic one; the move ids are
+    only strings here."""
     out = [dict(d) for d in dives]
-    plain = _by_slug(out, 'cradily-great-league')
+    plain = _by_slug(out, 'quagsire-great-league')
     assert 'extra_args' not in plain          # live registry: unpinned
     plain['extra_args'] = ['--fast', 'ACID', '--charged',
                            'GRASS_KNOT,ROCK_TOMB']
     return out
 
 
-def test_cradily_pairs_despite_the_plain_side_fast_pin(dives):
+def test_a_pair_holds_despite_a_plain_side_fast_pin(dives):
     # One side pinned, the other unpinned: still a pair (the shadow page
     # gains the Acid set; the plain page gains the shadow screen's set).
     for registry in (dives, _with_plain_pin(dives)):
-        plain = _by_slug(registry, 'cradily-great-league')
-        shadow = _by_slug(registry, 'shadow-cradily-great-league')
+        plain = _by_slug(registry, 'quagsire-great-league')
+        shadow = _by_slug(registry, 'shadow-quagsire-great-league')
         assert dr.pair_partner(plain, registry) is shadow
         assert dr.pair_partner(shadow, registry) is plain
 
@@ -148,7 +149,7 @@ def test_union_flags_mirror_the_partner_pins(dives):
     # A pinned plain side: the shadow command carries its pins (synthetic
     # pin; see _with_plain_pin).
     pinned = _with_plain_pin(dives)
-    c_cr_sh = rwd.build_command(_by_slug(pinned, 'shadow-cradily-great-league'), pinned)
+    c_cr_sh = rwd.build_command(_by_slug(pinned, 'shadow-quagsire-great-league'), pinned)
     assert c_cr_sh[c_cr_sh.index('--union-fast') + 1] == 'ACID'
     assert c_cr_sh[c_cr_sh.index('--union-charged') + 1] == 'GRASS_KNOT,ROCK_TOMB'
 
