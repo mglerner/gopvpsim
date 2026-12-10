@@ -196,7 +196,8 @@ class LogParser:
         self.ml = {"n": None, "ok": 0, "fail": 0, "done": None, "items": [], "secs": [], "cache": [], "total": None}
         # the Meta Explorer step: n (the export's own count, when it logs one), blobs done / failed,
         # the last finished (datetime, slug, seconds), the blob in progress, --verify seen, the page written
-        self.meta = {"n": None, "done": 0, "failed": 0, "last": None, "cur": None, "verified": False, "wrote": None}
+        # items: each finished blob in order, True exported / False failed (the dives panel's Meta row)
+        self.meta = {"n": None, "done": 0, "failed": 0, "last": None, "cur": None, "verified": False, "wrote": None, "items": []}
         self.gates = []
         self.n_lines = 0
         self.tb = None                # the traceback being captured (a dive's list), or None
@@ -384,6 +385,7 @@ class LogParser:
         m = META_BLOB.match(text)
         if m:
             me["done"] += 1
+            me["items"].append(True)
             me["last"], me["cur"] = (ts, m[1], float(m[4])), None
             return
         m = META_PART.match(text)
@@ -394,6 +396,7 @@ class LogParser:
         m = META_FAIL.match(text)
         if m:
             me["failed"] += 1
+            me["items"].append(False)
             me["last"], me["cur"] = (ts, m[1], None), None
             return
         m = META_TOTAL.match(text)

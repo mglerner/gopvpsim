@@ -434,8 +434,8 @@ def page(s, console, lv, ui, shimmer, watch, refresh_in, bonus=(0, 0, 0, False),
                 cap.append_text(panels.summaries_note(s))
             cap = cap if cap.plain else None
         return ledstrip.leds_panel(s, w, ui.sel, shimmer, fold=lv["fold"], legend=lv["legend"], strip=ui.strip, marks=ui.marks,
-                          lit=lit, rib=rib, caption=cap, prev=ui.prev)
-    blocks = [_xblock(xc, console, "leds", ui, lambda: _memo(("leds", lv["fold"], lv["legend"], lv["ribbon"], shimmer, lv["now"], footer),
+                          lit=lit, rib=rib, caption=cap, prev=ui.prev, meta=big)
+    blocks = [_xblock(xc, console, "leds", ui, lambda: _memo(("leds", lv["fold"], lv["legend"], lv["ribbon"], shimmer, lv["now"], footer, big),
                                                              leds)(W, 0))]
     if not watch and s["chain"]["result"] in ("success", "failed"):     # print once / --html: the finish banner on top
         blocks.insert(0, _memo(("finish",), lambda w, e: finish.finish_panel(s, w))(W, 0))

@@ -267,6 +267,10 @@ def throughput(s, dives, hist, now_dt):
     complete = all(t["pred"][d.slug][0] is not None for d in waiting) and (live is None or live_p is not None)
     t["tail_known"], t["tail_s"], t["eta_excl_ml"], t["tail_ml_s"], t["tail_ml_cold"] = False, None, False, None, None
     t["pace_alt"], t["tail_missing"], t["tail_meta_s"] = {}, [], None
+    # eta_split: the ETA's seconds by part, in order (the header's breakdown line): each league's
+    # dives left (the live dive's rest in its league), "Meta" (the Meta Explorer step: None = no
+    # history, not counted), "tail" (every other tail step that is counted). Its figures sum to eta_s.
+    t["eta_split"] = []
     if chain["result"] in ("running", "stalled") and listed and (complete or s["n_done"] == s["n_total"]):
         secs = 0.0
         if live is not None:
@@ -274,6 +278,11 @@ def throughput(s, dives, hist, now_dt):
             t["live_est"] = live_p
             t["overshoot"] = el > live_p
             secs += max(live_p - el, 0) * 60
+        by_lg = {live.league: secs} if live is not None else {}
+        for d in waiting:
+            by_lg[d.league] = by_lg.get(d.league, 0.0) + t["pred"][d.slug][0] * 60
+        t["eta_split"] = [(lg, by_lg[lg]) for lg in ("Cup", "Great", "Ultra", "Master", "?") if lg in by_lg]
+        meta_left = None
         clock = now_dt + timedelta(seconds=secs)
         for d in waiting:
             mins, src = t["pred"][d.slug]
@@ -337,6 +346,8 @@ def throughput(s, dives, hist, now_dt):
             else:
                 left_s = max(h - (now_dt - st.start).total_seconds(), 0) if st.state == "running" and st.start else h
             ts_ += left_s
+            if st.short == "Meta Explorer":
+                meta_left = left_s
             if not ml_seen:
                 before_ml += left_s
         # a step with no history leaves itself out, not the whole tail: the known steps still count
@@ -345,6 +356,10 @@ def throughput(s, dives, hist, now_dt):
         t["tail_s"] = ts_ if t["tail_known"] or partial else None
         if t["tail_s"] is not None:
             secs += ts_
+        if any(st.short == "Meta Explorer" for st in tail):
+            t["eta_split"].append(("Meta", meta_left if t["tail_s"] is not None else None))
+        if tail:
+            t["eta_split"].append(("tail", ts_ - (meta_left or 0.0) if t["tail_s"] is not None else None))
         if any(st.short == "ML IV guides" and st.state == "pending" for st in tail) and t["tail_known"]:
             t["master_start"] = clock + timedelta(seconds=before_ml)
         t["eta_s"] = secs

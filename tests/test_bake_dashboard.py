@@ -7620,3 +7620,54 @@ def test_cup_dives_are_seen_as_their_own_group():
     assert not lp.DIVE_BANNER.match("[3/188] raichu-euic2027-cupx")
     hits = [m[1] for m in lp.H_DIVE.finditer(b"[1/2] swalot-euic2027-cup\n[2/2] azumarill-great-league\n") if m[1]]
     assert hits == [b"swalot-euic2027-cup", b"azumarill-great-league"]
+
+
+def _rail(s, w, **kw):
+    bd.theme.configure(True)
+    bd.theme.MONO = True
+    try:
+        con = Console(file=io.StringIO(), width=w, height=50, force_terminal=True, color_system=None)
+        con.print(bd.ledstrip.leds_panel(s, w, legend=False, **kw))
+        return con.file.getvalue().split("\n")
+    finally:
+        bd.theme.configure(False)
+
+
+def test_meta_row_on_the_dives_panel(tmp_path):
+    """The Meta Explorer step as a row of the dives panel (2026-12-10), one cell per exported
+    blob, above the Master row (chain order). Before: only the now panel's lines while it ran."""
+    # pending in a running chain: one socket per dive listed, and it says the count is a guess
+    make_bake(tmp_path / "a", done=2)
+    s = state(tmp_path / "a")
+    rows = _rail(s, 120, meta=True)
+    meta = next(r for r in rows if r.startswith("| Meta"))
+    n = len(s["dives"])
+    assert f"0/{n}" in meta and meta.count(".") == n and "waiting for the Meta Explorer step" in meta
+    assert [r[2:8].strip() for r in rows if r[2:3].isalpha()][-2:] == ["Meta", "Master"]
+    assert not any(r.startswith("| Meta") for r in _rail(s, 120))               # the layout asks for it (tall screens)
+    # running: four blobs exported, the fifth live, of the ten dives baked; a failed blob is an x
+    meta_log(tmp_path / "b", extra=["2026-12-10 12:05:50,432 Blastoise_great: ExportError: blob carries no bake stamp"])
+    s = state(tmp_path / "b", now=META_NOW + timedelta(seconds=5))
+    assert s["parser"].meta["items"] == [True] * 4 + [False]
+    meta = next(r for r in _rail(s, 120, meta=True) if r.startswith("| Meta"))
+    assert "4/10" in meta and "####x@...." in meta
+    # too many blobs for one line of cells: still ONE line, a meter (never a wrapped row)
+    rows = _rail(s, 22, meta=True)
+    assert sum(r.startswith("| Meta") for r in rows) == 1 and all(len(r) <= 22 for r in rows)
+    # the layout draws it on a tall screen only (a short one keeps its rows: the ribbon, the footer)
+    assert "Meta    4/10" in render_text(s, 160, 90) and "Meta    4/10" not in render_text(s, 160, 40)
+
+
+def test_eta_split_sums_to_the_eta_and_is_on_the_hero(tmp_path):
+    """The header's third hero line: the ETA by part (2026-12-10). The figures sum to eta_s; a
+    Meta Explorer step with no history is '?' and counts for nothing, as the ETA itself says."""
+    sl = ["a-euic2027-cup", "b-euic2027-cup"] + [f"g{i}-great-league" for i in range(3)] + [f"u{i}-ultra-league" for i in range(3)]
+    make_bake(tmp_path, done=1, sl=sl)
+    meta_history(tmp_path)                                               # tail history without the Meta Explorer
+    s = state(tmp_path)
+    t = s["thr"]
+    assert [k for k, _ in t["eta_split"]] == ["Cup", "Great", "Ultra", "Meta", "tail"]
+    assert dict(t["eta_split"])["Meta"] is None
+    assert sum(v for _, v in t["eta_split"] if v is not None) == pytest.approx(t["eta_s"])
+    line = bd.panels.hero(s, s["now"])[2].plain
+    assert re.search(r"Cup \S+ \+ Great \S+ \+ Ultra \S+ \+ Meta \? \+ tail \S+", line), line

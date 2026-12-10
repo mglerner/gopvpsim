@@ -96,6 +96,7 @@ def led_layout(s, width):
     if ml.get("not_run") or "Master" in leagues:
         n_ml = 0
     sizes = [sum(d.league == lg for d in dives) for lg in leagues] + ([n_ml] if n_ml else [])
+    mx = meta_row_info(s)
     nw = max([len(str(x)) for x in sizes] + [len(str(ml.get("n") or 0)), 1])
     label_w = 7 + 2 * nw + 2                   # "Master " + "nn/nn" + " ": one width for every row
     avail = max(1, width - 4 - label_w)
@@ -112,7 +113,61 @@ def led_layout(s, width):
         lines += [(lg, ids[r0:r0 + per_row]) for r0 in range(0, len(ids), per_row)]
     ids = [f"ml:{i}" for i in range(1, n_ml + 1)]
     lines += [("Master", ids[r0:r0 + per_row]) for r0 in range(0, len(ids), per_row)]
-    return {"nw": nw, "label_w": label_w, "avail": avail, "gaps": gaps, "per_row": per_row, "lines": lines, "cw": cw}
+    return {"nw": nw, "label_w": label_w, "avail": avail, "gaps": gaps, "per_row": per_row, "lines": lines, "cw": cw, "meta": mx}
+
+
+def meta_row_info(s):
+    """The dives panel's Meta row (the Meta Explorer step: one cell per exported replay blob), or
+    None when there is nothing to say: {'n', 'items' [ok, ...], 'state', 'guess'}. n: the export's
+    own count once it logs one; before that the dives listed (it exports one blob per dive baked:
+    'guess'). No row for a chain that ended without reaching the step (a log from before it existed)."""
+    p = s.get("parser")
+    st = next((x for x in s.get("steps") or [] if x.short == "Meta Explorer"), None)
+    if p is None or st is None or not s["dives"]:
+        return None
+    if st.state == "pending" and s["chain"]["result"] not in ("running", "stalled"):
+        return None
+    me = p.meta
+    k = len(me["items"])
+    if st.state != "pending" and me["n"] is None and not k:
+        return None                              # the step ran and logged no blob (an old export): nothing to draw
+    n = me["n"] if me["n"] is not None else k if st.state in ("done", "warn") else max(k, len(s["dives"]))
+    return {"n": n, "items": list(me["items"]), "state": st.state, "guess": me["n"] is None and st.state not in ("done", "warn")}
+
+
+def _meta_rows(mx, L, inner, fold, shimmer):
+    """The Meta row, always ONE screen line (it must not cost a short screen more than that): one
+    cell per blob, a gap every 10 when that fits, no gaps when only that fits, else a meter of the
+    blobs done; a meter too when the step is done without a failure and finished rows fold. Not
+    selectable: a blob is not a dive. Its count may be wider than the other rows' (one blob per
+    dive of every league): the label takes the room from its own cells."""
+    nw, label_w, avail = L["nw"], L["label_w"], L["avail"]
+    n, items = mx["n"], mx["items"]
+    lab = _league_label("Meta", sum(items), n, nw, label_w)
+    if len(lab.plain) > label_w or not lab.plain.endswith(" "):
+        lab.append(" ")                          # (a count wider than the label column: still one space before the cells)
+    avail -= len(lab.plain) - label_w
+    lab.no_wrap, lab.overflow = True, "crop"
+    dark, bright = theme.LEAGUE_LED.get("Meta", (theme.DONE_DARK, theme.DONE_BRIGHT))
+    if fold and mx["state"] in ("done", "warn") and all(items):
+        note = Text(f"  all {n} exported", theme.DIM)
+        return [lab.append_text(widgets.gradient(1.0, max(8, avail - len(note.plain)), dark, bright)).append_text(note)]
+    hints = ["  waiting for the Meta Explorer step" + (" (count: the dives listed)" if mx["guess"] else ""), "  (waiting)"] \
+        if mx["state"] == "pending" else []
+    gaps = n + (n - 1) // 10 <= avail
+    if n > avail:                                # too many blobs for one line of cells: a meter
+        k = len(items)
+        note = Text(f"  {items.count(False)} failed" if not all(items) else "", f"bold {theme.RED}")
+        note.append(next((h for h in hints[1:]), ""), theme.FAINT)
+        return [lab.append_text(widgets.gradient(k / n if n else 0.0, max(1, avail - len(note.plain)), dark, bright)).append_text(note)]
+    for j in range(n):
+        if gaps and j and j % 10 == 0:
+            lab.append(" ")
+        state = ("done" if items[j] else "failed") if j < len(items) else \
+            "running" if mx["state"] == "running" and j == len(items) else "waiting"
+        lab.append(*led_cell(None, state, False, shimmer, {}, False, league="Meta"))
+    room = avail - n - ((n - 1) // 10 if gaps else 0)
+    return [lab.append(next((h for h in hints if len(h) <= room), ""), theme.FAINT)]
 
 
 def finished_leagues(s):
@@ -258,14 +313,16 @@ def ribbon(s, width, sel=None, lit=frozenset(), hover=None, prev=None):
 
 
 def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip="time", marks=frozenset(),
-               lit=frozenset(), rib=None, caption=None, prev=None):
+               lit=frozenset(), rib=None, caption=None, prev=None, meta=False):
     """One LED per dive, a row group per league (its hue), a gap every 10; the Master row has one
     cell per ML IV guide. fold: finished leagues (nothing waiting or running, nothing failed)
     become one meter line. strip (v): a finished dive's brightness is its duration within its
     league, or its SP avg / wins gap over the bake's largest ('?' while it has no summary).
     Marked dives (x) show G_MARK. The strip is always in bake order. Each LED is a hit target
     ('led', id); lit: LEDs lit up (search matches, a clicked histogram bar's dives); rib: the
-    neighbour ribbon line under the LEDs; caption: the bottom border's text (a hovered LED)."""
+    neighbour ribbon line under the LEDs; caption: the bottom border's text (a hovered LED).
+    meta: also the Meta row (the Meta Explorer step's blobs, _meta_rows); the layout asks for it
+    on a tall screen only, where its one line is not taken from another panel."""
     dives = s["dives"]
     inner = width - 4
     ml = s.get("ml") or {}
@@ -303,10 +360,15 @@ def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip
     notes = {lg: fold_note(lg, ids[0].startswith("ml:")) for lg, ids in L["lines"] if fold and lg in folds}
     # every folded bar one length (the longest note's room): a 100 % bar must not look shorter
     bar_w = max(8, inner - label_w - max((len(n.plain) for n in notes.values()), default=0))
+    # the Meta row sits in chain order: after the dives, before the Master guides
+    meta_rows = _meta_rows(L["meta"], L, inner, fold, shimmer) if meta and L["meta"] else []
     for lg, ids in L["lines"]:
         guides = ids[0].startswith("ml:")
         first = lg not in seen
         seen.add(lg)
+        if lg == "Master" and first:
+            rows += meta_rows
+            meta_rows = []
         if guides:
             n_done, n_all = ml.get("done", 0), ml["n"]
         else:
@@ -341,6 +403,7 @@ def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip
                 ch = ("█▊" if ch == theme.LED and not theme.ASCII else ch + " ")
             line.append(ch, hitmap.hot(st, "led", x))
         rows.append(line)
+    rows += meta_rows
     if not any(d.league == "Master" for d in dives) and not any(lg == "Master" for lg, _ in L["lines"]):
         lab = _league_label("Master", 0, 0, nw, label_w)
         if ml.get("not_run"):
@@ -348,7 +411,7 @@ def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip
         else:
             rows.append(lab.append("guide count unknown (no pool file; the step has not started)", theme.FAINT))
     elif ml.get("state") == "pending" and rows and "Master" in seen:
-        room = label_w + avail - len(rows[-1].plain)
+        room = label_w + avail - len(rows[-1].plain)   # (the Master row is the last one: the Meta row is above it)
         hints = (["  waiting for the ML step (count from the pool file)"] if ml.get("from_pool") else []) + \
             ["  waiting for the ML step", "  (waiting)"]
         rows[-1].append(next((h for h in hints if len(h) <= room), hints[-1]), theme.FAINT)

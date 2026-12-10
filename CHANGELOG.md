@@ -36,7 +36,10 @@ banner and history patterns matched only `-<league>-league`), so the first
 41 dives ran under "0/188 dives, no dives yet". Cup slugs now parse and
 form a "Cup" group on the rail and the duration histogram
 (`bake_dashboard_lib/logparse.py`, `test_cup_dives_are_seen_as_their_own_group`).
-Dive order is cup first since 6561e60.
+Dive order is cup first since 6561e60. Also that day, on Michael's ask: a
+Meta row on the dives panel (one cell per exported blob, above Master, tall
+screens only, never more than one line) and the ETA by part under the big
+ETA ("Cup + Great + Ultra + Meta + tail", `thr["eta_split"]`, sums to the ETA).
 
 ## 2026-12-10 -- Warm bake 2x faster (third auto-optimize search)
 

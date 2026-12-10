@@ -1312,6 +1312,14 @@ def hero(s, now):
                                            f" + the tail steps ({', '.join(t['tail_missing'])}: no history)" if t.get("tail_s") is not None
                                            else " (no tail history)"), theme.FAINT),
             Text("excl. Master" if t.get("eta_excl_ml") else "", f"italic {theme.DIM}")]
+    # under it: the same time by part, each in its row's colour (a part with no history: "?")
+    split = Text()
+    for name, secs in t.get("eta_split") or []:
+        split.append(" + " if split.plain else "", theme.FAINT)
+        split.append(name, theme.DIM if name == "tail" else f"bold {theme.league_text(name)}")
+        split.append(f" {textfmt.fmt_dur(secs)}" if secs is not None else " ?", theme.VALUE if secs is not None else theme.WARN)
+    if split.plain:
+        side[2] = split.append("   " if side[2].plain else "").append_text(side[2])
     if any(a > t["dives_end"] and snapshot.pace_flagged(o, u) for o, u, _, a in (t.get("pace_alt") or {}).values()):
         side[2].append("  low?" if side[2].plain else "low?", f"bold {theme.WARN}")
     w = max(len(r) for r in big)
