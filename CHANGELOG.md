@@ -31,6 +31,13 @@ Same day (cc68fa8): `chain_status.py` caught only FileNotFoundError around
 sandboxed run (PermissionError); now OSError, and the test no longer reads
 the live process table.
 
+Same day, during the bake: the dashboard did not see cup dives (its roster,
+banner and history patterns matched only `-<league>-league`), so the first
+41 dives ran under "0/188 dives, no dives yet". Cup slugs now parse and
+form a "Cup" group on the rail and the duration histogram
+(`bake_dashboard_lib/logparse.py`, `test_cup_dives_are_seen_as_their_own_group`).
+Dive order is cup first since 6561e60.
+
 ## 2026-12-10 -- Warm bake 2x faster (third auto-optimize search)
 
 Search 2026-12-07 to 12-10 on a warm mini-bake (7 dives + 2 ML guides,

@@ -391,13 +391,10 @@ legality-filter eval, app-side cup toggles (needs a coordinated
 
 ## Bake dashboard -- open items (record: CHANGELOG 2026-12-06)
 
-- Cup dives are invisible to the dashboard (seen live 2026-12-10, the first
-  bake with them): `logparse.SLUG_ITEM` / `DIVE_BANNER` / `H_DIVE` and
-  `league_of` match only `-(great|ultra|master)-league`, so while the 41
-  EUIC dives ran it showed "0/188 dives", "no dives yet" and no rail, and
-  the done count and ETA stay 41 short for the rest of the bake. Needs a
-  cup rail (or cup dives on their league's rail, marked), not just a wider
-  regex: the per-league history, colors and histograms key on the league.
+- Cup dives have their own "Cup" rail and histogram group since 2026-12-10
+  (CHANGELOG), in the accent color: no league hue of their own, no timing
+  history yet (their ETA is a guess on the first bake), and the replay-blob
+  browser still lists league blobs only.
 
 - The code is the package `scripts/bake_dashboard_lib/` (35 modules; its
   `__init__` docstring lists them). Left by the refactor: the state is

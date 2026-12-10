@@ -17,8 +17,11 @@ FAIL_TAIL = re.compile(r"^(.*) \(rc=(-?\d+), (\d+)s\)$")
 CHAIN_BANNER = re.compile(r"^=== overnight chain (start|SUCCESS)(?: \((.*)\))? ===$")
 CLOCK_RE = re.compile(r"wall clock jumped (\d+)s between (\d+)s keeper ticks \(~(\d+)s unaccounted\)")
 FOUND_RE = re.compile(r"^Found (\d+) dive\(s\) to run:$")
-SLUG_ITEM = re.compile(r"^  - ([a-z0-9-]+-(?:great|ultra|master)-league)$")
-DIVE_BANNER = re.compile(r"^\[(\d+)/(\d+)\] ([a-z0-9-]+-(great|ultra|master)-league)$")
+# a dive slug: '<species>-<league>-league', or a limited-cup dive's '<species>-<cup>-cup'
+# (gopvpsim.data.cup_slug_suffix); a cup dive is its own "Cup" group on every per-league view
+SLUG = r"[a-z0-9-]+-(?:(?:great|ultra|master)-league|[a-z0-9]+-cup)"
+SLUG_ITEM = re.compile(rf"^  - ({SLUG})$")
+DIVE_BANNER = re.compile(rf"^\[(\d+)/(\d+)\] ({SLUG})$")
 DIVE_DONE = re.compile(r"^  Done in (\d+(?:\.\d+)?) min$")
 DIVE_FAIL = re.compile(r"^  \[FAILED\] (\S+) \(exit code (-?\d+)\)$")
 NARR_WARN = re.compile(r"^  \[WARN\] (.*)$")
@@ -66,7 +69,7 @@ UNION = re.compile(r"^Union with (\w+) form: screening its (\d+) candidate")
 P2_TOTAL = re.compile(r"^([\d,]+) sims in ([\d.]+)s \(([\d,]+) sims/s\)$")
 DEDUP = re.compile(r"signature dedup: (?:\d+ profiles x (\d+) opponents)?.*\(([\d.]+)x\)$")
 # history scan (bytes): dive banners / durations, sweep-cache and dedup lines (warm vs cold), sleeps
-H_DIVE = re.compile(rb"(?m)^\[\d+/\d+\] ([a-z0-9-]+-(?:great|ultra|master)-league)$|^  Done in (\d+(?:\.\d+)?) min$|wall clock jumped"
+H_DIVE = re.compile(rb"(?m)^\[\d+/\d+\] (" + SLUG.encode() + rb")$|^  Done in (\d+(?:\.\d+)?) min$|wall clock jumped"
                     rb"|^(?:\[|\d{4}-\d\d-\d\d )(\d\d):(\d\d):(\d\d)[\] ]")
 H_CACHE = re.compile(rb"sweep cache:\s+(\d+)/(\d+) opponent columns hit")
 H_DEDUP = re.compile(rb"signature dedup: \d+ profiles x (\d+) opponents")
@@ -92,7 +95,9 @@ def short_step(label):
 
 def league_of(slug):
     m = re.search(r"-(great|ultra|master)-league$", slug)
-    return config.LEAGUES[m[1]] if m else "?"
+    if m:
+        return config.LEAGUES[m[1]]
+    return "Cup" if slug.endswith("-cup") else "?"
 
 
 def stamp_dt(text):

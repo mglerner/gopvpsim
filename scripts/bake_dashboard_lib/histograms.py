@@ -24,7 +24,7 @@ def hist_values(s):
     only counted, not drawn; Master: its finished guides' own seconds."""
     pred = s["thr"].get("pred") or {}
     out = {}
-    for lg in ("Great", "Ultra", "Master", "?"):
+    for lg in ("Cup", "Great", "Ultra", "Master", "?"):
         group = [d for d in s["dives"] if d.league == lg]
         if group:
             fin = [(d.slug, d.minutes * 60) for d in group if d.state == "done" and d.minutes and not d.slept]

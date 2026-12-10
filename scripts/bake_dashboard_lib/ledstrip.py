@@ -91,7 +91,7 @@ def led_layout(s, width):
     [(league, [ids])] where an id is a dive slug or 'ml:i' (the i-th Master guide)."""
     dives = s["dives"]
     ml = s.get("ml") or {}
-    leagues = [lg for lg in ("Great", "Ultra", "Master", "?") if any(d.league == lg for d in dives)]
+    leagues = [lg for lg in ("Cup", "Great", "Ultra", "Master", "?") if any(d.league == lg for d in dives)]
     n_ml = ml.get("n") or 0
     if ml.get("not_run") or "Master" in leagues:
         n_ml = 0
@@ -366,7 +366,7 @@ def leds_panel(s, width, sel=None, shimmer=False, fold=False, legend=True, strip
             border_legend = Text(" ").append_text(lgd).append(" ")
         else:
             rows.append(legend_row(strip, top, bool(marks), width=inner))
-    note = " + ".join(f"{sum(d.league == lg for d in dives)} {lg}" for lg in ("Great", "Ultra", "Master") if any(d.league == lg for d in dives))
+    note = " + ".join(f"{sum(d.league == lg for d in dives)} {lg}" for lg in ("Cup", "Great", "Ultra", "Master") if any(d.league == lg for d in dives))
     if dives and not any(d.league == "Master" for d in dives):
         note += " + Master not run" if ml.get("not_run") else f" + {ml.get('n') or '?'} Master guides"
     elif not dives and ml.get("n") and ml.get("state") != "pending":

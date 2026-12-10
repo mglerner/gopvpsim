@@ -7602,3 +7602,21 @@ def test_logs_without_meta_explorer_lines_are_unchanged(tmp_path):
     bd.reset_state()
     t = state(tmp_path)["thr"]
     assert t["tail_known"] and t["tail_s"] == sum(x[1] for x in TAIL) - ML_S and t["tail_meta_s"] is None
+
+
+def test_cup_dives_are_seen_as_their_own_group():
+    """A limited-cup dive's slug is '<species>-<cup>-cup'. Pre-fix
+    (2026-12-10, the first bake with cup dives): the roster, banner and
+    history patterns matched only '-<league>-league', so 41 EUIC dives ran
+    under "0/188 dives, no dives yet" with no rail."""
+    lp = bd.logparse
+    assert lp.league_of("shadow-hydreigon-euic2027-cup") == "Cup"       # pre-fix: "?"
+    assert lp.league_of("melmetal-great-league") == "Great"             # positive control
+    assert lp.league_of("nonsense") == "?"
+    assert lp.SLUG_ITEM.match("  - swalot-euic2027-cup")[1] == "swalot-euic2027-cup"
+    m = lp.DIVE_BANNER.match("[3/188] raichu-euic2027-cup")
+    assert (m[1], m[2], m[3]) == ("3", "188", "raichu-euic2027-cup")
+    assert lp.DIVE_BANNER.match("[42/188] melmetal-great-league")[3] == "melmetal-great-league"
+    assert not lp.DIVE_BANNER.match("[3/188] raichu-euic2027-cupx")
+    hits = [m[1] for m in lp.H_DIVE.finditer(b"[1/2] swalot-euic2027-cup\n[2/2] azumarill-great-league\n") if m[1]]
+    assert hits == [b"swalot-euic2027-cup", b"azumarill-great-league"]
