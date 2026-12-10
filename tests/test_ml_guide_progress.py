@@ -11,6 +11,8 @@ import ast
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
@@ -132,9 +134,12 @@ def test_chain_status_worker_phase(monkeypatch, tmp_path):
     assert cs._ml_worker_phase("Nonexistent Mon") == ""
 
 
-def test_print_ml_guides_parses_synthetic_wrapper(capsys, tmp_path):
+def test_print_ml_guides_parses_synthetic_wrapper(capsys, tmp_path, monkeypatch):
     """print_ml_guides digests a synthetic batch/wrapper log without crashing
     and reflects the parsed completion line."""
+    # The live process table is not this test's subject (and a bake running
+    # on the machine would change the output): no workers.
+    monkeypatch.setattr(cs, "_ml_active_workers", lambda: [])
     wrapper = tmp_path / "overnight_20260627_181800.log"
     wrapper.write_text(
         "Detected 8 physical cores; reserving 1; running up to 7 concurrent dives.\n"
@@ -145,3 +150,16 @@ def test_print_ml_guides_parses_synthetic_wrapper(capsys, tmp_path):
     out = capsys.readouterr().out
     assert "ML IV guides" in out
     assert "1/5" in out
+
+
+@pytest.mark.parametrize("exc", [PermissionError(1, "Operation not permitted", "ps"),
+                                 FileNotFoundError(2, "No such file", "ps")])
+def test_ps_that_cannot_run_reads_as_no_workers(monkeypatch, exc):
+    """A status view must survive a ps it cannot run. Pre-fix (2026-12-10):
+    only FileNotFoundError was caught, so under a sandbox that forbids ps the
+    PermissionError escaped and print_ml_guides crashed."""
+    def boom(*a, **k):
+        raise exc
+    monkeypatch.setattr(cs.subprocess, "run", boom)
+    assert cs._ml_active_workers() == []
+    assert cs.pid_etime(1) is None

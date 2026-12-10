@@ -153,7 +153,7 @@ def pid_etime(pid: int) -> str | None:
     try:
         r = subprocess.run(['ps', '-p', str(pid), '-o', 'etime='],
                            capture_output=True, text=True, check=False)
-    except FileNotFoundError:
+    except OSError:      # no ps, or not allowed to run it (a sandbox)
         return None
     if r.returncode != 0:
         return None
@@ -745,7 +745,7 @@ def _ml_active_workers() -> list[tuple[str, float]]:
     try:
         out = subprocess.run(['ps', '-axo', '%cpu=,command='],
                              capture_output=True, text=True, check=False).stdout
-    except FileNotFoundError:
+    except OSError:      # no ps, or not allowed to run it (a sandbox)
         return []
     rows = []
     for line in out.splitlines():
