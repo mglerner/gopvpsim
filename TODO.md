@@ -6,41 +6,36 @@ one condensed CHANGELOG.md entry + delete the bullet (gated, .hygiene.toml). -->
 Current state and next steps only. Replace in place, max 40 lines (gated);
 detail lives in the sections below.
 
-- History rewritten 2026-11-19 (gopvpsim, gobattlekit, claude-memory) to
-  drop a contributor's handles; CHANGELOG 2026-11-19. Rollback mirrors
-  deleted the same day. Salvaged unreachable objects:
-  `userdata/hygiene/unreachable-archive-20261119/` (skim or delete).
-- CPM 52.5-55 experiment from the removed agent worktree:
-  `userdata/hygiene/agent-worktree-cpm-52.5-55.patch` (TODO "Minior").
-- PUBLISHED 2026-12-06 to pogodives.com: the cold bake on the December
-  move update (engine `88dc5358afe2`, pvpoke `25cfce538`) plus the warm
-  re-run with plain Wartortle in the GL pool (69). 149 dives, 65 ML
-  guides, the rewritten Cramorant article, and for the first time the
-  Tinkaton and four Minior pages (CHANGELOG 2026-12-06, two entries).
-- The Minior pages went out with their pre-publish caveats still open
-  (Michael: "minior pages go with the push"); see "Minior -- open items".
-- Score check vs the September cache:
-  `docs/validations/sweep_before_after_2026_12_06.md`. The snapshot
-  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
+- Salvage from the 2026-11-19 history rewrite (CHANGELOG):
+  `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
+  CPM 52.5-55 patch `userdata/hygiene/agent-worktree-cpm-52.5-55.patch`.
+- LIVE SITE = the 2026-12-06 publish (engine `88dc5358afe2`, pvpoke
+  `25cfce538`; CHANGELOG). Minior pages went out with caveats open ("Minior").
+  Snapshot `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
   2026-12-06, "don't delete the snapshot yet".
-- WARM BAKE 2x faster (search 2026-12-07..10, CHANGELOG 2026-12-10): dives
-  step 5,484 s vs 11,166 s. That bake ran in Claude's sandbox on the 12-06
-  gamemaster: NOT for publishing (3 sprites missing: greninja-mega,
-  minior-core, cramorant). Data cache then moved to PvPoke 2026-12-09
-  (gamemaster 03e5a8ab48f4, migrated, all warm; only great.json is new).
-- META EXPLORER published 2026-12-07 (CHANGELOG; `docs/meta_report_page.md`).
-  Never tried with a real pointer or on a phone by Claude. Open:
-  `MR.quotableLines` is unused by the page.
+- SYNCED to PvPoke 1f32c43c3 and EUIC 2027 cup dives built, 2026-12-10
+  (CHANGELOG): GL pool 67, 41 cup dives, `metas/euic-2027.toml`. NOT BAKED.
+  One chain covers all of it: `direnv exec . scripts/overnight_redive.sh`
+  from Michael's shell (sprites for about 38 new species need the network).
+  Pre-dive triggers clean 2026-12-10: no engine delta, every current column
+  on 88dc5358afe2 / 03e5a8ab48f4, the 188-dive dry run passes.
+- After that bake: open the EUIC meta in a real browser (a 41 x 41 matrix
+  nobody has seen); decide the pages of the five species that left the GL
+  pool (aromatisse, gligar, jumpluff, mandibuzz, shadow-cradily
+  `-great-league` dirs are still in userdata/website).
+- META EXPLORER published 2026-12-07 (`docs/meta_report_page.md`). Never
+  tried with a real pointer or on a phone by Claude. Open:
+  `MR.quotableLines` is unused; the selection bar question ("Site polish").
 - NEW SITE INDEX (league board, a958f06) is built locally, NOT PUBLISHED:
-  Michael publishes himself. Find box and phone layout untested by hand.
-  Three mockups it was chosen from: `userdata/dives/index_reorg/`.
-- NEXT: sync ../pvpoke + all rankings, re-bake from Michael's shell, then
-  an EUIC 2027 mock meta as the Meta Explorer's first real test ("Bake speed").
+  Michael publishes himself. Find box and phone layout untested by hand;
+  cup pages are chips on the species' row since 2026-12-10, unseen rendered.
 - Then: Reddit Post B (`docs/reddit/post_b/notes.md`; lead Shadow Vigoroth
   GL; the dive pages now carry the white SP-rank-1 ring, also unpublished).
 - Dashboard refactored into `scripts/bake_dashboard_lib/`; Michael should
   restart `--watch` and try it in a real terminal ("Bake dashboard").
-- Fast tier green outside the sandbox (inside: test_ml_guide_progress red).
+- Fast tier green in the sandbox too since cc68fa8, except
+  `test_real_dives_contain_their_declared_pools` until the bake re-renders
+  the GL pages against the new pool.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
@@ -131,11 +126,10 @@ engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
   103 s per real re-bake by the search's A6 notes). Giving it a disk cache
   needs a benchmark seeded with L51 entries. 16 smaller ideas (each under
   3%) are listed in the search's `finish/final-report.md`.
-- EUIC 2027 mock meta (Michael 2026-12-10), the Meta Explorer's first real
-  test: the 12-09 gamemaster has cup `euic2027` (+ duplicate `swalotm`).
-  Needs `rankings/euic2027/` from an updated `../pvpoke`, an opponent pool
-  built from it, dives, then `meta_export.py` + the page build. Not yet run
-  for real: `publish_website.sh`'s meta rebuild.
+- EUIC 2027 after its first bake: the chain's Meta Explorer step and
+  `publish_website.sh`'s meta rebuild have never run with cup files; the
+  pool recipe takes movesets from the cup rankings, not the group's own
+  (they differ for Ariados, Shadow Armaldo and Shadow Beedrill).
 - Untested 1.1-1.3x: L51 sweeps on the batched/twin path (no Ultra
   best-buddy dive was in either search's benchmark).
 
@@ -415,6 +409,14 @@ legality-filter eval, app-side cup toggles (needs a coordinated
   `ML timing:` lines.
 
 ## Site polish
+
+- Meta Explorer selection bar (Michael 2026-12-10: "completely redundant
+  because we could just click a cell? If so, let's remove it"). Checked:
+  the A/B chips, swap and clear all have a matrix equivalent (the mirrored
+  cell, a second click on the pinned cell, the row and column headers for
+  My Pokemon). The type-two-names box has none, and it is the only picker
+  that does not need the 41 x 41 EUIC matrix. Not removed; Michael to say
+  whether the whole bar goes or only the chips and buttons.
 
 - **Favicon.** pogodives.com has never had one (the 2026-08-27 publish
   removed DreamHost's 0-byte placeholder `favicon.ico`/`favicon.gif`,

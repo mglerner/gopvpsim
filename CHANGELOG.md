@@ -2,6 +2,35 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-10 -- PvPoke sync to 1f32c43c3; EUIC 2027 cup dives and cup metas
+
+Sync (b6cc18f): `../pvpoke` 25cfce538 -> 1f32c43c3 (2026-12-09). No battle
+JS changed (`GameMaster.js` only: a `duplicateeuic` tag filter); gamemaster
+stamp stays `03e5a8ab48f4`. Data cache: mega GL rankings and the
+championshipseries group refreshed, EUIC 2027 rankings and group added. GL
+pool 69 -> 67 (in: Blastoise, Muk (Alolan), Pyukumuku; out: Aromatisse,
+Shadow Cradily, Gligar, Jumpluff, Mandibuzz).
+
+EUIC 2027 (4ea36f2; Michael: cup dives, pages on the site as chips on the
+species' index line): 41 cup dives from PvPoke's `euic2027` meta group
+(`dive_registry.CUP_POOLS`, `opponent_pools/euic2027_great.txt`,
+`metas/euic-2027.toml`). Root causes fixed on the way: `--cup` was only a
+label, so cup pools had to bake movesets into opponent NAMES, which the
+Meta Explorer cannot match to a focal (now `data.DEFAULT_CUP_ENV` makes
+the cup rankings the dive's default-moveset source and pools are plain
+names); cup replay blobs and export slugs shared the league dive's name
+(now `Guzzlord_great_euic2027`); the Meta Explorer skipped cup files (now
+indexed per league/cup, `cup` in a named meta and in the URL);
+`species_id('Swalot')` returned PvPoke's duplicate entry `swalotm`. Only
+14 of the 41 species keep their open-GL moveset in the cup, and 35 of 41
+were in no pool. Smoke: Swalot cup dive 65 s cold, export verified.
+Tests: `tests/test_cup_dive_identity.py`.
+
+Same day (cc68fa8): `chain_status.py` caught only FileNotFoundError around
+`ps`, so `test_print_ml_guides_parses_synthetic_wrapper` failed on every
+sandboxed run (PermissionError); now OSError, and the test no longer reads
+the live process table.
+
 ## 2026-12-10 -- Warm bake 2x faster (third auto-optimize search)
 
 Search 2026-12-07 to 12-10 on a warm mini-bake (7 dives + 2 ML guides,
