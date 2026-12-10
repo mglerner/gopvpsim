@@ -227,7 +227,7 @@ def _pool_path(league):
 # pages out of the bake (a take-down is not done until the roster entry goes).
 CUP_POOLS = {
     # EUIC 2027 mock meta (Michael 2026-12-10): feeds the Meta Explorer's
-    # `euic-2027` meta and puts an EUIC link on each species' index line.
+    # `euic-2027-*` metas and puts an EUIC link on each species' index line.
     'euic2027': 'opponent_pools/euic2027_great.txt',
 }
 

@@ -122,7 +122,8 @@ def load_metas(metas_dir=METAS_DIR):
     # league metas first: a bare address opens metas[0], and a cup meta
     # (dozens of Pokemon) is a heavy first page
     metas = [load_meta(p) for p in sorted(Path(metas_dir).glob('*.toml'))]
-    return sorted(metas, key=lambda m: 'cup' in m)
+    # ... and a cup's metas smallest first (top 10, top 20, all)
+    return sorted(metas, key=lambda m: ('cup' in m, len(m['entries']) if 'cup' in m else 0))
 
 
 def existing_dives(website_dir=WEBSITE_DIR):

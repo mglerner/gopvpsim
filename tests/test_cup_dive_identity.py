@@ -194,11 +194,13 @@ def test_a_named_meta_may_name_a_cup_of_its_league(tmp_path):
             write(bad)
     metas = BP.load_metas()
     assert [m['id'] for m in metas][0] == 'vegas-2027-day2'    # a league meta is the landing
-    euic = next(m for m in metas if m['id'] == 'euic-2027')
-    assert euic['cup'] == 'euic2027' and BP.cup_names(metas) == {'euic2027': 'EUIC 2027'}
-    # the meta is the cup pool's species, in order
-    assert [(e['species'], e['shadow']) for e in euic['entries']] == \
-        [(d['species'], bool(d.get('shadow'))) for d in dr.derive_cup_dives('euic2027')]
+    # a cup's metas follow, smallest first: each is the head of the cup pool
+    assert [m['id'] for m in metas if m.get('cup')] == ['euic-2027-top10', 'euic-2027-top20', 'euic-2027-all']
+    assert BP.cup_names(metas) == {'euic2027': 'EUIC 2027'}
+    pool = [(d['species'], bool(d.get('shadow'))) for d in dr.derive_cup_dives('euic2027')]
+    for m, n in zip([m for m in metas if m.get('cup')], (10, 20, len(pool))):
+        assert m['cup'] == 'euic2027'
+        assert [(e['species'], e['shadow']) for e in m['entries']] == pool[:n]
 
 
 NODE = r"""

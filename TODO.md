@@ -14,7 +14,7 @@ detail lives in the sections below.
   Snapshot `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
   2026-12-06, "don't delete the snapshot yet".
 - SYNCED to PvPoke 1f32c43c3 and EUIC 2027 cup dives built, 2026-12-10
-  (CHANGELOG): GL pool 67, 41 cup dives, `metas/euic-2027.toml`. NOT BAKED.
+  (CHANGELOG): GL pool 67, 41 cup dives, `metas/euic-2027-*.toml`. NOT BAKED.
   One chain covers all of it: `direnv exec . scripts/overnight_redive.sh`
   from Michael's shell (sprites for about 38 new species need the network).
   Pre-dive triggers clean 2026-12-10: no engine delta, every current column

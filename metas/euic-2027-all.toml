@@ -1,10 +1,10 @@
 # Named meta for the meta-report page (schema: docs/meta_report_page.md).
-# PvPoke's EUIC 2027 cup meta group in cup-rank order; the entries are the
-# species of opponent_pools/euic2027_great.txt (regenerate both together).
-# The group's second Swalot moveset (Mud Shot) is an opponent in every
-# file but has no entry of its own.
-id = "euic-2027"
-title = "EUIC 2027 cup, PvPoke meta group"
+# PvPoke's EUIC 2027 cup meta group in cup-rank order; the entries are
+# species of opponent_pools/euic2027_great.txt (regenerate the three
+# euic-2027-*.toml files and the pool together). The group's second Swalot
+# moveset (Mud Shot) is an opponent in every file but has no entry.
+id = "euic-2027-all"
+title = "EUIC 2027 cup, all of PvPoke's meta group"
 league = "great"
 cup = "euic2027"
 source = "PvPoke's EUIC 2027 Championship Series Cup meta group, 2026-12-09"
