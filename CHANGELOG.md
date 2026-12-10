@@ -2,6 +2,28 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-10 -- Bake dashboard: Meta Explorer step progress and ETA
+
+In the 2026-12-10 warm chain the Meta Explorer step ran over an hour after
+the dives with the dashboard showing only the step name, and because the
+step had never finished in a chain the whole tail read "(no tail
+history)". Root cause: the parser ignored `meta_export.py`'s lines (their
+`,mmm` timestamps do not match the chain-line pattern), and
+`snapshot.throughput` dropped the entire tail when any one step lacked
+history. Now the now panel shows the phase (export + verify, which runs
+per blob; manifest + page build; page written), blobs done / failed of the
+total, the blob in progress, the last one finished, seconds per blob and
+an export ETA, with a rail of blobs done. The total is the export's new
+"exporting N blob(s)" line, else (older logs) the dives this chain
+finished, said so on screen. The tail keeps the steps it knows and names
+the missing ones; a running Meta Explorer with no history counts at its
+live export rate (the page build after it is unmeasured, and said so).
+Renders of logs without Meta Explorer lines are byte-identical to before
+(5 scenarios x 4 sizes + `--oneline`, checked against the previous code).
+Tests: `tests/test_bake_dashboard.py` `test_meta_explorer_*`,
+`test_tail_step_without_history_*`, `test_logs_without_meta_explorer_*`,
+on an excerpt of the real log (`tests/fixtures/`).
+
 ## 2026-12-07 -- Meta Explorer published; league-board index; chain and publish builds
 
 **Meta Explorer** (`meta/` on the site; `docs/meta_report_page.md`). A

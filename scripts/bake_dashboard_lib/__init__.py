@@ -81,10 +81,12 @@ Panels (a tall wide terminal, top to bottom):
                 1 screening result (no milestone lines: the selected block has
                 them). In a mirror-slayer dive Phase 2 [1/N] carries the whole
                 mirror pass and [2..N/N] print in the same second: one
-                "batched" step. In the tail steps: the step, ML guide progress.
+                "batched" step. In the tail steps: the step, ML guide progress,
+                Meta Explorer progress (phase, blobs exported / total, the one
+                in progress, the last finished, s/blob, export ETA).
                 Its bottom border is a progress rail: elapsed / predicted (the
                 label keeps "~" and "predicted"; WARN and "over by" past it),
-                or the ML guides done.
+                or the ML guides / Meta Explorer blobs done.
   chain steps   the dives step and each tail step with durations as they
                 finish (history durations, faint, for the ones still to run);
                 two columns on wide screens.

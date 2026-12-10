@@ -50,6 +50,15 @@ ML_DONE = re.compile(r"^Done in ([\d.]+) min: (\d+) ok, (\d+) failed\.$")
 GATE = re.compile(r"^===== (\S+): rc=(-?\d+), (\d+) s =====$")
 GATE_FAIL = re.compile(r"^SHIP GATE FAILED: (\S+) \(rc=(-?\d+)\)$")
 STATUS_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (?:\[(STEP|FAIL|FATAL|WARN)\] )?(.*)$")
+# The Meta Explorer step (overnight_redive.sh: meta_export.py --all --verify, then
+# build_meta_report_page.py). meta_export.py logs "<asctime> <message>" (a ",mmm" after the seconds,
+# so CHAIN_RE does not take them); read only while that step runs.
+META_LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d{3} (.*)$")
+META_TOTAL = re.compile(r"^exporting (\d+) blob\(s\)")                         # since this change; older logs lack it
+META_BLOB = re.compile(r"^(\S+): (\d+) files, (\d+) B, ([\d.]+) s \((\S+)\)$")  # one blob exported
+META_PART = re.compile(r"^(\S+) m(\d+) (\S+): core \d+ B, scores \d+ B, [\d.]+ s(, verified)?$")   # one moveset of it
+META_FAIL = re.compile(r"^(\S+): (\w+(?:Error|Exception)): ")                    # one blob skipped
+META_WROTE = re.compile(r"^wrote (\S+)")                                         # the page build's last line
 SCREENED = re.compile(r"^Screened in ([\d.]+)s\. Top movesets:$")
 SCREEN_ROW = re.compile(r"^(\d+)\. (.+?)\s+avg=(-?\d+)$")
 SCREEN_PRUNED = re.compile(r"^\.\.\. \((\d+) more pruned\)$")
@@ -180,6 +189,9 @@ class LogParser:
         self.clock_warns = []         # (datetime, unaccounted seconds)
         self.tail = deque(maxlen=800)       # sweep chatter is filtered out at display time
         self.ml = {"n": None, "ok": 0, "fail": 0, "done": None, "items": [], "secs": [], "cache": [], "total": None}
+        # the Meta Explorer step: n (the export's own count, when it logs one), blobs done / failed,
+        # the last finished (datetime, slug, seconds), the blob in progress, --verify seen, the page written
+        self.meta = {"n": None, "done": 0, "failed": 0, "last": None, "cur": None, "verified": False, "wrote": None}
         self.gates = []
         self.n_lines = 0
         self.tb = None                # the traceback being captured (a dive's list), or None
@@ -308,6 +320,11 @@ class LogParser:
             if m:
                 self._chain(self._full(m[1]), m[2])
                 return
+            if self._in_meta():
+                m = META_LINE.match(line)
+                if m:
+                    self._meta(self._full(m[1]), m[2])
+                    return
         if c0 == " ":
             self._indented(line)
             return
@@ -344,9 +361,39 @@ class LogParser:
             if m:
                 self.ml["total"] = (float(m[1]), int(m[2]), int(m[3]), int(m[4]))
             return
+        if line.startswith("wrote ") and self._in_meta():
+            m = META_WROTE.match(line)
+            if m:
+                self.meta["wrote"] = m[1]
+            return
         m = ML_COUNT.match(line)
         if m:
             self.ml["n"] = int(m[1])
+
+    def _in_meta(self):
+        return bool(self.steps) and self.steps[-1].short == "Meta Explorer" and self.steps[-1].state == "running"
+
+    def _meta(self, ts, text):
+        """One timestamped meta_export.py line of the running Meta Explorer step."""
+        me = self.meta
+        m = META_BLOB.match(text)
+        if m:
+            me["done"] += 1
+            me["last"], me["cur"] = (ts, m[1], float(m[4])), None
+            return
+        m = META_PART.match(text)
+        if m:
+            me["cur"] = m[1]
+            me["verified"] = me["verified"] or bool(m[4])
+            return
+        m = META_FAIL.match(text)
+        if m:
+            me["failed"] += 1
+            me["last"], me["cur"] = (ts, m[1], None), None
+            return
+        m = META_TOTAL.match(text)
+        if m:
+            me["n"] = int(m[1])
 
     def _chain(self, ts, rest):
         m = TAG_RE.match(rest)

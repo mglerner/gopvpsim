@@ -1,0 +1,56 @@
+2026-12-10 12:04:03 [DONE] Building Ultra League matchup web (4s)
+2026-12-10 12:04:03 [STEP] Building Meta Explorer
+2026-12-10 12:04:08,943 Aegislash_Blade_great m0 default: core 39880 B, scores 150416 B, 5.1 s, verified
+2026-12-10 12:04:08,957 removed stale Aegislash_Blade_great.m0.core.8d4fc6a1.pgdx
+2026-12-10 12:04:08,959 removed stale Aegislash_Blade_great.m0.scores.2facc270.pgdx
+2026-12-10 12:04:08,980 Aegislash_Blade_great: 2 files, 190296 B, 5.4 s (20261210_110638_Aegislash_Blade_great.replay.pkl.gz)
+2026-12-10 12:04:15,083 Aegislash_Shield_great m0 default: core 51608 B, scores 307328 B, 5.7 s, verified
+2026-12-10 12:04:20,813 Aegislash_Shield_great m0 l51: core 52800 B, scores 316632 B, 5.7 s, verified
+2026-12-10 12:04:20,817 removed stale Aegislash_Shield_great.m0.l51.core.8dcadff3.pgdx
+2026-12-10 12:04:20,819 removed stale Aegislash_Shield_great.m0.core.24146612.pgdx
+2026-12-10 12:04:20,819 removed stale Aegislash_Shield_great.m0.scores.37df8ae5.pgdx
+2026-12-10 12:04:20,820 removed stale Aegislash_Shield_great.m0.l51.scores.d4f5466a.pgdx
+2026-12-10 12:04:20,870 Aegislash_Shield_great: 4 files, 728368 B, 11.9 s (20261210_110620_Aegislash_Shield_great.replay.pkl.gz)
+2026-12-10 12:04:26,627 Altaria_great m0 default: core 51264 B, scores 138040 B, 4.6 s, verified
+2026-12-10 12:04:31,152 Altaria_great m1 default: core 49056 B, scores 137680 B, 4.5 s, verified
+2026-12-10 12:04:35,473 Altaria_great m2 default: core 49216 B, scores 128096 B, 4.3 s, verified
+2026-12-10 12:04:40,280 Altaria_great m3 default: core 50584 B, scores 145976 B, 4.8 s, verified
+2026-12-10 12:04:44,696 Altaria_great m4 default: core 50776 B, scores 132920 B, 4.4 s, verified
+2026-12-10 12:04:48,889 Altaria_great m5 default: core 44672 B, scores 120992 B, 4.2 s, verified
+2026-12-10 12:04:48,894 removed stale Altaria_great.m3.scores.fb22e257.pgdx
+2026-12-10 12:04:48,895 removed stale Altaria_great.m4.scores.1428ac90.pgdx
+2026-12-10 12:04:48,895 removed stale Altaria_great.m4.core.8f443840.pgdx
+2026-12-10 12:04:48,895 removed stale Altaria_great.m1.scores.5716bc29.pgdx
+2026-12-10 12:04:48,896 removed stale Altaria_great.m0.scores.1a699713.pgdx
+2026-12-10 12:04:48,896 removed stale Altaria_great.m2.core.ec0143f4.pgdx
+2026-12-10 12:04:48,896 removed stale Altaria_great.m5.core.bdb073aa.pgdx
+2026-12-10 12:04:48,897 removed stale Altaria_great.m0.core.07f9accd.pgdx
+2026-12-10 12:04:48,897 removed stale Altaria_great.m5.scores.9ad483fb.pgdx
+2026-12-10 12:04:48,898 removed stale Altaria_great.m2.scores.558ee29d.pgdx
+2026-12-10 12:04:48,899 removed stale Altaria_great.m3.core.609ad2a5.pgdx
+2026-12-10 12:04:48,899 removed stale Altaria_great.m1.core.8a2bc6a8.pgdx
+2026-12-10 12:04:49,077 Altaria_great: 12 files, 1099272 B, 28.2 s (20261210_103534_Altaria_great.replay.pkl.gz)
+2026-12-10 12:04:54,452 Altaria_great_shadow m0 default: core 51184 B, scores 118784 B, 4.0 s, verified
+2026-12-10 12:04:58,484 Altaria_great_shadow m1 default: core 50208 B, scores 122928 B, 4.0 s, verified
+2026-12-10 12:05:02,613 Altaria_great_shadow m2 default: core 46056 B, scores 117000 B, 4.1 s, verified
+2026-12-10 12:05:06,613 Altaria_great_shadow m3 default: core 47104 B, scores 112112 B, 4.0 s, verified
+2026-12-10 12:05:10,931 Altaria_great_shadow m4 default: core 52672 B, scores 132024 B, 4.3 s, verified
+2026-12-10 12:05:15,361 Altaria_great_shadow m5 default: core 50752 B, scores 127696 B, 4.4 s, verified
+2026-12-10 12:05:15,370 removed stale Altaria_great_shadow.m3.scores.9c5a308c.pgdx
+2026-12-10 12:05:15,370 removed stale Altaria_great_shadow.m3.core.4952ce8b.pgdx
+2026-12-10 12:05:15,371 removed stale Altaria_great_shadow.m4.core.da187c75.pgdx
+2026-12-10 12:05:15,371 removed stale Altaria_great_shadow.m2.scores.d41ecea5.pgdx
+2026-12-10 12:05:15,371 removed stale Altaria_great_shadow.m0.core.2d8f395d.pgdx
+2026-12-10 12:05:15,372 removed stale Altaria_great_shadow.m4.scores.423b0bff.pgdx
+2026-12-10 12:05:15,372 removed stale Altaria_great_shadow.m0.scores.d0876768.pgdx
+2026-12-10 12:05:15,373 removed stale Altaria_great_shadow.m5.scores.9c6bbdee.pgdx
+2026-12-10 12:05:15,373 removed stale Altaria_great_shadow.m1.scores.9a9cbf86.pgdx
+2026-12-10 12:05:15,373 removed stale Altaria_great_shadow.m2.core.58a290c4.pgdx
+2026-12-10 12:05:15,374 removed stale Altaria_great_shadow.m1.core.53d3c5b0.pgdx
+2026-12-10 12:05:15,374 removed stale Altaria_great_shadow.m5.core.c02a750d.pgdx
+2026-12-10 12:05:15,582 Altaria_great_shadow: 12 files, 1028520 B, 26.5 s (20261210_104420_Altaria_great_shadow.replay.pkl.gz)
+2026-12-10 12:05:23,444 Ampharos_ultra m0 default: core 51504 B, scores 153952 B, 6.2 s, verified
+2026-12-10 12:05:29,570 Ampharos_ultra m1 default: core 52992 B, scores 162680 B, 6.1 s, verified
+2026-12-10 12:05:35,461 Ampharos_ultra m2 default: core 54568 B, scores 163120 B, 5.9 s, verified
+2026-12-10 12:05:40,616 Ampharos_ultra m3 default: core 47616 B, scores 129592 B, 5.2 s, verified
+2026-12-10 12:05:46,529 Ampharos_ultra m4 default: core 50240 B, scores 156200 B, 5.9 s, verified
