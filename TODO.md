@@ -396,6 +396,15 @@ legality-filter eval, app-side cup toggles (needs a coordinated
 
 ## Bake dashboard -- open items (record: CHANGELOG 2026-12-06)
 
+- **Meta Explorer step shows nothing useful** (Michael 2026-12-10: it
+  "should definitely give better diagnostics in the dashboard"). In the
+  2026-12-10 warm chain it ran 80+ min after the dives with no per-blob
+  progress or ETA in the dashboard. The chain log has what is needed: one
+  line per exported blob (`<dive>: N files, B bytes, S s`, about 33 s each,
+  149 blobs), then the verify pass and the page build. A step with no
+  history also leaves the whole tail at "(no tail history)"
+  (`snapshot.py` `tail_known`).
+
 - The code is the package `scripts/bake_dashboard_lib/` (35 modules; its
   `__init__` docstring lists them). Left by the refactor: the state is
   still module-level (registered in `bd.STATE`, not passed as a
