@@ -1643,7 +1643,8 @@ def test_split_files_load_and_carry_the_frozen_interface():
 
 def test_builder_inlines_the_split_files_in_order_and_refuses_bad_sources(tmp_path):
     scripts, styles = BP.read_sources(BP.SCRIPT_FILES), BP.read_sources(BP.CSS_FILES)
-    assert [n for n, _ in scripts] == list(BP.SCRIPT_FILES) and len(scripts) == 6 and len(styles) == 4
+    assert [n for n, _ in scripts] == list(BP.SCRIPT_FILES) and len(scripts) == 6 and len(styles) == 5
+    assert BP.CSS_FILES[-1] == 'meta_report_wide.css'      # last: it overrides rules of equal specificity
     page = BP.render_page([], None, scripts, styles, {})
     pos = [page.index(text) for _, text in scripts]
     assert pos == sorted(pos) and page.index('<script>\n') < pos[0]
@@ -2368,3 +2369,14 @@ def test_picker_summary_chips_and_open_state(node_run):
     assert 'class="mon-id"' in closed and 'The address bar always ' in closed
     assert opened.startswith('<details class="picker" open><summary><b>Custom meta</b>')
     assert named.startswith('<details class="picker"><summary><b>A meta</b>') and 'Source: a source' in named
+
+
+def test_wide_layout_rules_are_desktop_only_and_the_matrix_carries_its_size():
+    """The laptop layout pass (2026-12-10, reference viewport 1288 x 759): every rule of
+    meta_report_wide.css sits inside one min-width media query (phones and tablets keep their
+    layout), and the matrix table carries --mxn (its cell-size rule divides by it)."""
+    css = (ENGINE.parent / 'meta_report_wide.css').read_text()
+    body = css[css.index('*/') + 2:].strip()
+    assert body.startswith('@media (min-width: 1001px) {') and body.endswith('}')
+    assert body.count('@media') == 1 and 'var(--mxn' in body and 'position: sticky' in body
+    assert 'class="mx" style="--mxn:${n}"' in (ENGINE.parent / 'meta_report_landing.js').read_text()

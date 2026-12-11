@@ -41,6 +41,14 @@ Meta row on the dives panel (one cell per exported blob, above Master, tall
 screens only, never more than one line) and the ETA by part under the big
 ETA ("Cup + Great + Ultra + Meta + tail", `thr["eta_split"]`, sums to the ETA).
 
+Meta Explorer laptop layout (same day, Michael: "make this look awesome at
+this screen resolution", a 1288 x 759 viewport): `scripts/meta_report_wide.css`,
+inlined last, desktop widths only. One-row selection bar across both
+columns, a 10-Pokemon matrix and its legend above the fold, the left column
+sticky with its own scroll and only as wide as the matrix, cells shrinking
+to 22 px for big metas (`--mxn` on the table), theme picker scrolls away.
+Checked by headless-Chrome screenshots of the EUIC preview at that size.
+
 ## 2026-12-10 -- Warm bake 2x faster (third auto-optimize search)
 
 Search 2026-12-07 to 12-10 on a warm mini-bake (7 dives + 2 ML guides,

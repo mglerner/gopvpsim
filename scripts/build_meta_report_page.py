@@ -45,7 +45,7 @@ SCRIPTS_DIR = REPO / 'scripts'
 SCRIPT_FILES = ('meta_report_engine.js', 'meta_report_common.js', 'meta_report_landing.js',
                 'meta_report_pair.js', 'meta_report_mine.js', 'meta_report_app.js')
 CSS_FILES = ('meta_report_page.css', 'meta_report_landing.css', 'meta_report_pair.css',
-             'meta_report_mine.css')
+             'meta_report_mine.css', 'meta_report_wide.css')
 METAS_DIR = REPO / 'metas'
 DEFAULT_OUT = REPO / 'userdata' / 'dives' / 'meta_page_test' / 'meta'
 WEBSITE_DIR = REPO / 'userdata' / 'website'

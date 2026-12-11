@@ -338,7 +338,7 @@
     const [pa, pb] = pairOf(ctx);
     const hasA = isNum(pa), hasB = isNum(pb);
     const tab = hasA && hasB ? [pa, pb] : [hasA ? pa : 0, 0];
-    let h = '<div class="mx-scroll"><table class="mx" role="grid" aria-label="Every pairing: row = A, column = B">' +
+    let h = `<div class="mx-scroll"><table class="mx" style="--mxn:${n}" role="grid" aria-label="Every pairing: row = A, column = B">` +
       '<thead><tr role="row"><th class="mx-corner" scope="col">row vs column</th>';
     for (let b = 0; b < n; b++) {
       h += `<th class="mx-ch" scope="col"><button type="button" data-mon="${b}" aria-label="${esc(mons[b].name)}: open My Pokemon">` +

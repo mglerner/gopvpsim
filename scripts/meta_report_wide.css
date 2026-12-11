@@ -1,0 +1,33 @@
+/* meta_report_wide.css -- the laptop / desktop layout pass. Inlined LAST (its rules have the
+   specificity of the ones they adjust in the other files, so order decides). The reference is a
+   1288 x 759 viewport (a 13-inch laptop): the selection bar is one row, the whole matrix of a
+   10-Pokemon meta is above the fold, and it stays on screen (a sticky left column with its own
+   scroll) while the pair card beside it scrolls with the page. */
+  @media (min-width: 1001px) {
+    body { margin-top: 28px; }
+    .theme-picker { position: absolute; }            /* scrolls away: never over the card */
+    .mh.compact { padding: 0 0 6px; margin-bottom: 6px; gap: 2px 12px; }
+    .mh.compact .mh-title { font-size: 19px; }
+    .mh.compact .mh-meta { font-size: 13px; align-items: center; }
+    .mh-btn, .mh-change, .mh-seg button, .mh-more > summary { min-height: 30px; }
+    .pp { grid-template-columns: fit-content(50%) minmax(0, 1fr); grid-template-areas: "bar bar" "nav card";
+          grid-template-rows: auto auto; gap: 4px 22px; }
+    .pp-nav { position: sticky; top: 6px; max-height: calc(100vh - 12px); overflow: auto; overscroll-behavior: contain;
+              scrollbar-width: thin; min-width: min(470px, 100%); }
+    /* the matrix alone sets the left column's width: its words wrap to it, the card gets the rest */
+    .mxp > h2, .mx-hint, .mx-legend, .mx-out, .mxp > p, #pp-ladder { width: 0; min-width: 100%; box-sizing: border-box; }
+    .selbar { flex-wrap: nowrap; padding: 0 0 6px; }
+    .slot { min-height: 34px; }
+    .selbar-x { min-width: 32px; min-height: 32px; }
+    .ta input { min-height: 34px; }
+    .mxp h2 { margin: 0 0 2px; font-size: 1.05em; }
+    .mx-hint { font-size: 12px; margin: 0 0 2px; }
+    .mx-legend { font-size: 11.5px; gap: 2px 12px; margin: 6px 0 2px; }
+    /* cells shrink for a big meta so more of it is on screen (34 px up to ~10 Pokemon, 22 px floor) */
+    table.mx { --mxc: clamp(22px, calc((50vw - 190px) / var(--mxn, 10) - 2px), 34px); }
+    .mxc { width: var(--mxc); height: var(--mxc); }
+    .mx-ch button { width: var(--mxc); padding: 2px 0; }
+    .mx-ch .spr { width: min(24px, var(--mxc)) !important; height: min(24px, var(--mxc)) !important; }
+    .mx-rh button { min-height: var(--mxc); padding: 0 2px; }
+    .mx-rh .spr { width: min(24px, var(--mxc)) !important; height: min(24px, var(--mxc)) !important; }
+  }
