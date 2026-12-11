@@ -69,3 +69,23 @@ def test_lead_guard_measurement_restores_the_engine_constants():
     after = {n: getattr(battle, n) for n in before}
     assert after == before
     assert got['cells'] > 1000 and 0 <= got['moved'] < got['cells'] // 20
+
+
+def test_cmp_boundaries_take_an_opponent_without_a_battle_link():
+    """A dive leaves oppLinks[i] None for an opponent it cannot link to PvPoke
+    (a one-charged-move moveset). Pre-fix (2026-12-10, Pyukumuku entered the
+    GL pool): TypeError on link['byMode'], which failed the chain's index step."""
+    import importlib.util
+    import sys
+    scripts = Path(__file__).resolve().parent.parent / 'scripts'
+    sys.path.insert(0, str(scripts))
+    spec = importlib.util.spec_from_file_location('rpsa_under_test', scripts / 'render_pogodives_strategy_article.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    linked = {'id': 'azumarill', 'moves': 'x', 'byMode': {'pvpoke': {'lvl': 40, 'ivs': [0, 15, 15]}}}
+    data = {'opponents': ['Pyukumuku', 'Azumarill'], 'oppLinks': [None, linked]}
+    atk, bounds = mod._cmp_boundaries(data, 'great')
+    assert len(atk) == 4096
+    with_link = mod._cmp_boundaries({'opponents': ['Azumarill'], 'oppLinks': [linked]}, 'great')[1]
+    # the unlinked opponent neither crashes nor disturbs the linked one's result
+    assert [b for b in bounds if b['name'] == 'Azumarill'] == with_link

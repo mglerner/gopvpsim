@@ -46,7 +46,7 @@ from gopvpsim.attribution import (  # noqa: E402
 from gopvpsim.data import load_gamemaster  # noqa: E402
 from gopvpsim.pokemon import Pokemon  # noqa: E402
 from deep_dive_lib.sweep import compute_iv_metadata  # noqa: E402
-from deep_dive_lib.opponents import parse_opponent_spec  # noqa: E402
+from deep_dive_lib.opponents import parse_opponent_spec, resolve_opp_ivs  # noqa: E402
 from gopvpsim.battle import pogodives_dp, pvpoke_dp, simulate  # noqa: E402
 from cramorant_policy_lab import make_bp  # noqa: E402
 from pvpoke_sandbox import (  # noqa: E402
@@ -161,12 +161,19 @@ def _cmp_boundaries(data, league):
     for oi, link in enumerate(data['oppLinks']):
         name = data['opponents'][oi]
         clean, _variant, shadow = parse_opponent_spec(name)
-        if clean not in names:
-            sid = link['id']
-            if sid.endswith('_shadow'):
-                sid, shadow = sid[:-7], True
-            clean = gm_by_id[sid]
-        a, d_, s = link['byMode']['pvpoke']['ivs']
+        if link is None:
+            # No battle link (the dive leaves it None for an opponent PvPoke
+            # cannot be linked to, e.g. a one-charged-move moveset: Pyukumuku
+            # entered the GL pool 2026-12-10 and crashed this). Its Attack is
+            # still a CMP boundary: the same default IVs the dive simulated.
+            a, d_, s = resolve_opp_ivs(clean, league, shadow, 'pvpoke')
+        else:
+            if clean not in names:
+                sid = link['id']
+                if sid.endswith('_shadow'):
+                    sid, shadow = sid[:-7], True
+                clean = gm_by_id[sid]
+            a, d_, s = link['byMode']['pvpoke']['ivs']
         op = Pokemon.at_best_level(clean, a, d_, s, league=league,
                                    shadow=shadow)
         if lo - 0.3 <= op.atk <= hi + 0.3:

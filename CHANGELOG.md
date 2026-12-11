@@ -49,6 +49,14 @@ sticky with its own scroll and only as wide as the matrix, cells shrinking
 to 22 px for big metas (`--mxn` on the table), theme picker scrolls away.
 Checked by headless-Chrome screenshots of the EUIC preview at that size.
 
+The bundled bake's chain failed at its index step (22:36, after all 188
+dives, the Meta Explorer and the ML guides): the Cramorant article's
+`_cmp_boundaries` indexed a None battle link. Pyukumuku (new in the GL
+pool) has a one-charged-move moveset, which the dive leaves unlinked. Fixed
+to fall back on the dive's own default-IV resolver
+(`test_cmp_boundaries_take_an_opponent_without_a_battle_link`); the index
+step and the ship gates were then rerun by hand.
+
 ## 2026-12-10 -- Warm bake 2x faster (third auto-optimize search)
 
 Search 2026-12-07 to 12-10 on a warm mini-bake (7 dives + 2 ML guides,
