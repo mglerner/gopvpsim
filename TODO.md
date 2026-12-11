@@ -13,29 +13,30 @@ detail lives in the sections below.
   `25cfce538`; CHANGELOG). Minior pages went out with caveats open ("Minior").
   Snapshot `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
   2026-12-06, "don't delete the snapshot yet".
-- SYNCED to PvPoke 1f32c43c3 and EUIC 2027 cup dives built, 2026-12-10
-  (CHANGELOG): GL pool 67, 41 cup dives, `metas/euic-2027-*.toml`. NOT BAKED.
-  One chain covers all of it: `direnv exec . scripts/overnight_redive.sh`
-  from Michael's shell (sprites for about 38 new species need the network).
-  Pre-dive triggers clean 2026-12-10: no engine delta, every current column
-  on 88dc5358afe2 / 03e5a8ab48f4, the 188-dive dry run passes.
-- After that bake: open the EUIC meta in a real browser (a 41 x 41 matrix
-  nobody has seen); decide the pages of the five species that left the GL
-  pool (aromatisse, gligar, jumpluff, mandibuzz, shadow-cradily
-  `-great-league` dirs are still in userdata/website).
-- META EXPLORER published 2026-12-07 (`docs/meta_report_page.md`). Never
-  tried with a real pointer or on a phone by Claude. Open:
-  `MR.quotableLines` is unused; the selection bar question ("Site polish").
+- BAKED 2026-12-10, NOT PUBLISHED (Michael publishes): PvPoke 1f32c43c3, GL
+  pool 67, 41 EUIC cup dives first in the order, real Meta Explorer with the
+  three `metas/euic-2027-*.toml` metas (CHANGELOG). 188 dives, 0 failures.
+  The chain's status file says FAILED: its index step crashed on Pyukumuku
+  (fixed, 6a137c3); the index step and the ship gates were rerun by hand and
+  pass (3855 fast-tier tests). Vegas headline numbers moved with the pool.
+- Before publishing, Michael decides: remove the five dropped GL species'
+  export files (Aromatisse, Cradily_shadow, Gligar, Jumpluff, Mandibuzz
+  `_great.*`) from `userdata/meta_export` and `userdata/website/meta/data`?
+  They carry the old gamemaster stamp, so a custom meta mixing them fails
+  and the two slow `*_on_all_real_exports[great]` tests fail. Claude
+  recommends yes; their dive pages stay (Michael 2026-12-10).
+- META EXPLORER: laptop layout (`scripts/meta_report_wide.css`, reference
+  1288 x 759) checked by headless screenshots only; hover, click and the
+  sticky left column never tried with a real pointer or on a phone by
+  Claude. Selection bar stays until Michael has seen the EUIC meta ("Site
+  polish"). `MR.quotableLines` is unused. Greninja (Mega) has no sprite.
 - NEW SITE INDEX (league board, a958f06) is built locally, NOT PUBLISHED:
   Michael publishes himself. Find box and phone layout untested by hand;
   cup pages are chips on the species' row since 2026-12-10, unseen rendered.
 - Then: Reddit Post B (`docs/reddit/post_b/notes.md`; lead Shadow Vigoroth
   GL; the dive pages now carry the white SP-rank-1 ring, also unpublished).
-- Dashboard refactored into `scripts/bake_dashboard_lib/`; Michael should
-  restart `--watch` and try it in a real terminal ("Bake dashboard").
-- Fast tier green in the sandbox too since cc68fa8, except
-  `test_real_dives_contain_their_declared_pools` until the bake re-renders
-  the GL pages against the new pool.
+- Bake dashboard: Cup and Meta rows and the ETA-by-part line are new
+  2026-12-10, seen by Claude only as one-shot renders ("Bake dashboard").
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
