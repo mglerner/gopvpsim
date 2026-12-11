@@ -102,3 +102,51 @@ def test_live_tree_dry_run_names_the_three_dropped_dives_or_is_clean():
     slugs = [d['slug'] for d in dive_registry.all_dives()]
     gone = P.unlisted_dive_dirs(str(site), slugs)
     assert not set(gone) & set(slugs)
+
+
+def _exports(tmp_path, slugs):
+    """An export dir with one (fake) core file per slug, plus a manifest; returns its path."""
+    d = tmp_path / 'meta_export'
+    d.mkdir()
+    for s in slugs:
+        (d / f'{s}.m0.core.0123abcd.pgdx').write_bytes(b'x')
+    (d / 'manifest.json').write_text('{}')
+    return d
+
+
+REG = [{'slug': 'altaria-great-league', 'species': 'Altaria', 'league': 'great'},
+       {'slug': 'shadow-armaldo-euic2027-cup', 'species': 'Armaldo', 'league': 'great', 'cup': 'euic2027', 'shadow': True}]
+
+
+def test_unlisted_export_files_are_selected_by_their_slug(tmp_path):
+    """Pre-fix (2026-12-10): the page prune removed five dropped GL dives' pages but left
+    their 108 .pgdx files in userdata/meta_export, which publish rebuilds meta/ from."""
+    d = _exports(tmp_path, ['Altaria_great', 'Armaldo_great_euic2027_shadow', 'Gligar_great'])
+    (d / 'notes.txt').write_text('not an export file')
+    assert P.unlisted_export_files(str(d), REG) == ['Gligar_great.m0.core.0123abcd.pgdx']
+    assert [P.export_slug(x) for x in REG] == ['Altaria_great', 'Armaldo_great_euic2027_shadow']
+
+
+def test_apply_removes_unlisted_exports_and_rewrites_the_manifest(tmp_path, monkeypatch, capsys):
+    site = _site(tmp_path, ['altaria-great-league', 'gligar-great-league'])
+    d = _exports(tmp_path, ['Altaria_great', 'Gligar_great'])
+    import dive_registry
+    monkeypatch.setattr(dive_registry, 'all_dives', lambda: REG)
+    import meta_export
+    wrote = []
+    monkeypatch.setattr(meta_export, 'write_manifest', lambda p: wrote.append(str(p)))
+    assert P.main(['--site', str(site)]) == 1                       # dry run: both kinds listed, nothing removed
+    out = capsys.readouterr().out
+    assert 'gligar-great-league' in out and 'Gligar_great' in out and (d / 'Gligar_great.m0.core.0123abcd.pgdx').exists()
+    assert P.main(['--site', str(site), '--apply']) == 0             # the export dir defaults to the site's sibling
+    assert sorted(os.listdir(d)) == ['Altaria_great.m0.core.0123abcd.pgdx', 'manifest.json']
+    assert wrote == [str(d)] and not (site / 'gligar-great-league').exists()
+
+
+def test_stale_exports_alone_still_fail_the_dry_run(tmp_path, monkeypatch):
+    site = _site(tmp_path, ['altaria-great-league'])
+    _exports(tmp_path, ['Altaria_great', 'Gligar_great'])
+    import dive_registry
+    monkeypatch.setattr(dive_registry, 'all_dives', lambda: REG)
+    assert P.main(['--site', str(site)]) == 1
+    assert P.main(['--site', str(site), '--export-dir', str(tmp_path / 'nowhere')]) == 0

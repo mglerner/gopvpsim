@@ -125,10 +125,12 @@ fi
 # its page, and --delete only mirrors what is absent LOCALLY, so the dropped
 # dive would stay live and indexed, baked under older assumptions than its
 # neighbours. Refuse until scripts/prune_unlisted_dives.py --apply has removed
-# them (dry-run lists them and exits 1). Replay blobs and cache stay.
+# them (dry-run lists them and exits 1). It also lists a dropped dive's Meta
+# Explorer export files (userdata/meta_export), which the meta/ rebuild below
+# would publish. Replay blobs and cache stay.
 if [ "$SKIP_VERIFY" = false ]; then
   if ! (cd "$REPO_ROOT" && python scripts/prune_unlisted_dives.py --site "$SRC"); then
-    echo "error: dive pages exist for dives that are no longer in the registry (listed above)." >&2
+    echo "error: dive pages or Meta Explorer export files exist for dives that are no longer in the registry (listed above)." >&2
     echo "  fix:    python scripts/prune_unlisted_dives.py --apply" >&2
     echo "  bypass: --skip-verify" >&2
     exit 1

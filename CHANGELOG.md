@@ -57,6 +57,12 @@ to fall back on the dive's own default-IV resolver
 (`test_cmp_boundaries_take_an_opponent_without_a_battle_link`); the index
 step and the ship gates were then rerun by hand.
 
+2026-12-11: the publish of that bake stopped at the prune gate (the five GL
+dives the PvPoke sync dropped). `prune_unlisted_dives.py --apply` removed
+their pages but not their 54 Meta Explorer export files, which publish
+rebuilds meta/ from. The script now lists and removes those too (and
+rewrites the export's manifest), so the same gate and fix cover both.
+
 ## 2026-12-10 -- Warm bake 2x faster (third auto-optimize search)
 
 Search 2026-12-07 to 12-10 on a warm mini-bake (7 dives + 2 ML guides,
