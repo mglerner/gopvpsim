@@ -1969,9 +1969,11 @@ def test_wp1_analysis_matches_python_on_the_vegas_meta(node_run):
     pd = [[cr, names.index('Altaria'), 'pvpoke'], [names.index('Quagsire'), names.index('Clefable'), 'rank1']]
     pcs = [[a, b, 'pvpoke'] for a in range(len(names)) for b in range(len(names))]
     model, facts, js = _wp1_parity(node_run, paths, cores, names, static, copies, pd, pair_cells=pcs)
-    # headline tiles: 78 / 105 pairings, 16 / 91 CAP races, 89 (76 at SP rank 1) fast-move steps, 22 / 49
-    assert js['headline'] == {'pairs': 105, 'nonmirror': 91, 'pairs_any': 78, 'cmp_nonmirror': 16,
-                              'fast_entries': {'pvpoke': 89, 'rank1': 76}, 'decided': 49, 'r1_loses': 22,
+    # headline tiles: 79 / 105 pairings, 16 / 91 CAP races, 88 (76 at SP rank 1) fast-move steps, 20 / 46
+    # (the 2026-12-10 bake: the GL pool went 69 -> 67 with the PvPoke sync and three Vegas dives'
+    # screening winners changed with it -- Clodsire, Guzzlord, Shadow Quagsire; before: 78, 89, 22 / 49)
+    assert js['headline'] == {'pairs': 105, 'nonmirror': 91, 'pairs_any': 79, 'cmp_nonmirror': 16,
+                              'fast_entries': {'pvpoke': 88, 'rank1': 76}, 'decided': 46, 'r1_loses': 20,
                               'simulated': 1764}
     # every storyline kind; S1 is Cramorant first vs Melmetal in 61.5% of top-200 pairings
     for s in MA.SETTINGS:
@@ -1999,21 +2001,21 @@ def test_wp1_analysis_matches_python_on_the_vegas_meta(node_run):
     assert _check_pair_damage(model, js, pd) >= 1
     assert [m['short'] for m in js['index']['mons']][8] == 'G. Corsola'
     # "depends on seat" only where both files hold the same matchup: each side's dive moveset equals
-    # its moveset as the other file's opponent (7 of the 14 differ; the old code said 'seat' in 182
+    # its moveset as the other file's opponent (6 of the 14 differ since the 2026-12-10 bake, 7 before; the old code said 'seat' in 182
     # cells, every one of them a moveset difference)
     def same(i, j):
         o = next(x for x in cores[j]['header']['opponents'] if x['name'] == names[i] and x['variant'] is None)
         f, ch = MA.parse_moveset_label(cores[i]['header']['moveset']['label'])
         return (f, sorted(ch)) == (o['moveset'][0], sorted(o['moveset'][1]))      # charged moves in any order
     differ = {i for i in range(len(names)) if not same(i, i)}
-    assert len(differ) == 7 and names.index('Cramorant') in differ
+    assert len(differ) == 6 and names.index('Cramorant') in differ
     checked = 0
     for (a, b, _), cells in zip(pcs, js['pair_cells']):
         comparable = same(a, b) and same(b, a)
         assert all(c['seat_checked'] == comparable for c in cells), (names[a], names[b])
         checked += comparable
         assert comparable or not any(c['baseline'] == 'seat' for c in cells)
-    assert checked == 7 * 7                                  # the comparable pairs are still compared
+    assert checked == 8 * 8                                  # the comparable pairs are still compared
     ca = js['pair_cells'][cr * len(names) + names.index('Altaria')]
     assert [c['baseline'] for c in ca].count('seat') == 0 and not ca[0]['seat_checked']
 

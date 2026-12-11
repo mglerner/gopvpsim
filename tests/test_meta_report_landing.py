@@ -693,17 +693,17 @@ def vegas(node_land):
 def test_vegas_tiles_show_the_acceptance_numbers(vegas):
     land, rank1, pair, phone, early, mine = vegas['renders']
     t = text_of(land['html']['tiles'])
-    assert '78 / 105 pairings where IVs change something' in t
+    assert '79 / 105 pairings where IVs change something' in t
     assert '91 pairings + 14 mirrors.' in t
     assert '16 / 91 pairings where who wins CAP depends on IVs' in t
-    assert '89 fast-move damage steps inside a top 200' in t and 'PvPoke-default fixed side' in t
-    assert '! 22 / 49 IV-decided fresh 1v1s where SP rank 1 loses' in t
-    assert 'of 1764 simulated Pokemon x opponent x shield 1v1s, 49 are decided by one stat' in t
+    assert '88 fast-move damage steps inside a top 200' in t and 'PvPoke-default fixed side' in t
+    assert '! 20 / 46 IV-decided fresh 1v1s where SP rank 1 loses' in t
+    assert 'of 1764 simulated Pokemon x opponent x shield 1v1s, 46 are decided by one stat' in t
     t1 = text_of(rank1['html']['tiles'])
     assert '76 fast-move damage steps inside a top 200' in t1 and 'SP-rank-1-IV fixed side' in t1
     # pair state: one line
-    assert text_of(mine['html']['tiles']) == ('78 / 105 pairings . 16 / 91 CAP races . 89 fast-move steps . '
-                                             'SP rank 1 loses 22 / 49')
+    assert text_of(mine['html']['tiles']) == ('79 / 105 pairings . 16 / 91 CAP races . 88 fast-move steps . '
+                                             'SP rank 1 loses 20 / 46')
     assert text_of(early['html']['tiles']).count('...') == 2
     # masthead: the named meta's title on its own line, league line, switch state
     mh = land['html']['masthead']
