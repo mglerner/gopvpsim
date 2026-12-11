@@ -88,6 +88,7 @@
   .pp-bar { grid-area: bar; min-width: 0; }
   .pp-card { grid-area: card; min-width: 0; }
   .pp-nav { grid-area: nav; min-width: 0; }
+  .pp-split { display: none; }               /* the column divider: wide screens only (meta_report_wide.css) */
   @media (max-width: 1000px) {
     .pp { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "bar" "nav" "card"; }
     .pp.has-pair { grid-template-areas: "bar" "card" "nav"; }

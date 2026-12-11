@@ -54,6 +54,7 @@ CAP numbers use the stats of the form named.
 CAP race in the top 200
 Charged attack priority (CAP)
 Could not load the data index (
+Drag to resize. Double-click: fit the whole matrix / reset.
 Each Pokemon uses its dive's
 Each cell is simulated from full HP and zero energy; a game after switches is a different state.
 Enter three IVs from 0 to 15, like 2/14/7.
@@ -108,6 +109,7 @@ PvPoke battle rating, 0-1000: above 500 is a win, exactly 500 a tie, below 500 a
 PvPoke default vs default:
 PvPoke default; band = its top 200
 PvPoke\'s default IVs for this league.
+Resize the matrix column: drag, or arrow keys; double-click fits the whole matrix, again resets
 Rows sorted by top-200 median pre-shadow Attack
 SCORES / CORE header mismatch in
 SCORES file does not belong to this CORE file (core header CRC32)
@@ -240,6 +242,7 @@ spreads into win / no win, under both opponent-IV settings.
 spreads win, under both opponent-IV settings.
 starts the battle in another form: its CAP numbers use the stats of
 that is not the form it starts the battle in.
+the same in the column's top 200
 this one\'s, so which of the two wins CAP depends on the IVs of both.
 top 200 by SP (each row scaled to itself)
 top 200 by SP on both sides; mirrors excluded

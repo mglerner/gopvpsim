@@ -47,6 +47,7 @@
   /* matrix glyph (cell marks; also the tiles' and legend's swatches) */
   .mxg .g-bg { fill: var(--surface); stroke: var(--border-2); }
   .g-cmp, .g-dot { fill: var(--heading); }
+  .g-ring { fill: none; stroke: var(--heading); stroke-width: 1.6; }
   .g-num { fill: var(--heading); font: 700 15px/1 system-ui, sans-serif; }
   .g-plus { fill: var(--heading); font: 700 11px/1 system-ui, sans-serif; }
   .g-bar { fill: var(--loss); }

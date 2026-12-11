@@ -60,14 +60,17 @@
 
   // ---- matrix glyphs (shared by the tiles and the matrix) ---------------
   /** Inner SVG marks of one matrix cell (viewBox 0 0 34 34): corner
-   *  triangle = CAP race, dots = fast-move steps (3 then "+"), numeral =
-   *  IV-decided scenarios, "!" + inset bar = SP rank 1 loses. */
+   *  triangle = CAP race, dots = fast-move steps (filled: in the row
+   *  Pokemon's top 200; rings, after them: in the column's, m.fastCol; 3 in
+   *  all, then "+"), numeral = IV-decided scenarios, "!" + inset bar = SP
+   *  rank 1 loses. */
   function cellMarks(m) {
     let s = '';
     if (m.cmp) s += '<path class="g-cmp" d="M2 2h12L2 14z"/>';
-    const k = Math.min(m.fast || 0, 3);
+    const k = Math.min(m.fast || 0, 3), kc = Math.min(m.fastCol || 0, 3 - k);
     for (let j = 0; j < k; j++) s += `<circle class="g-dot" cx="${29.5 - 8 * j}" cy="29.5" r="3.5"/>`;
-    if ((m.fast || 0) > 3) s += '<text class="g-plus" x="8" y="33">+</text>';
+    for (let j = k; j < k + kc; j++) s += `<circle class="g-ring" cx="${29.5 - 8 * j}" cy="29.5" r="2.8"/>`;
+    if ((m.fast || 0) + (m.fastCol || 0) > 3) s += '<text class="g-plus" x="4.5" y="33">+</text>';
     if (m.decided) s += `<text class="g-num" x="17" y="22.5" text-anchor="middle">${m.decided}</text>`;
     if (m.loss) s += '<rect class="g-bar" x="0" y="0" width="3" height="34"/><text class="g-bang" x="29" y="13" text-anchor="middle">!</text>';
     return s;
@@ -321,9 +324,11 @@
   // ---- matrix (2.4) -------------------------------------------------------
   function cellLabel(ctx, a, b, f, s) {
     const A = ctx.index.mons[a].name, B = ctx.index.mons[b].name, k = f.fast[s];
+    const kc = a === b ? null : ctx.facts.cells[b][a].fast[s];
     let t = `${A} vs ${B}: ${f.cmp ? 'CAP race in the top 200' : 'no CAP race in the top 200'}; ` +
       (k === null || k === undefined ? 'damage steps unavailable; '
-        : `${k} fast-move damage step${k === 1 ? '' : 's'} in ${A}'s top 200 (${settingPhrase(s, B)}); `);
+        : `${k} fast-move damage step${k === 1 ? '' : 's'} in ${A}'s top 200 (${settingPhrase(s, B)}); ` +
+          (kc === null || kc === undefined ? '' : `${kc} in ${B}'s top 200 (${settingPhrase(s, A)}); `));
     if (f.simulated === false) t += `not simulated (${B} is not in ${A}'s opponent pool)`;
     else if (f.decided === null || f.decided === undefined) t += 'IV-decided scenarios not computed yet';
     else t += `IV-decided in ${f.decided} of 9 fresh-1v1 shield scenarios` + (f.r1loss > 0 ? `; SP rank 1 ${A} loses ${f.r1loss} of them` : '');
@@ -356,7 +361,8 @@
         const cls = 'mxc' + (a === b ? ' mir' : '') + (nosim ? ' nosim' : '') + (!nosim && f.r1loss > 0 ? ' r1l' : '') +
           (sel ? ' sel' : '') + (mir ? ' mirsel' : '');
         const marks = nosim ? '<text class="g-ns" x="17" y="21" text-anchor="middle">n/s</text>'
-          : cellMarks({ cmp: f.cmp, fast: f.fast[s], decided: f.decided, loss: f.r1loss > 0 });
+          : cellMarks({ cmp: f.cmp, fast: f.fast[s], fastCol: a === b ? 0 : facts.cells[b][a].fast[s],
+            decided: f.decided, loss: f.r1loss > 0 });
         h += `<td role="gridcell"><button type="button" class="${cls}" data-pair="${a},${b}" ` +
           `tabindex="${a === tab[0] && b === tab[1] ? 0 : -1}" aria-pressed="${sel}" aria-label="${esc(cellLabel(ctx, a, b, f, s))}">` +
           `<svg viewBox="0 0 34 34" aria-hidden="true">${marks}</svg></button></td>`;
@@ -369,6 +375,7 @@
     h += '<div class="mx-legend">' +
       `<span>${glyph({ cmp: true }, 18)}CAP race (top 200)</span>` +
       `<span>${glyph({ fast: 2 }, 18)}fast-move damage steps in the row's top 200 (${settingAdj(s)} opponent)</span>` +
+      `<span>${glyph({ fastCol: 2 }, 18)}the same in the column's top 200</span>` +
       `<span>${glyph({ decided: 'n' }, 18)}IV-decided fresh-1v1 scenarios (row Pokemon's IVs)</span>` +
       `<span>${glyph({ loss: true }, 18)}SP rank 1 loses one of them</span>` +
       '<span><i class="lsw lsw-mir"></i>mirror</span><span><i class="lsw lsw-ns"></i>not simulated</span></div>';

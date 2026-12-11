@@ -192,9 +192,15 @@ opponent-IV setting names it ("vs PvPoke-default ..." / "vs SP-rank-1-IV
 headline tiles (`headlineCounts`), the attack ladder (one row per Pokemon:
 the pre-shadow attack of every spread, top 200 strong, coin-flip partners,
 attack-threshold marks), the n x n matrix (each cell a button: CAP race,
-fast-move damage steps in the row's top 200, IV-decided scenarios, "!" where
-SP rank 1 loses), the selection bar with a typeahead, and the storylines
+fast-move damage steps in the row's top 200 as dots and in the column's as
+rings after them, IV-decided scenarios, "!" where SP rank 1 loses), the
+selection bar with a typeahead, and the storylines
 (`selectStorylines`), each a button that opens its pair.
+
+On wide screens (`meta_report_wide.css`) a divider between the matrix
+column and the card resizes the column: drag it or use the arrow keys;
+double-click (or Enter) fits the whole matrix at full-size cells, again
+resets. The width persists in localStorage (`pogo-meta-split`).
 
 **Pair** (`pair=a,b`): the selection bar on top, the pair card
 (`renderPairCard`, an `aria-live` region) beside the matrix and ladder (below

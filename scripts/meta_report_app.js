@@ -15,6 +15,7 @@
   const { esc, renderPickerHtml } = MRV;
 
   const IVS_KEY = 'pogo-meta-ivs';          // localStorage: {"{league}|{monKey}": ["2-14-7", ...]}
+  const SPLIT_KEY = 'pogo-meta-split';      // localStorage: the matrix column's width in px (wide screens)
   const PHONE = 600;                        // px; the CSS breakpoint of every view
   const HOOKS = '[data-action],[data-setting],[data-hist],[data-bin],[data-pair],[data-mon],[data-focus]';
 
@@ -167,8 +168,12 @@
       }
       // one layout with or without a pair, so the matrix never moves under the pointer:
       // left = selection bar + matrix (+ the ladder once a pair is pinned), right = the side panel
-      return `<div class="pp${hasPair() ? ' has-pair' : ''}"><div class="pp-bar">${MRV.renderSelectionBar(ctx)}</div>` +
+      const sw = splitWidth() && Math.max(280, Math.min(splitWidth(), width() - 420));
+      return `<div class="pp${hasPair() ? ' has-pair' : ''}"${sw ? ` style="--navw:${sw}px"` : ''}><div class="pp-bar">${MRV.renderSelectionBar(ctx)}</div>` +
         `<div class="pp-card" id="pp-side">${sideHtml(ctx)}</div>` +
+        '<div class="pp-split" role="separator" aria-orientation="vertical" tabindex="0" ' +
+        'aria-label="Resize the matrix column: drag, or arrow keys; double-click fits the whole matrix, again resets" ' +
+        'title="Drag to resize. Double-click: fit the whole matrix / reset."></div>' +
         `<div class="pp-nav">${MRV.renderMatrix(ctx)}<div id="pp-ladder">${navLadderHtml(ctx)}</div></div></div>` +
         (hasPair() ? '' : MRV.renderTiles(ctx) + MRV.renderStorylines(ctx));
     }
@@ -457,6 +462,42 @@
       inp.setAttribute('aria-expanded', String(!!out.options));
     }
 
+    // ---- the matrix column's width (the divider between it and the card) ------
+    function splitWidth() {
+      try { const v = Number(win.localStorage.getItem(SPLIT_KEY)); return v > 0 ? v : 0; } catch (e) { return 0; }
+    }
+    /** Set (px) or clear (0) the matrix column's width, clamped so the card keeps 360 px. */
+    function setSplit(px) {
+      const pp = doc.querySelector('.pp');
+      if (!pp) return;
+      const w = px ? Math.round(Math.max(280, Math.min(px, pp.getBoundingClientRect().width - 380))) : 0;
+      if (w) pp.style.setProperty('--navw', w + 'px'); else pp.style.removeProperty('--navw');
+      try { if (w) win.localStorage.setItem(SPLIT_KEY, String(w)); else win.localStorage.removeItem(SPLIT_KEY); } catch (e) { /* private mode */ }
+    }
+    /** Double-click: the width that shows the whole matrix at full-size cells (its row
+     *  names plus 36 px a column), or back to the default. */
+    function toggleFit() {
+      const rh = doc.querySelector('.pp-nav .mx-rh');
+      if (!rh || !facts) return;
+      const full = rh.getBoundingClientRect().width + 36 * facts.n + 12;
+      setSplit(splitWidth() && Math.abs(splitWidth() - full) < 4 ? 0 : full);
+    }
+    let drag = null;
+    doc.addEventListener('pointerdown', ev => {
+      const t = ev.target && ev.target.closest && ev.target.closest('.pp-split');
+      if (!t || ev.button !== 0) return;
+      const nav = doc.querySelector('.pp-nav');
+      drag = { x0: ev.clientX, w0: nav.getBoundingClientRect().width };
+      if (t.setPointerCapture) t.setPointerCapture(ev.pointerId);
+      doc.documentElement.classList.add('pp-dragging');
+      ev.preventDefault();
+    });
+    doc.addEventListener('pointermove', ev => { if (drag) setSplit(drag.w0 + ev.clientX - drag.x0); });
+    const endDrag = () => { if (drag) { drag = null; doc.documentElement.classList.remove('pp-dragging'); } };
+    doc.addEventListener('pointerup', endDrag);
+    doc.addEventListener('pointercancel', endDrag);
+    doc.addEventListener('dblclick', ev => { if (ev.target && ev.target.closest && ev.target.closest('.pp-split')) toggleFit(); });
+
     // ---- events ------------------------------------------------------------
     doc.addEventListener('click', ev => {
       const t = ev.target;
@@ -488,6 +529,13 @@
       const t = ev.target;
       if (ev.key === 'Escape') { if (closeGloss()) return; }
       if (!model || !index || !t || !t.getAttribute) return;
+      if (t.classList && t.classList.contains('pp-split') && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+        ev.preventDefault();
+        const nav = doc.querySelector('.pp-nav');
+        setSplit(nav.getBoundingClientRect().width + (ev.key === 'ArrowRight' ? 40 : -40));
+        return;
+      }
+      if (t.classList && t.classList.contains('pp-split') && ev.key === 'Enter') { ev.preventDefault(); toggleFit(); return; }
       if (t.id === 'ta-input' && ev.key === 'Enter') { ev.preventDefault(); applyTypeahead(t); return; }
       if (t.id === 'mine-iv-in' && ev.key === 'Enter') { ev.preventDefault(); addIvs(); return; }
       const pr = t.getAttribute('data-pair');

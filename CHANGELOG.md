@@ -63,6 +63,14 @@ their pages but not their 54 Meta Explorer export files, which publish
 rebuilds meta/ from. The script now lists and removes those too (and
 rewrites the export's manifest), so the same gate and fix cover both.
 
+Meta Explorer, 2026-12-11 (Michael): a matrix cell showed only the ROW
+Pokemon's fast-move damage steps, so Swalot vs Shadow Greninja looked empty
+though the card lists a step (Infestation, 13 vs 14, at Greninja's Defense
+>= 82.90). The column's steps are now rings after the row's dots (legend,
+aria label). And a draggable divider between the matrix column and the card
+(wide screens): cells grow with the column; double-click fits the whole
+matrix.
+
 ## 2026-12-10 -- Warm bake 2x faster (third auto-optimize search)
 
 Search 2026-12-07 to 12-10 on a warm mini-bake (7 dives + 2 ML guides,

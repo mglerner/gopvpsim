@@ -856,6 +856,15 @@ def test_vegas_matrix(vegas):
         for m in re.finditer(r'data-pair="(\d+),(\d+)".*?</button>', mxh, re.S):
             a, b = int(m.group(1)), int(m.group(2))
             assert m.group(0).count('class="g-dot"') == min(cells[a][b]['fast'][s], 3), (name, a, b)
+            # rings: the column's steps against the row, after the row's dots (2026-12-10; before, a
+            # pair whose only step was in the column's top 200 showed an empty cell, e.g. Swalot vs
+            # Shadow Greninja in the EUIC meta)
+            kc = 0 if a == b else cells[b][a]['fast'][s]
+            assert m.group(0).count('class="g-ring"') == min(kc, 3 - min(cells[a][b]['fast'][s], 3)), (name, a, b)
+    rings = sum(1 for a in range(n) for b in range(n) if a != b and cells[b][a]['fast']['pvpoke'] and not cells[a][b]['fast']['pvpoke'])
+    assert rings >= 5                                     # cells that only the rings mark exist
+    lab = by[(1, 0)]['aria-label']
+    assert f"{cells[0][1]['fast']['pvpoke']} in {names[0]}'s top 200 (vs PvPoke-default {names[1]})" in lab
     # headers open My Pokemon; the corner names the axes; no roster anywhere on the landing
     heads = tags(html, 'button', data_mon=None)
     assert len(heads) == 2 * n and {int(h['data-mon']) for h in heads} == set(range(n))
