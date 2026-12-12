@@ -9,30 +9,24 @@ detail lives in the sections below.
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
   CPM 52.5-55 patch `userdata/hygiene/agent-worktree-cpm-52.5-55.patch`.
-- LIVE SITE = the 2026-12-06 publish (engine `88dc5358afe2`, pvpoke
-  `25cfce538`; CHANGELOG). Minior pages went out with caveats open ("Minior").
-  Snapshot `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
+- LIVE SITE = the 2026-12-10 bake, published by Michael 2026-12-11 (PvPoke
+  1f32c43c3, engine `88dc5358afe2`, GL pool 67, 41 EUIC cup dives, the new
+  site index with cup chips, Meta Explorer with Vegas + three EUIC metas;
+  CHANGELOG). The five GL dives the sync dropped were pruned (pages, and
+  since 3ca3bad their Meta Explorer exports too). Snapshot
+  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
   2026-12-06, "don't delete the snapshot yet".
-- BAKED 2026-12-10, NOT PUBLISHED (Michael publishes): PvPoke 1f32c43c3, GL
-  pool 67, 41 EUIC cup dives first in the order, real Meta Explorer with the
-  three `metas/euic-2027-*.toml` metas (CHANGELOG). 188 dives, 0 failures.
-  The chain's status file says FAILED: its index step crashed on Pyukumuku
-  (fixed, 6a137c3); the index step and the ship gates were rerun by hand and
-  pass (3855 fast-tier tests). Vegas headline numbers moved with the pool.
-- Before publishing, Michael decides: remove the five dropped GL species'
-  export files (Aromatisse, Cradily_shadow, Gligar, Jumpluff, Mandibuzz
-  `_great.*`) from `userdata/meta_export` and `userdata/website/meta/data`?
-  They carry the old gamemaster stamp, so a custom meta mixing them fails
-  and the two slow `*_on_all_real_exports[great]` tests fail. Claude
-  recommends yes; their dive pages stay (Michael 2026-12-10).
-- META EXPLORER: laptop layout (`scripts/meta_report_wide.css`, reference
-  1288 x 759) checked by headless screenshots only; hover, click and the
-  sticky left column never tried with a real pointer or on a phone by
-  Claude. Selection bar stays until Michael has seen the EUIC meta ("Site
-  polish"). `MR.quotableLines` is unused. Greninja (Mega) has no sprite.
-- NEW SITE INDEX (league board, a958f06) is built locally, NOT PUBLISHED:
-  Michael publishes himself. Find box and phone layout untested by hand;
-  cup pages are chips on the species' row since 2026-12-10, unseen rendered.
+- Meta Explorer changes after that publish (0fbb0a0: column-side damage
+  steps as rings, a draggable divider): live only if Michael ran the
+  meta-only push (rebuild `meta/`, rsync it); else the next publish takes
+  them. Check `pogodives.com/meta/` for the divider.
+- META EXPLORER, untested by hand: the laptop layout
+  (`scripts/meta_report_wide.css`, reference 1288 x 759), the divider drag
+  and double-click, hover and the sticky left column, the phone layout.
+  Claude saw headless screenshots only. Selection bar stays until Michael
+  has looked at the EUIC meta ("Site polish"). `MR.quotableLines` is
+  unused. Greninja (Mega) has no sprite (404 at the source).
+- Site index: find box and phone layout untested by hand.
 - Then: Reddit Post B (`docs/reddit/post_b/notes.md`; lead Shadow Vigoroth
   GL; the dive pages now carry the white SP-rank-1 ring, also unpublished).
 - Bake dashboard: Cup and Meta rows and the ETA-by-part line are new
