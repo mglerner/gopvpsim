@@ -54,9 +54,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   opponents. Open: (a) Michael's call on the one strict-bar failure, which
   is U1's and not the sheet's: GL Peck / Hydro Pump + Surf, PvPoke opp IVs,
   0v0, mean -0.0635 / net +349 at stride 1, all from Aegislash (Shield)
-  (the will-it-throw limit); (b) the mirror with both sheets on loses wins
-  (UL about -25k net on the screen; rows (1,1), (2,2), (0,0)): Michael's
-  call whether a strat-vs-strat mirror matters; (c) stride-1 certification
+  (the will-it-throw limit); (b) mirror exemption shipped (CHANGELOG 2026-12-15); the tier probe
+  (`_tier_probe_on`) cannot see the opponent and needs the same exemption
+  when tier sharing is rebuilt; (c) stride-1 certification
   before publish (~7-10 h at 4 workers; `measure/runner.py --stride 1`;
   look first at GL Peck / Dive + Fly 2v2 bait, +0.045 mean at stride 1);
   (d) `cramorant_mini_sweep.run_slice` and the certifier selftest crash on

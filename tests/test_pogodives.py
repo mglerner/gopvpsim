@@ -123,8 +123,11 @@ def test_simulate_marks_per_side_and_clears():
     decision, and re-derives (clears) on reuse under plain policies."""
     cram1 = _make_battle_pokemon('Cramorant', 'PECK', ['DIVE', 'HYDRO_PUMP'],
                                  'great', 1, 5, 15, 15)
-    cram2 = _make_battle_pokemon('Cramorant', 'PECK', ['DIVE', 'HYDRO_PUMP'],
-                                 'great', 1, 5, 15, 15)
+    # Not a Cramorant opponent: the mirror has no sheet
+    # (test_sheet_is_off_in_the_mirror).
+    cram2 = _make_battle_pokemon('Registeel', 'LOCK_ON',
+                                 ['FLASH_CANNON', 'FOCUS_BLAST'],
+                                 'great', 1, 15, 15, 15)
     simulate(cram1, cram2, charged_policy_0=pogodives_dp,
              charged_policy_1=pvpoke_dp)
     assert cram1._pogodives is True
@@ -330,8 +333,11 @@ def test_start_scenario_sheet_exemptions():
     # 2-shield opponent keeps the strat (it is BEHIND, not ahead).
     c1 = _make_battle_pokemon('Cramorant', 'PECK', ['DIVE', 'HYDRO_PUMP'],
                               'great', 0, 5, 15, 15)
-    c2 = _make_battle_pokemon('Cramorant', 'PECK', ['DIVE', 'HYDRO_PUMP'],
-                              'great', 2, 5, 15, 15)
+    # (Opponent is not a Cramorant: the mirror has no sheet at all,
+    # test_sheet_is_off_in_the_mirror. The flag itself is species-blind.)
+    c2 = _make_battle_pokemon('Registeel', 'LOCK_ON',
+                              ['FLASH_CANNON', 'FOCUS_BLAST'],
+                              'great', 2, 15, 15, 15)
     simulate(c1, c2, charged_policy_0=pogodives_dp, charged_policy_1=pogodives_dp)
     assert c1._pogodives is True
     assert c2._pogodives is False        # the 2-0 side reverts
@@ -489,3 +495,44 @@ def test_missile_frac_matches_gamemaster():
     for m in missiles:
         assert m.get('damageMethod') == 'percentMaxHP'
         assert m.get('power') == B._POGODIVES_GATE_MISSILE_FRAC * 100
+
+
+# --- Mirror exemption: no sheet against a Cramorant -----------------------
+
+_MIRROR_OPP = ('PECK', ['DIVE', 'FLY'], (15, 15, 15))
+
+
+def _mirror(focal, s0, s1, pol0, pol1):
+    a = _make_battle_pokemon('Cramorant', focal[0], focal[1], 'ultra', s0,
+                             *focal[2])
+    b = _make_battle_pokemon('Cramorant', _MIRROR_OPP[0], _MIRROR_OPP[1],
+                             'ultra', s1, *_MIRROR_OPP[2])
+    kw = {}
+    if pol0 is pogodives_dp:
+        kw['shield_policy_0'] = pogodives_shield
+    if pol1 is pogodives_dp:
+        kw['shield_policy_1'] = pogodives_shield
+    r = simulate(a, b, charged_policy_0=pol0, charged_policy_1=pol1, **kw)
+    return r.pvpoke_score(0), a, b
+
+
+@pytest.mark.parametrize("focal, s0, s1, plain, pre_sp, pre_ss", [
+    # Ultra 1v1: the focal's sheet row used to be on (580 either way).
+    (('PECK', ['DIVE', 'FLY'], (15, 14, 5)), 1, 1, 481, 580, 580),
+    # Ultra 2v0: the focal's start is exempt; the OPPONENT's (0, 2) row
+    # used to be on when it played the strat (433).
+    (('PECK', ['DIVE', 'SURF'], (3, 14, 0)), 2, 0, 641, 641, 433),
+])
+def test_sheet_is_off_in_the_mirror(focal, s0, s1, plain, pre_sp, pre_ss):
+    """Against a Cramorant, neither side plays the sheet: the rows were
+    tuned against PvPoke's AI and sheet-vs-sheet has no stable best reply.
+    FAILING-FIRST: before the exemption the strat scored `pre_sp` against a
+    PvPoke mirror and `pre_ss` against a strat mirror; now both equal the
+    plain score (U1 does not fire in these cells)."""
+    assert (pre_sp, pre_ss) != (plain, plain)
+    assert _mirror(focal, s0, s1, pvpoke_dp, pvpoke_dp)[0] == plain
+    for pol1 in (pvpoke_dp, pogodives_dp):
+        score, a, b = _mirror(focal, s0, s1, pogodives_dp, pol1)
+        assert score == plain
+        assert a._pogodives is False and b._pogodives is False
+        assert a._strat_universal is True     # U1 stays on in the mirror

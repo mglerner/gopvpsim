@@ -2,6 +2,23 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Cramorant sheet: off in the mirror
+
+Michael's call after the both-sides re-measure. The sheet's rows were tuned
+against PvPoke's AI; with both Cramorants on the sheet both Dive on one
+turn and CMP decides, and the sheet is the worse reply to a sheet opponent
+in UL 1v1 (5.6% wins vs 22.4% without it) and GL 2v2 (76.2% vs 86.1%),
+while against a sheet-off mirror it is the better reply in most starts: no
+stable choice. `simulate()` now leaves `_pogodives` off for a side whose
+opponent's base species is Cramorant (U1 stays on), so the mirror plays
+PvPoke + U1 on both sides. Known cost: the sheet's gain against a
+PvPoke-playing mirror (UL 1v1 +17.1 win points, UL 2v2 +18.9). Lab
+(`userdata/lab/hold_bug/p4_cram/mirror/`): non-mirror cells unchanged (0 of
+2.4M); strict bar on all 720 slice-scenarios unchanged in pass/fail (the 4
+GL Aegislash 0v0 cells are U1's accepted limit); thinnest row GL Peck /
+Dive + Fly 2v2 bait, +0.045 mean at stride 1. Full certification still
+owed before a Cramorant publish. Tests: `tests/test_pogodives.py`.
+
 ## 2026-12-15 -- PoGoDives strat rule U1: Disguise and tempo refinements
 
 Base U1 hurt its adopter in 102 non-Cramorant cells of the top-250 GL/UL

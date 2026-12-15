@@ -4522,7 +4522,12 @@ def simulate(
         pokemon[_i]._start_shields = _start
         pokemon[_i]._pogodives = (
             (_has_pogodives_marker(_cp) or _has_pogodives_marker(_sp))
-            and _POGODIVES_SHEET.get(_start) is not None)
+            and _POGODIVES_SHEET.get(_start) is not None
+            # Mirror exemption: no sheet against a Cramorant. The rows
+            # were tuned against PvPoke's AI; sheet vs sheet has no
+            # stable best reply (both Dive on one turn, CMP decides), so
+            # the mirror falls back to PvPoke + U1 for both sides.
+            and _base_species_id(pokemon[1 - _i]) != 'cramorant')
         # Universal strat rules (U1): every start, charged policy only.
         pokemon[_i]._strat_universal = _has_pogodives_marker(_cp)
     timeline  = []

@@ -124,6 +124,26 @@ GL on, GL off, UL on, UL off; -4,523 points) against about 28,766 improved.
 - **Move pick:** cheapest-KO, avoid-self-debuff, `fire_now`'s pick, the
   planner's move and the bait pick all change nothing or only lose.
 
+## Cramorant under the universal strat
+
+Screened at stride 13 over all 720 slice-scenarios, verified
+(`userdata/lab/hold_bug/p4_cram/`). The sheet's marginal value over U1
+alone is >= 0 on both bar metrics everywhere, against PvPoke and strat
+opponents. Two decisions (Michael, 2026-12-15):
+
+- **Accepted limit:** GL Peck / Hydro Pump + Surf, 0v0, PvPoke opponent IVs
+  fails the strict bar on mean rating (-0.0635; net wins +349, stride 1),
+  all from Aegislash (Shield) holding a lethal Shadow Ball while it farms.
+  It is U1's "can KO is not will KO" limit, not the sheet.
+- **Mirror exemption:** the sheet is off for a side facing a Cramorant, so
+  the mirror plays PvPoke + U1. Sheet vs sheet has no stable best reply,
+  and the strat deviates only where it is reliably better. The cost is the
+  sheet's gain against a PvPoke-playing mirror.
+
+With the strat on both sides, Cramorant's strat tier scores below its
+PvPoke tier in many starts: opponents' U1 lowers mean rating. That is the
+opponent playing better, and page wording must say so.
+
 ## What moves on the pages (pilot, GL, full 4,096-IV sweeps)
 
 - Malamar (self-debuffing): 9.5% of battles change; rank order of spreads
