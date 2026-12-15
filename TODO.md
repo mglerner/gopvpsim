@@ -54,8 +54,7 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   (moveset screen, thresholds, anchors, slayer, mirror population,
   gobattlekit export) MOVE to the strat ("leaning", threshold changes are
   fine); Master League gets the strat (measured: top-250 ML, 7,918 of
-  562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on;
-  megas run through headless PvPoke and cannot); "no difference" is
+  562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on); "no difference" is
   computed per opponent row as well as per page; the Cramorant bar becomes
   sheet + U1 vs U1 alone; cold vs migration decided when the rule is final.
 - **Strat cells link to a PvPoke sandbox replay** of our line
