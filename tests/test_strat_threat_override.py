@@ -294,3 +294,59 @@ def test_tier_key_never_aliases_pogodives():
     assert (ref.pvpoke_score(0), got.pvpoke_score(0)) == (772, 704)
     assert swc.normalize_policy_for_pair(
         'pogodives', 'Registeel', 'Lickitung') == 'pogodives'
+
+
+# --- Refinements to "can KO" (measured on the top-250 GL/UL grids: 20 cells
+# --- change, all back to their stock score, no U1 gain lowered) ------------
+
+def test_disguise_absorbed_hit_is_not_a_threat():
+    """Great 1-1, Mimikyu vs Moltres (Galarian): once Mimikyu's shield is
+    gone, the charged move Moltres can afford would only bust the intact
+    Disguise (1 damage). FAILING-FIRST: plain U1 counted that hit as lethal
+    and threw early: 342, a loss, where stock wins with 626."""
+    ref, _, _ = _battle('Mimikyu', 'Moltres (Galarian)', 'great', 1, 1,
+                        pvpoke_dp, pvpoke_dp)
+    assert (ref.pvpoke_score(0), ref.winner) == (626, 0)
+    got, _, _ = _battle('Mimikyu', 'Moltres (Galarian)', 'great', 1, 1,
+                        pogodives_dp, pvpoke_dp)
+    assert (got.pvpoke_score(0), got.winner) == (626, 0)
+
+
+def test_disguise_gain_cells_survive():
+    """The Disguise check only removes threats the Disguise absorbs; with
+    it busted Mimikyu still throws. Ultra 0-0 vs Giratina (Origin) is one
+    of the 11 repaired cells (plain U1: 714); the row keeps its gains."""
+    got, _, _ = _battle('Mimikyu', 'Giratina (Origin)', 'ultra', 0, 0,
+                        pogodives_dp, pvpoke_dp)
+    assert got.pvpoke_score(0) == 814
+
+
+def test_no_throw_while_opponent_is_mid_fast_move():
+    """Great 0-1, Pangoro vs Minior (Core): Minior is partway through
+    Rollout and cannot throw before Pangoro's next decision; a throw now
+    resets its cooldown and hands it the turn. FAILING-FIRST: plain U1
+    threw: 306, where stock scores 463."""
+    ref, _, _ = _battle('Pangoro', 'Minior (Core)', 'great', 0, 1,
+                        pvpoke_dp, pvpoke_dp)
+    assert ref.pvpoke_score(0) == 463
+    got, _, _ = _battle('Pangoro', 'Minior (Core)', 'great', 0, 1,
+                        pogodives_dp, pvpoke_dp)
+    assert got.pvpoke_score(0) == 463
+
+
+def test_tempo_and_disguise_unit_conditions():
+    """The two checks in isolation, on a state where plain U1 throws."""
+    a = _mon('Pangoro', 'ultra', 0)
+    d = _mon('Tinkaton', 'ultra', 0)
+    a.energy, d.energy, a.hp = 100, 100, 1
+    d.cooldown = 0
+    assert B._strat_threat_override(a, d) is not None
+    turns = a.fast_move['cooldown'] // 500
+    d.cooldown = turns + 1                 # cannot act before a's next turn
+    assert B._strat_threat_override(a, d) is None
+    d.cooldown = turns                     # acts the same turn: CMP decides
+    assert ((B._strat_threat_override(a, d) is None)
+            == (a.cmp_atk > d.cmp_atk))
+    d.cooldown = 0
+    m = d.charged_moves[0]
+    assert not B._disguise_absorbs(a, m)   # no Disguise on Pangoro

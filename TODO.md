@@ -40,17 +40,16 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 
 - **NO BAKE YET.** U1 is in the engine (CHANGELOG 2026-12-15) but the sweep
   still runs the opponent on `pvpoke_dp`, tier sharing is switched off
-  (`_tier_skip_si` returns `()`: correct, slower), and the refinements and
+  (`_tier_skip_si` returns `()`: correct, slower), and the decision and
   the Cramorant re-check below come first (one cold bake, not two).
-- **Refine U1 before the bake:** Disguise-aware lethality; "will it throw"
-  instead of "can it throw" (the bandaid[910] standoff, Deoxys Defense);
-  trace the untraced worse cells. Each measured with the strat on both sides.
+- **Decide: will-it-throw refinement** (design doc "Refinements"): +4,964
+  points and 0 non-Cramorant cells left worse than stock, but it models the
+  opponent as the engine's AI. Michael's call; then port or record as a limit.
 - **Pipeline:** both sides on the strat in sweeps; tier probe for both sides
   and every rule; cache keys; migration predicate or cold bake.
 - **Cramorant:** re-measure the sheet with the strat on both sides.
 - **Pages:** default tier, toggle, "no difference" state; Meta Explorer too.
-- **Follow-up rules, unmeasured:** Mimikyu Disguise in the lethality test;
-  the bandaid[910] standoff; holder-with-shields deaths; fast-KO holds.
+- **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO holds.
 - **Reply to the community reporter** (by role only): owed, draft in chat.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)

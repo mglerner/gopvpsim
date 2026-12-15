@@ -2,6 +2,21 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- PoGoDives strat rule U1: Disguise and tempo refinements
+
+Base U1 hurt its adopter in 102 non-Cramorant cells of the top-250 GL/UL
+grids (bait on and off). Two state-only checks in
+`battle._strat_threat_override` fix 20 of them and lower no improved cell
+(+1,013 points): a hit Mimikyu's intact Disguise absorbs is not lethal
+(`_disguise_absorbs`; Mimikyu vs Moltres (Galarian) GL 1-1 342 -> 626, a
+restored win), and no throw while the opponent is mid fast move and cannot
+act before the holder's next decision, because a charged move resets both
+cooldowns (Pangoro vs Minior (Core) GL 0-1 306 -> 463). The engine equals
+the lab composition on all 562,500 cells in each of the 8 grids. Measured
+and not shipped: five move-pick variants (none gains), and the
+"will-it-throw" opponent-AI check (open decision, TODO). Tests:
+`tests/test_strat_threat_override.py`. Design doc section "Refinements".
+
 ## 2026-12-15 -- PoGoDives strat rule U1 (threat override) in the engine
 
 A community reporter showed that PvPoke's AI lets a Pokemon faint to a

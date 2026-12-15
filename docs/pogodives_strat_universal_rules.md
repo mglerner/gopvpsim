@@ -71,18 +71,54 @@ GL cells. Mean gain for the side that stops holding: about +84 points.
 
 Known limits of U1 (state these wherever U1 numbers appear):
 
-- "Can KO" is not "will KO". In about a quarter of the remaining worse cells
-  the opponent was itself deferring (bandaid[910]); throwing releases it.
-  Measured with the opponent on PvPoke's AI; with the strat on both sides
-  this needs re-measuring.
-- The lethality test does not model Mimikyu's Disguise (3 worse cells in the
-  top-150 sample). Planned follow-up guard, measured separately.
+- "Can KO" is not "will KO". In 82 cells across the four grids (GL/UL, bait
+  on/off; -3,527 points) the opponent's own AI was deferring (bandaid[910],
+  53 cells; a near-KO wait, 29 cells), and throwing releases it. The cells
+  and deltas are the same whether the opponent plays the strat or PvPoke.
+  No state-only test separates them from the gains (best proxy: -22,120
+  net). See "Refinements" below for the open option.
 - It does nothing while the holder still has shields (TTL assumes it will
   shield). 3 known battles (Talonflame vs Cramorant) die holding that way.
 - With the opponent's shield up the gain is small (median +3 to +4): the
   throw mostly burns a shield, which a 1v1 score does not value.
 - Fast-move KOs while holding a 3-5 turn fast move are a separate mechanism
   (not shipped; firing there loses wins when the opponent has shields).
+
+## Refinements (measured with the strat on both sides)
+
+Standard: side 0 adopts the candidate against an opponent on base U1 and
+against one on `pvpoke_dp`; top-250 GL and UL, 9 shield cells, bait on and
+off; Cramorant cells reported apart (their losses come from the Cramorant
+sheet switching on, where U1 contributes 0 points). Outside Cramorant cells
+every candidate's delta is identical against either opponent.
+
+Base U1 hurts its adopter in 102 non-Cramorant cells (29 / 15 / 41 / 17 for
+GL on, GL off, UL on, UL off; -4,523 points) against about 28,766 improved.
+
+| Refinement                            | Net points | Worse cells fixed | Gain cells lowered | In the engine |
+| ------------------------------------- | ---------- | ----------------- | ------------------ | ------------- |
+| Disguise (absorbed hit is not lethal) | +666       | 11 of 11          | 0                  | yes           |
+| Tempo (opponent mid fast move)        | +347       | 9 of 9            | 0                  | yes           |
+| Will-it-throw (ask the opponent's AI) | +4,964     | 89 of 102         | 3 (-308)           | no (decision) |
+| Move pick (5 variants)                | <= 0       | --                | --                 | no            |
+
+- **Disguise:** a non-instant charged hit on an intact Disguise deals 1, so
+  it is no threat. Restores 3 lost wins (Mimikyu vs Moltres (Galarian) GL
+  1-1: 342 -> 626).
+- **Tempo:** no throw while the opponent is mid fast move and cannot act
+  before the holder's next decision (`cooldown > my fast turns`, or equal
+  and the holder wins CMP). A charged move resets both cooldowns, so the
+  throw only lets the opponent throw sooner (Pangoro vs Minior (Core) GL
+  0-1: 306 -> 463).
+- **Will-it-throw:** throw only if the opponent's own charged policy,
+  called now, returns a charged move. With the two above it leaves 0
+  non-Cramorant cells worse than stock. Not shipped: it models the opponent
+  as the engine's AI and so holds exactly where PvPoke's AI defers, which a
+  human opponent would not. Port notes: `userdata/lab/hold_bug/p3b/`
+  (the lab guard is not write-free; the bait and tier probes need a rule
+  for the nested call).
+- **Move pick:** cheapest-KO, avoid-self-debuff, `fire_now`'s pick, the
+  planner's move and the bait pick all change nothing or only lose.
 
 ## What moves on the pages (pilot, GL, full 4,096-IV sweeps)
 

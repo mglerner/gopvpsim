@@ -915,6 +915,16 @@ def pogodives_shield(attacker: "BattlePokemon", defender: "BattlePokemon",
 pogodives_shield._pogodives_marker = True
 
 
+def _disguise_absorbs(bp: "BattlePokemon", move: dict) -> bool:
+    """bp's intact Disguise would take `move`, unshielded, for 1 damage:
+    the condition of simulate()'s charged-hit resolution."""
+    return (bp._form_disguise_active
+            and bp.current_form_trigger == 'charged_move_damage'
+            and bp._form_change is not None
+            and bp._form_change.effect == 'protect'
+            and not _is_instant(move))
+
+
 def _strat_threat_override(attacker: "BattlePokemon",
                            defender: "BattlePokemon") -> "int | None":
     """PoGoDives-strat universal rule U1, "threat override": the charged
@@ -933,11 +943,18 @@ def _strat_threat_override(attacker: "BattlePokemon",
     attacker's highest-damage affordable charged move (first in
     charged_moves order on a damage tie); None when nothing is affordable.
 
+    Two refinements narrow "can KO":
+      - Disguise: a hit the attacker's intact Mimikyu Disguise would
+        absorb deals 1, so it is not lethal (_disguise_absorbs).
+      - Tempo: no throw while the defender is mid fast move and cannot
+        act before the attacker's next decision. A charged move resets
+        both cooldowns, so throwing there only lets the defender throw
+        sooner.
+
     Known limits (the design doc's list):
-      - "can KO" is not "will KO": the defender may itself be deferring
-        (bandaid[910]), and throwing releases it. The defender's cooldown
-        is not read (a defender mid fast move counts as able to throw).
-      - Mimikyu's Disguise is not modeled in the lethality test.
+      - "can KO" is not "will KO": the defender's own policy may be
+        deferring (bandaid[910], a near-KO wait), and throwing releases
+        it. No state-only test separates those cells from the gains.
       - Nothing happens while the attacker still has shields (turnsToLive
         assumes it will shield).
       - The pick is the plain max-damage move: no double-fire rule, no
@@ -949,8 +966,14 @@ def _strat_threat_override(attacker: "BattlePokemon",
     if attacker.shields > 0:
         return None
     if not any(defender.energy >= m['energy']
+               and not _disguise_absorbs(attacker, m)
                and defender.charged_move_damage(m, attacker) >= attacker.hp
                for m in defender.charged_moves):
+        return None
+    turns = attacker.fast_move.get('cooldown', 500) // 500
+    cd = defender.cooldown
+    if cd > turns or (cd == turns and cd > 0
+                      and attacker.cmp_atk > defender.cmp_atk):
         return None
     best, best_dmg = None, -1
     for i, m in enumerate(attacker.charged_moves):
