@@ -6,6 +6,10 @@ one condensed CHANGELOG.md entry + delete the bullet (gated, .hygiene.toml). -->
 Current state and next steps only. Replace in place, max 40 lines (gated);
 detail lives in the sections below.
 
+- IN PROGRESS, PoGoDives strat universal rules (section below; design
+  `docs/pogodives_strat_universal_rules.md`): rule U1 + Disguise + tempo
+  are in the engine and pushed (b9ae3de). NO BAKE, NO PUBLISH yet. Next:
+  Michael's two Cramorant calls, then the sweep pipeline, then pages.
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
   CPM 52.5-55 patch `userdata/hygiene/agent-worktree-cpm-52.5-55.patch`.
@@ -44,7 +48,19 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   the Cramorant re-check below comes first (one cold bake, not two).
 - **Pipeline:** both sides on the strat in sweeps; tier probe for both sides
   and every rule; cache keys; migration predicate or cold bake.
-- **Cramorant:** re-measure the sheet with the strat on both sides.
+- **Cramorant (screened 2026-12-15, stride 13, verified; lab
+  `userdata/lab/hold_bug/p4_cram/`):** the sheet's marginal value over
+  U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat
+  opponents. Open: (a) Michael's call on the one strict-bar failure, which
+  is U1's and not the sheet's: GL Peck / Hydro Pump + Surf, PvPoke opp IVs,
+  0v0, mean -0.0635 / net +349 at stride 1, all from Aegislash (Shield)
+  (the will-it-throw limit); (b) the mirror with both sheets on loses wins
+  (UL about -25k net on the screen; rows (1,1), (2,2), (0,0)): Michael's
+  call whether a strat-vs-strat mirror matters; (c) stride-1 certification
+  before publish (~7-10 h at 4 workers; `measure/runner.py --stride 1`;
+  look first at GL Peck / Dive + Fly 2v2 bait, +0.045 mean at stride 1);
+  (d) `cramorant_mini_sweep.run_slice` and the certifier selftest crash on
+  link-less opponents (GL Pyukumuku): port `make_opp` from the lab runner.
 - **Pages:** default tier, toggle, "no difference" state; Meta Explorer too.
 - **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO holds.
 - **Reply to the community reporter** (by role only): owed, draft in chat.
