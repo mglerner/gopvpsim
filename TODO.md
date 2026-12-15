@@ -32,6 +32,21 @@ detail lives in the sections below.
 - Bake dashboard: Cup and Meta rows and the ETA-by-part line are new
   2026-12-10, seen by Claude only as one-shot renders ("Bake dashboard").
 
+## PoGoDives strat: universal rules (design: docs/pogodives_strat_universal_rules.md)
+
+Michael 2026-12-15: the strat is on for everyone in the battle, is the page
+default, and every dive gets a PvPoke toggle that says "no difference" when
+the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
+
+- **Engine:** rule U1 (threat override) behind its own switch, both sides.
+- **Pipeline:** both sides on the strat in sweeps; tier probe for both sides
+  and every rule; cache keys; migration predicate or cold bake.
+- **Cramorant:** re-measure the sheet with the strat on both sides.
+- **Pages:** default tier, toggle, "no difference" state; Meta Explorer too.
+- **Follow-up rules, unmeasured:** Mimikyu Disguise in the lethality test;
+  the bandaid[910] standoff; holder-with-shields deaths; fast-KO holds.
+- **Reply to the community reporter** (by role only): owed, draft in chat.
+
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
 Michael 2026-10-24: "take your recommendation. we can improve later" -- the

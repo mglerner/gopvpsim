@@ -1,0 +1,113 @@
+# PoGoDives strat: universal rules (design)
+
+Status: design of record for the "don't faint holding a throwable move" work.
+Evidence lives under `userdata/lab/hold_bug/` (gitignored lab output; the
+digests are `p2_digest.txt` and the per-track directories). Numbers below are
+from the Python engine on the top-250 ranked roster per league (shadows
+included, PvPoke default IVs and movesets, all 9 shield cells, ordered pairs,
+562,500 battles per league), unless a line says otherwise.
+
+## Decisions (Michael, 2026-12-15)
+
+1. "PoGoDives strat" is broadened: it is our best guess at correct play, a
+   stack of rules with different scopes. Universal rules apply to every
+   Pokemon; species rules apply where registered (today: the Cramorant sheet).
+2. Turning the strat on turns it on for EVERYONE in the battle, focal and
+   opponent. We only add a rule where we are confident it beats PvPoke's play.
+3. Pages show the strat by default, with a toggle to the PvPoke tier on every
+   dive. Where the two tiers give identical results for a page, the toggle
+   says so (computed from the baked data, not from a species guess).
+4. The PvPoke tier stays oracle-exact. Nothing here changes `pvpoke_dp`
+   output when the strat is off.
+
+## What a community reporter found
+
+PvPoke's battle AI lets a Pokemon faint to an incoming charged move while
+holding energy for a charged move of its own. Two reported symptoms: (1) a
+Pokemon whose chosen move is self-debuffing waits for back-to-back energy
+(bandaid[918]); (2) a Pokemon saving for its pricier move will not throw the
+cheaper one. Both are real in PvPoke (measured on PvPoke's JS at `1f32c43c3`:
+6/6 repro cells, score and charged log identical to ours) and in our port.
+
+## Root cause (one, shared)
+
+All the "wait" branches run after one survival check: turnsToLive (TTL;
+`_calc_turns_to_live`, JIT copy in `_dp_jit.py`; `ActionLogic.js:38-205`) and
+the `fire_now` test on it. TTL adds +1 when the holder wins CMP (charged-move
+priority). Defect A: the +1 sits inside the search loop
+(`ActionLogic.js:104-108`) and can stack. Defect B: a single +1 combined with
+`fire_now`'s `ttl*500 == cooldown && !winsCMP` clause double-counts CMP, so a
+CMP-winning holder with a 1-turn fast move does not fire even when the
+opponent can throw a lethal move this turn. No downstream wait branch checks
+the opponent's charged threat itself.
+
+## Rule U1: threat override (the rule to ship)
+
+When a Pokemon on the strat is about to WAIT (its PvPoke decision is a fast
+move), has 0 shields, can afford a charged move, and the opponent can throw a
+charged move now that would KO it: throw, using `fire_now`'s existing pick
+(max-damage affordable, with its double-fire rule). It never replaces a throw
+PvPoke's logic already chose.
+
+Why this shape and not a TTL patch:
+
+| Candidate                          | GL up / down | UL up / down | GL win flips +/- | UL win flips +/- |
+| ---------------------------------- | ------------ | ------------ | ---------------- | ---------------- |
+| ONCE (un-stack the +1)             | 3416 / 41    | 3603 / 51    | 11 / 2           | 8 / 9            |
+| ONCE_NZ (also no +1 if lethal now) | 7789 / 74    | 8712 / 78    | 38 / 2           | 34 / 9           |
+| NONE (drop the +1)                 | 7896 / 272   | 8700 / 150   | 45 / 18          | 34 / 28          |
+| THREAT (rule U1)                   | 7623 / 29    | 8503 / 41    | 34 / 1           | 32 / 1           |
+
+(Focal-only patching, bait on; "up/down" = changed cells where the patched
+side scores higher/lower.) The TTL patches route extra decisions through
+`fire_now`, which then REPLACES throws the planner had already chosen (467
+cells under ONCE_NZ, 91 of them worse: a lethal single move swapped for a
+weaker pair, a self-buff swapped for a nuke into a shield). U1 acts only at
+holds, so it has none of those. U1 and ONCE_NZ agree on 7642 of 7644 shared
+GL cells. Mean gain for the side that stops holding: about +84 points.
+
+Known limits of U1 (state these wherever U1 numbers appear):
+
+- "Can KO" is not "will KO". In about a quarter of the remaining worse cells
+  the opponent was itself deferring (bandaid[910]); throwing releases it.
+  Measured with the opponent on PvPoke's AI; with the strat on both sides
+  this needs re-measuring.
+- The lethality test does not model Mimikyu's Disguise (3 worse cells in the
+  top-150 sample). Planned follow-up guard, measured separately.
+- It does nothing while the holder still has shields (TTL assumes it will
+  shield). 3 known battles (Talonflame vs Cramorant) die holding that way.
+- With the opponent's shield up the gain is small (median +3 to +4): the
+  throw mostly burns a shield, which a 1v1 score does not value.
+- Fast-move KOs while holding a 3-5 turn fast move are a separate mechanism
+  (not shipped; firing there loses wins when the opponent has shields).
+
+## What moves on the pages (pilot, GL, full 4,096-IV sweeps)
+
+- Malamar (self-debuffing): 9.5% of battles change; rank order of spreads
+  Spearman 0.925 focal-only, 0.902 both sides; the top spread changes. The
+  bug under-scores CMP-winning (higher Attack) spreads.
+- Rillaboom: 2.25% change; Spearman 0.997; one auto-threshold tier vanishes
+  (a knife-edge of the tier rule).
+- The IV-signature dedup stays sound (code read; measured on a 555-IV subset
+  with both sides patched).
+
+## Build order
+
+1. Engine: U1 behind its own per-Pokemon switch (NOT the Cramorant
+   `_pogodives` flag, which carries the 2v0/2v1 exemptions), on for both
+   sides when the strat is selected. Proofs: strat off = zero diff; strat on
+   = the lab THREAT grid cell for cell; perf gate.
+2. Pipeline: both sides play the strat in sweeps; extend the tier probe to
+   watch both sides and every rule so identical battles are simmed once;
+   cache keys; migration predicate or cold bake.
+3. Cramorant: re-measure the sheet with the strat on both sides (strict bar;
+   its own gate).
+4. Pages: default tier + toggle + "no difference" state; Meta Explorer same.
+5. Bake and publish: each needs Michael's explicit go.
+
+## Upstream
+
+Candidate PvPoke patches (ONCE, ONCE_NZ) exist as diffs against `1f32c43c3`
+under `userdata/lab/hold_bug/p2_pvpoke/`; patched PvPoke matches our patched
+engine on 54/54 cells for each. Standing call is not to file upstream; they
+are for sharing with the reporter if Michael wants.
