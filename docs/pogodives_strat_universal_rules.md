@@ -45,9 +45,12 @@ the opponent's charged threat itself.
 
 When a Pokemon on the strat is about to WAIT (its PvPoke decision is a fast
 move), has 0 shields, can afford a charged move, and the opponent can throw a
-charged move now that would KO it: throw, using `fire_now`'s existing pick
-(max-damage affordable, with its double-fire rule). It never replaces a throw
-PvPoke's logic already chose.
+charged move now that would KO it: throw its highest-damage affordable
+charged move (plain max damage: no double-fire rule, no buff/debuff
+awareness). It never replaces a throw PvPoke's logic already chose. The
+engine function is `battle._strat_threat_override`; it equals the lab THREAT
+variant cell for cell (`fire_now`'s own pick would differ at about 1% of U1
+throws: 156 of 15,329 GL, 202 of 17,130 UL, both sides, bait on).
 
 Why this shape and not a TTL patch:
 

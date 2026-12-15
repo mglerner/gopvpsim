@@ -38,7 +38,13 @@ Michael 2026-12-15: the strat is on for everyone in the battle, is the page
 default, and every dive gets a PvPoke toggle that says "no difference" when
 the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 
-- **Engine:** rule U1 (threat override) behind its own switch, both sides.
+- **NO BAKE YET.** U1 is in the engine (CHANGELOG 2026-12-15) but the sweep
+  still runs the opponent on `pvpoke_dp`, tier sharing is switched off
+  (`_tier_skip_si` returns `()`: correct, slower), and the refinements and
+  the Cramorant re-check below come first (one cold bake, not two).
+- **Refine U1 before the bake:** Disguise-aware lethality; "will it throw"
+  instead of "can it throw" (the bandaid[910] standoff, Deoxys Defense);
+  trace the untraced worse cells. Each measured with the strat on both sides.
 - **Pipeline:** both sides on the strat in sweeps; tier probe for both sides
   and every rule; cache keys; migration predicate or cold bake.
 - **Cramorant:** re-measure the sheet with the strat on both sides.

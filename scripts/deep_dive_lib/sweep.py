@@ -28,7 +28,7 @@ from gopvpsim.pokemon import (
 from gopvpsim.moves import get_moves
 from gopvpsim.moves import parse_types
 from gopvpsim.battle import (BattlePokemon, simulate, pvpoke_dp,
-                             pogodives_dp, ENERGY_CAP, _POGODIVES_SHEET)
+                             pogodives_dp, ENERGY_CAP)
 from gopvpsim.formchange import attach_form_change
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -2049,14 +2049,16 @@ def _sweep_merge(p, chunk_result):
 
 
 def _tier_skip_si(shield_scenarios):
-    """The shield-scenario indices a pogodives-tier sweep need not sim: those
-    whose start has no _POGODIVES_SHEET row. simulate() sets the focal's
-    ``_pogodives`` flag only when its start row is not None, and with the
-    flag False pogodives_dp is pvpoke_dp and every Cramorant rule takes its
-    plain branch, so the cell is the pvpoke-tier battle. The first scenario
-    is always simmed: it records the opening the others start from."""
-    return tuple(si for si, (a, b) in enumerate(shield_scenarios)
-                 if si > 0 and _POGODIVES_SHEET.get((a, b)) is None)
+    """The shield-scenario indices a pogodives-tier sweep need not sim:
+    none. A start with no _POGODIVES_SHEET row leaves the focal's
+    ``_pogodives`` flag False, but universal rule U1 runs in every start
+    (simulate's ``_strat_universal``), so no start is provably the
+    pvpoke-tier battle (UL Cramorant 15/0/0 vs Alolan Muk, 2v1: pvpoke
+    426, pogodives 500; tests/test_strat_threat_override.py). With nothing
+    to skip, _TierShare pairs no sweeps (and so no quad runs) until the
+    tier sharing is reworked (docs/pogodives_strat_universal_rules.md,
+    build order 2)."""
+    return ()
 
 
 def _tier_export(p):

@@ -324,9 +324,8 @@ def column_key_fields(opp_species, opp_shadow, opp_ivs, opp_level,
     the pre-tier format, so every existing column stays valid. A
     non-base tier ('pogodives') adds a 'policy' key and therefore a
     distinct column. Callers must first run the tier through
-    ``normalize_policy_for_pair`` so non-applicable pairs alias to the
-    base-tier column (the whole point of the tier design -- see
-    docs/cramorant_policy_plan.md "Cache reuse via key normalization").
+    ``normalize_policy_for_pair`` (today it aliases only None to the
+    base tier; see its docstring).
     """
     fields = {
         'species': opp_species,
@@ -345,20 +344,15 @@ def normalize_policy_for_pair(policy, focal_species, opp_species):
     """Collapse a strategy tier to 'pvpoke' when it provably cannot
     change this pair's battles.
 
-    The applicability registry lives in gopvpsim.battle
-    (POGODIVES_CASE_SPECIES_PREFIXES) -- an ENGINE-HASHED file, so
-    growing the registry stale-stamps every cached column and a lagging
-    aliasing rule can never serve stale results. Fail-safe: an unknown
-    tier string never aliases (distinct columns, re-simmed).
+    Today no non-base tier is collapsed: the pogodives tier's universal
+    rule U1 (gopvpsim.battle._strat_threat_override) applies to every
+    species, so no pair is provably unchanged by species alone (the old
+    Cramorant-prefix aliasing is gone; docs/pogodives_strat_universal_rules.md,
+    build order 2, reworks tier sharing). An unknown tier string never
+    aliases either (distinct columns, re-simmed). The species arguments
+    are kept for that rework.
     """
     if policy in (None, 'pvpoke'):
-        return 'pvpoke'
-    if policy == 'pogodives':
-        from gopvpsim.battle import POGODIVES_CASE_SPECIES_PREFIXES
-        if (str(focal_species).startswith(POGODIVES_CASE_SPECIES_PREFIXES)
-                or str(opp_species).startswith(
-                    POGODIVES_CASE_SPECIES_PREFIXES)):
-            return 'pogodives'
         return 'pvpoke'
     return policy
 

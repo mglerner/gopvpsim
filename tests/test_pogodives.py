@@ -53,13 +53,30 @@ _FALLBACK_PAIRS = [
 
 
 @pytest.mark.parametrize("pair_idx", range(len(_FALLBACK_PAIRS)))
-def test_fallback_invariant_non_cramorant_pairs(pair_idx):
-    """THE load-bearing invariant (it is also the cache-aliasing
-    correctness proof): with no Cramorant on either side, pogodives
-    policies produce byte-identical battles to PvPoke-default -- score,
-    winner, and full timeline -- across all 9 shield cells and both
-    bait modes."""
+def test_fallback_invariant_non_cramorant_pairs(pair_idx, monkeypatch):
+    """The fallback invariant, as it stands with universal rule U1
+    (tests/test_strat_threat_override.py): with no Cramorant on either
+    side, a battle in which U1 never throws for either side is
+    byte-identical to PvPoke-default -- score, winner, and full timeline
+    -- across all 9 shield cells and both bait modes. (Before U1 this
+    held for EVERY non-Cramorant battle; U1 legitimately changes the
+    battles where it throws, e.g. pair 1 1v0 bait on: 772 -> 704 when
+    Lickitung throws instead of fainting holding Body Slam.) Cells where
+    U1 threw are skipped here; U1's own behaviour is pinned in
+    tests/test_strat_threat_override.py."""
+    import gopvpsim.battle as B
+    fired = []
+    real = B._strat_threat_override
+
+    def spy(attacker, defender):
+        idx = real(attacker, defender)
+        if idx is not None:
+            fired.append(attacker.species)
+        return idx
+
+    monkeypatch.setattr(B, '_strat_threat_override', spy)
     spec1, spec2 = _FALLBACK_PAIRS[pair_idx]
+    n_same = 0
     for bait in (True, False):
         pv_charged = (pvpoke_dp if bait
                       else functools.partial(pvpoke_dp, bait_shields=False))
@@ -70,15 +87,24 @@ def test_fallback_invariant_non_cramorant_pairs(pair_idx):
                 a, b = _pair(spec1, spec2, s1, s2)
                 ref = simulate(a, b, charged_policy_0=pv_charged,
                                charged_policy_1=pv_charged, log=True)
+                assert not fired, "U1 ran under pvpoke_dp"
                 a, b = _pair(spec1, spec2, s1, s2)
                 got = simulate(a, b, charged_policy_0=pg_charged,
                                charged_policy_1=pg_charged,
                                shield_policy_0=pogodives_shield,
                                shield_policy_1=pogodives_shield, log=True)
+                if fired:
+                    fired.clear()
+                    continue
+                n_same += 1
+                assert got.timeline, "empty timeline: trivial comparison"
                 assert (got.pvpoke_score(0), got.winner, got.timeline) == \
                        (ref.pvpoke_score(0), ref.winner, ref.timeline), (
                     f"pair {pair_idx} {s1}v{s2} bait={bait}: pogodives "
-                    f"diverged on a non-Cramorant battle")
+                    f"diverged on a non-Cramorant battle where U1 never threw")
+    # Non-trivial: most cells are U1-free (measured at the U1 commit:
+    # 18, 14, 18 of 18 for pairs 0, 1, 2).
+    assert n_same >= 12, n_same
 
 
 def test_marker_detection():
@@ -182,17 +208,15 @@ def test_dive_gate_reads_attacker_tier():
 
 def test_cache_policy_normalization_and_key_compat():
     """(a) The base tier adds NO column-key field -- byte-compat with
-    every existing cached column; (b) pogodives normalizes to 'pvpoke'
-    for pairs no registered case touches, stays distinct when Cramorant
-    (any form) is on either side; (c) unknown tiers never alias
-    (fail-safe); (d) the applicability registry lives in the
-    engine-hashed module, so registry growth invalidates the cache
-    through the standard migration machinery."""
+    every existing cached column; (b) pogodives stays distinct for EVERY
+    pair: universal rule U1 can change any pair's battles, so the old
+    Cramorant-prefix aliasing is gone (positive control:
+    tests/test_strat_threat_override.py, Registeel vs Lickitung); (c)
+    unknown tiers never alias (fail-safe)."""
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
     import sweep_cache as swc
-    import gopvpsim.battle as B
 
     legacy = swc.column_key_fields('Azumarill', False, (4, 15, 13), 25.0,
                                    'BUBBLE', ['ICE_BEAM'])
@@ -205,24 +229,21 @@ def test_cache_policy_normalization_and_key_compat():
     assert {k: v for k, v in pg.items() if k != 'policy'} == legacy
 
     norm = swc.normalize_policy_for_pair
-    assert norm('pogodives', 'Azumarill', 'Medicham') == 'pvpoke'   # aliases
+    assert norm('pogodives', 'Azumarill', 'Medicham') == 'pogodives'  # U1
     assert norm('pogodives', 'Cramorant', 'Azumarill') == 'pogodives'
     assert norm('pogodives', 'Azumarill', 'Cramorant (Gulping)') == 'pogodives'
     assert norm('pvpoke', 'Cramorant', 'Azumarill') == 'pvpoke'
     assert norm(None, 'Cramorant', 'Azumarill') == 'pvpoke'
     assert norm('sometier', 'Azumarill', 'Medicham') == 'sometier'  # fail-safe
 
-    # (d) the registry's home is hashed: battle.py is in _ENGINE_FILES.
-    assert 'battle.py' in swc._ENGINE_FILES
-    assert B.POGODIVES_CASE_SPECIES_PREFIXES == ('Cramorant',)
-
 
 def test_sweep_policy_tier_aliasing_and_liveness(tmp_path, monkeypatch):
     """End-to-end cache semantics of the strategy tier through iv_sweep:
-    (a) a NON-Cramorant focal swept under the pogodives tier aliases to
-    the base-tier columns -- the second sweep sims NOTHING and returns
-    bit-identical scores; (b) a Cramorant focal under pogodives gets
-    DISTINCT columns (re-simmed) and genuinely different scores."""
+    (a) a NON-Cramorant focal swept under the pogodives tier gets its own
+    columns (re-simmed: rule U1 makes the tier differ for any pair, so it
+    no longer aliases to the base tier); (b) a Cramorant focal under
+    pogodives gets DISTINCT columns (re-simmed) and genuinely different
+    scores."""
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -239,12 +260,11 @@ def test_sweep_policy_tier_aliasing_and_liveness(tmp_path, monkeypatch):
                   'great', False, opp, movesets, scen,
                   opp_iv_mode='pvpoke', use_sweep_cache=True)
     assert r1[1] > 0
-    # ...and the pogodives-tier sweep serves ENTIRELY warm via aliasing.
+    # ...and the pogodives-tier sweep does NOT read them (no aliasing).
     r2 = iv_sweep('Azumarill', 'BUBBLE', ['ICE_BEAM', 'PLAY_ROUGH'],
                   'great', False, opp, movesets, scen,
                   opp_iv_mode='pvpoke:pogodives', use_sweep_cache=True)
-    assert r2[1] == 0, 'aliasing failed: non-Cram pogodives sweep re-simmed'
-    assert r1[2] == r2[2]
+    assert r2[1] > 0, 'non-Cram pogodives sweep served from base tier'
 
     # (b) Cramorant focal: the tiers are distinct columns AND distinct
     # results.

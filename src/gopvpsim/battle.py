@@ -436,16 +436,6 @@ _POGODIVES_SHEET = {
     (2, 2): {'gate': 'always', 'tank_aggr': 1.6, 'tank_rule': 'lead_ready_chip'},
 }
 
-# The pogodives case REGISTRY, cache-facing form: a battle can differ from
-# PvPoke-default under pogodives policies ONLY when a species matching one
-# of these display-name prefixes is on either side. sweep_cache's key
-# normalization aliases every other pair to the base-tier cache columns.
-# DELIBERATELY in battle.py (an engine-hashed file): growing this registry
-# bumps the engine hash, stale-stamping every cached column, so a lagging
-# aliasing rule can never serve stale results -- re-validation flows
-# through the standard migration machinery.
-POGODIVES_CASE_SPECIES_PREFIXES = ('Cramorant',)
-
 
 def _cram_dive_gate_dpe(attacker, defender, gulp_dmg=None, nongulp_dmg=None,
                         gulp_move_id=None):
@@ -612,7 +602,10 @@ def _cram_tank_mult(attacker, defender, damage, attacker_energy_after=None):
 # pogodives_shield only delegate), and the extra evaluation writes only the
 # damage caches, whose entries are functions of their keys. A battle that
 # ends with item 1 still False is therefore the battle the pogodives tier
-# fights, decision for decision.
+# fights, decision for decision. Rule U1 is watched too: at each decision
+# where ``bp``'s policy chose a fast move, _strat_u1 sets item 1 when U1
+# would throw (in every start scenario, U1 has no sheet row). The probe
+# watches ``bp`` only; the opponent's U1 is not probed.
 _TIER_PROBE: "list | None" = None
 
 
@@ -901,8 +894,10 @@ def pogodives_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
     start to set the side's `_pogodives` flag (per-side semantics: a
     Cramorant OPPONENT keeps playing pure PvPoke unless its own
     policies carry the marker). For every non-Cramorant situation the
-    output is byte-identical to pvpoke_dp (the fallback invariant,
-    pinned in tests/test_pogodives.py)."""
+    output is byte-identical to pvpoke_dp, EXCEPT for the universal
+    rules: the marker also turns on the side's `_strat_universal` switch
+    (rule U1, _strat_threat_override), which applies to every species.
+    pvpoke_dp itself is unchanged (tests/test_strat_threat_override.py)."""
     return pvpoke_dp(attacker, defender, bait_shields=bait_shields,
                      mechanics=mechanics)
 
@@ -918,6 +913,73 @@ def pogodives_shield(attacker: "BattlePokemon", defender: "BattlePokemon",
 
 
 pogodives_shield._pogodives_marker = True
+
+
+def _strat_threat_override(attacker: "BattlePokemon",
+                           defender: "BattlePokemon") -> "int | None":
+    """PoGoDives-strat universal rule U1, "threat override": the charged
+    move to throw INSTEAD of a fast move, or None to keep the fast move.
+
+    A deliberate PoGoDives-strat rule, NOT a PvPoke port (PvPoke has no
+    such check; docs/pogodives_strat_universal_rules.md is the design of
+    record). simulate() calls it only for a side whose _strat_universal
+    switch is on (or for the tier probe's watched side, see _TIER_PROBE),
+    and only after that side's charged policy returned None (a wait / fast
+    move), so it never replaces a throw the policy chose.
+
+    Rule: if the attacker has 0 shields, and the defender can afford a
+    charged move (any of its charged_moves, energy only) whose damage at
+    the current stages KOs the attacker (>= attacker.hp), then throw the
+    attacker's highest-damage affordable charged move (first in
+    charged_moves order on a damage tie); None when nothing is affordable.
+
+    Known limits (the design doc's list):
+      - "can KO" is not "will KO": the defender may itself be deferring
+        (bandaid[910]), and throwing releases it. The defender's cooldown
+        is not read (a defender mid fast move counts as able to throw).
+      - Mimikyu's Disguise is not modeled in the lethality test.
+      - Nothing happens while the attacker still has shields (turnsToLive
+        assumes it will shield).
+      - The pick is the plain max-damage move: no double-fire rule, no
+        self-buff / debuff awareness; it does not consult the DP plan.
+      - Fast-move KOs (holding a 3-5 turn fast move) are not covered.
+
+    Reads only hp, shields, energies and the damage caches (whose entries
+    are functions of their keys); writes no other state."""
+    if attacker.shields > 0:
+        return None
+    if not any(defender.energy >= m['energy']
+               and defender.charged_move_damage(m, attacker) >= attacker.hp
+               for m in defender.charged_moves):
+        return None
+    best, best_dmg = None, -1
+    for i, m in enumerate(attacker.charged_moves):
+        if attacker.energy >= m['energy']:
+            d = attacker.charged_move_damage(m, defender)
+            if d > best_dmg:
+                best, best_dmg = i, d
+    return best
+
+
+def _strat_u1(attacker: "BattlePokemon",
+              defender: "BattlePokemon") -> "int | None":
+    """simulate()'s call of rule U1 for a side whose charged policy chose a
+    fast move: the override for a side on the strat; for the tier probe's
+    watched side on the PvPoke tier, flag the probe when U1 WOULD throw
+    (the battles part there) and keep the fast move."""
+    if attacker._strat_universal:
+        idx = _strat_threat_override(attacker, defender)
+        if idx is not None and _policy_debug:
+            _policy_log.append(
+                f"  U1[threat]: {attacker.species} fires "
+                f"{attacker.charged_moves[idx].get('moveId')} "
+                f"(energy={attacker.energy}, hp={attacker.hp})")
+        return idx
+    probe = _TIER_PROBE
+    if (probe is not None and probe[0] is attacker and not probe[1]
+            and _strat_threat_override(attacker, defender) is not None):
+        probe[1] = True
+    return None
 
 
 def use_first_available(attacker: "BattlePokemon", defender: "BattlePokemon",
@@ -3245,6 +3307,12 @@ class BattlePokemon:
     # at battle start; the _POGODIVES_SHEET row key. Re-derived every
     # simulate call alongside _pogodives.
     _start_shields:        "tuple | None" = field(init=False, repr=False)
+    # PoGoDives-strat UNIVERSAL-rules switch (rule U1,
+    # _strat_threat_override): set by simulate() at battle start when THIS
+    # side's charged policy carries the pogodives marker, in every start
+    # scenario. Separate from _pogodives, which is the Cramorant sheet's
+    # flag and keeps its 2v0/2v1 start exemptions.
+    _strat_universal:      bool = field(init=False, repr=False)
 
     def __post_init__(self):
         self.hp                = self.max_hp
@@ -3293,6 +3361,7 @@ class BattlePokemon:
         self._extra_charged = None
         self._pogodives = False
         self._start_shields = None
+        self._strat_universal = False
 
     @property
     def active_form_sid(self) -> "str | None":
@@ -4168,7 +4237,11 @@ def _is_plain_dp(policy) -> bool:
     affordable gulp move) and _cram_tank_mult (a shield decision, or
     would_shield's pure return value). So a decision with no affordable
     charged move returns None, with the same memo writes, under either
-    policy, and the opening, the early wait and quiet stretches hold."""
+    policy, and the opening, the early wait and quiet stretches hold.
+    Rule U1 (the `_strat_universal` switch, run by simulate() after the
+    policy) throws only an affordable charged move and writes only the
+    damage caches, so every decision those paths skip (energy below the
+    side's cheapest charged move) is a fast move under U1 too."""
     if policy is pvpoke_dp or policy is pogodives_dp:
         return True
     return (getattr(policy, 'func', None) in (pvpoke_dp, pogodives_dp)
@@ -4421,6 +4494,8 @@ def simulate(
         pokemon[_i]._pogodives = (
             (_has_pogodives_marker(_cp) or _has_pogodives_marker(_sp))
             and _POGODIVES_SHEET.get(_start) is not None)
+        # Universal strat rules (U1): every start, charged policy only.
+        pokemon[_i]._strat_universal = _has_pogodives_marker(_cp)
     timeline  = []
     turn      = 0
 
@@ -4715,6 +4790,12 @@ def simulate(
     _new = mechanics == 'new'
     _any_fc = p0._form_change is not None or p1._form_change is not None
     _charged_pols = (charged_policy_0, charged_policy_1)
+    # Sides that run rule U1 after their policy's fast-move decision: on
+    # the strat, or watched by the tier probe on the PvPoke tier (_strat_u1;
+    # the probe is set around a whole simulate() call).
+    _u1 = tuple(p._strat_universal or (_TIER_PROBE is not None
+                                       and _TIER_PROBE[0] is p)
+                for p in pokemon)
     # pvpoke_dp's early wait, hoisted: when _opening_shareable holds (plain
     # pvpoke_dp on both seats, both init caches built against each other with
     # quiet_wait_ok, no log -- the early wait's own conditions) neither init
@@ -4868,6 +4949,8 @@ def simulate(
                     move_idx = None
                 else:
                     move_idx = charged_pol(p, opponent, mechanics=mechanics)
+                    if move_idx is None and _u1[i]:
+                        move_idx = _strat_u1(p, opponent)
                 if move_idx is not None:
                     _pending.append((i, 'charged', move_idx))
                 else:

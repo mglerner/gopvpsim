@@ -2,6 +2,29 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- PoGoDives strat rule U1 (threat override) in the engine
+
+A community reporter showed that PvPoke's AI lets a Pokemon faint to a
+charged move while holding a throwable one (Pangoro vs Tinkaton UL 0-0: 78
+at default IVs). Root cause: turnsToLive's CMP +1 can stack and is counted
+twice for 1-turn fast moves (`ActionLogic.js:104-108`, `:163`), so
+`fire_now` never fires and every wait branch downstream keeps waiting;
+measured identical in PvPoke's JS at `1f32c43c3`. Fix shape chosen on
+562,500-battle grids per league: not a TTL patch (it replaces planned
+throws with worse ones) but rule U1, `battle._strat_threat_override`, run
+by `simulate()` only after a side's policy chose a fast move, and only for a
+side whose charged policy carries the pogodives marker (new
+`BattlePokemon._strat_universal`, all nine starts; the Cramorant
+`_pogodives` flag is unchanged). Proofs: strat off = 0 of 562,500 cells
+differ (GL/UL, bait on/off); strat on = the lab variant on every
+non-Cramorant cell, and on every cell with the sheet off; PvPoke-tier perf
+about -1.1% in an interleaved A/B. Pangoro 78 -> 292. The sweep's
+non-Cramorant tier aliasing (`normalize_policy_for_pair`) and the 2v0/2v1
+tier copy (`_tier_skip_si`) rested on "pogodives == pvpoke without
+Cramorant", now false, and were removed. Tests:
+`tests/test_strat_threat_override.py`, `tests/test_pogodives.py`. Design:
+`docs/pogodives_strat_universal_rules.md`.
+
 ## 2026-12-10 -- PvPoke sync to 1f32c43c3; EUIC 2027 cup dives and cup metas
 
 Sync (b6cc18f): `../pvpoke` 25cfce538 -> 1f32c43c3 (2026-12-09). No battle
