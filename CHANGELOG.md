@@ -14,7 +14,8 @@ act before the holder's next decision, because a charged move resets both
 cooldowns (Pangoro vs Minior (Core) GL 0-1 306 -> 463). The engine equals
 the lab composition on all 562,500 cells in each of the 8 grids. Measured
 and not shipped: five move-pick variants (none gains), and the
-"will-it-throw" opponent-AI check (open decision, TODO). Tests:
+"will-it-throw" opponent-AI check (decided against: it leans on PvPoke-AI
+deferrals a human would not make; 82 cells stay a stated limit). Tests:
 `tests/test_strat_threat_override.py`. Design doc section "Refinements".
 
 ## 2026-12-15 -- PoGoDives strat rule U1 (threat override) in the engine

@@ -955,6 +955,12 @@ def _strat_threat_override(attacker: "BattlePokemon",
       - "can KO" is not "will KO": the defender's own policy may be
         deferring (bandaid[910], a near-KO wait), and throwing releases
         it. No state-only test separates those cells from the gains.
+        DECIDED, not an oversight: asking the defender's own policy
+        "would you throw now?" repairs these cells (+4,964 points on the
+        top-250 GL/UL grids, 82 cells), but it makes the strat lean on
+        PvPoke-AI deferrals a human holding a lethal move would not
+        make. The strat plays the opponent it could really face, so the
+        cells stay a stated limit (design doc, "Refinements").
       - Nothing happens while the attacker still has shields (turnsToLive
         assumes it will shield).
       - The pick is the plain max-damage move: no double-fire rule, no

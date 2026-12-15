@@ -40,11 +40,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 
 - **NO BAKE YET.** U1 is in the engine (CHANGELOG 2026-12-15) but the sweep
   still runs the opponent on `pvpoke_dp`, tier sharing is switched off
-  (`_tier_skip_si` returns `()`: correct, slower), and the decision and
-  the Cramorant re-check below come first (one cold bake, not two).
-- **Decide: will-it-throw refinement** (design doc "Refinements"): +4,964
-  points and 0 non-Cramorant cells left worse than stock, but it models the
-  opponent as the engine's AI. Michael's call; then port or record as a limit.
+  (`_tier_skip_si` returns `()`: correct, slower), and
+  the Cramorant re-check below comes first (one cold bake, not two).
 - **Pipeline:** both sides on the strat in sweeps; tier probe for both sides
   and every rule; cache keys; migration predicate or cold bake.
 - **Cramorant:** re-measure the sheet with the strat on both sides.

@@ -76,7 +76,7 @@ Known limits of U1 (state these wherever U1 numbers appear):
   53 cells; a near-KO wait, 29 cells), and throwing releases it. The cells
   and deltas are the same whether the opponent plays the strat or PvPoke.
   No state-only test separates them from the gains (best proxy: -22,120
-  net). See "Refinements" below for the open option.
+  net). See "Refinements" below for the option decided against.
 - It does nothing while the holder still has shields (TTL assumes it will
   shield). 3 known battles (Talonflame vs Cramorant) die holding that way.
 - With the opponent's shield up the gain is small (median +3 to +4): the
@@ -99,7 +99,7 @@ GL on, GL off, UL on, UL off; -4,523 points) against about 28,766 improved.
 | ------------------------------------- | ---------- | ----------------- | ------------------ | ------------- |
 | Disguise (absorbed hit is not lethal) | +666       | 11 of 11          | 0                  | yes           |
 | Tempo (opponent mid fast move)        | +347       | 9 of 9            | 0                  | yes           |
-| Will-it-throw (ask the opponent's AI) | +4,964     | 89 of 102         | 3 (-308)           | no (decision) |
+| Will-it-throw (ask the opponent's AI) | +4,964     | 89 of 102         | 3 (-308)           | no (decided)  |
 | Move pick (5 variants)                | <= 0       | --                | --                 | no            |
 
 - **Disguise:** a non-instant charged hit on an intact Disguise deals 1, so
@@ -112,11 +112,15 @@ GL on, GL off, UL on, UL off; -4,523 points) against about 28,766 improved.
   0-1: 306 -> 463).
 - **Will-it-throw:** throw only if the opponent's own charged policy,
   called now, returns a charged move. With the two above it leaves 0
-  non-Cramorant cells worse than stock. Not shipped: it models the opponent
-  as the engine's AI and so holds exactly where PvPoke's AI defers, which a
-  human opponent would not. Port notes: `userdata/lab/hold_bug/p3b/`
-  (the lab guard is not write-free; the bait and tier probes need a rule
-  for the nested call).
+  non-Cramorant cells worse than stock. **Decided against (Michael,
+  2026-12-15).** The tradeoff: it is worth +4,964 points in the simulator,
+  but only because it holds exactly where PvPoke's AI defers (bandaid[910]
+  standoffs, near-KO waits). A human holding a lethal move throws it, and
+  there the holder would faint with energy, which is the flaw the strat
+  exists to fix. So the strat keeps throwing, and the 82 cells (-3,527
+  points, about 0.3% of the improved count) are a stated limit: in them the
+  strat scores below PvPoke play against the simulated opponent. Lab
+  record: `userdata/lab/hold_bug/p3b/`.
 - **Move pick:** cheapest-KO, avoid-self-debuff, `fire_now`'s pick, the
   planner's move and the bait pick all change nothing or only lose.
 
