@@ -46,8 +46,24 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   still runs the opponent on `pvpoke_dp`, tier sharing is switched off
   (`_tier_skip_si` returns `()`: correct, slower), and
   the Cramorant re-check below comes first (one cold bake, not two).
-- **Pipeline:** both sides on the strat in sweeps; tier probe for both sides
-  and every rule; cache keys; migration predicate or cold bake.
+- **Pipeline:** plan + critique in `userdata/lab/hold_bug/p5_pipeline/`
+  (`design/PLAN.md`, `critique/`; read the critique's fixes first: one
+  shared sheet-activation helper for the marking loop and `_tier_probe_on`,
+  real `n_sims` accounting, a replay-blob strat-semantics marker, cost gate
+  on Cramorant UL and Malamar). Michael 2026-12-15: analysis sections
+  (moveset screen, thresholds, anchors, slayer, mirror population,
+  gobattlekit export) MOVE to the strat ("leaning", threshold changes are
+  fine); Master League gets the strat (measured: top-250 ML, 7,918 of
+  562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on;
+  megas run through headless PvPoke and cannot); "no difference" is
+  computed per opponent row as well as per page; the Cramorant bar becomes
+  sheet + U1 vs U1 alone; cold vs migration decided when the rule is final.
+- **Strat cells link to a PvPoke sandbox replay** of our line
+  (`scripts/pvpoke_sandbox.py`, gated by `verify_url`), built now, not a
+  caveat. Open: which cells get a precomputed action script (payload).
+- **Strategy page on the site** (Michael 2026-12-15): what the strat does,
+  each rule and each decision taken, and tables of what it gains and gives
+  up (per league; the stated limits; Cramorant; the mirror).
 - **Cramorant (screened 2026-12-15, stride 13, verified; lab
   `userdata/lab/hold_bug/p4_cram/`):** the sheet's marginal value over
   U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat
