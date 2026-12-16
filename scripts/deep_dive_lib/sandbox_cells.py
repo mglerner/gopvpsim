@@ -49,7 +49,8 @@ actions, which is how the links here were verified.
 Fails loudly (``SandboxBuildError``) when node or ``../pvpoke`` is missing
 or its gamemaster differs from ours (:func:`preflight`), and when a page
 had cells to link but none verified and not every refusal was structural:
-a bake must not silently ship a page with no links.
+a bake must not silently ship a page with no links. The check is per
+moveset (a split dive ships one page per moveset), after the size cap.
 """
 import json
 import shutil
@@ -307,7 +308,7 @@ def build(state, sp_ranks_by_moveset, *, pvpoke_root=None, commit=None):
     # embeds one) repeats its L50 twin's battles, so those are not re-simmed
     # or re-verified but copied. {battle key: (strat key, iv, cell)}.
     seen, copies = {}, []
-    n_cand = 0
+    n_cand = {}    # moveset index -> differing named cells (before the cap)
     for mi in range(len(state['moveset_data'])):
         pairs = _moveset_pairs(scores, mi)
         if not pairs:
@@ -322,7 +323,7 @@ def build(state, sp_ranks_by_moveset, *, pvpoke_root=None, commit=None):
             meta = state['moveset_data'][mi]['meta_l51' if l51 else 'meta']
             for iv in named:
                 for cell in _differing(pv, st, pe, se, iv, n_cells):
-                    n_cand += 1
+                    n_cand[mi] = n_cand.get(mi, 0) + 1
                     si, oi = divmod(cell, n_opp)
                     at = iv * n_cells + cell
                     bkey = (mi, mode, tuple(meta[iv][:8]), cell, st[at],
@@ -427,24 +428,39 @@ def _count(tree):
     return sum(len(c) for k in tree.values() for c in k.values())
 
 
-def _report(out, n_cand, t_sim, t_verify):
+def _codes(tree):
     from collections import Counter
+    return Counter(code for k in tree.values() for c in k.values()
+                   for code in c.values())
+
+
+def _report(out, n_cand, t_sim, t_verify):
+    """Log the build; raise when a moveset (one split page) had differing
+    named cells and ships no verified link, unless every cell it still
+    carries was refused for a structural reason (a cap that dropped all
+    its spreads leaves none, and raises too). ``n_cand`` is
+    {moveset index: differing named cells}."""
     n_links = _count(out['acts'])
-    codes = Counter(code for k in out['none'].values() for c in k.values()
-                    for code in c.values())
+    codes = _codes(out['none'])
     size = len(json.dumps({'acts': out['acts'], 'none': out['none']},
                           separators=(',', ':')))
-    logger.info(f'  Sandbox links: {n_links} verified of {n_cand} differing '
+    logger.info(f'  Sandbox links: {n_links} verified of '
+                f'{sum(n_cand.values())} differing '
                 f'named cells; refused {dict(sorted(codes.items()))}; '
                 f'{size} bytes; re-sim {t_sim:.1f}s, verify {t_verify:.1f}s')
     if codes.get('g'):
         logger.warning(f"  Sandbox links: {codes['g']} cells did not re-sim "
                        'to their grid value (stale blob or builder bug)')
-    if n_cand and not n_links and set(codes) - STRUCTURAL_CODES:
-        raise SandboxBuildError(
-            f'sandbox links: {n_cand} differing named cells and no link '
-            f'verified (refusals {dict(codes)}); refusing to ship pages '
-            'without links')
+    for mi, n in sorted(n_cand.items()):
+        acts = {k: out['acts'][k] for k in _moveset_keys(out['acts'], mi)}
+        ms_codes = _codes({k: out['none'][k]
+                           for k in _moveset_keys(out['none'], mi)})
+        if (n and not _count(acts)
+                and (not ms_codes or set(ms_codes) - STRUCTURAL_CODES)):
+            raise SandboxBuildError(
+                f'sandbox links: moveset {mi} has {n} differing named cells '
+                f'and no link verified (refusals {dict(ms_codes)}); refusing '
+                'to ship a page without links')
 
 
 def page_payload(sandbox, movesets):

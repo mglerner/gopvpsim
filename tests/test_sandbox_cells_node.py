@@ -129,3 +129,16 @@ def test_the_flag_bakes_the_payload_into_the_state(tmp_path):
         '--no-replay-dump'])
     sb = st['sandbox']
     assert sb['v'] == X.SANDBOX_VERSION and len(_links(sb)) >= 20
+
+
+def test_every_axis_replays(both_tier_axes_state):
+    """Opp-IV rank1, energy lead (the hp/energy URL segment) and @51 keys
+    all verify through PvPoke: links on each axis, no 'v' or 'g'."""
+    st = copy.deepcopy(both_tier_axes_state)
+    sb = X.build(st, _sp_ranks(st))
+    codes = _codes(sb)
+    assert 'g' not in codes and 'v' not in codes
+    keys = {sk for sk, _iv, _c, _a in _links(sb)}
+    for part in ('rank1', ':e1', ':e2', '@51', 'nobait'):
+        assert sum(part in k for k in keys) >= 2, part
+    assert len(_links(sb)) >= 200

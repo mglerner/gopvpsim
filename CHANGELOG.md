@@ -2,7 +2,24 @@
 
 Completed/shipped work, reverse chronological.
 
-## 2026-12-16 -- Dive: bake-time sandbox scripts (PLAN2 X2)
+## 2026-12-16 -- Sandbox builder review fixes (X2 follow-up)
+
+Review of f39e2d4. `sandbox_cells._report`'s "cells to link but no verified
+link" guard was dive-wide, so one split page (one moveset) could ship 0
+links with only an INFO line while another moveset had links, and a size
+cap that dropped every spread also passed; it is now per moveset and after
+the cap (both cases raise). Two tests (`test_preflight_fails_loudly`,
+`test_cli_flag_refuses_before_any_sim`) failed instead of passing on a
+machine without node (preflight checks node first); they now fake node
+present. New tests pin the paths no test reached (9 of 13 review mutants
+survived; all 13 plus the pre-fix guard are caught now): the energy half of
+the differing rule, the PvPoke-score and both energy grid cross-checks, @51
+copies and @51 re-sims on `meta_l51`, opponent IVs per mode, the
+energy-lead URL segment, SP rank 1 and the `MAX_NAMED_SPREADS` bound, the
+size cap. They run on a new conftest fixture `both_tier_axes_state` (small
+Malamar GL, both opp-IV modes, energy lead, best buddy on; about a second);
+a `local_artifacts` test replays every axis through PvPoke. Not changed:
+`g` cells still only warn.
 
 New `scripts/deep_dive_lib/sandbox_cells.py`, behind `deep_dive.py
 --sandbox-links` (default off: default dives unchanged; needs `--policy

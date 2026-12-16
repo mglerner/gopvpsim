@@ -495,6 +495,33 @@ def both_tier_bb_state(tmp_path_factory):
                                + ['--analysis-tier', 'pogodives'])
 
 
+BOTH_TIER_AXES_OPPONENTS = ['Azumarill', 'Medicham', 'Lanturn',
+                            'Sableye (Shadow)', 'Malamar']
+
+
+@pytest.fixture(scope='session')
+def both_tier_axes_state(tmp_path_factory):
+    """A small both-tier Malamar GL state on every tier-pair axis: both
+    opp-IV modes, energy lead, best buddy on (an @51 grid that repeats its
+    L50 twin: no Malamar GL spread moves at L51), 24 spreads, 2 movesets,
+    analysed on the strat. Unlike both_tier_bb_state its tiers differ, so
+    the sandbox builder has cells to link on each axis. No blob, no
+    render; about a second. Callers that change it must ``copy.deepcopy``
+    first."""
+    tmp = tmp_path_factory.mktemp('both_tier_axes')
+    opp_file = tmp / 'opps.txt'
+    opp_file.write_text('\n'.join(BOTH_TIER_AXES_OPPONENTS) + '\n')
+    return _capture_dive_state(tmp, [
+        'Malamar', '--league', 'great', '--no-active-variants',
+        '--species-iv-floor', '10,14,14', '--top-movesets', '1',
+        '--opp-ivs', 'both', '--energy-lead', 'on', '--best-buddy', 'on',
+        '--policy', 'both', '--analysis-tier', 'pogodives',
+        '--no-thresholds', '--no-mirror-slayer',
+        '--no-cache', '--no-sweep-cache', '--no-replay-dump',
+        '--quiet', '--log-file', '/dev/null',
+        '--opponents-file', str(opp_file)])
+
+
 @pytest.fixture
 def allow_legacy_mechanics(monkeypatch):
     """Opt in to simulate(mechanics='legacy'), which raises by default.
