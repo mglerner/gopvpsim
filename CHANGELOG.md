@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Page probe on both tiers; matchup web --policy (PLAN2 A7)
+
+`probe_page_cells.py` re-sims the strat keys (`0_pvpoke{,:nobait}:pogodives`,
+`tier_policies`, strat on both seats) beside the unchanged PvPoke half on a
+page whose `DATA.stratSeats == 'both'` (older pages' focal-only strat grids
+are skipped); strat mismatches are labelled `bait:pogodives` /
+`nobait:pogodives`. It also takes the page's own spread / scenario counts
+(was a hard-coded 4096 x 9) and builds opponents through
+`cramorant_certify.page_opponent_spec`: pre-fix it raised TypeError on
+any page with a link-less (one-charged-move) opponent, MEASURED on the
+shipped Altaria, Cramorant and Malamar GL pages; after: Cramorant and
+Malamar GL 3,618 / 3,618 exact. PROBE_OUT JSON is byte-identical
+before / after on three UL pages (MEASURED, all exact). First tests for the
+tool: 0 mismatches on the both-tier fixture page, an edited strat cell
+reported. `build_matchup_web.py --policy {pvpoke,pogodives}` (both seats;
+`DEFAULT_POLICY = 'pvpoke'` until owner call O3; the strat page's subtitle
+says so). Tests: `tests/test_probe_page_cells.py`,
+`tests/test_matchup_web_policy.py`.
+
 ## 2026-12-16 -- gobattlekit owned bundle on the analysis tier (PLAN2 A5)
 
 CRITIQUE2 fix 15. `export_owned_breakdown_bundle.py` took the first

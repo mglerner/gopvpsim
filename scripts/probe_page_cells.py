@@ -4,7 +4,13 @@
 For every opponent on a dive page, re-sim three focal IV spreads (the
 PvPoke-reference spread, the rank-1 spread, one random one) x 2 bait
 modes x 9 shield scenarios at the page's PvPoke opponent IVs, and compare
-each PvPoke score with the baked tensor. Cheaper than a re-dive, broader
+each PvPoke score with the baked tensor. A page that bakes the PoGoDives
+strat tier (``0_pvpoke:pogodives`` / ``0_pvpoke:nobait:pogodives``) gets
+the same cells re-simmed on that tier too, the strat on both seats
+(``sweep.tier_policies``), when the page says its strat grids are
+both-seat (``DATA.stratSeats == 'both'``; older pages hold focal-only strat
+grids and are probed on the PvPoke tier only). The PvPoke half is
+unchanged. Cheaper than a re-dive, broader
 than a hand-picked cell check: it tells you whether a shipped page is
 still integer-exact under the current engine + gamemaster, and if not,
 which opponents moved and whether any winner flipped.
@@ -20,9 +26,10 @@ Usage (from the repo root, with the data cache pinned so nothing refetches):
         .venv/bin/python scripts/probe_page_cells.py userdata/website/<dir>/index.html ...
 
 PROBE_OUT gets a JSON map {page: {opponent: [(iv_idx, scenario, bait,
-baked, live), ...]}}; an empty inner map means the page is exact.
+baked, live), ...]}}; an empty inner map means the page is exact. ``bait``
+is 'bait' / 'nobait' on the PvPoke tier and 'bait:pogodives' /
+'nobait:pogodives' on the strat tier.
 """
-import functools
 import json
 import os
 import sys
@@ -35,54 +42,58 @@ sys.path.insert(0, str(_HERE))
 
 import numpy as np
 
-from cramorant_certify import SCENARIOS, load_page
+from cramorant_certify import load_page, page_opponent_spec
 from cramorant_policy_lab import make_bp
-from gopvpsim import data as gdata
-from gopvpsim.battle import is_win, pvpoke_dp, simulate
-
-gm = gdata.load_gamemaster()
-id2name = {p['speciesId']: p['speciesName'] for p in gm['pokemon']}
+from deep_dive_lib.sweep import tier_policies
+from gopvpsim.battle import is_win, simulate
 
 
 def probe(path, seed=0):
     d, t = load_page(path)
     n_opp = len(d['opponents'])
-    shape = (4096, 9, n_opp)
+    n_ivs, scen = d['nIvs'], d['scenarios']
+    shape = (n_ivs, len(scen), n_opp)
     league = d['league']
     ms = d['movesets'][0]
     print(f'== {path}: {d["species"]} {league} {ms["label"]} n_opp={n_opp}')
     rng = np.random.default_rng(seed)
-    bad = tot = 0
+    bad = tot = n_strat = 0
+    tiers = ('pvpoke', 'pogodives') if d.get('stratSeats') == 'both' else ('pvpoke',)
     bad_by_opp = {}
     for oi in range(n_opp):
-        link = d['oppLinks'][oi]
-        mv = link['moves'].split('-')
-        sid = link['id']
-        shadow = sid.endswith('_shadow')
-        clean = id2name[sid[:-7] if shadow else sid]
-        iv_idxs = [d['pvpokeRefIvIdx'], d['rank1RefIvIdx'], int(rng.integers(4096))]
+        # oppSpecs, else oppLinks, else rebuilt from the name and guarded
+        # against the page (a one-charged-move opponent has no link)
+        clean, shadow, fast, charged, opp_ivs = page_opponent_spec(
+            d, league, 'pvpoke', oi, t)
+        iv_idxs = [d['pvpokeRefIvIdx'], d['rank1RefIvIdx'], int(rng.integers(n_ivs))]
         for iv in iv_idxs:
             for bait, suf in (('bait', ''), ('nobait', ':nobait')):
-                pv = t[f'0_pvpoke{suf}'].reshape(shape)
-                for si in range(9):
-                    foc = make_bp(d['species'], league, False, ms['fast'], ms['charged'],
-                                  ivs=(d['ivA'][iv], d['ivD'][iv], d['ivS'][iv]))
-                    opp = make_bp(clean, league, shadow, mv[0], mv[1:],
-                                  ivs=tuple(link['byMode']['pvpoke']['ivs']))
-                    foc.reset_for_battle(si // 3, opp)
-                    opp.reset_for_battle(si % 3, foc)
-                    pol = (pvpoke_dp if bait == 'bait'
-                           else functools.partial(pvpoke_dp, bait_shields=False))
-                    r = simulate(foc, opp, charged_policy_0=pol, charged_policy_1=pvpoke_dp)
-                    got = r.pvpoke_score(0)
-                    want = int(pv[iv, si, oi])
-                    tot += 1
-                    if got != want:
-                        bad += 1
-                        bad_by_opp.setdefault(d['opponents'][oi], []).append(
-                            (iv, SCENARIOS[si], bait, want, got))
-    print(f'   {tot - bad}/{tot} cells integer-exact; '
-          f'opponents with moved cells: {len(bad_by_opp)}')
+                for tier in tiers:
+                    key, label = f'0_pvpoke{suf}', bait
+                    if tier == 'pogodives':
+                        key, label = key + ':pogodives', bait + ':pogodives'
+                        if key not in t:
+                            continue
+                    pv = t[key].reshape(shape)
+                    pol0, pol1 = tier_policies(tier, bait == 'bait')
+                    for si, (shf, sho) in enumerate(scen):
+                        foc = make_bp(d['species'], league, False, ms['fast'], ms['charged'],
+                                      ivs=(d['ivA'][iv], d['ivD'][iv], d['ivS'][iv]))
+                        opp = make_bp(clean, league, shadow, fast, charged,
+                                      ivs=opp_ivs)
+                        foc.reset_for_battle(shf, opp)
+                        opp.reset_for_battle(sho, foc)
+                        r = simulate(foc, opp, charged_policy_0=pol0, charged_policy_1=pol1)
+                        got = r.pvpoke_score(0)
+                        want = int(pv[iv, si, oi])
+                        tot += 1
+                        n_strat += tier == 'pogodives'
+                        if got != want:
+                            bad += 1
+                            bad_by_opp.setdefault(d['opponents'][oi], []).append(
+                                (iv, f'{shf}v{sho}', label, want, got))
+    print(f'   {tot - bad}/{tot} cells integer-exact ({n_strat} on the strat '
+          f'tier); opponents with moved cells: {len(bad_by_opp)}')
     for o, cells in bad_by_opp.items():
         flips = sum(1 for c in cells if is_win(c[3]) != is_win(c[4]))
         print(f'   {o}: {len(cells)} moved, {flips} winner flips; e.g. {cells[:3]}')

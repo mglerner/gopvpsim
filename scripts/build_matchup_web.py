@@ -12,8 +12,10 @@ Resolution mirrors the dive opponent side:
     and inline `| fast= | charged=` overrides supported),
   - movesets via gopvpsim.data.get_default_moveset unless overridden,
   - IVs via gopvpsim.pokemon.pvpoke_default_ivs (PvPoke UI defaults),
-  - sims via gopvpsim.battle.simulate with the pvpoke_dp policy, the
-    same invocation the scripts/battle.py CLI uses.
+  - sims via gopvpsim.battle.simulate with the pvpoke_dp policy on both
+    seats, the same invocation the scripts/battle.py CLI uses; or, with
+    --policy pogodives, the PoGoDives strat on both seats
+    (deep_dive_lib.sweep.tier_policies).
 
 Standalone by design: NOT wired into build_website_index.py or the
 publish scripts (that's a later human decision).
@@ -34,7 +36,7 @@ from html import escape
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 sys.path.insert(0, os.path.dirname(__file__))
 
-from gopvpsim.battle import simulate, pvpoke_dp
+from gopvpsim.battle import simulate
 from gopvpsim.data import get_default_moveset
 from gopvpsim.attribution import PVPOKE_ATTRIBUTION_SHORT, support_footer_html
 from gopvpsim.pokemon import pvpoke_default_ivs
@@ -45,6 +47,7 @@ from gopvpsim.theme import (
     theme_picker_html,
 )
 from deep_dive import make_battle_pokemon, _parse_opponent_pool_line
+from deep_dive_lib.sweep import tier_policies
 # The alpha ramp for the win/loss tint is OWNED by the dive's matchup-cluster
 # section (its _wr_cell solves the --matrix-*-fg text colors for AA contrast
 # across exactly this range). Imported, not re-typed: widening the ramp on one
@@ -59,6 +62,10 @@ LEAGUE = 'great'
 SHIELD_SCENARIOS = [(a, b) for a in (0, 1, 2) for b in (0, 1, 2)]
 DEFAULT_POOL = os.path.join(os.path.dirname(__file__), '..',
                             'opponent_pools', 'gl_top50_plus_cs.txt')
+# The play both seats use (PLAN2 A7). Stays PvPoke play until the owner
+# decides whether the matchup web follows the dives' strat default (open
+# owner decision O3).
+DEFAULT_POLICY = 'pvpoke'
 DEFAULT_OUT = os.path.join(os.path.dirname(__file__), '..',
                            'userdata', 'website', 'matchups', 'index.html')
 
@@ -105,8 +112,9 @@ def load_pool(pool_path, limit=None, league=LEAGUE):
     return entries, skipped
 
 
-def run_matrix(entries, league=LEAGUE):
-    """Sim all ordered pairs x 9 shield scenarios.
+def run_matrix(entries, league=LEAGUE, policy=DEFAULT_POLICY):
+    """Sim all ordered pairs x 9 shield scenarios, ``policy`` ('pvpoke' or
+    'pogodives') on both seats.
 
     Returns (scores, n_sims, elapsed) where scores['a-b'][i][j] is the
     rounded PvPoke battle rating for row entry i vs column entry j with
@@ -122,6 +130,7 @@ def run_matrix(entries, league=LEAGUE):
     bps = [make_battle_pokemon(e['base'], e['fast'], e['charged'], league,
                                1, *e['ivs'], shadow=e['shadow'])
            for e in entries]
+    pol0, pol1 = tier_policies(policy, True)
     t0 = time.time()
     sims = 0
     for i, ei in enumerate(entries):
@@ -134,8 +143,8 @@ def run_matrix(entries, league=LEAGUE):
                 bp0.reset_for_battle(a, opponent=bp1)
                 bp1.reset_for_battle(b, opponent=bp0)
                 result = simulate(bp0, bp1,
-                                  charged_policy_0=pvpoke_dp,
-                                  charged_policy_1=pvpoke_dp)
+                                  charged_policy_0=pol0,
+                                  charged_policy_1=pol1)
                 scores[f'{a}-{b}'][i][j] = round(result.pvpoke_score(0))
                 sims += 1
         elapsed = time.time() - t0
@@ -145,7 +154,7 @@ def run_matrix(entries, league=LEAGUE):
 
 
 def render_html(entries, scores, pool_name, n_sims, elapsed,
-                league=LEAGUE):
+                league=LEAGUE, policy=DEFAULT_POLICY):
     names = [e['display'] for e in entries]
     movesets = [
         '{} / {}'.format(e['fast'], ' + '.join(e['charged']))
@@ -231,7 +240,7 @@ def render_html(entries, scores, pool_name, n_sims, elapsed,
 <h1>{LEAGUE_DISPLAY} matchup web</h1>
 <p class="subtitle">Generated {gen_date} &middot; pool:
 <code>{pool_name}</code> &middot; {n} species &middot; {n_sims:,} sims
-({elapsed:.0f}s) &middot; PvPoke-default movesets &amp; IVs</p>
+({elapsed:.0f}s) &middot; PvPoke-default movesets &amp; IVs{PLAY}</p>
 
 <div class="controls">
   Shield scenario (row vs column):
@@ -465,6 +474,8 @@ render();
                                                        league.title()),
         gen_date=gen_date, pool_name=escape(pool_name), n=n,
         n_sims=n_sims, elapsed=elapsed,
+        PLAY=(' &middot; play: PoGoDives strat (both sides)'
+              if policy == 'pogodives' else ''),
         scenario_options=scenario_options,
         species_json=json.dumps(names),
         movesets_json=json.dumps(movesets),
@@ -497,6 +508,10 @@ def main():
                         help='League to sim at (default: great). Pair with a '
                              'matching --pool; the script re-sims from the '
                              'pool and needs no dive output.')
+    parser.add_argument('--policy', default=DEFAULT_POLICY,
+                        choices=['pvpoke', 'pogodives'],
+                        help='play on both seats: pvpoke (pvpoke_dp, the '
+                             'default) or pogodives (the PoGoDives strat)')
     parser.add_argument('--limit', type=int, default=None,
                         help='only use the first N resolvable pool entries '
                              '(quick correctness/timing check)')
@@ -531,12 +546,13 @@ def main():
               f'--allow-skipped to override.', file=sys.stderr)
         return 1
 
-    scores, n_sims, elapsed = run_matrix(entries, league=args.league)
+    scores, n_sims, elapsed = run_matrix(entries, league=args.league,
+                                         policy=args.policy)
     print(f'Done: {n_sims:,} sims in {elapsed:.1f}s '
           f'({n_sims / elapsed:,.0f} sims/s)', flush=True)
 
     html_text = render_html(entries, scores, pool_name, n_sims,
-                            elapsed, league=args.league)
+                            elapsed, league=args.league, policy=args.policy)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, 'w') as f:
         f.write(html_text)

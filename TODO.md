@@ -72,7 +72,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   `deep_dive_rendering.analysis_modes`, and so does the gobattlekit owned
   bundle (`export_owned_breakdown_bundle.grid_key`); still on PvPoke play: the page's
   default view / JS readers (PLAN2 P2), compare
-  pages, CD articles, bake dashboard, joint-IV / Worlds); Master League gets the strat (measured: top-250 ML, 7,918 of
+  pages, CD articles, bake dashboard, joint-IV / Worlds, the matchup web:
+  `build_matchup_web.py --policy` exists, default PvPoke until owner call
+  O3); Master League gets the strat (measured: top-250 ML, 7,918 of
   562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on); "no difference" is
   computed per opponent row as well as per page; the Cramorant bar is
   sheet + U1 vs U1 alone (`cramorant_certify.py`, PLAN2 C2); cold vs
