@@ -185,8 +185,13 @@ def test_run_one_passes_the_play_to_the_analysis(monkeypatch):
     assert len(analysis) == 2
     i = analysis[0].index('--policy')
     assert analysis[0][i + 1] == 'pogodives'
-    i = analysis[1].index('--policy')
-    assert analysis[1][i + 1] == rig.GUIDE_POLICY
+    # The default play passes no flag (the analysis defaults to pvpoke), so
+    # the default command line stays what the watch views parse. Pre-fix
+    # (ab416f1) it carried '--policy pvpoke' and both views read the species
+    # as '--policy pvpoke Metagross'.
+    assert rig.GUIDE_POLICY == 'pvpoke'
+    assert '--policy' not in analysis[1]
+    assert analysis[1][-1] == 'Metagross'
 
 
 def _main(monkeypatch, capsys, tmp_path, *args):

@@ -135,7 +135,10 @@ def run_one(species, iv_floor=DEFAULT_IV_FLOOR, policy=GUIDE_POLICY):
         'userdata', 'dives', f'{json_slug(species)}_iv_envelope_all9.json')
     t0 = time.time()
     extra_args = [] if iv_floor == DEFAULT_IV_FLOOR else ['--iv-floor', str(iv_floor)]
-    extra_args += ['--policy', policy]
+    if policy != 'pvpoke':
+        # iv_envelope_analysis defaults to pvpoke; leaving the flag off keeps
+        # the default command line what the watch views parse.
+        extra_args += ['--policy', policy]
     # Drop any stale per-guide log so iv_guides_status.py / chain_status.py read
     # only THIS run's phase lines. iv_envelope_analysis's init_logger re-creates
     # the dir/file (it appends, so a leftover log from a prior run would

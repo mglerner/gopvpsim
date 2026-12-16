@@ -45,10 +45,11 @@ the 2026-06-12 morning where they were done by hand):
    step takes about as long as the fast test tier (~310-414 s).
 5. ML IV guides — every species in the ML pool (run_iv_guides'
    master_top60) must have a fresh _iv_envelope_all9.json simmed on
-   run_iv_guides.GUIDE_POLICY's play, and the chain log must carry no "[WARN] ML IV guides" line. The ML bake is a
-   best-effort tail step (WARN-not-FAIL by design so one bad guide can't
-   abort index+verify), so without this check a partial/OOM-killed ML
-   bake would pass the chain-status SUCCESS line silently.
+   run_iv_guides.GUIDE_POLICY's play, and the chain log must carry no
+   "[WARN] ML IV guides" line. The ML bake is a best-effort tail step
+   (WARN-not-FAIL by design so one bad guide can't abort index+verify),
+   so without this check a partial/OOM-killed ML bake would pass the
+   chain-status SUCCESS line silently.
 
 Exit 0 when everything is green; 1 otherwise, with a labeled report.
 The judgment work (archive diffs, browser spot-checks, publish notes)

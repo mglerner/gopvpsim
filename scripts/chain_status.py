@@ -712,7 +712,7 @@ def _ml_species_from_cmd(cmd: str) -> str:
         t = after[i]
         if t in ('--all-shields', '--no-cache'):
             i += 1
-        elif t in ('--pool', '--iv-floor'):
+        elif t in ('--pool', '--iv-floor', '--policy'):
             i += 2
         else:
             toks.append(t)

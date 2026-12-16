@@ -2,6 +2,20 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- ML guide watch views read the species again (A6 review)
+
+Review of ab416f1: `run_one` passed `--policy pvpoke` on every run, and
+the two watch views (`iv_guides_status._species_from_cmd`,
+`chain_status._ml_species_from_cmd`) did not know the flag, so during a
+default ML bake they named each worker "--policy pvpoke <Species>" and
+read a per-guide log that never exists (phase blank; MEASURED). Now
+`run_one` passes `--policy` only off the default (the analysis defaults
+to pvpoke, so the default command line is the pre-A6 one) and both
+parsers skip `--policy X` (strat runs). Tests:
+`test_species_from_cmd_skips_the_policy_flag`,
+`test_run_one_passes_the_play_to_the_analysis` (both fail on ab416f1).
+Also rewrapped the `verify_overnight.py` step-5 docstring.
+
 ## 2026-12-16 -- ML IV guides can run on the strat (PLAN2 A6)
 
 `iv_envelope_analysis.py --policy {pvpoke,pogodives}`: every guide cell

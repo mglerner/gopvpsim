@@ -98,6 +98,18 @@ def test_species_from_cmd_reconstructs_full_name():
     assert cs._ml_species_from_cmd(cmd) == "Dialga (Origin)"
 
 
+def test_species_from_cmd_skips_the_policy_flag():
+    """A strat guide's worker carries '--policy pogodives'. Pre-fix both views
+    returned '--policy pogodives Dialga (Origin)' and the phase lookup read
+    userdata/logs/iv_guides/--policy_pogodives_dialga_origin.log."""
+    for play in ("pvpoke", "pogodives"):
+        cmd = ("/usr/bin/python scripts/iv_envelope_analysis.py --all-shields "
+               f"--policy {play} Dialga (Origin)")
+        assert igs._species_from_cmd(cmd) == "Dialga (Origin)"
+        assert cs._ml_species_from_cmd(cmd) == "Dialga (Origin)"
+        assert cs._ml_slug(cs._ml_species_from_cmd(cmd)) == "dialga_origin"
+
+
 def test_slug_matches_iv_envelope_formula():
     for slugger in (igs._slug, cs._ml_slug):
         assert slugger("Dialga (Origin)") == "dialga_origin"
