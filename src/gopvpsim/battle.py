@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from .moves import (damage as calc_damage,
                     parse_types, mega_multiplier)
@@ -4162,6 +4162,27 @@ class BattlePokemon:
 # BattleResult
 # ---------------------------------------------------------------------------
 
+class ChargedEvent(NamedTuple):
+    """One charged move in a logged battle (BattleResult.charged_events).
+
+    turn      -- the turn counter of the timeline line ("T{turn}: ...").
+    actor     -- player index (0 = p0, 1 = p1) of the side throwing it;
+                 the display timeline names only the species, so this is
+                 what makes a mirror attributable.
+    move_id   -- the gamemaster moveId (an auto-fired Gulp Missile too).
+    shielded  -- the defender spent a shield on it (always False when
+                 cancelled).
+    cancelled -- None when the move resolved; else log_cancel's reason
+                 tag ('cmp_ko', 'attacker_ko', 'no_energy', 'defender_ko')
+                 for a move decided this turn that never resolved.
+    """
+    turn: int
+    actor: int
+    move_id: str
+    shielded: bool
+    cancelled: "str | None"
+
+
 @dataclass
 class BattleResult:
     winner:       "int | None"  # 0, 1, or None for tie / time-out
@@ -4171,6 +4192,9 @@ class BattleResult:
     energy_remaining: list[int]
     shields_remaining: list[int]
     timeline:     list[str] = field(default_factory=list)  # human-readable log
+    # Structured twin of the timeline's charged-move lines (" uses " and
+    # " CANCELLED ("), in the same order; filled only when log=True.
+    charged_events: list[ChargedEvent] = field(default_factory=list)
 
     def pvpoke_score(self, player: int) -> float:
         """
@@ -4591,6 +4615,7 @@ def simulate(
         pokemon[_i]._strat_universal = (_has_pogodives_marker(_cp)
                                         or _has_strat_u1_marker(_cp))
     timeline  = []
+    charged_events = []
     turn      = 0
 
     # Pre-compute fast move durations (turns = cooldown_ms / 500)
@@ -4702,6 +4727,9 @@ def simulate(
             name = move.get('name', move['moveId'])
             timeline.append(f"T{turn:>3}: {attacker.species} {name} "
                             f"CANCELLED ({reason})")
+            charged_events.append(ChargedEvent(
+                turn, 0 if attacker is p0 else 1, move['moveId'], False,
+                reason))
 
     def _resolve_charged(charged_actions):
         # Resolve a list of (actor_index, move_dict) charged moves in CMP
@@ -4828,6 +4856,10 @@ def simulate(
                         log_event(f"{defender.species} disguise busted (1 dmg)")
                 elif log:
                     log_event(f"{attacker.species} uses {move.get('name', move['moveId'])} → {dmg} dmg")
+
+            if log:
+                charged_events.append(ChargedEvent(
+                    turn, actor_idx, move['moveId'], used_shield, None))
 
             defender.hp = max(0, defender.hp - dmg)
             if defender.hp <= 0:
@@ -5302,4 +5334,5 @@ def simulate(
         energy_remaining  = [p0.energy, p1.energy],
         shields_remaining = [p0.shields, p1.shields],
         timeline          = timeline,
+        charged_events    = charged_events,
     )

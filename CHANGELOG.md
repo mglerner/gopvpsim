@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Engine: structured charged-move events on `BattleResult`
+
+PLAN2 commit E2 (`userdata/lab/hold_bug/p8_design/`, owner decision O1).
+`BattleResult.charged_events`: one `battle.ChargedEvent(turn, actor,
+move_id, shielded, cancelled)` per charged-move timeline line (resolved,
+auto-fired Gulp Missile, or cancelled with `log_cancel`'s reason tag), in
+timeline order, filled only when `log=True`. The display timeline names only
+the species, so mirrors could not be attributed; the events carry the player
+index. `pvpoke_sandbox.py` is unchanged (switching `timeline_to_actions` to
+the events is the sandbox commit X1). Output-neutral: the E1 differential
+re-run (74,844 cells incl. logged timelines) has 0 mismatches; `log=False`
+speed paired old vs new within 1% (canonical benchmark 10.1k sims/s).
+Tests: `tests/test_charged_events.py` (events == the `_CHARGED_RE` /
+`_CANCEL_RE` parse on 109 non-mirror battles and the hot-path pin matrix;
+Malamar mirror actors == a display-renamed twin; log on/off outcome
+equal; `local_artifacts`: the 9 Malamar mirror starts replay through
+`verify_url` with the events' actors, swapped actors replay differently on
+6 of 9).
+
 ## 2026-12-15 -- Engine: `strat_u1_dp`, the "U1 alone" policy
 
 PLAN2 commit E1 (`userdata/lab/hold_bug/p8_design/`). `battle.strat_u1_dp`
