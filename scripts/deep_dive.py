@@ -4479,20 +4479,25 @@ def _composite_modes(args, opp_iv_mode):
     ], _bait_modes
 
 
-def _resweep_calls(args, movesets, cached_mode, opp_iv_modes_to_run,
-                   opponents, opp_movesets_full, shield_scenarios,
-                   sweep_kwargs):
-    """Every (moveset, mode) re-sweep the interactive page needs beyond the
-    Phase 2 sweep (``cached_mode``): a list of (fast_id, charged_ids, mode,
-    iv_sweep keyword dict), in the order the page files them."""
+def _page_calls(args, movesets, analysis_mode, opp_iv_modes_to_run,
+                opponents, opp_movesets_full, shield_scenarios, sweep_kwargs):
+    """Every Phase-2 sweep of the dive as ONE ordered list of (moveset
+    index, mode, iv_sweep keyword dict): per moveset, the page's modes in
+    ``_composite_modes`` order (each PvPoke-tier mode before its strat
+    twin), the analysis mode first only when the page lacks it. Only the
+    ``analysis_mode`` call wants ``results`` (the analysis reads them); the
+    page keeps (n, scores, energy) of the rest. ``want_results`` is a
+    pair-free key (sweep._PAIR_FREE_KEYS), so whichever tier the analysis
+    is on, the PvPoke bait call comes first and its no-bait and strat
+    twins later, and the four form a quad (sweep._quad_pair) in both
+    iv_sweep_batch and background_sweeps."""
+    modes = list(opp_iv_modes_to_run)
+    if analysis_mode not in modes:
+        modes.insert(0, analysis_mode)
     out = []
-    for fast_id, charged_ids in movesets:
-        _done = {cached_mode}
-        for mode in opp_iv_modes_to_run:
-            if mode in _done:
-                continue
-            _done.add(mode)
-            out.append((fast_id, charged_ids, mode, dict(
+    for mi, (fast_id, charged_ids) in enumerate(movesets):
+        for mode in modes:
+            out.append((mi, mode, dict(
                 species=args.species, fast_id=fast_id,
                 charged_ids=charged_ids, league=args.league,
                 shadow=args.shadow, opponents=opponents,
@@ -4500,10 +4505,18 @@ def _resweep_calls(args, movesets, cached_mode, opp_iv_modes_to_run,
                 shield_scenarios=shield_scenarios,
                 opp_iv_mode=mode,
                 capture_energy=args.compare_energy,
-                want_results=False,     # the page keeps (n, scores, energy)
+                want_results=(mode == analysis_mode),
                 **sweep_kwargs,
             )))
     return out
+
+
+def _page_take(analysis_mode, mode):
+    """What a ``_page_calls`` result keeps: all of the analysis mode's,
+    (n_sims, scores, energy) of every other mode's."""
+    if mode == analysis_mode:
+        return lambda r: r
+    return lambda r: (r[1], r[2], r[4])
 
 
 def main():
@@ -4771,6 +4784,17 @@ def main():
                              "selector to the interactive HTML. See "
                              "docs/cramorant_policy_plan.md. "
                              "Interactive mode only.")
+    # default None (not 'pvpoke') so the CLI echo of a dive that does not
+    # pass the flag stays the same; main() resolves None to 'pvpoke'.
+    parser.add_argument('--analysis-tier', default=None,
+                        choices=['pvpoke', 'pogodives'],
+                        help="Policy tier the analysis is computed from: the "
+                             "moveset screen, the Phase-2 sweep and what "
+                             "reads its results (auto thresholds, slayer "
+                             "floor and categories). 'pvpoke' (default) or "
+                             "'pogodives' (needs --policy pogodives or "
+                             "both). Recorded in the replay blob as "
+                             "state['analysis_mode'].")
     parser.add_argument('--energy-lead', default='off',
                         choices=['off', 'on'],
                         help="Energy-lead sim axis (safe-switch / closer "
@@ -4844,6 +4868,9 @@ def main():
                              'history runnable.')
 
     args = parser.parse_args()
+    if args.analysis_tier == 'pogodives' and args.policy == 'pvpoke':
+        parser.error('--analysis-tier pogodives needs the strat grids: '
+                     'pass --policy pogodives or --policy both')
     # A cup dive reads every default moveset (focal, opponents, mirror, page
     # links) from the cup rankings; the environment carries that to the
     # spawned workers too. Cleared for a league dive so a stray value in the
@@ -5443,6 +5470,11 @@ def main():
     # Phase 1: Screen movesets
     # For screening and the initial sweep, use 'pvpoke' when 'both' is requested
     opp_iv_mode = 'pvpoke' if args.opp_ivs == 'both' else args.opp_ivs
+    # The tier the analysis is computed from (--analysis-tier): the screen,
+    # the Phase-2 sweep whose results feed thresholds and the slayer floor,
+    # and the blob's state['analysis_mode'].
+    analysis_tier = args.analysis_tier or 'pvpoke'
+    analysis_mode = compose_mode(opp_iv_mode, policy=analysis_tier)
     # Resolve the reference (meta) moveset up front so the screen can prefer it
     # for the landing slot on a near-tie. Deterministic lookup, no sim.
     _ref_for_screen = resolve_reference_moveset(
@@ -5454,6 +5486,7 @@ def main():
         threshold_registry=threshold_registry,
         mechanics=args.mechanics,
         reference_moveset=_ref_for_screen,
+        policy_tier=analysis_tier,
     )
 
     # Rule 3 (dive_registry "MOVESET RULES"): a shadow/plain pair renders the
@@ -5484,6 +5517,7 @@ def main():
             threshold_registry=threshold_registry,
             mechanics=args.mechanics,
             reference_moveset=_p_ref,
+            policy_tier=analysis_tier,
         )
         if _p_ref is not None:
             _p_surviving = sweep.union_movesets(_p_surviving, [list(_p_ref)])
@@ -5513,11 +5547,16 @@ def main():
     main_slayer_iter_result = None  # populated by first moveset's --mirror-slayer pass
     # (fast, charged, shields, cache data) of that pass: seeds the L51 pass.
     _l50_slayer_seed = None
-    # Sweeps run beside the slayer (filled in at the slayer call): Phase 2
-    # results for movesets 2..N by moveset index, and the page's re-sweep
-    # outputs in _resweep_calls order. Empty / None = run in place.
-    _bg_phase2 = {}
-    _bg_resweep_out = None
+    # Every Phase-2 sweep (each moveset's analysis mode and, for the page,
+    # its other modes) as one ordered list, run beside the slayer when it
+    # runs (sweep.background_sweeps), else as one iv_sweep_batch at moveset
+    # 0. _page_out: {(moveset index, mode): _page_take's part of the result}.
+    _page = _page_calls(
+        args, surviving, analysis_mode,
+        _composite_modes(args, opp_iv_mode)[0] if args.html else [],
+        opponents, opp_movesets_full, shield_scenarios, sweep_kwargs)
+    _page_takes = [_page_take(analysis_mode, mode) for _, mode, _ in _page]
+    _page_out = None
     for mi, (fast_id, charged_ids) in enumerate(surviving):
         label = moveset_label(fast_id, charged_ids)
         logger.info(f"  Phase 2 [{mi+1}/{len(surviving)}]: {label}")
@@ -5597,26 +5636,8 @@ def main():
                     # movesets and the page's re-sweeps), and they read
                     # nothing it produces, so they fill the pool beside its
                     # rounds instead of each running alone after it.
-                    _bg_calls = [dict(
-                        species=args.species, fast_id=f2, charged_ids=c2,
-                        league=args.league, shadow=args.shadow,
-                        opponents=opponents, opp_movesets=opp_movesets_full,
-                        shield_scenarios=shield_scenarios,
-                        opp_iv_mode=opp_iv_mode,
-                        capture_energy=args.compare_energy,
-                        **sweep_kwargs,
-                    ) for f2, c2 in surviving]
-                    _bg_takes = [lambda r: r] * len(_bg_calls)
-                    if args.html:
-                        _bg_re = _resweep_calls(
-                            args, surviving, opp_iv_mode,
-                            _composite_modes(args, opp_iv_mode)[0], opponents,
-                            opp_movesets_full, shield_scenarios, sweep_kwargs)
-                        _bg_calls += [kw for *_, kw in _bg_re]
-                        _bg_takes += ([lambda r: (r[1], r[2], r[4])]
-                                      * len(_bg_re))
                     slayer_iter_result, _bg_outs = sweep.background_sweeps(
-                        _bg_calls, _bg_takes,
+                        [kw for *_, kw in _page], list(_page_takes),
                         lambda: iterative_slayer_discovery(
                             args.species, args.league, args.shadow,
                             fast_id, charged_ids, shield_scenarios,
@@ -5633,24 +5654,18 @@ def main():
                     _l50_slayer_seed = (fast_id, list(charged_ids),
                                         list(shield_scenarios),
                                         slayer_cache.data)
-                    _n_p2 = len(surviving)
-                    _bg_phase2 = dict(enumerate(_bg_outs[:_n_p2]))
-                    if args.html:
-                        _bg_resweep_out = _bg_outs[_n_p2:]
+                    _page_out = dict(zip(
+                        ((m, mode) for m, mode, _ in _page), _bg_outs))
         t0 = time.time()
 
-        if mi in _bg_phase2:
-            # Already run beside the slayer (sweep.background_sweeps).
-            (results, n_sims, canonical_scores, canonical_meta,
-             canonical_energy) = _bg_phase2.pop(mi)
-        else:
-            results, n_sims, canonical_scores, canonical_meta, canonical_energy = iv_sweep(
-                args.species, fast_id, charged_ids, args.league, args.shadow,
-                opponents, opp_movesets_full, shield_scenarios,
-                opp_iv_mode=opp_iv_mode,
-                capture_energy=args.compare_energy,
-                **sweep_kwargs,
-            )
+        if _page_out is None:
+            # No slayer to run beside: the same list as one batch.
+            _page_out = dict(zip(
+                ((m, mode) for m, mode, _ in _page),
+                sweep.iv_sweep_batch([kw for *_, kw in _page],
+                                     take=_page_takes)))
+        (results, n_sims, canonical_scores, canonical_meta,
+         canonical_energy) = _page_out.pop((mi, analysis_mode))
 
         elapsed = time.time() - t0
         rate = n_sims / elapsed if elapsed > 0 else 0
@@ -5951,42 +5966,26 @@ def main():
 
         # Scenario expansion for interactive mode happens BEFORE Phase 2
         # (see the parse block after format_cli_args), so Phase 2 already
-        # ran with the right scenarios. Repack its results and fill in
-        # any additional composite modes (extra opp-IV mode and/or bait
-        # mode) that weren't run originally. The cached Phase 2 result
-        # corresponds to ``opp_iv_mode`` at bait-on (the Phase 2 default).
-        cached_mode = opp_iv_mode  # bait-on, no :nobait suffix
-        # Every (moveset, mode) re-sweep is known now and independent of
-        # the others, so they run as one batch on the worker pool
-        # (iv_sweep_batch: no idle pool between sweeps), then are filed in
-        # the order the one-at-a-time loop used.
-        _resweeps = _resweep_calls(
-            args, [(f, c) for f, c, *_ in all_moveset_results], cached_mode,
-            opp_iv_modes_to_run, opponents, opp_movesets_full,
-            shield_scenarios, sweep_kwargs)
-        for fast_id, charged_ids, mode, _kw in _resweeps:
-            logger.info(f"  Running {moveset_label(fast_id, charged_ids)} "
-                        f"({mode_pretty_label(mode)})...")
-        if _bg_resweep_out is not None:
-            # Already run beside the slayer (sweep.background_sweeps).
-            assert len(_bg_resweep_out) == len(_resweeps)
-            _resweep_out = iter(_bg_resweep_out)
-        else:
-            t0 = time.time()
-            _resweep_out = iter(sweep.iv_sweep_batch(
-                [kw for *_, kw in _resweeps],
-                take=lambda r: (r[1], r[2], r[4])))
-            if _resweeps:
-                logger.info(f"    {len(_resweeps)} batched sweeps in "
-                            f"{time.time() - t0:.1f}s")
+        # ran with the right scenarios. Repack its results and file the
+        # page's other composite modes (extra opp-IV mode, bait, energy,
+        # policy), which ran in the same _page_calls list. The cached Phase
+        # 2 result is the analysis mode's (``analysis_mode``, bait-on).
+        cached_mode = analysis_mode
+        assert len(_page_out) == len(_page) - len(all_moveset_results)
+        for _mi, mode, _kw in _page:
+            if mode != analysis_mode:
+                logger.info(f"  Running "
+                            f"{moveset_label(_kw['fast_id'], _kw['charged_ids'])} "
+                            f"({mode_pretty_label(mode)})...")
         new_results = []
-        for fast_id, charged_ids, results, cs, cm, ce in all_moveset_results:
+        for mi, (fast_id, charged_ids, results, cs, cm, ce) in enumerate(
+                all_moveset_results):
             scores_by_mode = {cached_mode: cs}
             energy_by_mode = {cached_mode: ce} if ce is not None else None
             for mode in opp_iv_modes_to_run:
                 if mode in scores_by_mode:
                     continue
-                n2, cs2, ce2 = next(_resweep_out)
+                n2, cs2, ce2 = _page_out.pop((mi, mode))
                 logger.info(f"    {moveset_label(fast_id, charged_ids)} "
                             f"({mode_pretty_label(mode)}): {n2:,} sims")
                 scores_by_mode[mode] = cs2
@@ -6335,6 +6334,9 @@ def main():
             'shield_scenarios': shield_scenarios,
             'opponent_names': opponents,
             'opp_iv_modes': opp_iv_modes_to_run,
+            # The analysis' mode (deep_dive_rendering.analysis_mode reads
+            # it; blobs without it analysed opp_iv_modes[0]).
+            'analysis_mode': analysis_mode,
             'reference_idx': reference_idx,
             'slayer_iter_result': main_slayer_iter_result,
             'slayer_iter_result_l51': main_slayer_iter_result_l51,
@@ -6355,6 +6357,11 @@ def main():
             'cup_label': cup_pretty_name(args.cup),
             'bake_stamp': bake_stamp(),
         }
+        # The strat grids are both-seat (sweep.tier_policies); blobs baked
+        # before that hold focal-only strat grids under the same mode
+        # strings and carry no marker.
+        if any(parse_policy(m) == 'pogodives' for m in opp_iv_modes_to_run):
+            state['strat_seats'] = 'both'
         # The mirror population (docs/expert_verdict_plan.md "Mirror
         # population: decision of record"):
         # needs the finished state (it reads the page's own builds off it),

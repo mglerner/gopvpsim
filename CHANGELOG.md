@@ -2,6 +2,27 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Dive: `--analysis-tier`, blob markers, base-mode pairing
+
+PLAN2 commit A2 (`userdata/lab/hold_bug/p8_design/`). `deep_dive.py
+--analysis-tier {pvpoke,pogodives}` (default None = `pvpoke`, so the CLI
+echo of an unflagged dive is unchanged): the moveset screen
+(`sweep.sim_score` / `screen_movesets` take `policy_tier`) and the Phase-2
+sweep whose `results` feed the auto thresholds, slayer floor and slayer
+categories run on that tier; `pogodives` needs strat grids (`--policy
+pogodives|both`). Blob: `state['analysis_mode']`, and `strat_seats = 'both'`
+when strat grids are baked; `deep_dive_rendering.analysis_mode(state)` falls
+back to `opp_iv_modes[0]` for old blobs. Pairing: every Phase-2 sweep is one
+ordered list (`deep_dive._page_calls`, PvPoke tier before its strat twin),
+run beside the slayer or as one `iv_sweep_batch` (`take` may be per call).
+Root cause: the analysis call ran first, so a strat analysis call took its
+no-bait twin and no quad formed for the base mode (measured, Azumarill GL
+12 IVs: strat bait 306 sims == PvPoke 306, now 83), and without the slayer
+the base mode never paired even on PvPoke analysis (a 2-moveset Marill
+dive: 2 of 4 quads; the render fixture now forms 12 of 12). Output-neutral at the default (measured: the render fixture and a
+slayer-path dive render byte-identical HTML, state equal but the two new
+keys). Tests: `tests/test_analysis_tier.py`.
+
 ## 2026-12-15 -- joint_iv_meta: extract one policy tier
 
 PLAN2 commit A1 (`userdata/lab/hold_bug/p8_design/`). `extract` keyed its

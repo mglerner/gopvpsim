@@ -46,8 +46,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 - **NO BAKE YET.** U1 is in the engine (CHANGELOG 2026-12-15) and the
   sweep's strat tier runs it on both seats (`sweep.tier_policies`, column
   tag `pogodives_both`), the quad shares identical battles per cell
-  between the tiers (`sweep._quad_pair`, batch and background paths; the
-  base mode's strat tier pairs only beside the slayer), and
+  between the tiers (`sweep._quad_pair`, batch and background paths, the
+  base mode included: one call list, `deep_dive._page_calls`), and
   the Cramorant re-check below comes first (one cold bake, not two).
   Until pipeline commit 8 the Cramorant tools (`cramorant_certify.py
   --selftest`, `cramorant_mini_sweep.py`, the strategy article's re-sims,
@@ -60,7 +60,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   on Cramorant UL and Malamar). Michael 2026-12-15: analysis sections
   (moveset screen, thresholds, anchors, slayer, mirror population,
   gobattlekit export) MOVE to the strat ("leaning", threshold changes are
-  fine); Master League gets the strat (measured: top-250 ML, 7,918 of
+  fine; `deep_dive.py --analysis-tier pogodives` moves the screen and
+  Phase 2 and records `state['analysis_mode']` / `strat_seats`, the other
+  readers are PLAN2 A3/A4); Master League gets the strat (measured: top-250 ML, 7,918 of
   562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on); "no difference" is
   computed per opponent row as well as per page; the Cramorant bar becomes
   sheet + U1 vs U1 alone; cold vs migration decided when the rule is final.

@@ -73,8 +73,11 @@ def make_battle_pokemon(species, fast_id, charged_ids, league, shields,
 def sim_score(focal_species, fast_id, charged_ids, league, shields_focal,
               shields_opp, atk_iv, def_iv, sta_iv, shadow,
               opp_species, opp_fast, opp_charged, opp_shadow=False,
-              opp_iv_mode='pvpoke', threshold_registry=None, mechanics='new'):
-    """Run one sim and return the focal mon's PvPoke score (0-1000)."""
+              opp_iv_mode='pvpoke', threshold_registry=None, mechanics='new',
+              policy_tier='pvpoke'):
+    """Run one sim and return the focal mon's PvPoke score (0-1000).
+    ``policy_tier`` ('pvpoke' or 'pogodives') is the policy on both seats
+    (``tier_policies``)."""
     bp0 = make_battle_pokemon(focal_species, fast_id, charged_ids, league,
                               shields_focal, atk_iv, def_iv, sta_iv, shadow)
 
@@ -88,9 +91,10 @@ def sim_score(focal_species, fast_id, charged_ids, league, shields_focal,
     bp1 = make_battle_pokemon(opp_name, opp_fast, opp_charged, league,
                               shields_opp, oa, od, os_, shadow=opp_is_shadow)
 
+    pol0, pol1 = tier_policies(policy_tier, True)
     result = simulate(bp0, bp1,
-                      charged_policy_0=pvpoke_dp,
-                      charged_policy_1=pvpoke_dp,
+                      charged_policy_0=pol0,
+                      charged_policy_1=pol1,
                       mechanics=mechanics)
     return result.pvpoke_score(0)
 
@@ -121,10 +125,11 @@ _REF_TIE_MARGIN = 10.0
 def screen_movesets(species, movesets, league, shadow, opponents, opp_movesets,
                     shield_scenarios, top_n, opp_iv_mode='pvpoke',
                     threshold_registry=None, mechanics='new',
-                    reference_moveset=None):
+                    reference_moveset=None, policy_tier='pvpoke'):
     """
     Quick screen: sim rank-1 IVs for each moveset against opponents.
-    Return the top N movesets by average score.
+    Return the top N movesets by average score. ``policy_tier`` is the
+    tier the screen plays (``sim_score``): the dive's analysis tier.
 
     ``reference_moveset`` is the (fast_id, charged_ids) of the PvPoke meta
     moveset, if known. When it screens within ``_REF_TIE_MARGIN`` of the
@@ -168,7 +173,8 @@ def screen_movesets(species, movesets, league, shadow, opponents, opp_movesets,
                                   opp_name, opp_fast, opp_charged,
                                   opp_iv_mode=opp_iv_mode,
                                   threshold_registry=threshold_registry,
-                                  mechanics=mechanics)
+                                  mechanics=mechanics,
+                                  policy_tier=policy_tier)
                 total += score
                 count += 1
         avg = total / count if count else 0
@@ -1176,7 +1182,9 @@ def iv_sweep_batch(calls, take=None):
     calling ``iv_sweep`` on each in turn. ``take``, when given, is applied
     to each result as soon as it is ready and its value is kept instead, so
     the parts a caller discards (the per-IV dicts are large) are freed
-    sweep by sweep, as with one ``iv_sweep`` call at a time. Every sweep is prepared in the
+    sweep by sweep, as with one ``iv_sweep`` call at a time; a list of
+    them, one per call, applies each to its own call's result. Every
+    sweep is prepared in the
     parent (opponent stats, IV metadata, signature groups, chunks) and its
     chunks are queued behind the previous sweep's, tagged with that sweep's
     worker state, so the pool stays busy across the boundaries between
@@ -1192,11 +1200,13 @@ def iv_sweep_batch(calls, take=None):
     if take is None:
         def take(result):
             return result
+    takes = list(take) if isinstance(take, (list, tuple)) else [take] * len(calls)
+    assert len(takes) == len(calls)
     n_twins = _n_tier_twins(calls)
     if len(calls) <= 1 or multiprocessing.get_start_method() == 'fork':
         logger.info(f"      tier quads: 0 of {n_twins} strat twin pairs "
                     f"shared with their PvPoke twins")
-        return [take(iv_sweep(**kw)) for kw in calls]
+        return [tk(iv_sweep(**kw)) for kw, tk in zip(calls, takes)]
     out = [None] * len(calls)
     preps = [None] * len(calls)
     n_back = [0] * len(calls)
@@ -1238,7 +1248,7 @@ def iv_sweep_batch(calls, take=None):
                     continue
                 pk = preps[k]
                 if not pk.chunks:
-                    out[k] = take(_sweep_finish(pk))
+                    out[k] = takes[k](_sweep_finish(pk))
                     continue
                 if stream is None:
                     stream = _PhaseStream(pk.n_workers)
@@ -1260,7 +1270,7 @@ def iv_sweep_batch(calls, take=None):
                 _sweep_merge(preps[i], res)
                 n_back[i] += 1
                 if n_back[i] == len(preps[i].chunks):
-                    out[i] = take(_sweep_finish(preps[i]))
+                    out[i] = takes[i](_sweep_finish(preps[i]))
                     preps[i] = None
     return out
 

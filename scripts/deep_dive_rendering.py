@@ -649,6 +649,14 @@ def compose_mode(opp_iv_mode, bait_mode='bait', energy_lead=0,
     return mode
 
 
+def analysis_mode(state):
+    """The composite mode a dive's analysis was computed from (Phase 2,
+    thresholds, slayer floor): ``state['analysis_mode']``, or for a blob
+    baked before that field, ``state['opp_iv_modes'][0]`` (the PvPoke-tier
+    base mode, which is what those dives analysed)."""
+    return state.get('analysis_mode') or state['opp_iv_modes'][0]
+
+
 def mode_pretty_label(composite_mode):
     """Human-readable label for a composite mode, e.g. for dropdowns."""
     opp_iv, bait = parse_mode(composite_mode)
