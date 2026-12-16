@@ -586,7 +586,7 @@ def certify_page(path, league, exempt, artifact_dir=ARTIFACT_DIR):
                 'offenders': per_opponent(us, ss, data['opponents'], si),
             }
             sp_ok = True
-            if 'SP' in art and 'UP' in art:
+            if SP_UP != 'off' and 'SP' in art and 'UP' in art:
                 su = cell_stats(art['UP'][s], art['SP'][s], n_opp, si)
                 cell['sp_up_net'], cell['sp_up_mean'] = su['net'], su['mean']
                 sp_ok = su['net'] >= 0 and su['mean'] >= 0
@@ -851,7 +851,8 @@ def main():
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps(
             {'record_version': RECORD_VERSION, 'bar': BAR, 'stride': stride,
-             'sp_up': SP_UP, 'engine_hash': sweep_cache.engine_hash(),
+             'sp_up': SP_UP, 'sp_up_reported': has_spup,
+             'engine_hash': sweep_cache.engine_hash(),
              'gamemaster_stamp': sweep_cache.gamemaster_hash(),
              'cells': cells, 'exempt': sorted(exempt),
              'bar_failures': len(fails), 'exemption_violations': len(exempt_fails),

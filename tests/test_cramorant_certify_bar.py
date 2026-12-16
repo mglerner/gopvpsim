@@ -218,30 +218,30 @@ class _Serial:
         return map(fn, items)
 
 
-def _sim_page(tmp_path, stride=2048):
-    """A one-opponent GL page whose PP / SS tensors hold, at the stride
+def _sim_page(tmp_path, stride=2048, league=LEAGUE, opp=OPP, moves=None,
+              configs=('US', 'SP', 'UP')):
+    """A one-opponent page whose PP / SS tensors hold, at the stride
     sample, the cells the bake's policies give (config_policies PP / SS =
     sweep.tier_policies); simulate its artifact in-process."""
-    data = _data()
+    data = _data(league=league, opp=opp, moves=moves)
     tensors = {k: np.zeros((4096, 9, 1), dtype='<u2')
                for pair in _keys() for k in pair}
-    spec = CC.page_opponent_spec(data, LEAGUE, 'pvpoke', 0)
     from cramorant_policy_lab import make_bp
     for (mode, bait, _bs, cap, _cs), (kpp, kss) in zip(SLICES, _keys()):
-        spec = CC.page_opponent_spec(data, LEAGUE, mode, 0)
-        opp = make_bp(spec[0], LEAGUE, spec[1], spec[2], spec[3], ivs=spec[4])
+        spec = CC.page_opponent_spec(data, league, mode, 0)
+        opp = make_bp(spec[0], league, spec[1], spec[2], spec[3], ivs=spec[4])
         for iv in range(0, 4096, stride):
-            focal = CC.focal_bp(data, LEAGUE, iv, cap)
+            focal = CC.focal_bp(data, league, iv, cap)
             for si in range(9):
                 tensors[kpp][iv, si, 0] = CC.sim_cell(
                     focal, opp, si, CC.config_policies('PP', bait))
                 tensors[kss][iv, si, 0] = CC.sim_cell(
                     focal, opp, si, CC.config_policies('SS', bait))
     flat = {k: v.reshape(-1) for k, v in tensors.items()}
-    page = _write_page(tmp_path / 'web' / 'cramorant-great-league' / 'index.html',
+    page = _write_page(tmp_path / 'web' / f'cramorant-{league}-league' / 'index.html',
                        data, flat)
     adir = tmp_path / 'art'
-    n = CC.simulate_page(page, LEAGUE, adir, stride, ('US', 'SP', 'UP'), _Serial())
+    n = CC.simulate_page(page, league, adir, stride, configs, _Serial())
     return page, adir, data, flat, n
 
 
@@ -345,3 +345,165 @@ def test_sim_unit_sims_cap_51_where_the_level_moves():
             CC.sim_cell(focal, opp, si, CC.config_policies('US', 'bait'))
             for si in range(9)]
     assert (out['US'][0, 0] != out['US'][1, 0]).any()
+
+
+# ---------------------------------------------------------------------------
+# Review follow-ups (C2 review): what US is, the mirror column, cap 51, SP_UP
+# ---------------------------------------------------------------------------
+
+def test_config_policies_pin_us_sp_up_by_identity():
+    """US = strat_u1_dp (its bait_shields=False partial on no-bait) vs a
+    pogodives_dp opponent. Every other US test re-sims through
+    config_policies, so without this pin a US opponent on pvpoke_dp (the
+    mixed-tier UP) would pass them all (review mutant M3)."""
+    from gopvpsim.battle import pogodives_dp, pvpoke_dp, strat_u1_dp
+    want = {'US': (strat_u1_dp, pogodives_dp), 'UP': (strat_u1_dp, pvpoke_dp),
+            'SP': (pogodives_dp, pvpoke_dp)}
+    for c, (f, o) in want.items():
+        focal, opp = CC.config_policies(c, 'bait')
+        assert focal is f and opp is o, c
+        focal, opp = CC.config_policies(c, 'nobait')
+        assert focal.func is f and focal.keywords == {'bait_shields': False}, c
+        assert not focal.args and opp is o, c
+
+
+def test_us_artifact_cell_is_a_literal_u1_vs_pogodives_sim():
+    """GL Feraligatr, focal IVs 0/15/15, 2v1 bait and 2v0 no-bait: the
+    artifact's US cell (_sim_unit) equals a direct simulate() with literal
+    policies, at cells where US != UP (MEASURED: US 601 / UP 757 at 2v1
+    bait, 820 / 824 at 2v0 no-bait; a US opponent on pvpoke_dp stores the
+    UP value)."""
+    import functools
+    from gopvpsim.battle import pogodives_dp, pvpoke_dp, simulate, strat_u1_dp
+    from cramorant_policy_lab import make_bp
+    data = _data()
+    spec = CC.page_opponent_spec(data, LEAGUE, 'pvpoke', 0)
+    iv = 0 * 256 + 15 * 16 + 15
+
+    def literal(si, focal_pol, opp_pol):
+        focal = CC.focal_bp(data, LEAGUE, iv, '50')
+        opp = make_bp(spec[0], LEAGUE, spec[1], spec[2], spec[3], ivs=spec[4])
+        focal.reset_for_battle(si // 3, opp)
+        opp.reset_for_battle(si % 3, focal)
+        return simulate(focal, opp, charged_policy_0=focal_pol,
+                        charged_policy_1=opp_pol).pvpoke_score(0)
+
+    for bait, scen, us, up in (('bait', '2v1', 601, 757),
+                               ('nobait', '2v0', 820, 824)):
+        si = SCENARIOS.index(scen)
+        u1 = (strat_u1_dp if bait == 'bait'
+              else functools.partial(strat_u1_dp, bait_shields=False))
+        _k, out, _n = CC._sim_unit(((0, 0), LEAGUE, *FOCAL, [(0, 15, 15)],
+                                    spec, bait, ('US',)))
+        assert (literal(si, u1, pogodives_dp), literal(si, u1, pvpoke_dp)) == (us, up)
+        assert int(out['US'][0, 0, si]) == us, bait
+
+
+def _two_opp_synthetic(tmp_path):
+    """Two-opponent page [Feraligatr, Cramorant]: PP = SS = 600 everywhere;
+    artifact (stride 1024) US = SS."""
+    data = _data()
+    data['opponents'] = [OPP, 'Cramorant']
+    data['oppLinks'] = [None, None]
+    data['oppSpecs'] = [_spec(OPP), _spec('Cramorant')]
+    tensors = {k: np.full((4096, 9, 2), 600, dtype='<u2')
+               for pair in _keys() for k in pair}
+    flat = {k: v.reshape(-1) for k, v in tensors.items()}
+    page = _write_page(tmp_path / 'web' / 'cramorant-great-league' / 'index.html',
+                       data, flat)
+    us = np.full((len(SLICES), 4, 9, 2), 600, dtype='<u2')
+    adir = tmp_path / 'art'
+    CC.write_artifact(CC.artifact_path(adir, LEAGUE, data),
+                      _stamped(data, flat, 1024, ['US']), {'US': us},
+                      np.ones((len(CC.UNITS), 2), dtype=bool))
+    return page, adir, data
+
+
+def test_identity_check_covers_the_mirror_column_in_live_rows(tmp_path):
+    """The sheet is off against a Cramorant, so SS == US in that column in
+    every row, live rows too; a US cell perturbed there is an identity
+    violation, the same perturbation in the Feraligatr column is not
+    (review mutant M2: ``mirror = []`` passed every test)."""
+    page, adir, data = _two_opp_synthetic(tmp_path)
+    assert CC.mirror_columns(data, LEAGUE) == [1]
+    exempt = CC.exempt_scenarios()
+    scen = next(s for s in SCENARIOS if s not in exempt)
+    si = SCENARIOS.index(scen)
+    cells, _i = CC.certify_page(page, LEAGUE, exempt, adir)
+    assert all(c['exempt_ok'] and c['identity_diff'] == 0 for c in cells)
+    apath = CC.artifact_path(adir, LEAGUE, data)
+    meta, arrays, done = CC.read_artifact(apath)
+    for oi, want_diff in ((0, 0), (1, 1)):
+        us = arrays['US'].copy()
+        us[0, 0, si, oi] = 599
+        CC.write_artifact(apath, meta, {'US': us}, done)
+        cells, _i = CC.certify_page(page, LEAGUE, exempt, adir)
+        c = _cell(cells, scen)
+        assert c['exempt'] is False
+        assert (c['identity_diff'], c['exempt_ok']) == (want_diff, want_diff == 0), oi
+
+
+def test_selftest_builds_the_cap_51_focal_on_ultra(tmp_path, capsys):
+    """UL, where the @51 focal is a different Pokemon: a clean artifact
+    selftests at 0 (a selftest that always built the cap-50 focal reports
+    @51 mismatches: review mutant M6), and every @51 US cell perturbed is
+    caught. Non-trivial: the artifact's @50 and @51 US slices differ."""
+    page, adir, data, _f, _n = _sim_page(
+        tmp_path, stride=4096, league='ultra', opp='Swampert',
+        moves=('MUD_SHOT', ['HYDRO_CANNON', 'EARTHQUAKE']), configs=('US',))
+    apath = CC.artifact_path(adir, 'ultra', data)
+    meta, arrays, done = CC.read_artifact(apath)
+    at51 = [s for s, sl in enumerate(SLICES) if sl[3] == '51']
+    assert (arrays['US'][at51] != arrays['US'][[s - 1 for s in at51]]).any()
+    assert CC.selftest(page, 'ultra', 12, adir) == 0
+    us = arrays['US'].copy()
+    us[at51] += 1
+    CC.write_artifact(apath, meta, {'US': us}, done)
+    assert CC.selftest(page, 'ultra', 12, adir) >= 1
+    out = capsys.readouterr().out
+    assert '/@51: stored' in out and '/@50: stored' not in out
+
+
+def _with_sp_up(adir, data, sp_1v1):
+    """Add SP / UP to the _synthetic artifact: UP = 600, SP = 600 except
+    slice 0 1v1 = ``sp_1v1``."""
+    apath = CC.artifact_path(adir, LEAGUE, data)
+    meta, arrays, done = CC.read_artifact(apath)
+    up = np.full_like(arrays['US'], 600)
+    sp = up.copy()
+    sp[0, :, SI_1V1, 0] = sp_1v1
+    CC.write_artifact(apath, {**meta, 'configs': ['US', 'SP', 'UP']},
+                      {**arrays, 'SP': sp, 'UP': up}, done)
+
+
+def test_sp_up_switch_gate_report_off(tmp_path, monkeypatch):
+    """O6's switch. 'gate': a negative SP-vs-UP cell fails the bar;
+    'report': recorded, not gated; 'off': not recorded even when the
+    artifact holds SP / UP (pre-fix, 'off' still recorded sp_up_net:
+    MEASURED in the C2 review)."""
+    page, adir, data, _f = _synthetic(tmp_path)
+    _with_sp_up(adir, data, 590)
+    got = {}
+    for mode in ('gate', 'report', 'off'):
+        monkeypatch.setattr(CC, 'SP_UP', mode)
+        cells, _i = CC.certify_page(page, LEAGUE, CC.exempt_scenarios(), adir)
+        c = _cell(cells, '1v1')
+        got[mode] = (c['bar_ok'], c.get('sp_up_mean'),
+                     sum('sp_up_net' in x for x in cells))
+    n = len(SLICES) * 9
+    assert got == {'gate': (False, -10.0, n), 'report': (True, -10.0, n),
+                   'off': (True, None, 0)}
+    # 'gate' needs SP / UP in the artifact.
+    _synthetic(tmp_path)
+    monkeypatch.setattr(CC, 'SP_UP', 'gate')
+    with pytest.raises(CC.ArtifactError, match=r"configs \['SP', 'UP'\]"):
+        CC.certify_page(page, LEAGUE, CC.exempt_scenarios(), adir)
+
+
+def test_artifact_report_needs_stride_1_for_the_prelaunch_check(tmp_path):
+    page, adir, _d, _f = _synthetic(tmp_path)
+    web = str(page.parent.parent)
+    probs = CC.artifact_report(web, ['great'], adir)
+    assert len(probs) == 1 and 'artifact stride 1024' in probs[0]
+    assert '--simulate-us --stride 1' in probs[0]
+    assert CC.artifact_report(web, ['great'], adir, stride1=False) == []

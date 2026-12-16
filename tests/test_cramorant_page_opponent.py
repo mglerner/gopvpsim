@@ -187,5 +187,5 @@ def test_real_gl_page_pyukumuku_matches_the_tensor_and_selftest_runs(
         def imap_unordered(self, fn, items):
             return map(fn, items)
     CC.simulate_page(GL_PAGE, 'great', tmp_path, 4096, ('US',), _Serial())
-    CC.selftest(GL_PAGE, 'great', 0, tmp_path)    # draws column 57 too
+    assert CC.selftest(GL_PAGE, 'great', 0, tmp_path) == 0   # column 57 too
     assert statfx_lab.make_opp(data, oi, 'pvpoke', tensors).hp > 0

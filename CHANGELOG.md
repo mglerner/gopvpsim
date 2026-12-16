@@ -2,6 +2,23 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Cramorant certifier review fixes (C2 follow-up)
+
+Review of 0071736: the code was right (reviewer MEASURED: 6,000 direct
+sims and the mirror columns on all 10 pages agree with the artifact) but
+mutants survived. A US opponent on `pvpoke_dp` (the mixed-tier UP) passed
+every test, because each US check re-simmed through `config_policies`;
+`mirror = []` passed (synthetic pages had no Cramorant column); a selftest
+that always built the cap-50 focal passed (GL only). New tests pin
+`config_policies` US / SP / UP by identity, compare the artifact's US cell
+with a literal `simulate(strat_u1_dp, pogodives_dp)` where US != UP (601 vs
+757, 820 vs 824), perturb a live-row mirror-column US cell, selftest a UL
+artifact at @51, and cover `artifact_report`'s stride-1 rule and the
+`SP_UP` 'gate' branch. Behavior fix: with `SP_UP = 'off'` the certifier
+still recorded SP vs UP when the artifact held them; now it does not, and
+the record's `sp_up_reported` says whether any were. Each new test fails
+on its mutant (MEASURED).
+
 ## 2026-12-16 -- Cramorant certifier: bar = sheet + U1 vs U1 alone (PLAN2 C2)
 
 Owner decision D6. `cramorant_certify.py` gated the strat tensor against

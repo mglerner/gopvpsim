@@ -196,7 +196,11 @@ lid open; resumable):
 Stride-1 cost at 3 workers (rates MEASURED at stride 256 / 512 on a busy
 machine: GL 33,300 sims/s, UL 29,800 sims/s; totals INFERRED): US alone
 1.5 h, US + SP + UP (`SP_UP = 'report'`, the default) 4.4 h, plus SS 5.8 h.
-The artifact is named by moveset, not page slot; if the strat screen moves
+A review run at 2 workers beside another dive job measured 6.7k-10.4k
+sims/s per worker, i.e. 6-9 h for all four configs at 3 workers: budget
+for the slow end. Changing `SP_UP` after an artifact exists changes its
+configs, so a resume refuses it ("other stamps or configs"): delete the
+file and start over. The artifact is named by moveset, not page slot; if the strat screen moves
 the page set, the missing movesets fail `--check-artifact`.
 
 **Standing runbook after every bake that touches Cramorant** (seconds, SS
