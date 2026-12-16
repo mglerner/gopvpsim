@@ -102,7 +102,7 @@ from deep_dive_logging import init_logger, get_logger
 # purpose is get_rankings_for: tests/test_opp_meta_ranks.py reads it as
 # deep_dive.get_rankings_for.
 from deep_dive_lib import (categories, mirror_population, opponents, render,
-                           robustness, score_pack, sweep)
+                           robustness, score_pack, sweep, tier_diff)
 
 logger = get_logger()
 
@@ -1304,6 +1304,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                               write_file=True,
                               bb_split=None,
                               analysis_mode=None,
+                              strat_seats=None,
                               ):
     """Generate a single-page interactive HTML with JS-driven dropdowns.
 
@@ -1359,6 +1360,10 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         overlay and the card's robustness read the analysis tier's modes
         only (deep_dive_rendering.analysis_modes); None renders every page
         mode, as before the field.
+
+    strat_seats: the blob's ``state['strat_seats']`` (``'both'`` when its
+        strat grids are both-seat; None for a blob baked before the
+        marker). Emitted as ``DATA.stratSeats`` on a two-tier page only.
 
     """
     opp_iv_modes = opp_iv_modes or ['pvpoke']
@@ -1486,6 +1491,19 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     # moveset. None -> that piece renders unlinked (best-effort, never fatal).
     # NB: opponent level uses the default league cap (opp_max_level=None); the
     # rare ML opponent-over-level seam is not plumbed into this renderer.
+    def _opp_by_mode(oi, modes):
+        """``{mode: {'lvl', 'ivs'}}`` of opponent ``oi`` over ``modes``."""
+        opp_clean, variant, opp_is_shadow = parse_opponent_spec(opponent_names[oi])
+        vi = variant_ivs(opp_clean, variant, league, threshold_registry)
+        by_mode = {}
+        for mode in modes:
+            oa, od, os_ = vi if vi is not None else resolve_opp_ivs(
+                opp_clean, league, opp_is_shadow, mode)
+            op = Pokemon.at_best_level(opp_clean, oa, od, os_, league=league,
+                                       shadow=opp_is_shadow)
+            by_mode[mode] = {'lvl': op.level, 'ivs': [oa, od, os_]}
+        return by_mode
+
     def _opp_link_data(oi):
         opp_clean, variant, opp_is_shadow = parse_opponent_spec(opponent_names[oi])
         sid = pvpoke_links.species_id(opp_clean, opp_is_shadow)
@@ -1497,15 +1515,26 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         moves = pvpoke_links.moveset_segment(ms[0], ms[1]) if ms else None
         if not sid or not moves:
             return None
-        vi = variant_ivs(opp_clean, variant, league, threshold_registry)
-        by_mode = {}
-        for mode in opp_iv_modes:
-            oa, od, os_ = vi if vi is not None else resolve_opp_ivs(
-                opp_clean, league, opp_is_shadow, mode)
-            op = Pokemon.at_best_level(opp_clean, oa, od, os_, league=league,
-                                       shadow=opp_is_shadow)
-            by_mode[mode] = {'lvl': op.level, 'ivs': [oa, od, os_]}
-        return {'id': sid, 'moves': moves, 'byMode': by_mode}
+        return {'id': sid, 'moves': moves,
+                'byMode': _opp_by_mode(oi, opp_iv_modes)}
+
+    def _opp_spec(oi):
+        """Opponent ``oi`` as the sim played it, link or not (PLAN2 P1
+        ``DATA.oppSpecs``): a one-charged-move opponent has no battle link
+        (``oppLinks[oi]`` is None), so tools that re-sim a page's opponents
+        read this instead of parsing links. IVs and level per opponent-IV
+        mode (``pvpoke`` / ``rank1``: the policy, bait and energy axes do
+        not move them), resolved as the links resolve them (same opponent
+        level-cap caveat as above)."""
+        opp_clean, _variant, opp_is_shadow = parse_opponent_spec(
+            opponent_names[oi])
+        ms = opp_movesets[oi] if opp_movesets and oi < len(opp_movesets) else None
+        bases = list(dict.fromkeys(parse_mode(m)[0] for m in opp_iv_modes))
+        return {'species': opp_clean, 'shadow': opp_is_shadow,
+                'id': pvpoke_links.species_id(opp_clean, opp_is_shadow),
+                'fast': ms[0] if ms else None,
+                'charged': list(ms[1]) if ms else None,
+                'byOppIv': _opp_by_mode(oi, bases)}
 
     _fsid = pvpoke_links.species_id(species, shadow)
     focal_link = {'id': _fsid} if _fsid else None
@@ -3081,6 +3110,23 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         for _t in (data_obj.get(_tiers_key) or []):
             _t['slug'] = tier_slug(_t.get('original_name') or _t.get('name') or '')
     data_obj.pop('analysisMode', None)
+    # The two-tier toggle's data (PLAN2 4.1, P1), on a page that bakes both
+    # policy tiers only: a single-tier page's DATA is unchanged. Counted
+    # from the page's own grids (page-local moveset indices).
+    _td = tier_diff.tier_diff(score_arrays, energy_arrays, n_scenarios,
+                              n_opponents, data_obj['mirrorOppIdxs'])
+    if _td:
+        # Without a recorded analysis mode (a blob baked before the field)
+        # the page analysed opp_iv_modes[0] (rendering.analysis_mode). The
+        # default play follows the analysis tier (CRITIQUE2 F3), so a page
+        # whose cards are computed on PvPoke play opens on PvPoke play.
+        _am = analysis_mode or opp_iv_modes[0]
+        data_obj['analysisMode'] = _am
+        data_obj['defaultPolicy'] = parse_policy(_am)
+        if strat_seats:
+            data_obj['stratSeats'] = strat_seats
+        data_obj['tierDiff'] = _td
+        data_obj['oppSpecs'] = [_opp_spec(_oi) for _oi in range(n_opponents)]
     html += f'<script>var DATA = {json.dumps(data_obj)};\n'
     html += f'var SCORES_GZ = {json.dumps(packed_scores)};\n'
     if packed_energy:
@@ -4358,6 +4404,7 @@ def _split_pages(state, split_files, wb):
             cup=state.get('cup'),
             cup_label=state.get('cup_label'),
             analysis_mode=state.get('analysis_mode'),
+            strat_seats=state.get('strat_seats'),
             which_build_html=which_build.get(mi),
             which_build_presets=which_build_presets.get(mi),
             which_build_cards=which_build_cards.get(mi),
@@ -4398,12 +4445,27 @@ def _single_page(state, wb):
         cup=state.get('cup'),
         cup_label=state.get('cup_label'),
         analysis_mode=state.get('analysis_mode'),
+        strat_seats=state.get('strat_seats'),
         which_build_html=which_build.get(0),
         which_build_presets=which_build_presets.get(0),
         which_build_cards=which_build_cards.get(0),
         which_build_html_l51=which_build_l51.get(0),
         which_build_cards_l51=which_build_cards_l51.get(0),
     ))
+
+
+def write_strat_summary(state):
+    """Write the per-dive strat sidecar (``tier_diff.STRAT_SUMMARY_FILE``,
+    PLAN2 P1) beside the page of a dive that bakes both policy tiers; the
+    strategy page reads it. A single-tier dive writes none, and a stale one
+    left by an earlier two-tier render of the same dir is removed. Not
+    published (publish_website.sh excludes it, like vintage.toml)."""
+    out = Path(state['html_path']).parent / tier_diff.STRAT_SUMMARY_FILE
+    summary = tier_diff.strat_summary(state)
+    if summary is None:
+        out.unlink(missing_ok=True)
+        return
+    out.write_text(json.dumps(summary, indent=1) + '\n')
 
 
 def render_dive_html(state):
@@ -4457,6 +4519,7 @@ def render_dive_html(state):
         write_vintage_stamp(state['html_path'], state['league'],
                             state.get('cup'),
                             state.get('mirror_population'))
+        write_strat_summary(state)
     else:
         if state['split_movesets']:
             logger.warning("--split-movesets: only one moveset surviving - "
@@ -4471,6 +4534,7 @@ def render_dive_html(state):
         write_vintage_stamp(state['html_path'], state['league'],
                             state.get('cup'),
                             state.get('mirror_population'))
+        write_strat_summary(state)
 
 
 def _composite_modes(args, opp_iv_mode):
@@ -6450,6 +6514,11 @@ def main():
         # strings and carry no marker.
         if any(parse_policy(m) == 'pogodives' for m in opp_iv_modes_to_run):
             state['strat_seats'] = 'both'
+        # Where the two tiers differ (PLAN2 4.1, P1): only on a dive that
+        # bakes both, so a single-tier blob gains no field.
+        _state_td = tier_diff.state_tier_diff(state)
+        if _state_td:
+            state['tier_diff'] = _state_td
         # The mirror population (docs/expert_verdict_plan.md "Mirror
         # population: decision of record"):
         # needs the finished state (it reads the page's own builds off it),

@@ -253,7 +253,7 @@ else
   echo
 fi
 
-RSYNC_EXCLUDES=(--exclude='meta.toml' --exclude='vintage.toml')
+RSYNC_EXCLUDES=(--exclude='meta.toml' --exclude='vintage.toml' --exclude='strat_summary.json')
 
 if [ "$PUSH" = true ]; then
   echo "Pushing ${SRC} -> ${DEST}"

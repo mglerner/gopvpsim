@@ -89,11 +89,19 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   before publish (~7-10 h at 4 workers; `measure/runner.py --stride 1`;
   look first at GL Peck / Dive + Fly 2v2 bait, +0.045 mean at stride 1);
   (d) `cramorant_mini_sweep.run_slice` and the certifier selftest crash on
-  link-less opponents (GL Pyukumuku): port `make_opp` from the lab runner.
+  link-less opponents (GL Pyukumuku): port `make_opp` from the lab runner
+  (PLAN2 C1; two-tier pages re-rendered since P1 carry `DATA.oppSpecs`).
 - **Pages:** default tier, toggle, "no difference" state; Meta Explorer too.
+  The data is baked (PLAN2 P1, CHANGELOG 2026-12-16): a two-tier page
+  carries `DATA.tierDiff` / `analysisMode` / `defaultPolicy` / `oppSpecs`,
+  the blob `state['tier_diff']`, the dive dir `strat_summary.json`; no page
+  JS or prose reads them yet (P2).
 - **Page caveats owed (IV-wide check, design doc "Second looks"):** flag
   when the avg-score rank-1 spread differs between tiers; mirror-prone
   self-debuff users (Malamar) can lose a win per spread in the mirror.
+  Data: `tierDiff[key].rank1` / `rank1Wins` / `mirrorDown` / `down`; a
+  PvPoke-vs-strat grid cannot tell an opponent's better play from the
+  focal's own U1 (CRITIQUE2 F4), so the row wording must hedge.
 - **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO
   holds; a "throw your lethal move" rule for strat sides (would remove the
   [910] holds U1 loses to when both sides are on the strat).

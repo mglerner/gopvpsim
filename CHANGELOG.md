@@ -2,6 +2,22 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Dive: tier-diff data, oppSpecs, strat sidecar (PLAN2 P1)
+
+PLAN2 4.1 / P1 with CRITIQUE2 fixes 7-8 on the data side. A page that bakes
+both policy tiers now carries `DATA.tierDiff` (per PvPoke-tier grid key:
+per-opponent cells whose score or energy differs, wins up / down, rank 1
+per tier by average score and by wins, `mirrorDown`),
+`DATA.analysisMode`, `DATA.defaultPolicy` (derived from the analysis mode,
+not hard-wired), `DATA.stratSeats` and `DATA.oppSpecs` (every opponent's
+species, moves and IVs / level by opponent-IV mode, link or not: the
+one-charged-move opponents have no link). The blob gains
+`state['tier_diff']`; the dive dir gains `strat_summary.json` (summed
+counts, rank 1s, Spearman of the two tiers' average scores; local-only,
+excluded by `publish_website.sh`). New module `deep_dive_lib/tier_diff.py`.
+Single-tier pages and blobs are unchanged (none of it emitted). No page JS
+or prose reads the fields yet (P2). Tests: `tests/test_tier_diff.py`.
+
 ## 2026-12-16 -- Dive: reference, base-form and L51 loops batched (PLAN2 A8)
 
 CRITIQUE2 F2 / fix 4. Root cause: the reference-moveset, base-form census and
