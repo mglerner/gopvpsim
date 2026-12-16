@@ -47,7 +47,10 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   sweep's strat tier runs it on both seats (`sweep.tier_policies`, column
   tag `pogodives_both`), the quad shares identical battles per cell
   between the tiers (`sweep._quad_pair`, batch and background paths, the
-  base mode included: one call list, `deep_dive._page_calls`), and
+  base mode included: one call list, `deep_dive._page_calls`; the
+  reference, base-form and L51 loops: one batch each,
+  `deep_dive._mode_sweeps`, and the base-form census sweeps only the
+  analysis tier), and
   the Cramorant re-check below comes first (one cold bake, not two).
   Until pipeline commit 8 the Cramorant tools (`cramorant_certify.py
   --selftest`, `cramorant_mini_sweep.py`, the strategy article's re-sims,

@@ -4553,6 +4553,50 @@ def _page_take(analysis_mode, mode):
     return lambda r: (r[1], r[2], r[4])
 
 
+def _mode_calls(modes, **kw):
+    """One iv_sweep keyword dict per mode of ``modes``, in that order, the
+    rest of ``kw`` shared (``_mode_sweeps`` runs them)."""
+    return [dict(kw, opp_iv_mode=mode) for mode in modes]
+
+
+def _mode_sweeps(calls, what):
+    """Run ``calls`` (iv_sweep keyword dicts, one per (moveset, mode); the
+    reference moveset's sweeps, the base-form census, the best-buddy pass)
+    as ONE ``sweep.iv_sweep_batch`` and return each one's (n_sims, scores,
+    meta, energy), in order. Listed in ``_composite_modes`` order, each
+    PvPoke-tier mode's strat twins come after it and form a quad with it
+    (sweep._quad_pair) that shares the battles the strat cannot change;
+    one ``iv_sweep`` call per mode never pairs, so the strat tier cost a
+    full tier here (CRITIQUE2 F2). Same values either way. ``what``
+    prefixes the total line ("base", "L51", "" for the reference) that the
+    bake dashboard and timing report parse."""
+    t0 = time.time()
+    out = sweep.iv_sweep_batch(calls, take=lambda r: (r[1], r[2], r[3], r[4]))
+    elapsed = time.time() - t0
+    for kw, (n, *_) in zip(calls, out):
+        logger.info(f"    {moveset_label(kw['fast_id'], kw['charged_ids'])} "
+                    f"({mode_pretty_label(kw['opp_iv_mode'])}): {n:,} sims")
+    total = sum(r[0] for r in out)
+    if what:
+        logger.info(f"    {what} {total:,} sims in {elapsed:.1f}s "
+                    f"({len(calls)} sweeps)")
+    else:
+        rate = total / elapsed if elapsed > 0 else 0
+        logger.info(f"    {total:,} sims in {elapsed:.1f}s "
+                    f"({rate:,.0f} sims/s)")
+    return out
+
+
+def _splice_rows(full, sub, moved, blk):
+    """``full`` (a whole-grid plane, IV-major, ``blk`` cells per IV) with
+    the rows of the IVs ``moved`` replaced by ``sub``, an ``iv_subset``
+    sweep's plane over just those IVs, in the same order."""
+    out = list(full)
+    for j, i in enumerate(moved):
+        out[i * blk:(i + 1) * blk] = sub[j * blk:(j + 1) * blk]
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='IV deep dive: sim all 4096 IV spreads against meta opponents.',
@@ -6064,25 +6108,27 @@ def main():
                 ref_scores_by_mode = {}
                 ref_energy_by_mode = {} if args.compare_energy else None
                 ref_meta = None
-                for mode in opp_iv_modes_to_run:
-                    t0 = time.time()
-                    ref_results, ref_n, ref_cs, ref_cm, ref_ce = iv_sweep(
-                        args.species, ref_fast, ref_charged, args.league, args.shadow,
-                        opponents, opp_movesets_full, shield_scenarios,
-                        opp_iv_mode=mode,
-                        capture_energy=args.compare_energy,
-                        **sweep_kwargs,
-                    )
-                    elapsed = time.time() - t0
-                    rate = ref_n / elapsed if elapsed > 0 else 0
-                    logger.info(f"    {ref_n:,} sims in {elapsed:.1f}s ({rate:,.0f} sims/s)")
+                # One batch (_mode_sweeps). Nothing reads the reference's
+                # per-IV results (its all_moveset_results slot), so no
+                # sweep keeps them.
+                _ref_out = _mode_sweeps(_mode_calls(
+                    opp_iv_modes_to_run,
+                    species=args.species, fast_id=ref_fast,
+                    charged_ids=ref_charged, league=args.league,
+                    shadow=args.shadow, opponents=opponents,
+                    opp_movesets=opp_movesets_full,
+                    shield_scenarios=shield_scenarios,
+                    capture_energy=args.compare_energy,
+                    want_results=False, **sweep_kwargs), '')
+                for mode, (_n, ref_cs, ref_cm, ref_ce) in zip(
+                        opp_iv_modes_to_run, _ref_out):
                     ref_scores_by_mode[mode] = ref_cs
                     if ref_energy_by_mode is not None:
                         ref_energy_by_mode[mode] = ref_ce
                     if ref_meta is None:
                         ref_meta = ref_cm
                 reference_idx = len(all_moveset_results)
-                all_moveset_results.append((ref_fast, ref_charged, ref_results,
+                all_moveset_results.append((ref_fast, ref_charged, None,
                                             ref_scores_by_mode, ref_meta,
                                             ref_energy_by_mode))
 
@@ -6132,21 +6178,25 @@ def main():
             _b_fast, _b_charged = all_moveset_results[0][0], all_moveset_results[0][1]
             logger.info(f"  Base-form census pass: {_base_disp} "
                         f"(item 5; reuses opponent cache)")
-            _base_scores_by_mode = {}
-            for mode in opp_iv_modes_to_run:
-                t0 = time.time()
-                # No capture_energy here on purpose: the census discards
-                # everything but the score array.
-                _, _bn, _bcs, _, _ = iv_sweep(
-                    _base_species, _b_fast, _b_charged, args.league, _base_shadow,
-                    opponents, opp_movesets_full, shield_scenarios,
-                    opp_iv_mode=mode, want_results=False,
-                    **sweep_kwargs,
-                )
-                logger.info(f"    base {_bn:,} sims in {time.time() - t0:.1f}s "
-                            f"({mode_pretty_label(mode)})")
-                _base_scores_by_mode[mode] = _bcs
-            moveset_data[0]['scores_base'] = _base_scores_by_mode
+            # Only the analysis tier's modes: the census is analysis (its
+            # render loop reads rendering.analysis_modes), so a both-tier
+            # dive's other tier would be swept for nothing (CRITIQUE2 F2).
+            _base_modes = rendering.analysis_modes(
+                {'opp_iv_modes': opp_iv_modes_to_run,
+                 'analysis_mode': analysis_mode})
+            # No capture_energy here on purpose: the census discards
+            # everything but the score array.
+            _base_out = _mode_sweeps(_mode_calls(
+                _base_modes,
+                species=_base_species, fast_id=_b_fast,
+                charged_ids=_b_charged, league=args.league,
+                shadow=_base_shadow, opponents=opponents,
+                opp_movesets=opp_movesets_full,
+                shield_scenarios=shield_scenarios,
+                want_results=False, **sweep_kwargs), 'base')
+            moveset_data[0]['scores_base'] = {
+                mode: _bcs for mode, (_bn, _bcs, _, _) in zip(_base_modes,
+                                                               _base_out)}
             moveset_data[0]['base_form'] = {
                 'species': _base_species, 'shadow': _base_shadow,
             }
@@ -6204,11 +6254,12 @@ def main():
                           m['cp'], m['atk'], m['def_'], m['hp'])
                          for m in _md_alt]
             _blk = len(shield_scenarios) * len(opponents)
+            # Every moveset's L51 sweeps run as ONE batch (_mode_sweeps), so
+            # each strat mode pairs with its PvPoke twin; then each moveset
+            # files its own.
+            _bb_calls, _bb_moved = [], []
             for mi, md in enumerate(moveset_data):
                 _bb_f, _bb_c = all_moveset_results[mi][0], all_moveset_results[mi][1]
-                _bb_scores = {}
-                _bb_energy = {} if args.compare_energy else None
-                _bb_meta = None
                 # An IV whose level is the same at both caps has the same
                 # stats, and opponents do not depend on the focal cap, so its
                 # L51 rows are its L50 rows: sweep only the IVs that move and
@@ -6224,44 +6275,37 @@ def main():
                     _moved = [i for i, (a, b) in enumerate(zip(md['meta'],
                                                                 _meta_alt))
                               if a[3] != b[3]] or None
+                _bb_moved.append(_moved)
+                if _moved is not None:
+                    _kw = dict(sweep_kwargs, column_memo=None,
+                               iv_subset=_moved)
+                else:
+                    _kw = dict(sweep_kwargs, base_max_level=_bb_default_cap)
+                _bb_calls += _mode_calls(
+                    opp_iv_modes_to_run,
+                    species=args.species, fast_id=_bb_f, charged_ids=_bb_c,
+                    league=args.league, shadow=args.shadow,
+                    opponents=opponents, opp_movesets=opp_movesets_full,
+                    shield_scenarios=shield_scenarios,
+                    focal_max_level=_bb_alt_cap,
+                    capture_energy=args.compare_energy,
+                    want_results=False, **_kw)
+            _bb_out = iter(_mode_sweeps(_bb_calls, f"L{_bb_alt_cap:g}"))
+            for md, _moved in zip(moveset_data, _bb_moved):
+                _bb_scores = {}
+                _bb_energy = {} if args.compare_energy else None
+                _bb_meta = None
                 for mode in opp_iv_modes_to_run:
-                    t0 = time.time()
+                    _bn51, _bcs51, _bcm51, _bce51 = next(_bb_out)
                     if _moved is not None:
-                        _kw = dict(sweep_kwargs, column_memo=None)
-                        _br, _bn51, _sub_s, _sub_m, _sub_e = iv_sweep(
-                            args.species, _bb_f, _bb_c, args.league, args.shadow,
-                            opponents, opp_movesets_full, shield_scenarios,
-                            opp_iv_mode=mode,
-                            focal_max_level=_bb_alt_cap,
-                            capture_energy=args.compare_energy,
-                            iv_subset=_moved, want_results=False,
-                            **_kw,
-                        )
-                        assert _sub_m == [_meta_alt[i] for i in _moved]
-                        _bcs51 = list(md['scores'][mode])
-                        _bce51 = (list(md['energy'][mode])
-                                  if args.compare_energy else None)
-                        assert len(_bcs51) == len(_meta_alt) * _blk
-                        for j, i in enumerate(_moved):
-                            _bcs51[i * _blk:(i + 1) * _blk] = \
-                                _sub_s[j * _blk:(j + 1) * _blk]
-                            if _bce51 is not None:
-                                _bce51[i * _blk:(i + 1) * _blk] = \
-                                    _sub_e[j * _blk:(j + 1) * _blk]
+                        assert _bcm51 == [_meta_alt[i] for i in _moved]
+                        assert len(md['scores'][mode]) == len(_meta_alt) * _blk
+                        _bcs51 = _splice_rows(md['scores'][mode], _bcs51,
+                                              _moved, _blk)
+                        if args.compare_energy:
+                            _bce51 = _splice_rows(md['energy'][mode], _bce51,
+                                                  _moved, _blk)
                         _bcm51 = _meta_alt
-                    else:
-                        _br, _bn51, _bcs51, _bcm51, _bce51 = iv_sweep(
-                            args.species, _bb_f, _bb_c, args.league, args.shadow,
-                            opponents, opp_movesets_full, shield_scenarios,
-                            opp_iv_mode=mode,
-                            focal_max_level=_bb_alt_cap,
-                            capture_energy=args.compare_energy,
-                            base_max_level=_bb_default_cap,
-                            want_results=False,
-                            **sweep_kwargs,
-                        )
-                    logger.info(f"    L{_bb_alt_cap:g} {_bn51:,} sims in "
-                                f"{time.time() - t0:.1f}s ({mode_pretty_label(mode)})")
                     _bb_scores[mode] = _bcs51
                     if _bb_energy is not None:
                         _bb_energy[mode] = _bce51

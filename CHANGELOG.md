@@ -2,6 +2,26 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Dive: reference, base-form and L51 loops batched (PLAN2 A8)
+
+CRITIQUE2 F2 / fix 4. Root cause: the reference-moveset, base-form census and
+best-buddy (L51) loops in `deep_dive.py` called `iv_sweep` once per mode, and
+sequential calls never form a tier quad, so on a `--policy both` dive every
+strat sweep there simmed what its PvPoke twin simmed (critique: strat L51 =
+31% of the Cramorant UL wall). Each loop's calls now run as one
+`sweep.iv_sweep_batch` (`deep_dive._mode_sweeps`; all movesets' L51 calls in
+one batch, the `iv_subset` splice is `_splice_rows`), and the base-form census
+sweeps only the analysis tier's modes (`rendering.analysis_modes`; only the
+analysis reads it). The reference no longer keeps per-IV results (nothing
+read them). Log: per-sweep `label (mode): N sims` lines plus one total line
+per loop in the formats the bake dashboard and timing report parse. Measured
+(shadow Wooper GL both-tier dive, PvPoke / strat sims): reference 8,262 /
+8,262 -> 4,131 / 108, L51 17,010 / 17,010 -> 9,786 / 108, base form 7,290 /
+7,290 -> 4,536 (strat analysis tier only). States equal before / after but
+for `scores_base`'s other-tier modes; the render fixture and its single-tier
+twin render byte-identical HTML (but the CLI line). Tests:
+`tests/test_mode_sweeps_batch.py`.
+
 ## 2026-12-15 -- Analysis tier: bait cards' twin, population guard, tests
 
 Review of A4 (15a82d5). Root cause: the bait-differential cards ('Per-matchup
