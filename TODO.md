@@ -97,13 +97,17 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   check of an @51, an energy-lead and a mirror link before publish.
 - **Strategy page on the site** (Michael 2026-12-15): what the strat does,
   each rule and each decision taken, and tables of what it gains and gives
-  up (per league; the stated limits; Cramorant; the mirror). Its grid is
-  built (PLAN2 S1, `scripts/strat_grid.py`, CHANGELOG 2026-12-16) but not
-  yet run for real: run it on the frozen engine before S2 (about 1 min
-  per league x bait at 3 workers, MEASURED). Open: the renderer (S2); the
-  ML pool is Mega Master League only (the plan also listed open ML);
-  its roster is at level 50 (`MASTER_LEVEL`, PvPoke's default), not the
-  ML pages' 51: owner's call before the real run.
+  up (per league; the stated limits; Cramorant; the mirror). Grid run and
+  renderer built (PLAN2 S1/S2, `scripts/render_strat_page.py`, CHANGELOG
+  2026-12-16); sample in `userdata/lab/hold_bug/p12_build/`. Open:
+  Michael's text for the twelve empty slots in
+  `articles/pogodives-strat.toml` and review of the page's labels; the
+  wiring (render into `articles/pogodives-strat/` with `--publish`, a
+  `meta.toml` for the site index, a chain step after the bake, the dives'
+  `DATA.stratPage` link); a Cramorant cert section (SS vs US from the
+  record); the UL / ML grids used the 2026-12-10 rankings cache (refetch
+  blocked in the sandbox); the ML pool is Mega Master League only at
+  level 50 (`MASTER_LEVEL`), owner's call.
 - **Cramorant (screened 2026-12-15, stride 13, verified; lab
   `userdata/lab/hold_bug/p4_cram/`):** the sheet's marginal value over
   U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat

@@ -1,0 +1,90 @@
+# The PoGoDives strat: the site page that details the strategy and
+# tabulates what it gains and gives up against PvPoke play (PLAN2 S2,
+# owner decision D5).
+#
+# Rendered by scripts/render_strat_page.py. Every number on the page is
+# filled from data (userdata/strat_grid/*.json and the per-dive
+# strat_summary.json sidecars); the page's tables and labels come from the
+# renderer. This file holds ONLY the owner's prose, one slot per table.
+#
+# Ship-mode narrative policy (CLAUDE.md): these slots are the owner's.
+# They ship EMPTY; an empty slot omits its paragraph. A filled slot needs
+# authored_by = "human" or "mixed" (the renderer refuses anything else,
+# and the pre-commit hook refuses "ai"). `render_strat_page.py --publish`
+# refuses while any slot is empty and lists them.
+#
+# body: plain text; blank lines separate paragraphs; **bold**, *italic*
+# and `code` as in scripts/render_article.py format_body.
+
+# What the strat is, in the owner's words (top of the page).
+[intro]
+body = ""
+authored_by = ""
+
+# What the dive pages' Play toggle shows and what "no difference" means;
+# the tone toward PvPoke (warm).
+[toggle]
+body = ""
+authored_by = ""
+
+# Rule U1 (threat override) and its Disguise and Tempo refinements: why
+# this shape and not a turnsToLive patch.
+[rules_u1]
+body = ""
+authored_by = ""
+
+# The Cramorant sheet and its mirror exemption; link to the Cramorant
+# article.
+[rules_cramorant]
+body = ""
+authored_by = ""
+
+# Decisions taken (strat on both sides, will-it-throw declined, Aegislash
+# exception not shipped, move-pick variants rejected, Mega ML included,
+# analysis on the strat) and their reasons.
+[decisions]
+body = ""
+authored_by = ""
+
+# How to read the gain tables: SP is the focal's own play, PS is
+# opponents playing better, SS is what the dive pages show by default.
+[gains]
+body = ""
+authored_by = ""
+
+# Limit "can KO is not will KO": throwing releases an opponent whose own
+# AI was deferring; why the strat keeps throwing.
+[limit_can_ko]
+body = ""
+authored_by = ""
+
+# Limit: U1 does nothing while the holder still has shields, and gains
+# little when the opponent's shield is up (a 1v1 score does not value a
+# burned shield).
+[limit_shields_up]
+body = ""
+authored_by = ""
+
+# Limit: mirrors and other self-debuffing matchups, where a spread can
+# win fewer mirror cells on the strat.
+[limit_mirrors]
+body = ""
+authored_by = ""
+
+# Limit: the avg-score ranking of spreads can shift (rank 1 can change);
+# the wins ranking barely moves.
+[limit_rankings]
+body = ""
+authored_by = ""
+
+# How to replay a line on PvPoke: what the two links open (PvPoke's own
+# battle, and a sandbox that replays our line), and what to look at.
+[replay]
+body = ""
+authored_by = ""
+
+# Methods and provenance: what the roster is (top-N, PvPoke defaults, not
+# the dive pools), and credit to PvPoke.
+[methods]
+body = ""
+authored_by = ""

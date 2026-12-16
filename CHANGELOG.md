@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Strategy page renderer: `render_strat_page.py` (PLAN2 S2)
+
+Ran the S1 grid for real (6 workers, about 2.5 min for all six, 88-96k
+battles/s MEASURED; engine 3aacd3306fd3, gamemaster 03e5a8ab48f4; Mega ML
+bait on SP vs PP +52 / -0 wins, as in the design doc). New
+`scripts/render_strat_page.py`: the rules in force, how often U1 throws
+and how often a side faints holding energy, SP / SS / PS vs PP per league
+x bait (megas split), the limits (SP < PP cells without Cramorant, gains
+by opponent shields, per-dive mirror / rank-1 / Spearman from the P1
+sidecars) and example battles with PvPoke links (`--verify-links`: re-sim
+== grid, both links replayed by PvPoke's Battle.js; 70 of 72 verified on
+the real grids). Every number is filled from data; refuses a stale or
+mixed grid stamp and a sidecar from another engine. Owner prose: twelve
+empty slots in `articles/pogodives-strat.toml` (authored_by human / mixed
+required; `--publish` refuses empty slots). Not wired into the site.
+Tests: `tests/test_render_strat_page.py` (every table recomputed, no
+other digit on the page, refusals, empty / filled slots, links replay the
+printed scores). Engine hash unchanged.
+
 ## 2026-12-16 -- Strategy grid follow-up: Master level constant, test gaps
 
 Review of the S1 grid (94cb351). Its Mega ML roster took level 50 from
