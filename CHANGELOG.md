@@ -2,6 +2,21 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Strategy grid follow-up: Master level constant, test gaps
+
+Review of the S1 grid (94cb351). Its Mega ML roster took level 50 from
+`pvpoke_default_ivs` unnamed, while the ML dive pages build at 51
+(reviewer MEASURED: PP score differs in 50,549 of 56,250 top-25 x 250
+cells, SP-vs-PP changed cells 815 vs 827): now `MASTER_LEVEL = 50.0` in
+`strat_grid.py`, the docstring no longer says PP / SS are the pages'
+cells. Six summary / refusal mutants survived the tests (by_opp_shields
+on the focal's shields, no gamemaster resume stamp, median = mean, empty
+best examples, u1_battles off by one, no unfinished-cells refusal); the
+test now recomputes every JSON field, refuses a gamemaster resume and an
+unfinished cells file, and its GL pool has a W->T cell (Shadow Altaria).
+All six plus three level mutants now fail. Output-neutral; engine hash
+unchanged (3aacd3306fd3).
+
 ## 2026-12-16 -- Strategy page grid: `strat_grid.py` (PLAN2 S1)
 
 New `scripts/strat_grid.py`: every ordered pair of a league's top-250

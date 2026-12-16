@@ -101,7 +101,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   built (PLAN2 S1, `scripts/strat_grid.py`, CHANGELOG 2026-12-16) but not
   yet run for real: run it on the frozen engine before S2 (about 1 min
   per league x bait at 3 workers, MEASURED). Open: the renderer (S2); the
-  ML pool is Mega Master League only (the plan also listed open ML).
+  ML pool is Mega Master League only (the plan also listed open ML);
+  its roster is at level 50 (`MASTER_LEVEL`, PvPoke's default), not the
+  ML pages' 51: owner's call before the real run.
 - **Cramorant (screened 2026-12-15, stride 13, verified; lab
   `userdata/lab/hold_bug/p4_cram/`):** the sheet's marginal value over
   U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat

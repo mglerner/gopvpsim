@@ -12,8 +12,8 @@ of each seat, row (side 0, the "focal") first:
     PS  pvpoke_dp    vs pogodives_dp   the opponent adopts it
     SS  pogodives_dp vs pogodives_dp   the strat tier (both seats)
 
-Each seat's policy comes from ``sweep.tier_policies``, so PP and SS are
-exactly the dive pages' two tiers, and SP / PS are those tiers' seats
+Each seat's policy comes from ``sweep.tier_policies``, so PP and SS play
+the dive pages' two tiers' policies, and SP / PS are those tiers' seats
 recombined (mixed on purpose: SP vs PP is the adopter's view, PS vs PP
 the cost of opponents playing better). The bait axis is the focal's
 only, as on the pages: with bait off the row seat plays
@@ -22,6 +22,9 @@ only, as on the pages: with bait off the row seat plays
 Leagues (POOLS): Great and Ultra on the open rankings; Master on PvPoke's
 Mega Master League rankings (cup 'megamaster', CP 10000), megas included:
 they run in our engine (Mega Level bonus and the extra charged move).
+Master rosters are built at MASTER_LEVEL (50, PvPoke's default and its
+sandbox links' level), not the ML dive pages' level 51, so Master PP cells
+are not the dive pages' cells.
 
 Outputs, per league x bait, in ``--out-dir`` (default
 ``userdata/strat_grid/``):
@@ -95,6 +98,10 @@ POOLS = {
     'ultra': ('ultra', None),
     'master': ('master', 'megamaster'),
 }
+# Level of every Master roster entry (pvpoke_default_ivs' level_cap, which
+# no other league reads unless it is 40). 50 is PvPoke's default; the ML
+# dive pages build at 51 (LEAGUES['master'].max_level). Open owner choice.
+MASTER_LEVEL = 50.0
 CONFIGS = ('PP', 'SP', 'PS', 'SS')
 TIERS = {'P': 'pvpoke', 'S': 'pogodives'}
 VIEWS = (('SP', 'PP'), ('SS', 'PP'), ('PS', 'PP'))
@@ -127,7 +134,7 @@ def config_policies(config, bait):
 # ---------------------------------------------------------------- roster
 def build_roster(pool, top=TOP, only=None):
     """The pool's ranked roster: PvPoke rankings order, default IVs and
-    level, default moveset (the cup's for the Mega ML pool). ``only``: keep
+    level (MASTER_LEVEL in Master), default moveset (the cup's for the Mega ML pool). ``only``: keep
     just these speciesIds (rank order kept; tests use a tiny pool)."""
     from gopvpsim.data import (get_default_moveset, get_rankings_for,
                                load_gamemaster)
@@ -151,7 +158,9 @@ def build_roster(pool, top=TOP, only=None):
         name = id2name.get(base) or r['speciesName']
         fast, charged = get_default_moveset(name, league, shadow=shadow,
                                             cup=cup)
-        lvl, a, d, s = pvpoke_default_ivs(name, league, shadow=shadow)
+        lvl, a, d, s = pvpoke_default_ivs(name, league,
+                                          level_cap=MASTER_LEVEL,
+                                          shadow=shadow)
         roster.append(dict(sid=sid, name=name, shadow=shadow, fast=fast,
                            charged=list(charged), ivs=[a, d, s], level=lvl,
                            mega=mega_level(name) is not None,

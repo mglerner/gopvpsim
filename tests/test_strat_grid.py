@@ -4,11 +4,13 @@ On tiny pools in a tmp dir (no disk cache anywhere): every stored cell
 equals a direct simulate() call with the config's policies spelled out
 here (not through the script's helpers), the U1 counter agrees with the
 engine's own debug lines, the JSON's counts are recomputed from the
-stored cells, stale stamps are refused, and a resumed run equals a
+stored cells (every field the strategy page reads), stale stamps and
+unfinished cells files are refused, and a resumed run equals a
 straight one. The production band (Mega ML bait-on adopters lose no wins,
 the design doc's direction) reads the real grid when one exists.
 """
 import functools
+import hashlib
 import json
 
 import numpy as np
@@ -25,8 +27,10 @@ from gopvpsim.pokemon import (LEAGUE_CAPS, Pokemon, get_species,  # noqa: E402
 
 # U1 fires for the focal in melmetal / mimikyu / ninetales_shadow vs the
 # Quagsires; Cramorant brings its sheet (cells changed without U1).
+# Shadow Altaria vs Cramorant at 1-1 is a W->T cell under SS and PS (the
+# only kind in GL top-40, MEASURED), so wins_lost counts a tie.
 GL_POOL = ['melmetal', 'cramorant', 'quagsire', 'ninetales_shadow',
-           'mimikyu']
+           'mimikyu', 'altaria_shadow']
 # Two megas with a third charged move, one without, two non-megas.
 ML_POOL = ['dragonite_mega', 'mewtwo_mega_y', 'gyarados_mega', 'kyogre',
            'zacian_crowned_sword']
@@ -100,6 +104,20 @@ def test_roster_is_pvpoke_defaults(grids):
     assert [e['level'], *e['ivs']] == list(pvpoke_default_ivs(
         e['name'], 'master'))
     assert not by['kyogre']['mega']
+    # Master rosters sit at MASTER_LEVEL (PvPoke's 50; the ML dive pages
+    # use 51), one constant: pre-fix the level was not a named choice.
+    assert G.MASTER_LEVEL == 50.0
+    assert {e['level'] for e in meta['roster_entries']} == {G.MASTER_LEVEL}
+
+
+def test_master_level_is_the_one_knob(monkeypatch):
+    monkeypatch.setattr(G, 'MASTER_LEVEL', 51.0)
+    ml = G.build_roster('master', only=ML_POOL[:2])
+    assert {e['level'] for e in ml} == {51.0}
+    # Great / Ultra levels do not read it.
+    gl = G.build_roster('great', only=GL_POOL[:2])
+    monkeypatch.setattr(G, 'MASTER_LEVEL', 50.0)
+    assert G.build_roster('great', only=GL_POOL[:2]) == gl
 
 
 def test_u1_counter_matches_engine_debug_lines(grids):
@@ -176,18 +194,88 @@ def test_counts_recomputable_from_cells(grids, key):
                                    - int(cells['score'][ix[a], i, j, k, 0]))
             assert ex['delta'] < 0 and not (cram[i] or cram[j])
     assert nontrivial > 0
+    for b, a in G.VIEWS:
+        _check_extras(out, cells, roster, b, a, masks, cram)
     for ci, c in enumerate(G.CONFIGS):
         cnt = out['counters'][c]
         assert cnt['battles'] == n * n * 9
         assert cnt['u1_throws'] == [int(cells['u1'][ci, ..., s].astype(int)
                                         .sum()) for s in (0, 1)]
+        assert cnt['u1_battles'] == [int((cells['u1'][ci, ..., s] > 0).sum())
+                                     for s in (0, 1)]
         assert cnt['fainted_holding'] == [
             int(((cells['hold'][ci] >> s) & 1).sum()) for s in (0, 1)]
     if key[0] == 'great':
         assert out['counters']['SP']['u1_throws'][0] > 0
+        assert out['counters']['SP']['u1_battles'][0] > 0
         assert out['n_cramorant'] == 1
+        assert out['views']['SS_vs_PP']['all']['trans']['W->T'] >= 1
     else:
         assert out['n_mega'] == 3
+
+
+def _check_extras(out, cells, roster, b, a, masks, cram):
+    """The fields _recount does not cover, recomputed by plain loops."""
+    ix = {c: i for i, c in enumerate(G.CONFIGS)}
+    name = f'{b}_vs_{a}'
+    sa = cells['score'][ix[a], ..., 0].astype(int)
+    sb = cells['score'][ix[b], ..., 0].astype(int)
+    wa, wb = cells['winner'][ix[a]], cells['winner'][ix[b]]
+    o = 'WLT'
+    n = len(roster)
+    for m, mask in masks.items():
+        got = out['views'][name][m]
+        d = [int(sb[c] - sa[c]) for c in zip(*np.nonzero(mask))
+             if sb[c] != sa[c]]
+        assert got['mean_change'] == pytest.approx(
+            sum(d) / len(d) if d else 0.0)
+        assert got['median_change'] == pytest.approx(
+            float(np.median(d)) if d else 0.0)
+        trans = {}
+        for c in zip(*np.nonzero(mask)):
+            if wa[c] != wb[c]:
+                t = f'{o[wa[c]]}->{o[wb[c]]}'
+                trans[t] = trans.get(t, 0) + 1
+        assert {t: v for t, v in got['trans'].items() if v} == trans
+        assert got['winner_changed'] == sum(trans.values())
+        assert got['wins_lost'] == (trans.get('W->L', 0)
+                                    + trans.get('W->T', 0))
+    # by_opp_shields: grouped by the OPPONENT's (side 1's) shields.
+    for s1 in range(3):
+        d = [int(sb[i, j, k] - sa[i, j, k]) for i in range(n)
+             for j in range(n) for k in range(9)
+             if G.SCENARIOS[k][1] == s1 and sb[i, j, k] != sa[i, j, k]]
+        got = out['by_opp_shields'][name][str(s1)]
+        assert got['changed'] == len(d)
+        assert got['median_change'] == pytest.approx(
+            float(np.median(d)) if d else 0.0)
+    # examples: the N_EXAMPLES largest |delta| of each sign, Cramorant
+    # cells out, ties in (i, j, k) order.
+    cells_d = [(int(sb[i, j, k] - sa[i, j, k]), (i, j, k))
+               for i in range(n) for j in range(n) for k in range(9)
+               if not (cram[i] or cram[j])]
+    for kind, sign in (('worst', -1), ('best', 1)):
+        want = sorted((c for c in cells_d if c[0] * sign > 0),
+                      key=lambda c: (-abs(c[0]), c[1]))[:G.N_EXAMPLES]
+        got = [(e['delta'], (e['i'], e['j'], e['k']))
+               for e in out['examples'][name][kind]]
+        assert got == want, (name, kind)
+
+
+def test_by_opp_shields_differs_from_focal_grouping(grids):
+    """Non-trivial: in this pool grouping by the focal's shields gives
+    other numbers, so the opponent-shields check above can fail."""
+    out = json.loads(grids[1][('great', True)].read_text())
+    _m, cells = G.read_cells(grids[1][('great', True)].with_suffix('.npz'))
+    ix = {c: i for i, c in enumerate(G.CONFIGS)}
+    d = (cells['score'][ix['SP'], ..., 0].astype(int)
+         - cells['score'][ix['PP'], ..., 0].astype(int))
+    focal = [int((d[..., [k for k in range(9) if G.SCENARIOS[k][0] == s]]
+                  != 0).sum()) for s in range(3)]
+    got = [out['by_opp_shields']['SP_vs_PP'][str(s)]['changed']
+           for s in range(3)]
+    assert sum(got) > 0 and got != focal
+    assert out['examples']['SP_vs_PP']['best']
 
 
 def test_stamps_carried_and_refused(grids):
@@ -215,6 +303,22 @@ def test_changed_cells_file_refused(tmp_path):
         G.load_grid(js)
 
 
+def test_unfinished_cells_file_refused(tmp_path):
+    """A summary over a cells file with an unfinished row is refused even
+    when the sha256 matches (pre-fix without the check: loaded)."""
+    js = G.run_grid('great', True, only=GL_POOL[:2], workers=0,
+                    out_dir=tmp_path)
+    npz = js.with_suffix('.npz')
+    meta, cells = G.read_cells(npz)
+    cells['done'][2, 1] = False
+    G.write_cells(npz, meta, cells)
+    out = json.loads(js.read_text())
+    out['cells_sha256'] = hashlib.sha256(npz.read_bytes()).hexdigest()
+    js.write_text(json.dumps(out))
+    with pytest.raises(G.GridStampError, match='unfinished'):
+        G.load_grid(js)
+
+
 def test_resume_refuses_stale_stamps(tmp_path):
     js = G.run_grid('great', True, only=GL_POOL[:2], workers=0,
                     out_dir=tmp_path)
@@ -222,6 +326,10 @@ def test_resume_refuses_stale_stamps(tmp_path):
     meta, cells = G.read_cells(npz)
     G.write_cells(npz, dict(meta, engine='000000000000'), cells)
     with pytest.raises(G.GridStampError, match='engine'):
+        G.run_grid('great', True, only=GL_POOL[:2], workers=0,
+                   out_dir=tmp_path)
+    G.write_cells(npz, dict(meta, gamemaster='000000000000'), cells)
+    with pytest.raises(G.GridStampError, match='gamemaster'):
         G.run_grid('great', True, only=GL_POOL[:2], workers=0,
                    out_dir=tmp_path)
     # A different roster is a different grid, never merged into this one.
