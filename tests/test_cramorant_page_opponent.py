@@ -91,21 +91,53 @@ def test_rebuilt_spec_is_the_bake_default(monkeypatch):
     spec = page_opponent_spec(data, 'great', 'rank1:nobait', 0)
     assert spec == ('Pyukumuku', False, 'SOAK', ['MIRROR_COAT'],
                     tuple(resolve_opp_ivs('Pyukumuku', 'great', False, 'rank1')))
+    # Shadow flag on the rebuild path (reviewer nit: a shadow=False mutant
+    # passed every test). Moveset/IVs come from the shadow ranking entry.
+    from gopvpsim.data import get_default_moveset
+    data = _page(['Quagsire (Shadow)'], [None])
+    monkeypatch.setattr(CC, '_GUARDED', {
+        ('great', 'Cramorant', 'PECK / DIVE, SURF', 'Quagsire (Shadow)',
+         'pvpoke')})
+    fast, charged = get_default_moveset('Quagsire', league='great',
+                                        shadow=True)
+    assert page_opponent_spec(data, 'great', 'pvpoke', 0) == (
+        'Quagsire', True, fast, list(charged),
+        tuple(resolve_opp_ivs('Quagsire', 'great', True, 'pvpoke')))
 
 
 def test_guard_aborts_on_a_tensor_mismatch_naming_the_opponent(pyuku_page):
     data, tensors = pyuku_page
     pv = tensors['0_pvpoke'].copy().reshape(4096, 9, 1)
     pv[CC.GUARD_IVS[1], 4, 0] += 1
-    with pytest.raises(SystemExit, match='Pyukumuku'):
+    with pytest.raises(CC.PageOpponentError, match='Pyukumuku'):
         page_opponent_spec(data, 'great', 'pvpoke', 0,
                            {'0_pvpoke': pv.reshape(-1)})
 
 
 def test_guard_refuses_without_tensors(monkeypatch):
     monkeypatch.setattr(CC, '_GUARDED', set())
-    with pytest.raises(SystemExit, match='Pyukumuku.*0_pvpoke'):
+    with pytest.raises(CC.PageOpponentError, match='Pyukumuku.*0_pvpoke'):
         page_opponent_spec(_page(['Pyukumuku'], [None]), 'great', 'pvpoke', 0)
+
+
+def test_abort_propagates_out_of_a_pool_worker(monkeypatch):
+    """statfx_lab calls make_opp -> page_opponent_spec inside Pool workers,
+    and multiprocessing.pool.worker forwards only Exception. Pre-fix value
+    (MEASURED at 33dadad): the guard raised SystemExit, the worker died,
+    and ``next(timeout=10)`` here raised multiprocessing.TimeoutError
+    (statfx_lab's spawn Pool hung forever). A ThreadPool runs the same
+    worker loop without spawning processes."""
+    from multiprocessing.pool import ThreadPool
+    monkeypatch.setattr(CC, '_GUARDED', set())
+    pages = [_page(['Pyukumuku'], [None]),              # no tensors
+             _page(['Medicham (atk-weighted)'], [None])]  # variant
+    with ThreadPool(1) as pool:
+        it = pool.imap(lambda d: page_opponent_spec(d, 'great', 'pvpoke', 0),
+                       pages)
+        for want in ('Pyukumuku.*0_pvpoke', 'Medicham.*atk_weighted'):
+            with pytest.raises(Exception, match=want) as ei:
+                it.next(timeout=10)
+            assert isinstance(ei.value, CC.PageOpponentError)
 
 
 def test_opp_specs_win_and_links_are_unchanged():

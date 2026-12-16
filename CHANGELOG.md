@@ -2,6 +2,18 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- page_opponent review fix: abort is an Exception (C1 follow-up)
+
+Review of 33dadad. `page_opponent_spec`'s guard and variant aborts raised
+`SystemExit`; `statfx_lab` builds opponents inside `Pool` workers and
+`multiprocessing.pool.worker` forwards only `Exception`, so an abort killed
+the worker and the lab run hung instead of failing. They now raise
+`cramorant_certify.PageOpponentError(RuntimeError)`. New tests: the abort
+reaches the caller through a pool (pre-fix: `TimeoutError` after 10 s),
+and the rebuild keeps the shadow flag (a `shadow=False` mutant passed all
+6 C1 tests). Not changed: `load_page`'s own `SystemExit` in those pool
+tasks (predates C1); `probe_page_cells.py` still reads `oppLinks`.
+
 ## 2026-12-16 -- Cramorant tools: page_opponent, link-less opponents (PLAN2 C1)
 
 The Cramorant tools rebuilt each page opponent from `DATA.oppLinks`, which

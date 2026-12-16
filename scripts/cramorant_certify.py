@@ -111,6 +111,13 @@ GUARD_IVS = (0, 2047, 4095)
 _GUARDED = set()
 
 
+class PageOpponentError(RuntimeError):
+    """A page opponent cannot be rebuilt soundly. An Exception, not
+    SystemExit: statfx_lab builds opponents inside Pool workers, and
+    multiprocessing.pool.worker only forwards Exception (a SystemExit
+    kills the worker and the run hangs)."""
+
+
 def page_opponent_spec(data, league, mode, oi, tensors=None):
     """(species, shadow, fast, charged, ivs) of page opponent ``oi`` at
     opponent-IV ``mode``, as the bake simmed it (PLAN2 C1, the lab's
@@ -122,8 +129,9 @@ def page_opponent_spec(data, league, mode, oi, tensors=None):
        ``parse_opponent_spec`` + ``get_default_moveset`` +
        ``resolve_opp_ivs``. Only this path is guarded: on first use per
        (page, opponent, mode) it re-sims the opponent's plain-PvPoke column
-       at GUARD_IVS x every scenario against ``tensors`` and aborts, naming
-       the opponent, on any difference (or when ``tensors`` is None).
+       at GUARD_IVS x every scenario against ``tensors`` and raises
+       PageOpponentError, naming the opponent, on any difference (or when
+       ``tensors`` is None).
     """
     from deep_dive_rendering import parse_mode
     base = parse_mode(mode)[0]
@@ -142,8 +150,8 @@ def page_opponent_spec(data, league, mode, oi, tensors=None):
     name = data['opponents'][oi]
     clean, variant, shadow = parse_opponent_spec(name)
     if variant is not None:
-        raise SystemExit(f'{name}: opponent variant {variant!r} cannot be '
-                         f'rebuilt without the page oppSpecs')
+        raise PageOpponentError(f'{name}: opponent variant {variant!r} '
+                                f'cannot be rebuilt without the page oppSpecs')
     fast, charged = get_default_moveset(clean, league=league, shadow=shadow)
     spec = (clean, shadow, fast, list(charged),
             tuple(resolve_opp_ivs(clean, league, shadow, base)))
@@ -155,15 +163,16 @@ def page_opponent_spec(data, league, mode, oi, tensors=None):
 
 
 def _guard_opponent(data, league, base, oi, spec, tensors):
-    """Abort unless ``spec`` reproduces the page's plain-PvPoke tensor
-    ``0_<base>`` at GUARD_IVS x every scenario."""
+    """Raise PageOpponentError unless ``spec`` reproduces the page's
+    plain-PvPoke tensor ``0_<base>`` at GUARD_IVS x every scenario."""
     from gopvpsim.battle import pvpoke_dp, simulate
     from cramorant_policy_lab import make_bp
     name = data['opponents'][oi]
     key = f'0_{base}'
     if tensors is None or key not in tensors:
-        raise SystemExit(f'{name}: no oppLinks/oppSpecs entry; rebuilding it '
-                         f'needs the page tensor {key} to check against')
+        raise PageOpponentError(f'{name}: no oppLinks/oppSpecs entry; '
+                                f'rebuilding it needs the page tensor {key} '
+                                f'to check against')
     pv = tensors[key].reshape(4096, 9, len(data['opponents']))
     ms = data['movesets'][0]
     focal_shadow = (data.get('focalLink') or {}).get('id', '').endswith('_shadow')
@@ -181,8 +190,8 @@ def _guard_opponent(data, league, base, oi, spec, tensors):
             if got != int(pv[iv, si, oi]):
                 bad.append((iv, SCENARIOS[si], int(pv[iv, si, oi]), got))
     if bad:
-        raise SystemExit(f'{name} ({base}): rebuilt opponent does not match '
-                         f'the page tensor {key} at {bad}')
+        raise PageOpponentError(f'{name} ({base}): rebuilt opponent does '
+                                f'not match the page tensor {key} at {bad}')
 
 
 def page_opponent(data, league, mode, oi, tensors=None):
