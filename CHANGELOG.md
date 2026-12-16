@@ -2,6 +2,16 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Cramorant certifier: SP vs UP no longer simulated (owner call O6)
+
+Michael's call: `cramorant_certify.SP_UP` goes from `'report'` to `'off'`.
+The stride-1 artifact holds US (plus SS with `--with-ss`), not SP / UP, two
+of its former three or four configs; the reported-only "sheet over U1
+against PvPoke-playing opponents" lines leave the certifier's output. The
+bar (SS vs US) is unchanged. Runbook estimate 5.8 h -> 2.9 h at 3 workers
+(INFERRED from the stride-256 / 512 rates, not measured). Test:
+`test_cramorant_certify_bar.py::test_sp_up_default_is_off_so_the_artifact_holds_no_sp_up`.
+
 ## 2026-12-16 -- ML IV guides and the matchup web follow the strat (owner calls O3, O4)
 
 Michael's call: `run_iv_guides.GUIDE_POLICY` and

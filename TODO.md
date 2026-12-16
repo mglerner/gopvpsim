@@ -150,8 +150,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   the PvPoke tier but passes the new bar: a stated U1 limit, not a bar item
   (design doc). Open: (b) mirror exemption shipped (CHANGELOG 2026-12-15); (c) stride-1 certification before the
   bake (PLAN2 C6): `cramorant_certify.py --simulate-us --stride 1
-  --with-ss`, runbook in `docs/cramorant_policy_plan.md` (about 5.8 h at 3
-  workers, 2.9 h with `SP_UP = 'off'`, owner call O6); look first at GL
+  --with-ss`, runbook in `docs/cramorant_policy_plan.md` (about 2.9 h at 3
+  workers, INFERRED, now that `SP_UP = 'off'`); look first at GL
   Peck / Dive + Fly 2v2 bait (+0.045 mean at stride 1 on the lab engine;
   on a 16-IV stride-256 sample, SS simulated, its 2v2 bait cells fail at
   both opponent-IV modes, net -4 / -5).

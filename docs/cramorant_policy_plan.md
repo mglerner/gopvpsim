@@ -178,8 +178,8 @@ edits); experiments launch once dives finish.
 for Cramorant (`strat_u1_dp`, the opponent on `pogodives_dp`, "US"): net
 win flips >= 0 and mean rating delta >= 0. SS vs the PvPoke tier (the
 page's toggle view) and SS's sheet over U1 against PvPoke-playing
-opponents (SP vs UP, the `SP_UP` constant, owner decision O6 open) are
-reported, not gated. In the sheet's None rows and the mirror column SS must
+opponents (SP vs UP, the `SP_UP` constant; owner decision O6: `'off'`,
+not simulated) are not gated. In the sheet's None rows and the mirror column SS must
 equal US cell for cell. US is not on the pages: the certifier simulates it
 into stamped artifacts (`userdata/certify/u1only/<league>/<moveset>.npz`;
 engine hash, gamemaster stamp, page fingerprint, stride) and refuses a
@@ -195,7 +195,8 @@ lid open; resumable):
 `--with-ss` is for pre-bake pages, which carry no both-seat strat tensors.
 Stride-1 cost at 3 workers (rates MEASURED at stride 256 / 512 on a busy
 machine: GL 33,300 sims/s, UL 29,800 sims/s; totals INFERRED): US alone
-1.5 h, US + SP + UP (`SP_UP = 'report'`, the default) 4.4 h, plus SS 5.8 h.
+1.5 h, plus SS 2.9 h (`SP_UP = 'off'`, the default; with `'report'`, US +
+SP + UP 4.4 h, plus SS 5.8 h).
 A review run at 2 workers beside another dive job measured 6.7k-10.4k
 sims/s per worker, i.e. 6-9 h for all four configs at 3 workers: budget
 for the slow end. Changing `SP_UP` after an artifact exists changes its

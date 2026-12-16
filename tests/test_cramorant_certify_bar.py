@@ -257,7 +257,11 @@ def _sim_page(tmp_path, stride=2048, league=LEAGUE, opp=OPP, moves=None,
     return page, adir, data, flat, n
 
 
-def test_simulated_artifact_selftests_clean_and_a_mutant_is_caught(tmp_path, capsys):
+def test_simulated_artifact_selftests_clean_and_a_mutant_is_caught(
+        tmp_path, capsys, monkeypatch):
+    # An artifact that holds SP / UP, read under 'report' (the default is
+    # 'off' since owner call O6).
+    monkeypatch.setattr(CC, 'SP_UP', 'report')
     page, adir, data, flat, n = _sim_page(tmp_path)
     # GL: the cap-51 focal is the cap-50 focal (copied, not re-simmed).
     assert n == 2 * 9 * 3 * len(CC.UNITS)
@@ -510,6 +514,14 @@ def test_sp_up_switch_gate_report_off(tmp_path, monkeypatch):
     monkeypatch.setattr(CC, 'SP_UP', 'gate')
     with pytest.raises(CC.ArtifactError, match=r"configs \['SP', 'UP'\]"):
         CC.certify_page(page, LEAGUE, CC.exempt_scenarios(), adir)
+
+
+def test_sp_up_default_is_off_so_the_artifact_holds_no_sp_up():
+    """Owner call O6: SP / UP are not simulated (pre-change the default was
+    'report' and artifact_configs() returned ('US', 'SP', 'UP'))."""
+    assert CC.SP_UP == 'off'
+    assert CC.artifact_configs() == ('US',)
+    assert CC.artifact_configs(with_ss=True) == ('US', 'SS')
 
 
 def test_artifact_report_needs_stride_1_for_the_prelaunch_check(tmp_path):

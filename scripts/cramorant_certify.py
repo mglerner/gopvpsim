@@ -91,11 +91,11 @@ RECORD_VERSION = 2
 ARTIFACT_VERSION = 1
 ARTIFACT_DIR = REPO / 'userdata' / 'certify' / 'u1only'
 # SP vs UP (the sheet over U1 with the opponent on pvpoke_dp). Owner
-# decision O6 is open; PLAN2 recommends 'report'. 'off' = not simulated;
+# decision O6: 'off' (PLAN2 recommended 'report'). 'off' = not simulated;
 # 'report' = simulated into the artifact and printed, never gated;
 # 'gate' = a negative SP-vs-UP cell also fails the bar. 'off' is the
 # cheap setting: SP and UP are two of the artifact's three configs.
-SP_UP = 'report'
+SP_UP = 'off'
 # Slices in artifact order: unit = (mode, bait) = one task per opponent,
 # which sims both caps (a cap-51 focal at the cap-50 level is reused).
 UNITS = [(mode, bait, bsuf) for mode in OPP_IV_MODES for bait, bsuf in BAITS]
