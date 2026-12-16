@@ -489,22 +489,26 @@ def test_tier_share_skips_no_start():
 
 
 def test_quad_tier_probe_matches_unshared_sweeps(monkeypatch):
-    """The sweep quad (_sweep_worker_quad, which sets _TIER_PROBE to the
-    focal seat ``[(bp0,), flag]`` while its pogodives twins keep the
-    opponent on pvpoke_dp) returns the same scores and energies as four
-    unshared _sweep_worker runs (pvpoke / pogodives x bait / no-bait).
-    Great, top-3 stat-product IVs, Malamar (U1-heavy) and Cramorant
-    (sheet; vs Azumarill and in the mirror). FAILING-FIRST: with the
-    engine's tuple probe and the sweep's old ``[bp0, flag]`` the quad
-    raised TypeError (a BattlePokemon is not iterable). MEASURED today:
-    13 (Malamar) and 15 (Cramorant) cells where the pogodives bait row
+    """The sweep quad (_sweep_worker_quad, which sets _TIER_PROBE to both
+    seats ``[(bp0, bp1), flag]``, its pogodives twins playing the strat on
+    both seats) returns the same scores and energies as four unshared
+    _sweep_worker runs (pvpoke / pogodives x bait / no-bait, each with
+    ``tier_policies``). Great, top-3 stat-product IVs, Malamar (U1-heavy),
+    Cramorant (sheet; vs Azumarill and in the mirror) and Medicham vs
+    Gligar (opponent-driven: Gligar's U1 parts the tiers). FAILING-FIRST:
+    with the engine's tuple probe and the sweep's old ``[bp0, flag]`` the
+    quad raised TypeError (a BattlePokemon is not iterable); with the
+    both-seat strat twins but a focal-only ``(bp0,)`` probe the Medicham
+    row differs from the unshared sweep. MEASURED today: 13 (Malamar), 15
+    (Cramorant) and 6 (Medicham) cells where the pogodives bait row
     differs from the pvpoke bait row."""
     _scripts_path()
     from deep_dive_lib import sweep as S
 
     monkeypatch.setattr(S, '_worker_state', {})
     cases = (('Malamar', ('Corviknight (Shadow)', 'Clefable'), 6),
-             ('Cramorant', ('Azumarill', 'Cramorant'), 6))
+             ('Cramorant', ('Azumarill', 'Cramorant'), 6),
+             ('Medicham', ('Gligar', 'Registeel'), 4))
     for focal, opps, floor in cases:
         fast, charged = get_default_moveset(focal, 'great')
         msets = []
@@ -522,20 +526,81 @@ def test_quad_tier_probe_matches_unshared_sweeps(monkeypatch):
                              iv_subset=sorted(top))
         S._sweep_worker_init(*p.initargs)
         chunk = [x for ch in p.chunks for x in ch]
-        assert len(chunk) == 6
+        assert len(chunk) >= 4
         quad = S._sweep_worker_quad((chunk, 0))
         unshared = []
-        for pol in (pvpoke_dp,
-                    functools.partial(pvpoke_dp, bait_shields=False),
-                    pogodives_dp,
-                    functools.partial(pogodives_dp, bait_shields=False)):
-            S._worker_state['focal_policy'] = pol
-            unshared.append(S._sweep_worker(chunk))
+        for tier in ('pvpoke', 'pogodives'):
+            for bait in (True, False):
+                (S._worker_state['focal_policy'],
+                 S._worker_state['opp_policy']) = S.tier_policies(tier, bait)
+                unshared.append(S._sweep_worker(chunk))
         for q, u in zip(quad, unshared):
             assert q[0] == u[0] and q[1] == u[1], focal
         n_diff = sum(x != y for k in quad[0][0]
                      for x, y in zip(quad[0][0][k], quad[2][0][k]))
         assert n_diff >= floor, (focal, n_diff)
+
+
+def test_strat_sweep_plays_the_strat_on_both_seats(monkeypatch):
+    """A pogodives-tier sweep (mode 'pvpoke:pogodives' and its no-bait
+    twin) runs pogodives_dp on BOTH seats (sweep.tier_policies; the
+    opponent always baits): every cell of a small Medicham GL sweep (top-4
+    stat-product IVs x Gligar, Scizor, Corviknight x 9 starts, no disk
+    cache; the sweep sims 9 IV-profile x opponent pairs) equals a direct simulate() with the strat on both seats, on
+    score and energy. FAILING-FIRST: the sweep ran the opponent on
+    pvpoke_dp, i.e. the focal-only battle. Pre-fix value: Great 1v0,
+    Medicham 5/15/14 vs Gligar scored 869 (focal-only strat); with
+    Gligar on the strat it scores 778. MEASURED today: 16 of the 81
+    simmed cells per mode (bait and no-bait) where the focal-only and
+    both-seat scores differ."""
+    _scripts_path()
+    from deep_dive_lib import sweep as S
+
+    def direct(m, o, s0, s1, pol0, pol1):
+        a = _mon('Medicham', 'great', s0, ivs=m)
+        b = _mon(o, 'great', s1)
+        return simulate(a, b, charged_policy_0=pol0, charged_policy_1=pol1)
+
+    # The recorded pre-fix cell.
+    pre = direct((5, 15, 14), 'Gligar', 1, 0, pogodives_dp, pvpoke_dp)
+    post = direct((5, 15, 14), 'Gligar', 1, 0, pogodives_dp, pogodives_dp)
+    assert (pre.pvpoke_score(0), post.pvpoke_score(0)) == (869, 778)
+
+    monkeypatch.setattr(S, '_worker_state', {})
+    opps = ['Gligar', 'Scizor', 'Corviknight']
+    fast, charged = get_default_moveset('Medicham', 'great')
+    msets = [tuple(get_default_moveset(o, 'great')) for o in opps]
+    msets = [(f, list(c)) for f, c in msets]
+    meta = S.compute_iv_metadata('Medicham', 'great', False)
+    top = sorted(range(len(meta)), key=lambda i: -meta[i]['stat_product'])[:4]
+    nobait = functools.partial(pogodives_dp, bait_shields=False)
+    for mode, pol0, floor in (('pvpoke:pogodives', pogodives_dp, 10),
+                              ('pvpoke:nobait:pogodives', nobait, 10)):
+        p = S._sweep_prepare('Medicham', fast, list(charged), 'great', False,
+                             list(opps), msets, _NINE, opp_iv_mode=mode,
+                             use_sweep_cache=False, signature_dedup=False,
+                             iv_subset=sorted(top))
+        assert p.initargs[15] == 'pogodives'
+        S._sweep_worker_init(*p.initargs)
+        chunk = [x for ch in p.chunks for x in ch]
+        assert len(chunk) >= 8
+        scores, energies, _m, n_sims = S._sweep_worker(chunk)
+        assert n_sims == len(chunk) * 9
+        n_cells = n_moved = 0
+        for (pk, a, d, h, ai, di, si_, lv), oi in chunk:
+            got_s = scores[(pk, oi)]
+            got_e = energies[(pk, oi)]
+            for k, (s0, s1) in enumerate(_NINE):
+                ivs = (ai, di, si_)
+                both = direct(ivs, opps[oi], s0, s1, pol0, pogodives_dp)
+                assert (got_s[k], got_e[k]) == (
+                    both.pvpoke_score(0), both.energy_remaining[0]), (
+                    mode, ivs, opps[oi], (s0, s1))
+                focal_only = direct(ivs, opps[oi], s0, s1, pol0, pvpoke_dp)
+                n_moved += focal_only.pvpoke_score(0) != got_s[k]
+                n_cells += 1
+        assert n_cells >= 72
+        assert n_moved >= floor, (mode, n_moved)
 
 
 def test_tier_key_never_aliases_pogodives():
@@ -545,7 +610,8 @@ def test_tier_key_never_aliases_pogodives():
     Registeel vs Lickitung (tests/test_pogodives.py pair 1) scores 772
     under pvpoke and 704 under pogodives (Lickitung throws Body Slam
     instead of fainting holding it). Pre-fix: the key normalized to
-    'pvpoke'."""
+    'pvpoke'. The tier's tag is now 'pogodives_both' (the strat on both
+    seats; tests/test_pogodives.py)."""
     _scripts_path()
     import sweep_cache as swc
     from .test_battle import _make_battle_pokemon
@@ -565,7 +631,7 @@ def test_tier_key_never_aliases_pogodives():
                    charged_policy_1=pogodives_dp)
     assert (ref.pvpoke_score(0), got.pvpoke_score(0)) == (772, 704)
     assert swc.normalize_policy_for_pair(
-        'pogodives', 'Registeel', 'Lickitung') == 'pogodives'
+        'pogodives', 'Registeel', 'Lickitung') == 'pogodives_both'
 
 
 # --- Refinements to "can KO" (measured on the top-250 GL/UL grids: 20 cells

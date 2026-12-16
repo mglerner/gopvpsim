@@ -215,7 +215,11 @@ def test_cache_policy_normalization_and_key_compat():
     pair: universal rule U1 can change any pair's battles, so the old
     Cramorant-prefix aliasing is gone (positive control:
     tests/test_strat_threat_override.py, Registeel vs Lickitung); (c)
-    unknown tiers never alias (fail-safe)."""
+    unknown tiers never alias (fail-safe); (d) the pogodives tier's column
+    tag is 'pogodives_both' (both seats on the strat), so a column written
+    under the old 'pogodives' tag (opponent on pvpoke_dp; sweep.py is
+    outside the engine hash) has another key and file and is never
+    served. Pre-fix: the tag was 'pogodives', the old columns' key."""
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -232,12 +236,24 @@ def test_cache_policy_normalization_and_key_compat():
     assert {k: v for k, v in pg.items() if k != 'policy'} == legacy
 
     norm = swc.normalize_policy_for_pair
-    assert norm('pogodives', 'Azumarill', 'Medicham') == 'pogodives'  # U1
-    assert norm('pogodives', 'Cramorant', 'Azumarill') == 'pogodives'
-    assert norm('pogodives', 'Azumarill', 'Cramorant (Gulping)') == 'pogodives'
+    assert norm('pogodives', 'Azumarill', 'Medicham') == 'pogodives_both'  # U1
+    assert norm('pogodives', 'Cramorant', 'Azumarill') == 'pogodives_both'
+    assert norm('pogodives', 'Azumarill',
+                'Cramorant (Gulping)') == 'pogodives_both'
     assert norm('pvpoke', 'Cramorant', 'Azumarill') == 'pvpoke'
     assert norm(None, 'Cramorant', 'Azumarill') == 'pvpoke'
     assert norm('sometier', 'Azumarill', 'Medicham') == 'sometier'  # fail-safe
+
+    # (d) The strat column key the sweep builds vs the old one.
+    new = swc.column_key_fields('Azumarill', False, (4, 15, 13), 25.0,
+                                'BUBBLE', ['ICE_BEAM'],
+                                policy=norm('pogodives', 'Medicham',
+                                            'Azumarill'))
+    assert new['policy'] == 'pogodives_both'
+    assert new != pg and new != legacy
+    assert {k: v for k, v in new.items() if k != 'policy'} == legacy
+    # The column file name is this key's hash (SweepCache._col_path).
+    assert len({swc._key_hash(c) for c in (legacy, pg, new)}) == 3
 
 
 def test_sweep_policy_tier_aliasing_and_liveness(tmp_path, monkeypatch):

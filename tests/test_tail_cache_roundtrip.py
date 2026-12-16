@@ -114,7 +114,7 @@ def test_many_columns_and_focals_never_cross(sweep_dir):
               _focal(energy_lead=9), _focal(focal_max_level=51.0),
               _focal(charged_ids=['GYRO_BALL', 'SHADOW_BALL'])]
     cols = [_col(), _col(opp_ivs=(4, 15, 15)), _col(opp_level=27.0),
-            _col(opp_shadow=True), _col(policy='pogodives'),
+            _col(opp_shadow=True), _col(policy='pogodives_both'),
             _col(opp_species='Morpeko (Full Belly)')]
     stored = {}
     for fi, f in enumerate(focals):

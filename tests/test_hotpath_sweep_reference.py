@@ -20,8 +20,9 @@ tests/test_hotpath_engine_pins.py and the oracle corpus.
 Opponent movesets come from ``get_default_moveset``. The configurations
 cover: plain, rank-1 opponent IVs + no-bait + energy lead, a form-change
 focal (per-IV profiles) against form-change opponents, the pogodives
-tier, a shadow best-buddy focal with an explicit ``opp_ivs`` override,
-and the metric planes. The pool is the real one, capped at 4 workers.
+tier (the strat on both seats), a shadow best-buddy focal with an
+explicit ``opp_ivs`` override, and the metric planes. The pool is the
+real one, capped at 4 workers.
 """
 import functools
 import math
@@ -112,7 +113,8 @@ def _reference(cfg):
     parts = cfg['mode'].split(':')
     base, bait = parts[0], 'nobait' not in parts
     emult = next((int(p[1:]) for p in parts if p[:1] == 'e' and p[1:].isdigit()), 0)
-    policy = pogodives_dp if 'pogodives' in parts else pvpoke_dp
+    # The tier's policy on both seats; the bait axis is the focal's only.
+    policy = opp_policy = pogodives_dp if 'pogodives' in parts else pvpoke_dp
     if not bait:
         policy = functools.partial(policy, bait_shields=False)
     energy = min(emult * fm.get('energyGain', 0),
@@ -148,7 +150,7 @@ def _reference(cfg):
                     opk, dict(fast_db[of]), [dict(charged_db[c]) for c in oc],
                     shields=s1, league_cp=LEAGUE_CAPS[league])
                 r = simulate(p0, p1, charged_policy_0=policy,
-                             charged_policy_1=pvpoke_dp)
+                             charged_policy_1=opp_policy)
                 key = (idx, si, oi)
                 planes['score'][key] = r.pvpoke_score(0)
                 planes['energy'][key] = r.energy_remaining[0]
@@ -180,6 +182,11 @@ CONFIGS = {
                                 ['Azumarill', 'Morpeko (Full Belly)', 'Cramorant']),
     'pogodives': lambda: _cfg('Cramorant', 'great', False, (14, 14, 13),
                               ['Sableye (Shadow)', 'Medicham'], mode='pvpoke:pogodives'),
+    # The opponent's strat parts the tiers here (Gligar's U1): the
+    # reference sims the strat on BOTH seats, as the sweep must.
+    'pogodives_opp_driven': lambda: _cfg('Medicham', 'great', False, (5, 14, 14),
+                                         ['Gligar', 'Scizor'],
+                                         mode='pvpoke:pogodives'),
     'shadow_l51_explicit_opp_ivs': lambda: _cfg(
         'Machamp', 'great', True, (14, 14, 14),
         ['Quagsire (Shadow)', 'Azumarill'], max_level=51.0,

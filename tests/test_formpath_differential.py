@@ -202,8 +202,10 @@ def _reference_sweep(species, opponents, mode, metas):
                 p1 = BattlePokemon.from_pokemon(
                     opk, dict(ofm), [dict(c) for c in ocms], shields=s1,
                     league_cp=CP)
+                # The pogodives tier plays the strat on both seats.
                 r = simulate(p0, p1, charged_policy_0=pol,
-                             charged_policy_1=pvpoke_dp, debug=True)
+                             charged_policy_1=pogodives_dp if pd else pvpoke_dp,
+                             debug=True)
                 out.append((round(r.pvpoke_score(0)), r.energy_remaining[0]))
     return out
 

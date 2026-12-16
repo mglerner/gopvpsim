@@ -1,12 +1,13 @@
 """Engine output pins + differentials for the cold-dive hot path.
 
-The sweep workers run ``simulate(..., pvpoke_dp/pogodives_dp, pvpoke_dp)``
-millions of times per bake, so the engine files (battle.py, _dp_jit.py,
+The sweep workers run ``simulate(..., pvpoke_dp, pvpoke_dp)`` and, on the
+strategy tier, ``simulate(..., pogodives_dp, pogodives_dp)`` millions of
+times per bake, so the engine files (battle.py, _dp_jit.py,
 moves.py, pokemon.py, formchange.py) are the first place a speed change
 lands. This module guards them three ways over ONE matchup matrix that
 reaches the branches the oracle corpus (tests/test_battle.py) touches only
 lightly: form changers on both sides (Aegislash, Morpeko, Cramorant incl.
-the pogodives tier, Mimikyu), shadows on both sides, focal energy leads,
+the pogodives tier on either seat, Mimikyu), shadows on both sides, focal energy leads,
 the no-bait policy, a best-buddy L51 build, chance and certain stat-stage
 moves, Ultra and Master league.
 
@@ -54,7 +55,8 @@ PINS_PATH = FIXTURES / 'hotpath_engine_pins.json'
 SHIELD_CELLS = [(a, b) for a in (0, 1, 2) for b in (0, 1, 2)]
 
 # (label, league, focal spec, opponent spec, focal policy, energy lead in
-# fast moves). A side spec is (species, shadow, ivs-or-None, max_level);
+# fast moves). The opponent plays pvpoke_dp, except under 'pogodives_both'
+# (the sweep's strategy tier: pogodives_dp on both seats, _OPP_POLICIES). A side spec is (species, shadow, ivs-or-None, max_level);
 # ivs None = PvPoke default IVs (resolved at pin time). Used ONLY by
 # --repin; the test reads the resolved matrix back from the pin fixture.
 CASES = [
@@ -99,6 +101,9 @@ CASES = [
      ('Cramorant', False, None, None), 'pvpoke', 0),
     ('dialgaO_vs_mewtwo', 'master', ('Dialga (Origin)', False, (15, 15, 15), None),
      ('Mewtwo', False, None, None), 'pvpoke', 0),
+    # Cramorant OPPONENT on the strat (its sheet runs on seat 1).
+    ('sableyeS_vs_cram_strat', 'great', ('Sableye', True, (0, 15, 15), None),
+     ('Cramorant', False, None, None), 'pogodives_both', 0),
 ]
 
 _POLICIES = {
@@ -106,12 +111,16 @@ _POLICIES = {
     'nobait': functools.partial(pvpoke_dp, bait_shields=False),
     'pogodives': pogodives_dp,
     'pogodives_nobait': functools.partial(pogodives_dp, bait_shields=False),
+    'pogodives_both': pogodives_dp,
 }
+# Seat 1's policy where it is not pvpoke_dp.
+_OPP_POLICIES = {'pogodives_both': pogodives_dp}
 
 FORM_CHANGE_LABELS = {'aegi_vs_azu', 'azu_vs_aegi', 'morpeko_vs_medicham',
                       'cram_pogodives_vs_sableyeS', 'sableyeS_vs_cram',
                       'mimikyu_vs_lickitung', 'cram_pogodives_nobait_vs_morpeko',
-                      'jellicent_vs_morpeko', 'aegi_vs_cram_ul'}
+                      'jellicent_vs_morpeko', 'aegi_vs_cram_ul',
+                      'sableyeS_vs_cram_strat'}
 
 
 def _load(path):
@@ -177,7 +186,7 @@ def _fresh_cell(case, cell):
                                     league_cp=cp)
     p1 = BattlePokemon.from_pokemon(pk1, f1, c1, shields=cell[1], league_cp=cp)
     r = simulate(p0, p1, charged_policy_0=_POLICIES[case['policy']],
-                 charged_policy_1=pvpoke_dp)
+                 charged_policy_1=_OPP_POLICIES.get(case['policy'], pvpoke_dp))
     return _outcome(r)
 
 
@@ -294,7 +303,8 @@ def test_pair_reuse_matches_fresh_build(frozen_gm, pins):
                 bp1.reset_for_battle(s1, opponent=bp0)
                 r = simulate(bp0, bp1,
                              charged_policy_0=_POLICIES[case['policy']],
-                             charged_policy_1=pvpoke_dp)
+                             charged_policy_1=_OPP_POLICIES.get(
+                                 case['policy'], pvpoke_dp))
                 assert _outcome(r) == want[case['label']][i], (
                     case['label'], SHIELD_CELLS[i], 'reverse' if order[0] else 'forward')
                 checked += 1

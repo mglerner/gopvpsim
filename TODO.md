@@ -43,10 +43,15 @@ Michael 2026-12-15: the strat is on for everyone in the battle, is the page
 default, and every dive gets a PvPoke toggle that says "no difference" when
 the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 
-- **NO BAKE YET.** U1 is in the engine (CHANGELOG 2026-12-15) but the sweep
-  still runs the opponent on `pvpoke_dp`, tier sharing is switched off
+- **NO BAKE YET.** U1 is in the engine (CHANGELOG 2026-12-15) and the
+  sweep's strat tier runs it on both seats (`sweep.tier_policies`, column
+  tag `pogodives_both`), but tier sharing is switched off
   (`_tier_skip_si` returns `()`: correct, slower), and
   the Cramorant re-check below comes first (one cold bake, not two).
+  Until pipeline commit 8 the Cramorant tools (`cramorant_certify.py
+  --selftest`, `cramorant_mini_sweep.py`, the strategy article's re-sims,
+  `statfx_lab.py`'s tensor check) re-sim focal-only and will not match a
+  new bake's strat tensors.
 - **Pipeline:** plan + critique in `userdata/lab/hold_bug/p5_pipeline/`
   (`design/PLAN.md`, `critique/`; read the critique's fixes first: one
   shared sheet-activation helper for the marking loop and `_tier_probe_on`,

@@ -460,16 +460,22 @@ def _sweep_worker_init(species, focal_types, fm_template, cms_template,
     _worker_state['mechanics'] = mechanics
     _worker_state['capture_metrics'] = capture_metrics
     _worker_state['skip_si'] = frozenset(skip_si)
-    # Strategy tier: the pogodives CHARGED policy alone suffices --
-    # simulate() marks the focal side from either policy's marker, and
-    # the default shield policy reads the flag via _cram_tank_mult.
-    _base_dp = pogodives_dp if policy_tier == 'pogodives' else pvpoke_dp
+    (_worker_state['focal_policy'],
+     _worker_state['opp_policy']) = tier_policies(policy_tier, focal_bait)
+
+
+def tier_policies(tier, focal_bait=True):
+    """``(focal charged policy, opponent charged policy)`` for a sweep of
+    policy ``tier`` ('pvpoke' or 'pogodives'): the tier's policy on BOTH
+    seats, so no sim mixes tiers. The bait axis is the focal's only; the
+    opponent always baits. The charged policy alone suffices for the
+    strategy tier: simulate() marks each side from its policy's marker,
+    and the default shield policy reads the flag via _cram_tank_mult."""
+    base = pogodives_dp if tier == 'pogodives' else pvpoke_dp
     if focal_bait:
-        _worker_state['focal_policy'] = _base_dp
-    else:
-        import functools
-        _worker_state['focal_policy'] = functools.partial(
-            _base_dp, bait_shields=False)
+        return base, base
+    import functools
+    return functools.partial(base, bait_shields=False), base
 
 
 # ---------------------------------------------------------------------------
@@ -651,11 +657,11 @@ def _sweep_worker_quad(item):
     shaped like ``_sweep_worker``'s.
 
     Each pvpoke bait scenario is simmed with both battle._BAIT_PROBE and
-    battle._TIER_PROBE on the focal side (watched tuple ``(bp0,)``). A
+    battle._TIER_PROBE on both seats (watched tuple ``(bp0, bp1)``). A
     cell whose tier probe stays False is the pogodives-tier battle too, so
-    its cells are copied; the others are simmed again with pogodives_dp
-    (with the bait probe, which likewise decides whether the pogodives
-    no-bait cell is that battle).
+    its cells are copied; the others are simmed again with pogodives_dp on
+    both seats (``tier_policies``; with the bait probe, which likewise
+    decides whether the pogodives no-bait cell is that battle).
     The pogodives no-bait cell comes from the pvpoke no-bait battle when
     that one's tier probe stayed False (the pvpoke no-bait cell is the
     bait cell when its bait probe stayed False, with the same tier reads),
@@ -675,6 +681,7 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
     opp_cache = ws['opp_cache']
     shield_scenarios = ws['shield_scenarios']
     focal_policy = ws.get('focal_policy', pvpoke_dp)
+    opp_policy = ws.get('opp_policy', pvpoke_dp)
     focal_mon = ws['focal_mon']
     league_cp = ws['league_cp']
     focal_shadow = ws['focal_shadow']
@@ -686,23 +693,27 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
         import functools
         # The no-bait twin's own policy (_sweep_worker_init with
         # focal_bait=False): pvpoke_dp or pogodives_dp, bait off.
-        nobait_policy = functools.partial(focal_policy, bait_shields=False)
+        nobait_policy = (functools.partial(focal_policy, bait_shields=False),
+                         opp_policy)
         # With a debug/trace log on, re-sim every no-bait scenario.
         probe_on = not (_battle._policy_debug or _battle._dp_trace
                         or _battle._shield_trace)
     quad = quad_skip is not None
     if quad:
-        # The pogodives twins' policies; the state is the pvpoke bait one's.
-        tier_policy = pogodives_dp
-        tier_nobait_policy = functools.partial(pogodives_dp,
-                                               bait_shields=False)
+        # The pogodives twins' policies (both seats); the state is the
+        # pvpoke bait one's.
+        tier_policy = tier_policies('pogodives', True)
+        tier_nobait_policy = tier_policies('pogodives', False)
+    policies = (focal_policy, opp_policy)
 
     def sim_cell(bp0, bp1, s_focal, s_opp, policy, opening):
+        """One battle; ``policy`` is the (focal, opponent) charged-policy
+        pair."""
         bp0.reset_for_battle(s_focal, opponent=bp1)
         bp1.reset_for_battle(s_opp, opponent=bp0)
         result = simulate(bp0, bp1,
-                          charged_policy_0=policy,
-                          charged_policy_1=pvpoke_dp,
+                          charged_policy_0=policy[0],
+                          charged_policy_1=policy[1],
                           mechanics=mechanics,
                           opening=opening)
         sc0 = result.pvpoke_score(0)
@@ -754,14 +765,13 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
                 continue
             if quad:
                 probe = [bp0, not probe_on, True]
-                # Focal seat only: the pogodives twins still run the
-                # opponent on pvpoke_dp, so only the focal's reads part them.
-                tprobe = [(bp0,), not probe_on]
+                # Both seats: the pogodives twins run the strat on both.
+                tprobe = [(bp0, bp1), not probe_on]
                 _battle._BAIT_PROBE = probe if probe_on else None
                 _battle._TIER_PROBE = tprobe if probe_on else None
                 try:
                     cells.append(sim_cell(bp0, bp1, s_focal, s_opp,
-                                          focal_policy, opening))
+                                          policies, opening))
                 finally:
                     _battle._BAIT_PROBE = None
                     _battle._TIER_PROBE = None
@@ -772,13 +782,13 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
                 _battle._BAIT_PROBE = probe if probe_on else None
                 try:
                     cells.append(sim_cell(bp0, bp1, s_focal, s_opp,
-                                          focal_policy, opening))
+                                          policies, opening))
                 finally:
                     _battle._BAIT_PROBE = None
                 sensitive.append(probe[1])
             else:
                 cells.append(sim_cell(bp0, bp1, s_focal, s_opp,
-                                      focal_policy, opening))
+                                      policies, opening))
             n_sims += 1
         rows = [cells]
         if quad:
@@ -814,7 +824,7 @@ def _quad_rows(bp0, bp1, shield_scenarios, cells, sensitive, tier_flags,
     for (s_focal, s_opp), cell, flagged, tflag in zip(
             shield_scenarios, cells, sensitive, tier_flags):
         if flagged:
-            tprobe = [(bp0,), not probe_on]
+            tprobe = [(bp0, bp1), not probe_on]
             _battle._TIER_PROBE = tprobe if probe_on else None
             try:
                 cell = sim_cell(bp0, bp1, s_focal, s_opp, nobait_policy,

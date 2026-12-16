@@ -2,6 +2,24 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Sweep: the strat tier runs the strat on both seats
+
+Pipeline commit 2 of the both-sides strat tier
+(`userdata/lab/hold_bug/p5_pipeline/`). One helper,
+`sweep.tier_policies(tier, focal_bait) -> (focal, opponent)`, sets both
+seats from the tier (the opponent always baits); `_sweep_worker_init`,
+`sim_cell` and the quad's strat twins use it, and the quad's tier probe
+watches `(bp0, bp1)`. Root cause: `sim_cell` hard-coded the opponent to
+`pvpoke_dp`, so `:pogodives` columns held focal-only battles (Great 1v0,
+Medicham 5/15/14 vs Gligar: 869 focal-only, 778 with Gligar on the strat;
+16 of 81 cells per mode in the test sweep). `sweep_cache.normalize_policy_for_pair`
+now tags the tier `pogodives_both`, in the same commit because sweep.py is
+outside the engine hash: old `pogodives` columns are never served. No
+`CACHE_VERSION` bump; page mode string unchanged. Tests:
+`tests/test_strat_threat_override.py`, `tests/test_pogodives.py`,
+`tests/test_hotpath_sweep_reference.py`, `tests/test_hotpath_engine_pins.py`
+(new case `sableyeS_vs_cram_strat`), `tests/test_formpath_differential.py`.
+
 ## 2026-12-15 -- Tier probe watches a tuple of sides; one sheet predicate
 
 Pipeline commit 1 of the both-sides strat tier

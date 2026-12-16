@@ -324,8 +324,9 @@ def column_key_fields(opp_species, opp_shadow, opp_ivs, opp_level,
     the pre-tier format, so every existing column stays valid. A
     non-base tier ('pogodives') adds a 'policy' key and therefore a
     distinct column. Callers must first run the tier through
-    ``normalize_policy_for_pair`` (today it aliases only None to the
-    base tier; see its docstring).
+    ``normalize_policy_for_pair`` (it aliases None to the base tier and
+    maps 'pogodives' to its column tag 'pogodives_both'; see its
+    docstring).
     """
     fields = {
         'species': opp_species,
@@ -341,19 +342,25 @@ def column_key_fields(opp_species, opp_shadow, opp_ivs, opp_level,
 
 
 def normalize_policy_for_pair(policy, focal_species, opp_species):
-    """Collapse a strategy tier to 'pvpoke' when it provably cannot
-    change this pair's battles.
+    """The column tag of a strategy tier for this pair: 'pvpoke' for the
+    base tier (and None), 'pogodives_both' for the pogodives tier.
 
-    Today no non-base tier is collapsed: the pogodives tier's universal
-    rule U1 (gopvpsim.battle._strat_threat_override) applies to every
-    species, so no pair is provably unchanged by species alone (the old
-    Cramorant-prefix aliasing is gone; docs/pogodives_strat_universal_rules.md,
-    build order 2, reworks tier sharing). An unknown tier string never
-    aliases either (distinct columns, re-simmed). The species arguments
-    are kept for that rework.
+    The pogodives tag names what the column holds: both seats on
+    pogodives_dp (sweep.tier_policies). Columns written under the old
+    'pogodives' tag hold focal-only strat battles (opponent on pvpoke_dp);
+    sweep.py is outside the engine hash, so the tag, not the engine
+    stamp, is what keeps them from being served. No non-base tier is
+    collapsed to 'pvpoke': universal rule U1
+    (gopvpsim.battle._strat_threat_override) applies to every species, so
+    no pair is provably unchanged by species alone
+    (docs/pogodives_strat_universal_rules.md). An unknown tier string
+    never aliases either (distinct columns, re-simmed). The species
+    arguments are kept for the tier-sharing rework.
     """
     if policy in (None, 'pvpoke'):
         return 'pvpoke'
+    if policy == 'pogodives':
+        return 'pogodives_both'
     return policy
 
 
