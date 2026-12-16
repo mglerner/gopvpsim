@@ -6,11 +6,14 @@ one condensed CHANGELOG.md entry + delete the bullet (gated, .hygiene.toml). -->
 Current state and next steps only. Replace in place, max 40 lines (gated);
 detail lives in the sections below.
 
-- IN PROGRESS, PoGoDives strat universal rules (section below; design
-  `docs/pogodives_strat_universal_rules.md`): rule U1 + Disguise + tempo
-  are in the engine and pushed. NO BAKE, NO PUBLISH yet. Rule is final
-  unless Michael reopens it (second looks done, design doc). Next: the
-  sweep pipeline (`p5_pipeline/design/PLAN.md` + critique), then pages.
+- PoGoDives strategy (section below, "Handoff" bullets first): the code is
+  on main; NOT BAKED, NOT PUBLISHED. Engine frozen at `3aacd3306fd3`; the
+  registry bakes both strategies, analysis on ours, sandbox links on.
+  Michael's order: (1) an auto-optimize session on the new cost, (2) the
+  stride-1 Cramorant certification and pre-dive checklist, (3) bake on his
+  go, (4) publish on a separate go. Publishing from this tree is blocked
+  until the bake (section). Waiting on Michael: strategy-page text C1-C12
+  (`~/coding/reports/cramorant-article-slot-drafts-2026-12-16.html`).
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
   CPM 52.5-55 patch `userdata/hygiene/agent-worktree-cpm-52.5-55.patch`.
@@ -43,6 +46,27 @@ Michael 2026-12-15: the strat is on for everyone in the battle, is the page
 default, and every dive gets a PvPoke toggle that says "no difference" when
 the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 
+- **Handoff: auto-optimize targets** (outputs must stay identical; an engine-hash change
+  is free now, the bake is cold anyway). Benchmark = a registry dive as
+  `run_website_dives.build_command` emits it (Malamar GL, Cramorant UL)
+  against the same dive with `--policy pvpoke`; budget 1.25x typical, 1.5x
+  worst, 14 h chain (never measured). Where the extra goes: the tier probe
+  plus second sims (`sweep._quad_pair`, `battle._TIER_PROBE`); the
+  mirror-population sweeps, which pair 0 of N (`sweep.py` serial path);
+  `sandbox_cells.py` log re-sims; mixed warm/cold cache states get no sharing.
+- **Handoff: after that session, before the bake:** stride-1 Cramorant certification
+  (`cramorant_certify.py --simulate-us --stride 1 --with-ss`, 6-9 h; its
+  artifacts are engine-stamped), the pre-dive checklist, one real-browser
+  check of an @51, an energy-lead and a mirror sandbox link.
+- **Handoff: publishing from this tree is blocked until the bake:** the Meta Explorer
+  export is pgdx v1 and `meta_export.py --all` refuses the two old
+  Cramorant blobs. Old dive ETAs read low (single-tier timings).
+- **Handoff: waiting on Michael:** the strategy page's twelve passages (drafts C1-C12,
+  `~/coding/reports/cramorant-article-slot-drafts-2026-12-16.html`, also
+  `userdata/lab/hold_bug/p12_build/partC_drafts.json`; they go in
+  `articles/pogodives-strat.toml`, then the page needs site wiring); ML IV
+  guides on our strategy (`run_iv_guides.GUIDE_POLICY`, needs guide sandbox
+  links first); the matchup web default; a reply to the community reporter.
 - **NO BAKE YET.** U1 is in the engine (CHANGELOG 2026-12-15) and the
   sweep's strat tier runs it on both seats (`sweep.tier_policies`, column
   tag `pogodives_both`), the quad shares identical battles per cell
@@ -126,9 +150,7 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat
   opponents. GL Peck / Hydro Pump + Surf, PvPoke opp IVs, 0v0 is below
   the PvPoke tier but passes the new bar: a stated U1 limit, not a bar item
-  (design doc). Open: (b) mirror exemption shipped (CHANGELOG 2026-12-15); the tier probe
-  (`_tier_probe_on`) cannot see the opponent and needs the same exemption
-  when tier sharing is rebuilt; (c) stride-1 certification before the
+  (design doc). Open: (b) mirror exemption shipped (CHANGELOG 2026-12-15); (c) stride-1 certification before the
   bake (PLAN2 C6): `cramorant_certify.py --simulate-us --stride 1
   --with-ss`, runbook in `docs/cramorant_policy_plan.md` (about 5.8 h at 3
   workers, 2.9 h with `SP_UP = 'off'`, owner call O6); look first at GL
