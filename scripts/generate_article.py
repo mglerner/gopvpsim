@@ -264,7 +264,8 @@ def _load_one_dive_file(path: Path) -> dict:
     Reads the embedded DATA JSON for labels + scenario shape and
     decompresses every available SCORES_GZ variant to aggregate per
     (opp_iv_mode, bait_mode) into win-rate summaries. The 'pvpoke'
-    (default-IV, bait-on) view is the top-level `win_rate` /
+    (default-IV, bait-on) view, on the page's default play
+    (DATA.analysisMode on a two-tier page), is the top-level `win_rate` /
     `per_scenario_win_rate` / `per_opponent_win_rate` for backwards
     compat with callers that predate the toggle. Every variant is
     available in `variants[mode]` for the article's opponent-IV
@@ -311,6 +312,21 @@ def _load_one_dive_file(path: Path) -> dict:
     if 'pvpoke' not in variants:
         raise ValueError(f'{path}: SCORES_GZ missing 0_pvpoke')
     base = variants['pvpoke']
+    # The headline numbers follow the play the page opens on: a two-tier
+    # page's analysis mode (DATA.analysisMode, e.g. 'pvpoke:pogodives' on a
+    # registry dive since PLAN2 R1), so the narrative does not quote PvPoke
+    # play under a page that shows the strat. ``variants`` stays PvPoke play.
+    am = data.get('analysisMode')
+    if am and am != 'pvpoke':
+        gz_key = f'0_{am}'
+        if gz_key not in scores_gz:
+            raise ValueError(f'{path}: SCORES_GZ missing {gz_key} '
+                             '(DATA.analysisMode)')
+        scores = _decompress_scores(scores_gz, gz_key)
+        if len(scores) != expected:
+            raise ValueError(
+                f'{path}: {gz_key} score length {len(scores)} != {expected}')
+        base = _aggregate_wins(scores, n_ivs, n_s, n_o)
 
     # P3 envelope-positions: only stashed on the analyzed moveset (index
     # 0 within this file's DATA). In split-movesets mode each sibling HTML

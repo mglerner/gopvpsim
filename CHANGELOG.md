@@ -2,6 +2,26 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Registry flip: every dive on both tiers, strat analysis, sandbox links (PLAN2 R1)
+
+Michael's D2/D1 switch. `dive_registry.DEFAULT_POLICY` / `DEFAULT_ANALYSIS_TIER`
+/ `DEFAULT_SANDBOX_LINKS` (`both` / `pogodives` / on), applied by
+`run_website_dives.build_command`; a per-dive `policy` / `analysis_tier` /
+`sandbox_links` key overrides (a `pvpoke` dive gets neither of the other
+two flags). Cups included; the Cramorant pins stay. Pre-change: 2 of 188
+registry commands had `--policy both`, 0 `--analysis-tier pogodives`, 0
+`--sandbox-links`; now 188 each, once per line. `--policy` help text
+corrected (both seats, U1; it said focal-only and Cramorant-only).
+`generate_article._load_one_dive_file`: the narrative's headline win
+rates follow `DATA.analysisMode` (pre-fix: PvPoke play under a page that
+opens on the strat). Proof dive (Malamar GL registry flags, 13/13/13 IV
+floor, caches off, tmp dir): 6 pages open on `pogodives`, 5 carry sandbox
+links (3364 of 3384 differing named cells verified), the one-charged page
+only structural `c` refusals; `verify_overnight` two-tier check clean.
+Tests: `test_registry_tier_rule.py` (new; all five fail pre-change),
+`test_two_tier_blob_guards.py` synthetic dives now name their overrides.
+Engine hash unchanged (3aacd3306fd3).
+
 ## 2026-12-16 -- Two-tier toggle: owner-approved "Strategy" wording
 
 Public wording only: the policy-tier toggle and its notes say "Strategy" /

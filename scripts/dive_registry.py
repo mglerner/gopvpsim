@@ -123,7 +123,9 @@ EXTRA_DIVES = [
 # Editorial per-dive settings, keyed by slug. Anything absent is derived.
 #   extra_args    -- pin a specific moveset (form splits, off-meta builds)
 #   reference     -- the comparison line on the page
-#   policy        -- 'both' renders pvpoke AND pogodives strategy tiers
+#   policy        -- overrides DEFAULT_POLICY ('pvpoke' = one PvPoke tier)
+#   analysis_tier -- overrides DEFAULT_ANALYSIS_TIER (two-tier dives only)
+#   sandbox_links -- overrides DEFAULT_SANDBOX_LINKS ('both' dives only)
 #   (top_movesets is deliberately NOT an override key: every dive renders
 #    the same DEFAULT_TOP_MOVESETS, see the moveset rules below)
 #   thresholds    -- True where hand-authored thresholds/*.toml apply; the old
@@ -143,6 +145,8 @@ DIVE_OVERRIDES = {
                                                  '--charged', 'SHADOW_BALL,GYRO_BALL']},
  'aegislash-shield-great-league': {'extra_args': ['--fast', 'AEGISLASH_CHARGE_PSYCHO_CUT',
                                                   '--charged', 'SHADOW_BALL,GYRO_BALL']},
+ # Cramorant: pinned to both tiers whatever DEFAULT_POLICY says; the
+ # certifier (cramorant_certify.py) and the strategy article read both.
  'cramorant-great-league': {'policy': 'both'},
  'cramorant-ultra-league': {'policy': 'both'}}
 # No page sets 'thresholds': True since 2026-12-05: every file under
@@ -153,6 +157,19 @@ DIVE_OVERRIDES = {
 # Rule 1: one moveset count for every dive (deep_dive.py's own default is 5;
 # named here so the chain and the tests read one number).
 DEFAULT_TOP_MOVESETS = 5
+
+# The tier rule (PLAN2 R1, the owner's D2/D1 switch): every dive, cups
+# included, bakes both policy tiers (PvPoke's battle AI and the PoGoDives
+# strat), computes its analysis -- the moveset screen, thresholds, slayer,
+# cards -- on the strat, so the page opens on the strat, and carries
+# offline-verified pvpoke.com sandbox links for the cells where the tiers
+# differ. run_website_dives.build_command applies these; a dive overrides
+# one with a 'policy' / 'analysis_tier' / 'sandbox_links' key (DIVE_OVERRIDES
+# or EXTRA_DIVES). The analysis tier and the links need both tiers, so a
+# dive overridden to policy 'pvpoke' gets neither.
+DEFAULT_POLICY = 'both'
+DEFAULT_ANALYSIS_TIER = 'pogodives'
+DEFAULT_SANDBOX_LINKS = True
 
 
 def check_override_keys(dives, overrides=None):
@@ -286,7 +303,8 @@ def derive_dives(league):
         if extra.get('shadow'):
             d['shadow'] = True
         d['no_thresholds'] = True
-        for f in ('extra_args', 'reference', 'policy'):
+        for f in ('extra_args', 'reference', 'policy', 'analysis_tier',
+                  'sandbox_links'):
             if extra.get(f) is not None:
                 d[f] = extra[f]
         dives.append(d)

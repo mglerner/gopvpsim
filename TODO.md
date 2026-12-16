@@ -76,9 +76,13 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   mirror slayer follows it, and every server-side analysis reader, the
   mirror population and the dive card's robustness read that tier only,
   `deep_dive_rendering.analysis_modes`, and so does the gobattlekit owned
-  bundle (`export_owned_breakdown_bundle.grid_key`); still on PvPoke play: the page's
-  default view / JS readers (PLAN2 P2), compare
-  pages, CD articles, bake dashboard, joint-IV / Worlds, the matchup web:
+  bundle (`export_owned_breakdown_bundle.grid_key`); every registry dive
+  runs `--policy both --analysis-tier pogodives --sandbox-links`
+  (`dive_registry.DEFAULT_POLICY`, PLAN2 R1, CHANGELOG 2026-12-16), so the
+  pages open on the strat and the narrative's headline numbers follow it;
+  still on PvPoke play: compare pages (`compare_loadouts` reads
+  `0_pvpoke`), the CD articles' opponent-IV variants, bake dashboard,
+  joint-IV / Worlds, the matchup web:
   `build_matchup_web.py --policy` exists, default PvPoke until owner call
   O3); Master League gets the strat (measured: top-250 ML, 7,918 of
   562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on;
@@ -93,8 +97,10 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   ready (PLAN2 X1, CHANGELOG 2026-12-16: mirrors, move-id links, @51
   levels, `verify_urls` batch, `replay_mismatches`), and so are the
   bake-time builder (X2, `deep_dive_lib/sandbox_cells.py`, `deep_dive.py
-  --sandbox-links`, OFF until the registry flip turns it on with `--policy
-  both`) and the page link rule (X3, `scripts/deep_dive_sandbox.js`, only
+  --sandbox-links`, on for every registry dive since R1; the bake needs
+  node and `../pvpoke` at the data cache's gamemaster, checked before the
+  first dive by `run_website_dives.check_sandbox_preflight`, not in
+  `--dry-run`) and the page link rule (X3, `scripts/deep_dive_sandbox.js`, only
   on pages with `DATA.sandbox`). Open: which-build examples are not yet
   named spreads (computed from the blob at render, after the builder runs);
   owner calls O7 (`PAGE_LINK_PARTIAL_BUFFS`), the two link tooltips, and

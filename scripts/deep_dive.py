@@ -5029,16 +5029,17 @@ def main():
                              "Interactive mode only.")
     parser.add_argument('--policy', default='pvpoke',
                         choices=['pvpoke', 'pogodives', 'both'],
-                        help="Strategy tier for the FOCAL side: 'pvpoke' "
+                        help="Strategy tier, played by BOTH seats: 'pvpoke' "
                              "(default) is PvPoke's simulate-mode DP; "
-                             "'pogodives' is the PoGoDives-strat overlay "
-                             "(tuned rules where a registered case applies "
-                             "-- today Cramorant only -- byte-identical "
-                             "pvpoke_dp elsewhere, so non-case sweeps "
-                             "alias to the base-tier cache for free); "
-                             "'both' runs both tiers and adds a Strategy "
-                             "selector to the interactive HTML. See "
-                             "docs/cramorant_policy_plan.md. "
+                             "'pogodives' is the PoGoDives strat (PvPoke's "
+                             "DP plus universal rule U1 for every species, "
+                             "plus the tuned Cramorant rules; its sweep "
+                             "columns are cached apart from the PvPoke "
+                             "tier's); 'both' runs both tiers and adds the "
+                             "Strategy toggle to the interactive HTML. The "
+                             "website registry runs every dive with 'both' "
+                             "(dive_registry.DEFAULT_POLICY). See "
+                             "docs/pogodives_strat_universal_rules.md. "
                              "Interactive mode only.")
     # default None (not 'pvpoke') so the CLI echo of a dive that does not
     # pass the flag stays the same; main() resolves None to 'pvpoke'.

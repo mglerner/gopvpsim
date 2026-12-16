@@ -38,6 +38,9 @@ from gopvpsim.data import (  # noqa: E402
 #   opp_ivs: 'both'
 #   bait: 'both'
 #   reference: 'auto'
+#   policy / analysis_tier / sandbox_links: dive_registry.DEFAULT_POLICY /
+#     DEFAULT_ANALYSIS_TIER / DEFAULT_SANDBOX_LINKS (both tiers, strat
+#     analysis, sandbox links)
 #   no_thresholds: False
 #   shadow: False
 #   extra_args: []           (escape hatch for unusual flags)
@@ -59,8 +62,10 @@ from gopvpsim.data import (  # noqa: E402
 # two-fast-move split, non-default reference lines, Cramorant's policy,
 # per-species top_movesets, which dives use hand-authored thresholds) lives
 # in dive_registry.DIVE_OVERRIDES / EXTRA_DIVES / SLUG_EXCEPTIONS.
-from dive_registry import (DEFAULT_TOP_MOVESETS, all_dives as _all_dives,
-                           check_override_keys, pair_partner)
+from dive_registry import (DEFAULT_ANALYSIS_TIER, DEFAULT_POLICY,
+                           DEFAULT_SANDBOX_LINKS, DEFAULT_TOP_MOVESETS,
+                           all_dives as _all_dives, check_override_keys,
+                           pair_partner)
 
 DIVES = _all_dives()
 
@@ -94,8 +99,17 @@ def build_command(dive, dives=None):
     cmd += ['--top-movesets', str(DEFAULT_TOP_MOVESETS)]
     cmd += ['--opp-ivs', dive.get('opp_ivs', 'both')]
     cmd += ['--bait', dive.get('bait', 'both')]
-    if dive.get('policy', 'pvpoke') != 'pvpoke':
-        cmd += ['--policy', dive['policy']]
+    # The tier rule (dive_registry.DEFAULT_POLICY): per-dive keys override.
+    # The analysis tier and the sandbox links need the strat grids, so a
+    # dive on policy 'pvpoke' gets neither flag (deep_dive.py refuses them).
+    policy = dive.get('policy', DEFAULT_POLICY)
+    if policy != 'pvpoke':
+        cmd += ['--policy', policy]
+        tier = dive.get('analysis_tier', DEFAULT_ANALYSIS_TIER)
+        if tier != 'pvpoke':
+            cmd += ['--analysis-tier', tier]
+    if policy == 'both' and dive.get('sandbox_links', DEFAULT_SANDBOX_LINKS):
+        cmd += ['--sandbox-links']
     cmd += ['--reference', dive.get('reference', 'auto')]
 
     if dive.get('no_thresholds'):

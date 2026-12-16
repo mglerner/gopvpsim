@@ -244,12 +244,20 @@ def test_real_both_tier_state_is_clean(both_tier_state):
 # two_tier_blob_errors: the registry -> blob walk on tmp dirs
 # ---------------------------------------------------------------------------
 
-def _dive(slug, policy=None):
+def _dive(slug, policy=None, **keys):
+    """A registry dive; ``keys`` are per-dive overrides (``analysis_tier``,
+    ``sandbox_links``). Without ``policy`` it takes the registry's tier rule
+    (dive_registry.DEFAULT_POLICY: both tiers, strat analysis, links)."""
     d = {'species': 'Malamar', 'league': 'great', 'slug': slug,
-         'html_base': 'index.html', 'opponents_file': 'x.txt'}
+         'html_base': 'index.html', 'opponents_file': 'x.txt', **keys}
     if policy:
         d['policy'] = policy
     return d
+
+
+# A two-tier dive analysed on PvPoke play, without sandbox links: the
+# registry shape before PLAN2 R1, kept as a per-dive override.
+_PV_ANALYSIS = dict(analysis_tier='pvpoke', sandbox_links=False)
 
 
 def _write_blob(replay, name, state, mtime=None):
@@ -271,21 +279,28 @@ def test_registry_walk_checks_only_two_tier_dives(tmp_path):
     _write_blob(replay, '20261216_010000_Malamar_great.replay.pkl.gz', st,
                 mtime=1000)
     dirs = [web / slug]
-    # The dive on today's default policy: not loaded, nothing checked.
-    errs, n = vo.two_tier_blob_errors(dirs, 0, replay, [_dive(slug)])
+    # A dive overridden to one PvPoke tier: not loaded, nothing checked.
+    errs, n = vo.two_tier_blob_errors(dirs, 0, replay,
+                                      [_dive(slug, 'pvpoke')])
     assert (errs, n) == ([], 0)
     # Two-tier: the blob is found and clean (no --analysis-tier in the
     # registry command -> the PvPoke analysis tier is expected).
     st['analysis_mode'] = 'pvpoke'
     _write_blob(replay, '20261216_010000_Malamar_great.replay.pkl.gz', st,
                 mtime=1000)
-    errs, n = vo.two_tier_blob_errors(dirs, 0, replay, [_dive(slug, 'both')])
+    pv = _dive(slug, 'both', **_PV_ANALYSIS)
+    errs, n = vo.two_tier_blob_errors(dirs, 0, replay, [pv])
     assert (errs, n) == ([], 1)
+    # The registry default asks for the strat analysis: the same blob fails
+    # on its tier, by name.
+    errs, n = vo.two_tier_blob_errors(dirs, 0, replay, [_dive(slug)])
+    assert n == 1 and any("'pogodives' tier the registry asked" in e
+                          for e in errs)
     # Drop the marker: the error names the dive and the blob.
     del st['strat_seats']
     _write_blob(replay, '20261216_020000_Malamar_great.replay.pkl.gz', st,
                 mtime=2000)
-    errs, n = vo.two_tier_blob_errors(dirs, 0, replay, [_dive(slug, 'both')])
+    errs, n = vo.two_tier_blob_errors(dirs, 0, replay, [pv])
     assert n == 1 and len(errs) == 1
     assert errs[0].startswith(
         f'{slug} (20261216_020000_Malamar_great.replay.pkl.gz): ')
@@ -315,7 +330,8 @@ def test_registry_walk_newest_fresh_blob_of_the_dir(tmp_path):
     # Bad blob of THIS dir, but from before the chain.
     _write_blob(replay, '20261215_010000_Malamar_great.replay.pkl.gz', bad,
                 mtime=500)
-    dives = [_dive(slug, 'both'), _dive(other, 'both')]
+    dives = [_dive(slug, 'both', **_PV_ANALYSIS),
+             _dive(other, 'both', **_PV_ANALYSIS)]
     errs, n = vo.two_tier_blob_errors([web / slug], 1000, replay, dives)
     assert (errs, n) == ([], 1)
     errs, n = vo.two_tier_blob_errors([web / other], 1000, replay, dives)
@@ -326,8 +342,9 @@ def test_registry_walk_newest_fresh_blob_of_the_dir(tmp_path):
 
 
 def test_registry_cramorant_dives_are_the_two_tier_ones():
-    """Today's registry: the walk loads blobs for the two Cramorant dives
-    only (positive control that the gate is live; floor, not ==)."""
+    """The walk loads blobs for the Cramorant dives (positive control that
+    the gate is live; floor, not ==). Since PLAN2 R1 every registry dive is
+    two-tier (tests/test_registry_tier_rule.py)."""
     two = [d['slug'] for d in rwd.DIVES
            if vo._cmd_flag(rwd.build_command(d), '--policy',
                            'pvpoke') != 'pvpoke']
@@ -400,7 +417,7 @@ def test_sandbox_preflight_runs_only_when_a_dive_needs_it(monkeypatch):
         raise SC.SandboxBuildError('node is not on PATH')
 
     monkeypatch.setattr(SC, 'preflight', fake)
-    plain = _dive('malamar-great-league', 'both')
+    plain = _dive('malamar-great-league', 'both', sandbox_links=False)
     assert rwd.check_sandbox_preflight([plain]) is None and calls == []
     linked = dict(plain, extra_args=['--sandbox-links'])
     with pytest.raises(ValueError, match='Sandbox-link preflight failed: '
