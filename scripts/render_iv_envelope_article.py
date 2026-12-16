@@ -1204,10 +1204,19 @@ Array.prototype.forEach.call(document.querySelectorAll('input[name="sv"]'),
   function(r){ r.addEventListener('change', updShields); });
 updShields();
 </script>""" if compact else "")
+    # A strat guide (iv_envelope_analysis --policy pogodives) says so; a guide
+    # without the field was simmed on PvPoke play and renders as before.
+    strat = d.get('policy', 'pvpoke') == 'pogodives'
+    play_covers = ('<li>Play: PoGoDives strat on both sides of every '
+                   'battle.</li>\n' if strat else '')
+    play_method = ("<li>Play: PoGoDives strat on both sides. A matchup link "
+                   "opens PvPoke's own battle, which plays PvPoke's line and "
+                   "can end differently where the two plays differ.</li>\n"
+                   if strat else '')
     main_parts = [f"""<h2 id="covers">What this covers</h2>
 <ul>
 <li>{sp} against the Master League meta (PvPoke top-{d['n_opponents']}).</li>
-<li>Attack, Defense, and HP IVs from {hi} down to {lo}, compared to a perfect IV.</li>
+{play_covers}<li>Attack, Defense, and HP IVs from {hi} down to {lo}, compared to a perfect IV.</li>
 <li>The full grid of best-buddy / no-best-buddy, for you and for the meta.</li>
 <li>The minimum recommended IV spreads, and exactly what each gives up.</li>
 </ul>
@@ -1223,7 +1232,7 @@ updShields();
     main_parts.append(f"""<h2 id="method">Method and caveats</h2>
 <ul>
 <li>Simulator: this project's PvPoke-style 1v1 engine. A win is a higher 1v1 battle rating than the opponent.</li>
-<li>Opponents: <code>{esc(d['pool'])}</code>, all modeled at a perfect IV. {esc(d['shield_convention'])}.</li>
+{play_method}<li>Opponents: <code>{esc(d['pool'])}</code>, all modeled at a perfect IV. {esc(d['shield_convention'])}.</li>
 <li>Master League has no CP cap, so L50 (regular) and L51 (best buddy) are pure level steps on both sides.</li>
 <li>Breakpoints/bulkpoints are for the fast move ({esc(d['build']['fast'])}); CMP uses the attack stat.</li>
 <li>Each matchup name links to that exact battle on <a href="https://pvpoke.com">pvpoke.com</a>: this {sp} at the row's IVs and level on the left, the opponent at a perfect 15/15/15 on the right, with the stated shields. Links not tied to a single shield count -- CMP, breakpoint/bulkpoint, and the perfect-IV summary lists (key wins/losses and best-buddy changes) -- use 1-1. Opponent movesets are PvPoke's Master defaults. PvPoke's engine closely matches this project's but can differ in edge cases, so an outcome may occasionally not line up exactly.</li>

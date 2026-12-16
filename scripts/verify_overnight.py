@@ -44,8 +44,8 @@ the 2026-06-12 morning where they were done by hand):
    concurrently as subprocesses via run_ship_gates.run_roster, so the
    step takes about as long as the fast test tier (~310-414 s).
 5. ML IV guides — every species in the ML pool (run_iv_guides'
-   master_top60) must have a fresh _iv_envelope_all9.json, and the
-   chain log must carry no "[WARN] ML IV guides" line. The ML bake is a
+   master_top60) must have a fresh _iv_envelope_all9.json simmed on
+   run_iv_guides.GUIDE_POLICY's play, and the chain log must carry no "[WARN] ML IV guides" line. The ML bake is a
    best-effort tail step (WARN-not-FAIL by design so one bad guide can't
    abort index+verify), so without this check a partial/OOM-killed ML
    bake would pass the chain-status SUCCESS line silently.
@@ -559,6 +559,30 @@ def dive_pool_map() -> dict[str, Path]:
             for d in DIVES if d.get('opponents_file')}
 
 
+def ml_guide_status(species, dives, cutoff, json_slug, policy):
+    """``(missing, stale, wrong_play)`` species lists for the ML guide check.
+
+    A guide's JSON is missing, older than ``cutoff``, or fresh but simmed on
+    a play other than ``policy`` (``run_iv_guides.GUIDE_POLICY``). The JSON's
+    ``policy`` field is absent on a PvPoke-play guide (PLAN2 A6), so absent
+    reads as 'pvpoke'; an unreadable fresh JSON counts as the wrong play."""
+    missing, stale, wrong_play = [], [], []
+    for sp in species:
+        j = dives / f'{json_slug(sp)}_iv_envelope_all9.json'
+        if not j.exists():
+            missing.append(sp)
+        elif j.stat().st_mtime < cutoff:
+            stale.append(sp)
+        else:
+            try:
+                got = json.loads(j.read_text()).get('policy', 'pvpoke')
+            except (OSError, ValueError, AttributeError):
+                got = None
+            if got != policy:
+                wrong_play.append(sp)
+    return missing, stale, wrong_play
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description='Morning-after overnight-chain verification')
@@ -798,21 +822,21 @@ def main() -> int:
         errors.append(f'ML guide pool unreadable: {e}')
         print(f'  ERR cannot read ML pool: {e}')
     if ml_species:
-        dives = REPO / 'userdata' / 'dives'
-        missing, stale = [], []
-        for sp in ml_species:
-            j = dives / f'{rig.json_slug(sp)}_iv_envelope_all9.json'
-            if not j.exists():
-                missing.append(sp)
-            elif j.stat().st_mtime < cutoff:
-                stale.append(sp)
+        missing, stale, wrong_play = ml_guide_status(
+            ml_species, REPO / 'userdata' / 'dives', cutoff, rig.json_slug,
+            rig.GUIDE_POLICY)
         if missing:
             errors.append(f'ML guides never produced ({len(missing)}): {missing}')
             print(f'  ERR {len(missing)} ML guide(s) missing: {missing}')
         if stale:
             errors.append(f'ML guides not refreshed this chain ({len(stale)}): {stale}')
             print(f'  ERR {len(stale)} ML guide(s) stale: {stale}')
-        if not missing and not stale:
+        if wrong_play:
+            errors.append(f'ML guides not on play {rig.GUIDE_POLICY} '
+                          f'({len(wrong_play)}): {wrong_play}')
+            print(f'  ERR {len(wrong_play)} ML guide(s) not on play '
+                  f'{rig.GUIDE_POLICY}: {wrong_play}')
+        if not missing and not stale and not wrong_play:
             print(f'  OK  all {len(ml_species)} ML guides fresh')
     if log_path:
         ml_warn = [ln.strip() for ln in log_path.read_text().splitlines()

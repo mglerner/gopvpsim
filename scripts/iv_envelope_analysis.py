@@ -39,6 +39,7 @@ from gopvpsim.data import get_default_moveset
 from deep_dive import _parse_opponent_pool_line, parse_opponent_spec
 from deep_dive_analysis import move_abbr
 from deep_dive_lib import score_pack
+from deep_dive_rendering import compose_mode
 from deep_dive_lib.shields import EVEN_SHIELDS
 from deep_dive_logging import init_logger, get_logger
 
@@ -141,7 +142,7 @@ GRIDS = None
 
 
 def build_quadrant_grids(base_clean, fast_id, charged_ids, opponents, iv_floor,
-                         use_cache=True):
+                         use_cache=True, policy='pvpoke'):
     """Run iv_sweep once per (my_lvl, opp_lvl) quadrant; index by
     (ivs, opp_display, shields).
 
@@ -152,7 +153,11 @@ def build_quadrant_grids(base_clean, fast_id, charged_ids, opponents, iv_floor,
     won/hp/max_hp/shields alongside score/energy. Verified for the whole master
     pool: every opponent resolves to 15/15/15 and none is a mid-battle
     form-changer, so this reproduces the old per-(opp,shield) build_mon path
-    exactly (worker == from_pokemon is pinned by test_dive_worker_form_change)."""
+    exactly (worker == from_pokemon is pinned by test_dive_worker_form_change).
+
+    ``policy`` is the play on BOTH seats (``sweep.tier_policies``):
+    'pvpoke' (``pvpoke_dp``, the default) or 'pogodives' (``pogodives_dp``,
+    the strat tier; its sweep-cache columns are tagged apart)."""
     import deep_dive
     opp_names = [o['display'] for o in opponents]
     opp_movesets = [(o['fast'], o['charged']) for o in opponents]
@@ -162,7 +167,8 @@ def build_quadrant_grids(base_clean, fast_id, charged_ids, opponents, iv_floor,
         results = deep_dive.iv_sweep(
             base_clean, fast_id, charged_ids, LEAGUE, FOCAL_SHADOW,
             opp_names, opp_movesets, SHIELDS,
-            opp_iv_mode='pvpoke', iv_floor=floor3,
+            opp_iv_mode=compose_mode('pvpoke', policy=policy),
+            iv_floor=floor3,
             focal_max_level=ml, opp_max_level=ol,
             use_sweep_cache=use_cache,
             capture_energy=True, capture_metrics=True)[0]
@@ -379,6 +385,12 @@ def main():
                          '/ Routes-only mons whose only obtainable floor is the '
                          '10/10/10 research-or-raid-reward minimum, so a '
                          'legitimately-owned sub-12 spread can be evaluated.')
+    ap.add_argument('--policy', choices=('pvpoke', 'pogodives'),
+                    default='pvpoke',
+                    help='play on both seats of every battle: pvpoke '
+                         '(pvpoke_dp, default) or pogodives (the strat, '
+                         'pogodives_dp). A strat guide records '
+                         '"policy" in its JSON; a PvPoke one omits it.')
     a = ap.parse_args()
     species = a.species
 
@@ -430,13 +442,16 @@ def main():
 
     logger.result(f"{species}: {len(opponents)} opponents, build {fast_id} / "
                   f"{', '.join(charged_ids)}")
+    if a.policy != 'pvpoke':
+        logger.result(f"Play: {a.policy} on both seats")
 
     # Run the shared iv_sweep engine once per quadrant; every won_set /
     # score_set / result_metrics below reads these grids instead of re-simming.
     # use_sweep_cache (inside iv_sweep) makes a warm re-bake re-sim nothing.
     # --no-cache forces fresh sims (timing/debugging).
     GRIDS = build_quadrant_grids(base_clean, fast_id, charged_ids, opponents,
-                                 a.iv_floor, use_cache=not a.no_cache)
+                                 a.iv_floor, use_cache=not a.no_cache,
+                                 policy=a.policy)
 
     # 1. PvP stat values per level / stat / iv.
     stat_values = {}
@@ -632,6 +647,11 @@ def main():
         # best-buddy flip overlay (see render_iv_envelope_article.py compare box).
         'cmp_scores': cmp_scores,
     }
+    # The play the grids were simmed on. Absent = PvPoke play, which is what
+    # every guide baked before this field meant, so a PvPoke guide's JSON
+    # stays byte-identical to theirs.
+    if a.policy != 'pvpoke':
+        data['policy'] = a.policy
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, 'w') as f:
         json.dump(data, f, indent=2)

@@ -58,6 +58,13 @@ FLOOR_10_SPECIES = frozenset({
 })
 DEFAULT_IV_FLOOR = 12
 
+# The play every guide sims on, both seats (PLAN2 A6, owner decision O4,
+# open): 'pvpoke' (pvpoke_dp, today's guides) or 'pogodives' (the strat,
+# one tier, no toggle). THE switch: the overnight chain runs this script
+# without --policy, so flipping this constant flips the chain's guides, and
+# verify_overnight checks every fresh guide against it.
+GUIDE_POLICY = 'pvpoke'
+
 
 def physical_cores():
     """Physical (not hyperthread) core count, so we don't oversubscribe the
@@ -123,18 +130,19 @@ def timing_line(species, seconds, hit, total):
     return f'    timing: {species} {seconds:.1f}s, sweep cache {cache}'
 
 
-def run_one(species, iv_floor=DEFAULT_IV_FLOOR):
+def run_one(species, iv_floor=DEFAULT_IV_FLOOR, policy=GUIDE_POLICY):
     json_path = os.path.join(
         'userdata', 'dives', f'{json_slug(species)}_iv_envelope_all9.json')
     t0 = time.time()
-    floor_args = [] if iv_floor == DEFAULT_IV_FLOOR else ['--iv-floor', str(iv_floor)]
+    extra_args = [] if iv_floor == DEFAULT_IV_FLOOR else ['--iv-floor', str(iv_floor)]
+    extra_args += ['--policy', policy]
     # Drop any stale per-guide log so iv_guides_status.py / chain_status.py read
     # only THIS run's phase lines. iv_envelope_analysis's init_logger re-creates
     # the dir/file (it appends, so a leftover log from a prior run would
     # otherwise show an out-of-date "current phase").
     pathlib.Path(ROOT, 'userdata', 'logs', 'iv_guides',
                  f'{json_slug(species)}.log').unlink(missing_ok=True)
-    a = subprocess.run([PY, ANALYSIS, '--all-shields', *floor_args, species],
+    a = subprocess.run([PY, ANALYSIS, '--all-shields', *extra_args, species],
                        cwd=ROOT, capture_output=True, text=True)
     if a.returncode != 0:
         return species, False, f'analysis failed: {_last_err(a)}', time.time() - t0
@@ -176,6 +184,10 @@ def main():
                     help='default per-stat IV floor for ALL species (default '
                          f'{DEFAULT_IV_FLOOR}). The FLOOR_10_SPECIES set is '
                          'always swept at 10 regardless of this.')
+    ap.add_argument('--policy', choices=('pvpoke', 'pogodives'),
+                    default=GUIDE_POLICY,
+                    help='play on both seats of every battle (default '
+                         '%(default)s, the GUIDE_POLICY constant).')
     a = ap.parse_args()
 
     def floor_for(sp):
@@ -227,6 +239,7 @@ def main():
           f'{"serially" if jobs == 1 else "concurrently"} '
           f'(each fans across all cores via iv_sweep).')
     print(f'{len(species)} species to generate.', flush=True)
+    print(f'Play on both seats: {a.policy}.', flush=True)
     floor10 = [s for s in species if s in FLOOR_10_SPECIES]
     if floor10:
         print(f'Sweeping at the 10/10/10 floor (limited-availability): '
@@ -238,7 +251,8 @@ def main():
     results, t0 = [], time.time()
     cache_hit = cache_total = 0
     with ThreadPoolExecutor(max_workers=jobs) as ex:
-        futs = {ex.submit(run_one, s, floor_for(s)): s for s in species}
+        futs = {ex.submit(run_one, s, floor_for(s), a.policy): s
+                for s in species}
         for n, fut in enumerate(as_completed(futs), 1):
             sp, ok, info, dt = fut.result()
             floor_tag = ' [floor 10]' if sp in FLOOR_10_SPECIES else ''

@@ -2,6 +2,26 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- ML IV guides can run on the strat (PLAN2 A6)
+
+`iv_envelope_analysis.py --policy {pvpoke,pogodives}`: every guide cell
+sims with that play on both seats (`compose_mode`, `sweep.tier_policies`;
+strat columns are tagged apart in the sweep cache). `run_iv_guides.py`
+threads it from one constant, `GUIDE_POLICY` (still `pvpoke`: owner call
+O4 is open), or `--policy`. A strat guide's JSON records `"policy"` and
+its page says "Play: PoGoDives strat" and that a matchup link opens
+PvPoke's own line; sandbox links for the guides are not built.
+`verify_overnight` step 5 now also flags a fresh guide simmed on another
+play than `GUIDE_POLICY` (`ml_guide_status`). Default output is
+byte-identical (MEASURED: JSON and page of a 4-opponent Metagross guide,
+caches off, parent commit vs this one). Cost (MEASURED, 6 workers, caches
+off, full 65-opponent guides, median of 3): strat / PvPoke sweep time
+1.04 Metagross, 1.04 Dialga (Origin), 1.01 Groudon (about 1.2 s each).
+Engine hash unchanged (3aacd3306fd3). Tests:
+`tests/test_ml_guide_strat.py` (strat grid == direct `pogodives_dp` x2
+sims and differs from PvPoke: Metagross vs Dragonite 0-0 L51 676 -> 528;
+the play is recorded and shown; preflight; the verify check).
+
 ## 2026-12-16 -- Strategy page renderer follow-up: sidecar refusals, tests
 
 Review of the S2 page (6c88856). Five sidecar / stamp mutants and three
