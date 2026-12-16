@@ -326,14 +326,19 @@ step "Building Reader's Guides" \
 #     runbook"): every bake re-renders the Cramorant pages, and
 #     publish_website.sh refuses a page whose bytes differ from the record,
 #     so a chain that skips this leaves the publish gate red (2026-12-07).
-#     Certify at full resolution, re-render the strategy article (it refuses
-#     without a clean record), run the publish gate's own check, then rebuild
-#     the index so the new pages show up in the top-level link page.
+#     First check the US artifacts (PLAN2 C5): every rendered page needs a
+#     finished stride-1 artifact on its fingerprint, made before the bake
+#     (cramorant_certify.py --simulate-us --stride 1); without one this
+#     fails in seconds, printing the command, before the certifier can
+#     overwrite the record. Then certify at full resolution, re-render the
+#     strategy article (it refuses without a clean record or with an empty
+#     owner slot), run the publish gate's own check, then rebuild the index
+#     so the new pages show up in the top-level link page.
 #     One step, and the label still starts "Rebuilding website index", because
 #     the bake dashboard keys its step list on these labels and its layout is
 #     tuned to the current number of steps.
 step "Rebuilding website index (after the Cramorant certification)" \
-    bash -c "python scripts/cramorant_certify.py --league both --selftest 5 --out userdata/certify/cramorant_record.json && python scripts/render_pogodives_strategy_article.py && python scripts/cramorant_certify.py --check-record userdata/certify/cramorant_record.json && python scripts/build_website_index.py"
+    bash -c "python scripts/cramorant_certify.py --check-artifact && python scripts/cramorant_certify.py --league both --selftest 5 --out userdata/certify/cramorant_record.json && python scripts/render_pogodives_strategy_article.py && python scripts/cramorant_certify.py --check-record userdata/certify/cramorant_record.json && python scripts/build_website_index.py"
 
 # 9. Final ship-gate sweep -- ALL gates from the shared roster
 #    (run_ship_gates.SHIP_GATES: verify_tests, verify_article_links,

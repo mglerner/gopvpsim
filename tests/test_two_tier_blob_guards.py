@@ -409,3 +409,28 @@ def test_sandbox_preflight_runs_only_when_a_dive_needs_it(monkeypatch):
     assert calls == [1]
     monkeypatch.setattr(SC, 'preflight', lambda: 'abc123')
     assert rwd.check_sandbox_preflight([linked]) == 'abc123'
+
+
+def test_dry_run_skips_the_sandbox_preflight(monkeypatch, capsys):
+    """--dry-run prints commands and runs nothing, so it needs no node or
+    ../pvpoke (P6 review nit; pre-fix main() raised the preflight's
+    ValueError under --dry-run)."""
+    def fake():
+        raise SC.SandboxBuildError('node is not on PATH')
+
+    linked = dict(_dive('malamar-great-league', 'both'),
+                  extra_args=['--sandbox-links'])
+    monkeypatch.setattr(SC, 'preflight', fake)
+    monkeypatch.setattr(rwd, 'DIVES', [linked])
+    for name in ('check_cup_slugs', 'check_override_keys'):
+        monkeypatch.setattr(rwd, name, lambda dives: None)
+    monkeypatch.setattr(rwd, 'check_opponent_pools', lambda **kw: None)
+    monkeypatch.setattr(rwd.subprocess, 'run',
+                        lambda *a, **k: pytest.fail('a dry run ran a dive'))
+    monkeypatch.setattr(sys, 'argv', ['run_website_dives.py', '--dry-run'])
+    rwd.main()
+    assert '--sandbox-links' in capsys.readouterr().out
+    # the real run still checks first
+    monkeypatch.setattr(sys, 'argv', ['run_website_dives.py'])
+    with pytest.raises(ValueError, match='Sandbox-link preflight failed'):
+        rwd.main()

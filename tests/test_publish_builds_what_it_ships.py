@@ -5,7 +5,9 @@
 certification), and publish_website.sh rebuilt the index but not the Meta
 Explorer page, so a change to the page's code needed a bake to ship.
 """
+import os
 import re
+import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -26,19 +28,57 @@ def test_publish_rebuilds_the_meta_explorer_before_the_index_and_gates():
     assert 'meta_export.py' not in code
 
 
+def _cram_step():
+    step = re.search(r'step "Rebuilding website index[^"]*" \\\n\s+bash -c "([^"]+)"',
+                     _code(CHAIN))
+    assert step, 'the index step no longer carries the certification'
+    return step
+
+
 def test_chain_certifies_cramorant_before_the_ship_gates():
     code = _code(CHAIN)
-    step = re.search(r'step "Rebuilding website index[^"]*" \\\n\s+bash -c "([^"]+)"', code)
-    assert step, 'the index step no longer carries the certification'
+    step = _cram_step()
     cmds = [c.strip() for c in step.group(1).split('&&')]
+    # PLAN2 C5: the US-artifact check comes first. Pre-C5 the step began
+    # at the certifier (--out), which overwrote the record before anything
+    # checked the artifacts' stride.
     assert [c.split()[1] for c in cmds] == [
-        'scripts/cramorant_certify.py', 'scripts/render_pogodives_strategy_article.py',
+        'scripts/cramorant_certify.py', 'scripts/cramorant_certify.py',
+        'scripts/render_pogodives_strategy_article.py',
         'scripts/cramorant_certify.py', 'scripts/build_website_index.py']
-    assert '--out userdata/certify/cramorant_record.json' in cmds[0] and '--selftest' in cmds[0]
-    assert '--check-record userdata/certify/cramorant_record.json' in cmds[2]
+    assert cmds[0].split()[2:] == ['--check-artifact']
+    assert '--out userdata/certify/cramorant_record.json' in cmds[1] and '--selftest' in cmds[1]
+    assert '--check-record userdata/certify/cramorant_record.json' in cmds[3]
     assert step.start() < code.index('run_ship_gates.py')
     # the record path is the one the publish gate reads
     assert 'userdata/certify/cramorant_record.json' in PUBLISH
+
+
+def _run_cram_step(tmp_path, failing):
+    """Run the step's own bash -c string with a stub ``python`` on PATH
+    that logs its arguments and exits 1 on a call containing ``failing``
+    (None: every call passes). No real script runs."""
+    stub = tmp_path / 'bin' / 'python'
+    stub.parent.mkdir()
+    log = tmp_path / 'calls.log'
+    stub.write_text('#!/bin/sh\n'
+                    f'echo "$*" >> {log}\n'
+                    + (f'case "$*" in *{failing}*) exit 1;; esac\n' if failing else '')
+                    + 'exit 0\n')
+    stub.chmod(0o755)
+    env = dict(os.environ, PATH=f'{stub.parent}:{os.environ["PATH"]}')
+    rc = subprocess.run(['bash', '-c', _cram_step().group(1)], cwd=tmp_path,
+                        env=env).returncode
+    return rc, log.read_text().splitlines()
+
+
+def test_chain_cramorant_step_stops_at_a_missing_artifact(tmp_path):
+    rc, calls = _run_cram_step(tmp_path, '--check-artifact')
+    # pre-C5 the first call was the certifier itself, writing the record
+    assert rc != 0 and calls == ['scripts/cramorant_certify.py --check-artifact']
+    (tmp_path / 'ok').mkdir()
+    rc, calls = _run_cram_step(tmp_path / 'ok', None)
+    assert rc == 0 and len(calls) == 5 and calls[-1] == 'scripts/build_website_index.py'
 
 
 def test_chain_exports_only_this_bakes_blobs():

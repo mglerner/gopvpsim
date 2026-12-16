@@ -294,7 +294,9 @@ def main():
     if not dives:
         print("No matching dives found.")
         return
-    check_sandbox_preflight(dives)
+    if not args.dry_run:
+        # A dry run prints commands; it needs no node or ../pvpoke.
+        check_sandbox_preflight(dives)
 
     print(f"Found {len(dives)} dive(s) to run:\n")
     for d in dives:

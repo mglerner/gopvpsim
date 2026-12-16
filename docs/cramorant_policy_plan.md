@@ -203,9 +203,17 @@ configs, so a resume refuses it ("other stamps or configs"): delete the
 file and start over. The artifact is named by moveset, not page slot; if the strat screen moves
 the page set, the missing movesets fail `--check-artifact`.
 
-**Standing runbook after every bake that touches Cramorant** (seconds, SS
-from the new pages, US from the artifact):
+**Before launch** (seconds; the rows are in `docs/predive_checklist.md`):
+`--check-artifact` exits 0, and the article's empty owner slots are dealt
+with. `render_pogodives_strategy_article.py --check-claims` reads the pages
+on disk, so before the first both-seat bake it sees focal-only pages and
+prints "none"; the slots that bake blocks for certain are listed there.
 
+**Standing runbook after every bake that touches Cramorant** (seconds, SS
+from the new pages, US from the artifact; the overnight chain's Cramorant
+step runs these in this order, then rebuilds the index):
+
+    python scripts/cramorant_certify.py --check-artifact             # stride 1, every page
     python scripts/cramorant_certify.py --league both --selftest 5 --out \
         userdata/certify/cramorant_record.json
     python scripts/render_pogodives_strategy_article.py --out <scratch>   # rehearse
@@ -217,3 +225,13 @@ rendered Cramorant page that is missing from, or differs from, the record.
 `--check-record` also refuses a record of another bar version, a stride
 other than 1, or SS read from an artifact instead of the page. Re-run the
 certifier after the last re-render of a Cramorant page (its sha changes).
+A record written before the bar moved (no `record_version`) still passes,
+but only for focal-only pages whose sha256 is the record's (commit
+f1882ce): today's site can be re-published before the bake; a both-seat
+page under such a record is refused.
+
+The chain runs `--check-artifact` first because the certifier itself
+accepts an artifact of any stride and writes the record before anything
+checks the stride: without the check, a lab artifact (stride 13, say)
+would replace a good record with one the article and the publish gate
+refuse.

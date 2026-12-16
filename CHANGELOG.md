@@ -2,6 +2,27 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Chain and runbook for the both-seat Cramorant bar (PLAN2 C5)
+
+The overnight chain's Cramorant step (`overnight_redive.sh`, label
+unchanged) now runs `cramorant_certify.py --check-artifact` before the
+certifier, so a chain stops in seconds, printing the `--simulate-us`
+command, unless every rendered page has a finished stride-1 US artifact on
+its fingerprint. Pre-fix the step began at the certifier, which accepts
+any stride and writes `userdata/certify/cramorant_record.json` before the
+article and `--check-record` refuse it (a stride-13 lab artifact would
+have replaced a good record). `--check-artifact` fails today (MEASURED: no
+artifacts until C6). Tests: the pinned command list, plus the step's own
+`bash -c` string run against a stub `python` (stops after the check; five
+calls when all pass). `docs/predive_checklist.md` gains the PLAN2 section
+10 and CRITIQUE2 rows with triggers (the "tier quads:" log string fixed),
+a note that `--check-claims` is blind before the first both-seat bake
+(it printed "none" on today's focal-only pages, MEASURED), and the
+f1882ce pre-bar record rule; the runbook in `docs/cramorant_policy_plan.md`
+follows. P6 review nit: `run_website_dives.py --dry-run` no longer runs
+the sandbox preflight (pre-fix it raised without node). Engine hash
+unchanged (3aacd3306fd3).
+
 ## 2026-12-16 -- Strategy article C4 follow-up: two more owner slots, nb-note test
 
 Review fixes to 2f2f946. Two sentences rendered ungated where the data can

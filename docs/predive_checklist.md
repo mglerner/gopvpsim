@@ -264,3 +264,83 @@ Pre-launch triggers, run at the launch keyboard:
   launch: keep a copy of the pinned gamemaster.json somewhere the run
   can't overwrite (the cache file itself gets clobbered on refetch;
   2026-08-08 had to recover the old blob from pvpoke git history).
+
+## Added for the PoGoDives strat bake (PLAN2 / CRITIQUE2, 2026-12-16)
+
+The first bake with the strat on both seats (PLAN2 = the p8 plan in
+`userdata/lab/hold_bug/p8_design/`, section 10, plus the rows its critique
+CRITIQUE2 adds). These rows are ADDED to the grid above. Terms: PP = the
+PvPoke tier, SS = the strat on both seats, US = U1 (the universal rule)
+alone for the Cramorant focal, "the artifact" = the stamped US file per
+Cramorant moveset page under `userdata/certify/u1only/`, OWNER_SLOTS =
+the article sentences only Michael writes
+(`render_pogodives_strategy_article.py`). Run Python as `direnv exec .
+python ...` from the repo root; `ENGINE` is
+`python -c "import sys; sys.path.insert(0, 'scripts'); import sweep_cache; print(sweep_cache.engine_hash())"`.
+
+| cell             | risk                                                                          | trigger (near-mechanical)                                                                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1 x value       | an engine edit after the freeze (artifacts stamped with a dead hash)          | `ENGINE` == the freeze hash (also in the artifacts, the strat grid JSON and the before/after report); `git log <freeze>..HEAD -- src/gopvpsim` is empty                                                  |
+| L1 x invariants  | `strat_u1_dp` leaks into a sweep, or turns the sheet on                       | `grep -rn "strat_u1_dp" scripts/ \| grep -v "cramorant_\|test_"` is empty; E1's class-swap test                                                                                                          |
+| L1 x propagation | a path still sims a mixed tier                                                | `python -m pytest tests/test_no_mixed_tier_sims.py -q` (the ast guard, with its allowlist)                                                                                                               |
+| L2 x value       | focal-only strat grids in old blobs read as both-seat                         | `python scripts/verify_overnight.py` blob check (`strat_seats == 'both'` on every blob with strat modes); before the bake, marker-less strat blobs are Cramorant only                                    |
+| L2 x value       | slayer cache serves a PvPoke column to a strat run                            | A3 key test; after one dive, the slayer sidecar shows `policy_tier`                                                                                                                                      |
+| L2 x survive     | a pre-bake run wrote WIP columns                                              | `python scripts/migrate_cache.py --list-stamps` before and after shows no new stamp; every pre-bake run carries `--no-sweep-cache`                                                                       |
+| L2 x resource    | cache, blobs, meta export and site roughly double                             | `du -sh ~/.cache/gopvpsim/sweep userdata/replay userdata/meta_export userdata/website`; `df -h`; free > 2x                                                                                               |
+| L3 x acts        | the base mode's strat tier still unpaired                                     | bake log: `grep "tier quads:" <log>` reads N of N per dive (the line is `tier quads: N of M strat twin pairs shared with their PvPoke twins`)                                                            |
+| L3 x acts        | a dive bakes without both tiers or with PvPoke analysis                       | `python scripts/run_website_dives.py --dry-run \| grep -c -- "--analysis-tier pogodives"` == the dive count (a dry run skips the sandbox preflight, so it needs no node)                                 |
+| L3 x acts        | ML guides or the matchup web bake on the wrong tier                           | `grep -n "policy" scripts/overnight_redive.sh` on the guide and matchup-web steps; A6 test                                                                                                               |
+| L3 x acts        | node or `../pvpoke` missing or skewed at bake                                 | `node --version`; `python -c "import sys; sys.path.insert(0, 'scripts'); from deep_dive_lib import sandbox_cells; print(sandbox_cells.preflight())"` prints the `../pvpoke` commit                       |
+| L3 x propagation | US artifact missing or mis-stamped at the chain tail                          | `python scripts/cramorant_certify.py --check-artifact` exits 0 before launch; the chain's Cramorant step runs it first and stops there, before the certifier rewrites the record                         |
+| L3 x propagation | the Cramorant chain step goes red and the index is not built                  | `python -m pytest tests/test_publish_builds_what_it_ships.py -q`; rehearse: `--check-artifact`, the certifier with `--out <scratch>/rec.json`, the article with `--check-claims`, then `--out <scratch>` |
+| L3 x resource    | cost model wrong on the worst dives                                           | PLAN2 section 8 ratios on Malamar GL and Cramorant UL, the six runs serial on a quiet machine                                                                                                            |
+| L3 x resource    | reference, base-form and L51 loops cost a full strat tier                     | before/after logs: `grep -E "(base\|L51) [0-9,]+ sims in" <log>` per dive                                                                                                                                |
+| L3 x resource    | sandbox verification adds hours                                               | X1 batch rate x projected link count, timed on the Cramorant UL blob, logged before the bake                                                                                                             |
+| L3 x survive     | a resumed chain leaves single-tier or marker-less blobs                       | `python scripts/verify_overnight.py` (P6 blob guard)                                                                                                                                                     |
+| L4 x freshness   | `../pvpoke` checkout differs from the one links were verified on              | `DATA.sandbox.pvpoke` on a page == `git -C ../pvpoke rev-parse HEAD` at publish; gamemaster diff as usual                                                                                                |
+| L4 x freshness   | pool or moveset changed after the stride-1 run (fingerprint drift)            | `python scripts/cramorant_certify.py --check-artifact` names each page whose stamps moved; re-sim only those                                                                                             |
+| L4 x freshness   | Cramorant page set moves with the strat screen                                | the strat screen's movesets per league == `ls userdata/certify/u1only/great userdata/certify/u1only/ultra`, before launch                                                                                |
+| L5 x value       | page snaps back to PvPoke play on first update                                | P2 node test; open one page, change the bait select, the play control still reads the strat                                                                                                              |
+| L5 x value       | analysis sections drawn from one tier over a grid of the other                | A4 census test; on a rendered page `DATA.analysisMode` is the strat and the anchor overlay key matches it                                                                                                |
+| L5 x value       | analysis loops aggregate both tiers                                           | the `analysis_modes` census test; a both-tier fixture's section output == strat-only                                                                                                                     |
+| L5 x value       | dive card prints a strat single-IV % beside a PvPoke robustness %             | the card's robustness test records the tier of each number                                                                                                                                               |
+| L5 x value       | default tier != analysis tier                                                 | node test: the page's initial play == `parse_policy(DATA.analysisMode)` on a PvPoke-analysis both-tier page                                                                                              |
+| L5 x value       | default tier has no integer-exact page check                                  | `python scripts/probe_page_cells.py` on 3 pages, both tiers, 0 mismatches                                                                                                                                |
+| L5 x honesty     | "opponents playing better" on a focal-U1 drop                                 | rendered row text vs the strategy grid's SP / PS split on 1 page                                                                                                                                         |
+| L5 x affordance  | "no difference" shown where energy or `@51` differs, or never shown           | P1 recount test; `DATA.tierDiff` vs a recount on one baked page                                                                                                                                          |
+| L5 x affordance  | a strat cell's link replays a different battle                                | X2 gate counts per page (`none` code `v` should be 0; investigate any); one real-browser open per publish                                                                                                |
+| L5 x affordance  | Meta Explorer drops robust rows or opens on the wrong tier                    | P5 node test; load one export, robust-row count > 0 on both plays                                                                                                                                        |
+| L5 x resource    | page weight +45%                                                              | `ls -la` on the largest page before and after; owner call O2                                                                                                                                             |
+| L5 x propagation | stale public prose ("Policy: pvpoke_dp", "matches PvPoke")                    | `grep -rln "Policy: pvpoke_dp\|pvpoke_dp policy\|matches PvPoke" userdata/website --include=index.html \| wc -l` == 0                                                                                    |
+| L5 x propagation | Cramorant article ships a false claim, or its render refuses in the chain     | `python scripts/render_pogodives_strategy_article.py --check-claims` prints `blocked claims: none`, and the empty-slot list below is cleared; `grep -n "never worse than PvPoke" <article>` == 0         |
+| L5 x propagation | comparisons, CD articles, bake dashboard stay PvPoke-tier next to strat dives | owner call O3 recorded; `grep -rn "0_pvpoke" scripts/compare_loadouts.py scripts/generate_article.py scripts/bake_dashboard_lib/`                                                                        |
+| L6 x invariants  | docs still describe the old bar or focal-only strat                           | `grep -rn -i "at-or-above PvPoke\|opponent plays pvpoke_dp\|alias to the base-tier\|accepted limit" scripts/ docs/ *.md` (hits in CHANGELOG and frozen archives are history)                             |
+| L6 x process     | post-bake re-render invalidates the Cramorant record                          | `python scripts/cramorant_certify.py --check-record userdata/certify/cramorant_record.json` after the LAST re-render, before publish                                                                     |
+| L6 x process     | bake or publish started without the owner's go; the D2 report not shown       | TODO "NO BAKE YET" bullet stays until the go; a line here: "report seen: <date>"                                                                                                                         |
+| L6 x process     | owner prose slots filled by Claude                                            | pre-commit hook on `articles/*.toml`; `--publish` lists empty slots; OWNER_SLOTS text is Michael's                                                                                                       |
+
+Notes on three rows:
+
+- **`--check-claims` before the FIRST both-seat bake is blind.** It reads
+  the pages on disk, which are still focal-only, so it cannot see the
+  both-seat conditions (it prints `none` while the bake's own article
+  command will refuse). Before that bake, list the empty slots instead:
+  `python -c "import sys; sys.path.insert(0, 'scripts'); import render_pogodives_strategy_article as A; print([k for k, v in A.OWNER_SLOTS.items() if v is None])"`;
+  the slots the first both-seat bake blocks for certain (their comments
+  tie them to both-seat pages or a version-2 record: `hero`,
+  `methods_bar`, `ul_bar`, `pvpoke_defers`, and `nb_note_tail` when the
+  note shows) must be filled by Michael first, and the data-dependent
+  ones (`flat_panels`, `ul_deference_flag`, the `iv_*` slots) checked
+  against the C6 / before-after numbers, or the chain's Cramorant step
+  goes red and the index is not rebuilt.
+- **Pre-bar records at publish (commit f1882ce).** `publish_website.sh`
+  runs `cramorant_certify.py --check-record`. A record written before the
+  bar moved (no `record_version`) still passes, but ONLY for focal-only
+  pages whose sha256 is identical to the record's; a both-seat page under
+  it is refused ("re-certify"). So the live site can be re-published
+  before the bake, and after the first both-seat bake only a version-2,
+  stride-1 record with SS read from the pages certifies.
+- **`run_website_dives.py --dry-run` skips the sandbox preflight** (it
+  prints commands and runs nothing), so use the node / `../pvpoke` row's
+  own command for that check; a real run still preflights before its
+  first dive.

@@ -54,9 +54,14 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   the Cramorant re-check below comes first (one cold bake, not two).
   The strategy article follows the pages' seats (PLAN2 C4, CHANGELOG
   2026-12-16); on both-seat pages its false sentences are empty
-  `OWNER_SLOTS` (Michael's text), so `render_pogodives_strategy_article.py
-  --check-claims` must print "none" before the bake, or the chain's
-  article step refuses (wiring it into the chain is C5's).
+  `OWNER_SLOTS` (Michael's text), or the chain's article step refuses.
+  `--check-claims` is a pre-launch row in `docs/predive_checklist.md`
+  (PLAN2 C5), but before the first both-seat bake it sees focal-only
+  pages and prints "none" (MEASURED): the slots that bake blocks for
+  certain (hero, methods_bar, ul_bar, pvpoke_defers) need Michael's text
+  first. The chain's Cramorant step now starts with
+  `cramorant_certify.py --check-artifact`, which fails today (no
+  artifacts until the stride-1 run, C6).
 - **Pipeline:** plan + critique in `userdata/lab/hold_bug/p5_pipeline/`
   (`design/PLAN.md`, `critique/`; read the critique's fixes first: one
   shared sheet-activation helper for the marking loop and `_tier_probe_on`,
