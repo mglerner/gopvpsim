@@ -51,8 +51,7 @@ import gopvpsim.battle as B  # noqa: E402
 from gopvpsim.battle import BattlePokemon, pogodives_dp, pvpoke_dp, simulate  # noqa: E402
 from gopvpsim.moves import get_moves  # noqa: E402
 from gopvpsim.pokemon import Pokemon  # noqa: E402
-from cramorant_policy_lab import make_bp  # noqa: E402
-from cramorant_certify import SCENARIOS, load_page, species_from_link  # noqa: E402
+from cramorant_certify import SCENARIOS, load_page, page_opponent  # noqa: E402
 
 
 def parse_knob(s):
@@ -93,8 +92,10 @@ def make_focal(league, fast_id, charged_ids, ivs, cap):
 
 
 def run_slice(data, league, scenario, opp_ivs, bait, ivs, opponents=None,
-              log_cells=(), cap=50):
-    """Return {(iv, oi): (pv, pg)} plus timelines for log_cells."""
+              log_cells=(), cap=50, tensors=None):
+    """Return {(iv, oi): (pv, pg)} plus timelines for log_cells.
+    ``tensors`` (the page's) let a link-less opponent be rebuilt and
+    checked (cramorant_certify.page_opponent)."""
     ms = data['movesets'][0]
     si = SCENARIOS.index(scenario)
     shields = (si // 3, si % 3)
@@ -106,11 +107,7 @@ def run_slice(data, league, scenario, opp_ivs, bait, ivs, opponents=None,
     pg_pol = pogodives_dp if bait == 'bait' else functools.partial(pogodives_dp, bait_shields=False)
     out, logs = {}, {}
     for oi in opp_idx:
-        link = data['oppLinks'][oi]
-        mv = link['moves'].split('-')
-        clean, shadow = species_from_link(link)
-        opp = make_bp(clean, league, shadow, mv[0], mv[1:],
-                      ivs=tuple(link['byMode'][opp_ivs]['ivs']))
+        opp = page_opponent(data, league, opp_ivs, oi, tensors)
         for iv in ivs:
             cram = make_focal(league, ms['fast'], ms['charged'],
                               (data['ivA'][iv], data['ivD'][iv], data['ivS'][iv]),
@@ -200,7 +197,7 @@ def main():
     try:
         cells, logs = run_slice(data, args.league, args.scenario, args.opp_ivs,
                                 args.bait, ivs, opponents, log_cells,
-                                cap=int(args.cap))
+                                cap=int(args.cap), tensors=tensors)
     finally:
         restore(saved, saved_sheet)
     elapsed = time.time() - t0

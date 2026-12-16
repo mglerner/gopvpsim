@@ -80,7 +80,7 @@ def main():
                         for bait, bsuf in BAITS:
                             for cap, csuf in CAPS:
                                 cells, _ = run_slice(data, league, scen, mode, bait,
-                                                     ivs, cap=int(cap))
+                                                     ivs, cap=int(cap), tensors=tensors)
                                 pv_t = tensors[f'0_{mode}{bsuf}{csuf}'].reshape(4096, 9, n_opp)
                                 pg_t = tensors[f'0_{mode}{bsuf}:pogodives{csuf}'].reshape(4096, 9, n_opp)
                                 bad = [k for k, v in cells.items() if v[0] != int(pv_t[k[0], si, k[1]])]

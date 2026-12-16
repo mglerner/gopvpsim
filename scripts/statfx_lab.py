@@ -343,13 +343,11 @@ def make_bp(species, league, shadow, fast_id, charged_ids, ivs, max_level=50.0):
         league_cp=cp_cap)
 
 
-def make_opp(data, oi, mode):
-    from cramorant_certify import species_from_link
-    link = data['oppLinks'][oi]
-    mv = link['moves'].split('-')
-    clean, shadow = species_from_link(link)
-    return make_bp(clean, data['league'], shadow, mv[0], mv[1:],
-                   tuple(link['byMode'][mode]['ivs']))
+def make_opp(data, oi, mode, tensors=None):
+    from cramorant_certify import page_opponent_spec
+    clean, shadow, fast, charged, ivs = page_opponent_spec(
+        data, data['league'], mode, oi, tensors)
+    return make_bp(clean, data['league'], shadow, fast, charged, ivs)
 
 
 def battle(data, focal_ivs, opp, scen, policy, opp_shield='pvpoke'):
@@ -376,10 +374,10 @@ def _rules_task(args):
     out = Path(out_dir) / f'{mode}_{bait}_{oi:03d}.npz'
     if out.exists():
         return str(out)
-    data, _ = load_page(page)
+    data, tensors = load_page(page)
     names = variants
     scores = np.zeros((len(ivs), 9, len(names)), dtype=np.int16)
-    opp = make_opp(data, oi, mode)
+    opp = make_opp(data, oi, mode, tensors)
     for a, iv in enumerate(ivs):
         trip = iv_triplet(data, iv)
         for si, scen in enumerate(SCENARIOS):
@@ -502,8 +500,8 @@ def cmd_summarize(args):
 
 def _oracle_cell(args):
     page, mode, bait, oi, iv, max_depth = args
-    data, _ = load_page(page)
-    opp = make_opp(data, oi, mode)
+    data, tensors = load_page(page)
+    opp = make_opp(data, oi, mode, tensors)
     trip = iv_triplet(data, iv)
     out = []
     for scen in SCENARIOS:

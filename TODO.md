@@ -95,10 +95,7 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   (`_tier_probe_on`) cannot see the opponent and needs the same exemption
   when tier sharing is rebuilt; (c) stride-1 certification
   before publish (~7-10 h at 4 workers; `measure/runner.py --stride 1`;
-  look first at GL Peck / Dive + Fly 2v2 bait, +0.045 mean at stride 1);
-  (d) `cramorant_mini_sweep.run_slice` and the certifier selftest crash on
-  link-less opponents (GL Pyukumuku): port `make_opp` from the lab runner
-  (PLAN2 C1; two-tier pages re-rendered since P1 carry `DATA.oppSpecs`).
+  look first at GL Peck / Dive + Fly 2v2 bait, +0.045 mean at stride 1).
 - **Pages:** default tier, toggle, "no difference" state; Meta Explorer too.
   The data is baked (PLAN2 P1, CHANGELOG 2026-12-16): a two-tier page
   carries `DATA.tierDiff` / `analysisMode` / `defaultPolicy` / `oppSpecs`,

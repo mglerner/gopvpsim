@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Cramorant tools: page_opponent, link-less opponents (PLAN2 C1)
+
+The Cramorant tools rebuilt each page opponent from `DATA.oppLinks`, which
+is None for a one-charged-move opponent (GL Pyukumuku, index 57 of 67 on
+all 5 GL pages), so `cramorant_mini_sweep.run_slice` (and
+`cramorant_recertify.py`), `statfx_lab.make_opp` and
+`cramorant_certify.py --selftest 73` (seed 0's first Pyukumuku draw)
+raised `TypeError: 'NoneType' object is not subscriptable`. New
+`cramorant_certify.page_opponent_spec` / `page_opponent`: `DATA.oppSpecs`
+when the page has it, else the link, else `parse_opponent_spec` +
+`get_default_moveset` + `resolve_opp_ivs` (the bake's functions), guarded
+once per page/opponent/mode by a plain-PvPoke re-sim at `GUARD_IVS` x 9
+scenarios against the page tensor (abort naming the opponent, or when no
+tensor is given). All four tools use it. Linked opponents are built as
+before. Measured on today's GL pages: Pyukumuku's PvPoke-tier column
+re-sims tensor-exact (2,880 cells, both opp-IV modes and baits); its strat
+column differs in 148 (all 1v2), as do linked opponents' strat cells: the
+pages predate engine 3aacd3306fd3. Tests: `test_cramorant_page_opponent.py`.
+
 ## 2026-12-16 -- Sandbox builder review fixes (X2 follow-up)
 
 Review of f39e2d4. `sandbox_cells._report`'s "cells to link but no verified

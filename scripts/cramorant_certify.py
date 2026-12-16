@@ -105,6 +105,93 @@ def species_from_link(link):
 species_from_link._by_id = None
 
 
+# Focal IV indices at which a reconstructed (link-less, spec-less) opponent
+# is re-simmed against the page's plain-PvPoke tensor, every scenario.
+GUARD_IVS = (0, 2047, 4095)
+_GUARDED = set()
+
+
+def page_opponent_spec(data, league, mode, oi, tensors=None):
+    """(species, shadow, fast, charged, ivs) of page opponent ``oi`` at
+    opponent-IV ``mode``, as the bake simmed it (PLAN2 C1, the lab's
+    make_opp port). Sources, first hit wins:
+
+    1. ``DATA.oppSpecs`` (two-tier pages from PLAN2 P1 on);
+    2. ``DATA.oppLinks`` (None for a one-charged-move opponent);
+    3. rebuilt from the display name the way the bake builds it:
+       ``parse_opponent_spec`` + ``get_default_moveset`` +
+       ``resolve_opp_ivs``. Only this path is guarded: on first use per
+       (page, opponent, mode) it re-sims the opponent's plain-PvPoke column
+       at GUARD_IVS x every scenario against ``tensors`` and aborts, naming
+       the opponent, on any difference (or when ``tensors`` is None).
+    """
+    from deep_dive_rendering import parse_mode
+    base = parse_mode(mode)[0]
+    specs = data.get('oppSpecs')
+    spec = specs[oi] if specs else None
+    if spec and spec.get('fast'):
+        return (spec['species'], spec['shadow'], spec['fast'],
+                list(spec['charged']), tuple(spec['byOppIv'][base]['ivs']))
+    link = data['oppLinks'][oi]
+    if link is not None:
+        mv = link['moves'].split('-')
+        clean, shadow = species_from_link(link)
+        return clean, shadow, mv[0], mv[1:], tuple(link['byMode'][mode]['ivs'])
+    from deep_dive_lib.opponents import parse_opponent_spec, resolve_opp_ivs
+    from gopvpsim.data import get_default_moveset
+    name = data['opponents'][oi]
+    clean, variant, shadow = parse_opponent_spec(name)
+    if variant is not None:
+        raise SystemExit(f'{name}: opponent variant {variant!r} cannot be '
+                         f'rebuilt without the page oppSpecs')
+    fast, charged = get_default_moveset(clean, league=league, shadow=shadow)
+    spec = (clean, shadow, fast, list(charged),
+            tuple(resolve_opp_ivs(clean, league, shadow, base)))
+    key = (league, data['species'], data['movesets'][0]['label'], name, base)
+    if key not in _GUARDED:
+        _guard_opponent(data, league, base, oi, spec, tensors)
+        _GUARDED.add(key)
+    return spec
+
+
+def _guard_opponent(data, league, base, oi, spec, tensors):
+    """Abort unless ``spec`` reproduces the page's plain-PvPoke tensor
+    ``0_<base>`` at GUARD_IVS x every scenario."""
+    from gopvpsim.battle import pvpoke_dp, simulate
+    from cramorant_policy_lab import make_bp
+    name = data['opponents'][oi]
+    key = f'0_{base}'
+    if tensors is None or key not in tensors:
+        raise SystemExit(f'{name}: no oppLinks/oppSpecs entry; rebuilding it '
+                         f'needs the page tensor {key} to check against')
+    pv = tensors[key].reshape(4096, 9, len(data['opponents']))
+    ms = data['movesets'][0]
+    focal_shadow = (data.get('focalLink') or {}).get('id', '').endswith('_shadow')
+    opp = make_bp(spec[0], league, spec[1], spec[2], spec[3], ivs=spec[4])
+    bad = []
+    for iv in GUARD_IVS:
+        me = make_bp(data['species'], league, focal_shadow, ms['fast'],
+                     ms['charged'],
+                     ivs=(data['ivA'][iv], data['ivD'][iv], data['ivS'][iv]))
+        for si in range(9):
+            me.reset_for_battle(si // 3, opp)
+            opp.reset_for_battle(si % 3, me)
+            got = simulate(me, opp, charged_policy_0=pvpoke_dp,
+                           charged_policy_1=pvpoke_dp).pvpoke_score(0)
+            if got != int(pv[iv, si, oi]):
+                bad.append((iv, SCENARIOS[si], int(pv[iv, si, oi]), got))
+    if bad:
+        raise SystemExit(f'{name} ({base}): rebuilt opponent does not match '
+                         f'the page tensor {key} at {bad}')
+
+
+def page_opponent(data, league, mode, oi, tensors=None):
+    """Page opponent ``oi`` as a BattlePokemon (``page_opponent_spec``)."""
+    from cramorant_policy_lab import make_bp
+    s = page_opponent_spec(data, league, mode, oi, tensors)
+    return make_bp(s[0], league, s[1], s[2], s[3], ivs=s[4])
+
+
 def exempt_scenarios():
     """Start scenarios the shipped sheet maps to None (plain PvPoke)."""
     from gopvpsim.battle import _POGODIVES_SHEET
@@ -193,11 +280,7 @@ def selftest(path, league, n, seed=0):
         pg = tensors[f'0_{mode}{bsuf}:pogodives'].reshape(shape)
         cram = make_bp('Cramorant', league, False, ms['fast'], ms['charged'],
                        ivs=(data['ivA'][iv], data['ivD'][iv], data['ivS'][iv]))
-        link = data['oppLinks'][oi]
-        mv = link['moves'].split('-')
-        clean, shadow = species_from_link(link)
-        opp = make_bp(clean, league, shadow, mv[0], mv[1:],
-                      ivs=tuple(link['byMode'][mode]['ivs']))
+        opp = page_opponent(data, league, mode, oi, tensors)
         shields = (si // 3, si % 3)
         got = []
         for pol in (pvpoke_dp, pogodives_dp):
