@@ -2,6 +2,21 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Pin: signature dedup on == off with both seats on the strat
+
+Pipeline commit 3 of the both-sides strat tier
+(`userdata/lab/hold_bug/p5_pipeline/`), tests only. The lab critique had
+measured dedup sound for the both-seat strat (0 of 723,600 cells, opponent
+patched in the worker); this pins it on the production sweep path, which
+plays both seats since 32f4629. Malamar GL and Cramorant GL vs Cramorant,
+shadow Quagsire, Hisuian Electrode (Wild Charge) and shadow Malamar
+(Superpower): scores, energies and unrounded rows, bait and no-bait. A fast
+test (targeted IVs, ~1.4 s) and a slow one (every 4th IV, ~35 s); floors on
+strat-vs-PvPoke cells, merged profiles and merged profiles the strat changes.
+Planted faults caught: no HP column, no charged damage tables (either side),
+and an opponent-seat U1 reading the focal's raw defense. Tests:
+`tests/test_signature_dedup_both_strat.py`.
+
 ## 2026-12-15 -- Sweep: the strat tier runs the strat on both seats
 
 Pipeline commit 2 of the both-sides strat tier
