@@ -46,7 +46,18 @@ from deep_dive_lib import score_pack  # noqa: E402
 from deep_dive_lib.sweep import compute_iv_metadata  # noqa: E402
 from deep_dive_lib.opponents import parse_opponent_spec, resolve_opp_ivs  # noqa: E402
 from gopvpsim.battle import pogodives_dp, simulate  # noqa: E402
-from cramorant_certify import BAR, RECORD_VERSION, config_policies  # noqa: E402
+from cramorant_certify import (  # noqa: E402
+    ARTIFACT_DIR,
+    BAR,
+    RECORD_VERSION,
+    SLICES,
+    ArtifactError,
+    config_policies,
+    load_artifact,
+    load_page,
+    page_key,
+    simulate_command,
+)
 from cramorant_policy_lab import make_bp  # noqa: E402
 from pvpoke_sandbox import (  # noqa: E402
     PokeSpec,
@@ -74,6 +85,12 @@ def _unpack(sc, key):
 ARTICLE_MOVESET = ('PECK', ('DIVE', 'FLY'))
 ARTICLE_MOVESET_LABEL = 'Peck / Dive + Fly'
 CERT_RECORD = REPO_ROOT / 'userdata' / 'certify' / 'cramorant_record.json'
+# The certifier's stride-1 US artifacts (U1 alone vs the strat): the
+# baseline of the plan's own value, plan_{gl,ul}_{net,pts} (owner slots).
+US_ARTIFACT_DIR = ARTIFACT_DIR
+# The artifact slice holding the cells of the page's '0_pvpoke:pogodives'
+# grid (opponent IVs pvpoke, bait, cap 50): the hero's cell set.
+US_SLICE = SLICES.index(('pvpoke', 'bait', '', '50', ''))
 
 
 def _dive_pages(league):
@@ -95,6 +112,24 @@ def _page_tensors(league):
             return data, json.loads(m.group(2)), path.name
     raise SystemExit(f'no {ARTICLE_MOVESET_LABEL} page under '
                      f'cramorant-{league}-league/')
+
+
+def _us_grid(league, page_file):
+    """The flat US grid (the page's cell order) of the league's article
+    page on the hero's cells (US_SLICE), from its stride-1 artifact. A
+    missing, unfinished, mis-stamped or coarser-stride artifact is refused
+    with the certifier's own message, never read."""
+    path = WEBSITE / f'cramorant-{league}-league' / page_file
+    data, tensors = load_page(path)
+    try:
+        meta, arrays = load_artifact(data, league, tensors, US_ARTIFACT_DIR)
+    except ArtifactError as e:
+        raise SystemExit(str(e))
+    if meta['stride'] != 1:
+        raise SystemExit(f'{page_key(path)}: artifact stride {meta["stride"]}; '
+                         f'a publishable record needs stride 1: '
+                         + simulate_command(league, 1, US_ARTIFACT_DIR))
+    return tuple(arrays['US'][US_SLICE].reshape(-1).tolist())
 
 
 def _names(items):
@@ -456,7 +491,10 @@ def _lead_guard_effect(opp_policy=None):
 # >= PvPoke in every cell"). When the data makes one false, build() prints
 # the slot's text in its place (str.format over build()'s ``fields``: the
 # hero numbers, ivsec, the record summary, gain11_gl / gain11_ul,
-# n_pages_gl / n_pages_ul, ul_full_total; or the fields a slot's comment
+# n_pages_gl / n_pages_ul, ul_full_total; on both-seat pages also
+# plan_gl_net / plan_ul_net / plan_gl_pts / plan_ul_pts, the plan's own
+# value: net wins of SS over US (the certified bar) on the hero's cells,
+# from the stride-1 US artifacts; or the fields a slot's comment
 # names) and refuses to render while that slot is None, naming
 # it: the blocked-claims list. `--check-claims` prints the list without
 # rendering; it being empty is a pre-bake gate (CRITIQUE2 F6), so the
@@ -495,7 +533,7 @@ OWNER_SLOTS = {
     # "Which IVs to build", mirror paragraph: replaces "rank-1 sits just
     # below it. The best spread above it, ... clears it for about ...
     # points of overall average (...%) and" (the mirror verdict follows;
-    # extra fields r1_minus_mb, pct_cost). Blocked when rank 1's attack
+    # extra fields r1_minus_mb, mb_minus_r1, pct_cost). Blocked when rank 1's attack
     # is not below the mirror's or the mirror build out-scores rank 1
     # (the old rank-1 SystemExit kept both true).
     'iv_mirror_cost': None,
@@ -724,6 +762,16 @@ def build(out_dir=OUT_DIR, check_claims=False):
         'nb_gl_net': total(vs_nb_gl), 'nb_ul_net': total(vs_nb_ul),
         'nb_gl_pts': pts(vs_nb_gl, n_gl), 'nb_ul_pts': pts(vs_nb_ul, n_ul),
     }
+    # The plan's own value (SS over US, what the version-2 record
+    # certifies) on the hero's cells, for the owner slots. Only on
+    # both-seat pages (_cert_summary pairs a version-2 record with them).
+    plan = {}
+    if cert_sum['version'] == RECORD_VERSION:
+        vs_us_gl = _scenario_stats(_us_grid('great', gl_file), pg_gl, n_gl)
+        vs_us_ul = _scenario_stats(_us_grid('ultra', ul_file), pg_ul, n_ul)
+        plan = {'plan_gl_net': total(vs_us_gl), 'plan_ul_net': total(vs_us_ul),
+                'plan_gl_pts': pts(vs_us_gl, n_gl),
+                'plan_ul_pts': pts(vs_us_ul, n_ul)}
 
     # Win-rate gain in points, per scenario, vs PvPoke's plan.
     def gain(rows, si):
@@ -881,12 +929,13 @@ def build(out_dir=OUT_DIR, check_claims=False):
                 f'<td class="num">{n["mr"]:+.2f}</td></tr>')
         return '\n'.join(out)
 
-    fields = {**hero, **ivsec, **cert_sum,
+    fields = {**hero, **plan, **ivsec, **cert_sum,
               'gain11_gl': gain(vs_pv_gl, s11),
               'gain11_ul': gain(vs_pv_ul, s11),
               'n_pages_gl': n_pages_gl, 'n_pages_ul': n_pages_ul,
               'ul_full_total': ul_full_total,
-              'r1_minus_mb': r1_minus_mb, 'pct_cost': pct_cost}
+              'r1_minus_mb': r1_minus_mb, 'mb_minus_r1': -r1_minus_mb,
+              'pct_cost': pct_cost}
     if verdict['rank1_is_best']:
         r1_clause = (f"the rank-1\nstat-product spread <b>{ivsec['r1']}</b> "
                      f"is the outright best build\n(average score "

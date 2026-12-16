@@ -37,6 +37,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'scripts'))
 sys.path.insert(0, str(REPO / 'src'))
 
+import cramorant_certify as CC  # noqa: E402
 import render_pogodives_strategy_article as art  # noqa: E402
 from cramorant_certify import BAR, RECORD_VERSION  # noqa: E402
 from deep_dive_lib.sweep import compute_iv_metadata  # noqa: E402
@@ -152,12 +153,23 @@ def _sp(i):
     return f"{m['atk_iv']}/{m['def_iv']}/{m['sta_iv']}"
 
 
+def _spec(name, league):
+    from deep_dive_lib.opponents import resolve_opp_ivs
+    from gopvpsim.data import get_default_moveset
+    fast, charged = get_default_moveset(name, league=league)
+    return {'species': name, 'shadow': False, 'fast': fast,
+            'charged': list(charged),
+            'byOppIv': {m: {'ivs': list(resolve_opp_ivs(name, league, False, m))}
+                        for m in CC.OPP_IV_MODES}}
+
+
 def _page(path, league, seats, strat):
     idx = np.arange(4096)
     data = {'species': 'Cramorant', 'league': league, 'cpCap': 1500,
             'movesets': [{'label': 'PECK / DIVE, FLY', 'fast': 'PECK',
                           'charged': ['DIVE', 'FLY']}],
             'opponents': OPPS, 'oppLinks': [None, None],
+            'oppSpecs': [_spec(o, league) for o in OPPS],
             'ivA': (idx // 256).tolist(), 'ivD': (idx // 16 % 16).tolist(),
             'ivS': (idx % 16).tolist(), 'spRanks': SP_RANKS,
             **({'stratSeats': seats} if seats else {})}
@@ -170,15 +182,30 @@ def _page(path, league, seats, strat):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('<html><script>var DATA = ' + json.dumps(data)
                     + ';\nvar SCORES_GZ = ' + json.dumps(gz) + ';\n</script>')
+    return data
+
+
+def _us_artifact(adir, page, league, data, us, stride=1, **stamps):
+    """A finished US artifact for ``page``: ``us`` (4096, 9, n_opp) in
+    the hero's slice, 0 everywhere else (a wrong slice shows)."""
+    _d, tensors = CC.load_page(page)
+    arr = np.zeros((len(CC.SLICES), 4096, 9, len(OPPS)), dtype='<u2')
+    arr[CC.SLICES.index(('pvpoke', 'bait', '', '50', ''))] = us
+    meta = {**CC.artifact_stamps(data, league, tensors, stride),
+            'configs': ['US'], **stamps}
+    CC.write_artifact(CC.artifact_path(adir, league, data), meta,
+                      {'US': arr[:, ::stride]},
+                      np.ones((len(CC.UNITS), len(OPPS)), dtype=bool))
 
 
 def _site(tmp_path, monkeypatch, seats, record, rank7_best=False,
-          moves_2x=False, high_atk_best=False):
+          moves_2x=False, high_atk_best=False, us=None):
     """GL + UL pages. Strat = PvPoke (600) except 1-1, where stat-product
     rank 1 (R1) wins at 610; ``rank7_best``: rank 7 (R7) wins there at 620; ``high_atk_best``:
     15/0/0 (IV 3840, above the mirror's attack) wins there at 640;
     ``moves_2x``: the 2-0 row moves (the opponent's U1 on a both-seat
-    page)."""
+    page). Both-seat pages get stride-1 US artifacts under tmp_path:
+    ``us[league]`` (4096, 9, n_opp), default US = the strat grid."""
     strat = np.full((4096, 9, len(OPPS)), 600, dtype='<u2')
     strat[R1, S['1-1'], :] = 610
     if rank7_best:
@@ -188,8 +215,14 @@ def _site(tmp_path, monkeypatch, seats, record, rank7_best=False,
     if moves_2x:
         strat[100, S['2-0'], 1] = 450
     web = tmp_path / 'web'
+    adir = tmp_path / 'u1only'
     for lg in ('great', 'ultra'):
-        _page(web / f'cramorant-{lg}-league' / 'index.html', lg, seats, strat)
+        page = web / f'cramorant-{lg}-league' / 'index.html'
+        data = _page(page, lg, seats, strat)
+        if seats == 'both':
+            _us_artifact(adir, page, lg, data,
+                         strat if us is None else us[lg])
+    monkeypatch.setattr(art, 'US_ARTIFACT_DIR', adir)
     rec = tmp_path / 'record.json'
     rec.write_text(json.dumps(record))
     monkeypatch.setattr(art, 'WEBSITE', web)
@@ -305,3 +338,152 @@ def test_mirror_cost_sentence_blocks_when_best_is_the_mirror_build(
     assert 'SLOT[iv_mirror_cost] -' in html
     assert 'clears it for about' not in html
     assert 'rank-1 sits\njust below it' not in html
+
+
+def test_mirror_cost_slot_gets_the_natural_sign(tmp_path, monkeypatch):
+    """mb_minus_r1 = mirror build minus rank 1, positive when the mirror
+    build out-scores rank 1. Pre-fix (9183c71) only r1_minus_mb existed
+    and a slot naming {mb_minus_r1} raised KeyError (MEASURED)."""
+    _site(tmp_path, monkeypatch, None, _rec(1), high_atk_best=True)
+    monkeypatch.setattr(art, 'OWNER_SLOTS', {
+        k: f'SLOT[{k}]' + (' {r1_minus_mb:.6f}|{mb_minus_r1:.6f}|'
+                           if k == 'iv_mirror_cost' else '')
+        for k in art.OWNER_SLOTS})
+    art.build(tmp_path / 'o')
+    html = (tmp_path / 'o' / 'index.html').read_text()
+    a, b = html.split('SLOT[iv_mirror_cost] ')[1].split('|')[:2]
+    assert float(b) > 0 and float(a) == -float(b)
+
+
+# --- the plan's own value for the owner slots -------------------------
+
+PLAN_SLOTS = ('hero', 'methods_bar', 'ul_bar')
+
+
+def _plan_us():
+    """US grids for _site(moves_2x=True): GL gains 300 (0-0 vs Azumarill)
+    + 1 (R1 at 1-1) and loses 1 (IV 100 at 2-0, where SS is 450), plus a
+    rating-only change; UL gains 77 (2-2 vs Cramorant)."""
+    gl = np.full((4096, 9, len(OPPS)), 600, dtype='<u2')
+    gl[R1, S['1-1'], :] = 610
+    gl[:300, S['0-0'], 1] = 450
+    gl[R1, S['1-1'], 0] = 400
+    gl[200:400, S['1-2'], 0] = 700
+    ul = np.full((4096, 9, len(OPPS)), 600, dtype='<u2')
+    ul[R1, S['1-1'], :] = 610
+    ul[100, S['2-0'], 1] = 450
+    ul[:77, S['2-2'], 0] = 499
+    return {'great': gl, 'ultra': ul}
+
+
+def _recount(tmp_path, league):
+    """(net, pts) of SS over US on the hero's cells, straight from the
+    page tensor and the artifact."""
+    page = tmp_path / 'web' / f'cramorant-{league}-league' / 'index.html'
+    data, tensors = CC.load_page(page)
+    ss = tensors['0_pvpoke:pogodives'].reshape(4096, 9, -1).astype(int)
+    _m, arrays, _done = CC.read_artifact(
+        CC.artifact_path(tmp_path / 'u1only', league, data))
+    us = arrays['US'][CC.SLICES.index(('pvpoke', 'bait', '', '50', ''))]
+    us = us.astype(int)
+    net = int(((us < 500) & (ss >= 500)).sum() - ((us >= 500) & (ss < 500)).sum())
+    return net, net / ss.size * 100
+
+
+def _fill_plan_slots(monkeypatch):
+    monkeypatch.setattr(art, 'OWNER_SLOTS', {
+        k: f'SLOT[{k}]' + (' {plan_gl_net}|{plan_ul_net}|{plan_gl_pts:.9f}|'
+                           '{plan_ul_pts:.9f}|' if k in PLAN_SLOTS else '')
+        for k in art.OWNER_SLOTS})
+
+
+def test_plan_value_fields_equal_a_recount(tmp_path, monkeypatch):
+    """plan_{gl,ul}_{net,pts}: SS over US on the hero's cells. Pre-fix
+    (9183c71) a slot naming {plan_gl_net} raised KeyError: 'plan_gl_net'
+    (MEASURED on this site)."""
+    _site(tmp_path, monkeypatch, 'both', _rec(2), rank7_best=True,
+          moves_2x=True, us=_plan_us())
+    _fill_plan_slots(monkeypatch)
+    art.build(tmp_path / 'o')
+    html = (tmp_path / 'o' / 'index.html').read_text()
+    gl_net, gl_pts = _recount(tmp_path, 'great')
+    ul_net, ul_pts = _recount(tmp_path, 'ultra')
+    assert (gl_net, ul_net) == (300, 77)      # non-trivial, and distinct
+    want = f'{gl_net}|{ul_net}|{gl_pts:.9f}|{ul_pts:.9f}|'
+    for k in PLAN_SLOTS:
+        assert f'SLOT[{k}] {want}' in html, k
+
+
+def test_plan_value_is_not_the_pvpoke_comparison(tmp_path, monkeypatch):
+    """US = the strat grid: the plan adds 0 over U1 even though SS vs PP
+    (the hero's pv_gl_net) is non-zero on the same pages."""
+    _site(tmp_path, monkeypatch, 'both', _rec(2), rank7_best=True,
+          moves_2x=True)
+    _fill_plan_slots(monkeypatch)
+    monkeypatch.setitem(art.OWNER_SLOTS, 'hero',
+                        'SLOT[hero] {plan_gl_net}|{pv_gl_net}|')
+    art.build(tmp_path / 'o')
+    html = (tmp_path / 'o' / 'index.html').read_text()
+    assert 'SLOT[hero] 0|-1|' in html
+
+
+def _break(tmp_path, how):
+    """Spoil the GL article page's US artifact; return the certifier's own
+    message for it (None for the stride case, which load_artifact
+    accepts)."""
+    page = tmp_path / 'web' / 'cramorant-great-league' / 'index.html'
+    data, tensors = CC.load_page(page)
+    adir = tmp_path / 'u1only'
+    apath = CC.artifact_path(adir, 'great', data)
+    meta, arrays, done = CC.read_artifact(apath)
+    if how == 'missing':
+        apath.unlink()
+    elif how == 'engine':
+        CC.write_artifact(apath, {**meta, 'engine': 'deadbeef0000'}, arrays,
+                          done)
+    elif how == 'unfinished':
+        CC.write_artifact(apath, meta, arrays, np.zeros_like(done))
+    elif how == 'stride':
+        _us_artifact(adir, page, 'great', data,
+                     arrays['US'][CC.SLICES.index(('pvpoke', 'bait', '',
+                                                   '50', ''))], stride=1024)
+        return None
+    with pytest.raises(CC.ArtifactError) as e:
+        CC.load_artifact(data, 'great', tensors, adir)
+    return str(e.value)
+
+
+@pytest.mark.parametrize('how, match', [
+    ('missing', 'no US artifact.*--simulate-us'),
+    ('engine', 'refused: engine.*--simulate-us'),
+    ('unfinished', 'unfinished'),
+    ('stride', 'artifact stride 1024; a publishable record needs stride 1'
+               '.*--simulate-us --stride 1'),
+])
+def test_plan_value_refuses_a_bad_us_artifact(tmp_path, monkeypatch, how,
+                                              match):
+    """No number from a missing / mis-stamped / unfinished / coarse US
+    artifact: the render stops with the certifier's message and writes
+    nothing."""
+    _site(tmp_path, monkeypatch, 'both', _rec(2), rank7_best=True,
+          moves_2x=True, us=_plan_us())
+    _fill_plan_slots(monkeypatch)
+    msg = _break(tmp_path, how)
+    with pytest.raises(SystemExit, match=match) as e:
+        art.build(tmp_path / 'o')
+    if msg is not None:
+        assert str(e.value) == msg
+    assert not (tmp_path / 'o' / 'index.html').exists()
+
+
+def test_focal_only_pages_need_no_us_artifact(tmp_path, monkeypatch):
+    """Today's pages: no artifact read, no plan fields (a slot naming one
+    fails loudly rather than printing a number)."""
+    _site(tmp_path, monkeypatch, None, _rec(1), high_atk_best=True)
+    monkeypatch.setattr(art, 'US_ARTIFACT_DIR', tmp_path / 'nowhere')
+    monkeypatch.setattr(art, 'OWNER_SLOTS', {
+        k: f'SLOT[{k}]' for k in art.OWNER_SLOTS})
+    art.build(tmp_path / 'o')
+    monkeypatch.setitem(art.OWNER_SLOTS, 'iv_mirror_cost', '{plan_gl_net}')
+    with pytest.raises(KeyError, match='plan_gl_net'):
+        art.build(tmp_path / 'o2')

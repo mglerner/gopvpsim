@@ -2,6 +2,24 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Strategy article: the plan's own value for the owner slots
+
+`render_pogodives_strategy_article.py` gives the `hero`, `methods_bar` and
+`ul_bar` owner slots `plan_gl_net` / `plan_ul_net` / `plan_gl_pts` /
+`plan_ul_pts`: net (IV x opponent x shield scenario) wins of SS over US
+on the article's moveset page, per league, on the hero's `pv_gl_net`
+cells (`0_pvpoke:pogodives` vs the US artifact's `US_SLICE`). Computed
+only with a version-2 record (both-seat pages); US comes from the
+certifier's stride-1 artifact (`US_ARTIFACT_DIR`), and a missing,
+unfinished, mis-stamped or coarser-stride artifact stops the render with
+the certifier's own message. `iv_mirror_cost` also gets `mb_minus_r1`
+(mirror build minus rank 1). Pre-fix (9183c71) a slot naming either
+raised KeyError (MEASURED). No slot text written; on today's focal-only
+pages with the pre-bar record the render is byte-identical (MEASURED,
+index.html and meta.toml into a scratch dir). Tests:
+`tests/test_strategy_article_tiers.py` (recount from the tensors, four
+refusals, the sign). Engine hash unchanged (3aacd3306fd3).
+
 ## 2026-12-16 -- ML guide watch views read the species again (A6 review)
 
 Review of ab416f1: `run_one` passed `--policy pvpoke` on every run, and

@@ -59,7 +59,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   (PLAN2 C5), but before the first both-seat bake it sees focal-only
   pages and prints "none" (MEASURED): the slots that bake blocks for
   certain (hero, methods_bar, ul_bar, pvpoke_defers) need Michael's text
-  first. The chain's Cramorant step now starts with
+  first; on both-seat pages the render also reads the stride-1 US
+  artifacts (the slots' `plan_*` fields) and refuses without them.
+  The chain's Cramorant step now starts with
   `cramorant_certify.py --check-artifact`, which fails today (no
   artifacts until the stride-1 run, C6).
 - **Pipeline:** plan + critique in `userdata/lab/hold_bug/p5_pipeline/`
