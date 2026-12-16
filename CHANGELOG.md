@@ -2,6 +2,23 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- `--analysis-tier` review fixes (tests, docstrings)
+
+Review of the A2 commit (82c068f). Test-only plus two docstrings; no
+behaviour change. `tests/test_analysis_tier.py`: the refusal test ran
+`deep_dive.main()` with no cache-off flags, so a regressed refusal ran a
+whole Azumarill dive against the real sweep/slayer caches (measured by the
+reviewer: 5 new sweep dirs + 1 slayer file); it now passes `--no-cache
+--no-sweep-cache --no-replay-dump --log-file /dev/null` and a
+`screen_movesets` tripwire. New `test_the_dive_screens_both_forms_on_the_analysis_tier`
+pins `policy_tier` on BOTH screen calls (own form and `--union-with-form`
+partner) and the real parser's None default / CLI echo; before it,
+deleting the two `policy_tier=analysis_tier` kwargs or defaulting the flag
+to `'pvpoke'` left every test green. Docstrings of `_page_calls` (no
+base-mode quad under `--bait off` + strat analysis) and
+`deep_dive_rendering.analysis_mode` (old-blob fallback is wrong for `--bait
+off` / `--policy pogodives` blobs) corrected.
+
 ## 2026-12-15 -- Dive: `--analysis-tier`, blob markers, base-mode pairing
 
 PLAN2 commit A2 (`userdata/lab/hold_bug/p8_design/`). `deep_dive.py

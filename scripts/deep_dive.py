@@ -4487,10 +4487,14 @@ def _page_calls(args, movesets, analysis_mode, opp_iv_modes_to_run,
     twin), the analysis mode first only when the page lacks it. Only the
     ``analysis_mode`` call wants ``results`` (the analysis reads them); the
     page keeps (n, scores, energy) of the rest. ``want_results`` is a
-    pair-free key (sweep._PAIR_FREE_KEYS), so whichever tier the analysis
-    is on, the PvPoke bait call comes first and its no-bait and strat
-    twins later, and the four form a quad (sweep._quad_pair) in both
-    iv_sweep_batch and background_sweeps."""
+    pair-free key (sweep._PAIR_FREE_KEYS), so when the analysis mode is a
+    page mode (e.g. ``--bait both``), whichever tier the analysis is on,
+    the PvPoke bait call comes first and its no-bait and strat twins
+    later, and the four form a quad (sweep._quad_pair) in both
+    iv_sweep_batch and background_sweeps. When the page lacks the
+    analysis mode (``--bait off`` with ``--analysis-tier pogodives``) it
+    goes first and that moveset forms no base-mode quad: more sims, same
+    values."""
     modes = list(opp_iv_modes_to_run)
     if analysis_mode not in modes:
         modes.insert(0, analysis_mode)

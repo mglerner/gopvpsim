@@ -69,29 +69,79 @@ def test_analysis_mode_helper_reads_the_field_or_falls_back():
     assert R.analysis_mode({'opp_iv_modes': ['rank1', STRAT]}) == 'rank1'
 
 
+# Every dd.main() run below keeps off the real caches, replay dir and log
+# even if the refusal or the screen tripwire regresses (a review found the
+# refusal test, mutated, ran a whole dive against the real sweep cache).
+CACHE_OFF = ['--no-cache', '--no-sweep-cache', '--no-replay-dump',
+             '--quiet', '--log-file', '/dev/null']
+
+
+class _Stop(Exception):
+    pass
+
+
 def test_strat_analysis_without_strat_grids_is_refused(monkeypatch):
+    def tripwire(*a, **kw):
+        raise AssertionError('the refused dive reached the screen')
+
+    monkeypatch.setattr(dd, 'screen_movesets', tripwire)
     monkeypatch.setattr(sys, 'argv', ['deep_dive.py', 'Azumarill',
                                       '--analysis-tier', 'pogodives',
-                                      '--policy', 'pvpoke'])
+                                      '--policy', 'pvpoke', *CACHE_OFF])
     with pytest.raises(SystemExit) as e:
         dd.main()
     assert e.value.code == 2
 
 
-def test_the_default_tier_leaves_the_cli_echo_unchanged():
-    """The flag defaults to None, which format_cli_args skips, so a dive
-    that does not pass it records (and renders) the same CLI string as
-    before the flag existed; an explicit tier is recorded."""
+@pytest.mark.parametrize('tier', [None, 'pogodives'])
+def test_the_dive_screens_both_forms_on_the_analysis_tier(tier, monkeypatch):
+    """deep_dive.main hands the analysis tier to BOTH screen_movesets calls
+    (own form and the --union-with-form partner); without the flag the
+    real parser's default is None, so the CLI echo of an unflagged dive is
+    unchanged, and the screen plays 'pvpoke'. Stops at the partner screen,
+    before any sim. FAILING-FIRST (review of 82c068f): deleting
+    ``policy_tier=analysis_tier`` from the two call sites, or defaulting
+    the flag to 'pvpoke', passed every other test here."""
     import argparse
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--policy', default='pvpoke')
-    parser.add_argument('--analysis-tier', default=None,
-                        choices=['pvpoke', 'pogodives'])
-    off = dd.format_cli_args(parser.parse_args([]), parser)
-    on = dd.format_cli_args(
-        parser.parse_args(['--analysis-tier', 'pogodives']), parser)
-    assert '--analysis-tier' not in off
-    assert '--analysis-tier pogodives' in on
+    calls, parsed = [], {}
+    real_parse = argparse.ArgumentParser.parse_args
+
+    def parse(self, *a, **kw):
+        ns = real_parse(self, *a, **kw)
+        if getattr(ns, 'species', None) == DIVE_FOCAL:
+            parsed['args'], parsed['parser'] = ns, self
+        return ns
+
+    def screen(species, movesets, *a, **kw):
+        calls.append((a[1], kw))            # (shadow, kwargs)
+        if len(calls) == 2:
+            raise _Stop
+        return movesets[:1]
+
+    monkeypatch.setattr(argparse.ArgumentParser, 'parse_args', parse)
+    monkeypatch.setattr(dd, 'screen_movesets', screen)
+    fast, charged = get_default_moveset(DIVE_FOCAL, LEAGUE)
+    argv = ['deep_dive.py', DIVE_FOCAL, '--league', LEAGUE,
+            '--fast', fast, '--charged', ','.join(charged),
+            '--union-with-form', 'shadow', '--union-fast', fast,
+            '--union-charged', ','.join(charged), '--policy', 'both',
+            *CACHE_OFF]
+    if tier:
+        argv += ['--analysis-tier', tier]
+    monkeypatch.setattr(sys, 'argv', argv)
+    with pytest.raises(_Stop):
+        dd.main()
+    assert [sh for sh, _ in calls] == [False, True]
+    assert [kw.get('policy_tier') for _, kw in calls] == \
+        [tier or 'pvpoke'] * 2
+    args, parser = parsed['args'], parsed['parser']
+    assert args.analysis_tier == tier
+    echo = dd.format_cli_args(args, parser)
+    assert '--union-with-form shadow' in echo     # the echo is real
+    if tier is None:
+        assert '--analysis-tier' not in echo
+    else:
+        assert f'--analysis-tier {tier}' in echo
 
 
 # ---------------------------------------------------------------------------

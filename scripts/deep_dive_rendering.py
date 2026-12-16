@@ -652,8 +652,12 @@ def compose_mode(opp_iv_mode, bait_mode='bait', energy_lead=0,
 def analysis_mode(state):
     """The composite mode a dive's analysis was computed from (Phase 2,
     thresholds, slayer floor): ``state['analysis_mode']``, or for a blob
-    baked before that field, ``state['opp_iv_modes'][0]`` (the PvPoke-tier
-    base mode, which is what those dives analysed)."""
+    baked before that field, ``state['opp_iv_modes'][0]``. That fallback is
+    the mode those dives analysed only for a ``--bait on/both --policy
+    pvpoke/both`` dive; an old ``--bait off`` or ``--policy pogodives`` blob
+    analysed ``'pvpoke'`` (or its rank1 twin), which is not in its
+    opp_iv_modes. A new blob of those configurations records an
+    analysis_mode that is not in opp_iv_modes either."""
     return state.get('analysis_mode') or state['opp_iv_modes'][0]
 
 
