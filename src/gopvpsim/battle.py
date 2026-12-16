@@ -683,6 +683,14 @@ def _has_pogodives_marker(policy):
                            '_pogodives_marker', False))
 
 
+def _has_strat_u1_marker(policy):
+    """True when a policy callable (or a functools.partial over one)
+    carries the U1-only marker (strat_u1_dp)."""
+    return bool(getattr(policy, '_strat_u1_marker', False)
+                or getattr(getattr(policy, 'func', None),
+                           '_strat_u1_marker', False))
+
+
 def _base_species_id(bp: "BattlePokemon") -> "str | None":
     """PvPoke's form-INVARIANT speciesId (changeForm never rewrites it):
     the STARTING form's species_id, or None for non-form-change species.
@@ -941,6 +949,29 @@ def pogodives_shield(attacker: "BattlePokemon", defender: "BattlePokemon",
 
 
 pogodives_shield._pogodives_marker = True
+
+
+def strat_u1_dp(attacker: "BattlePokemon", defender: "BattlePokemon",
+                *, bait_shields: bool = True,
+                mechanics: str = 'new') -> "int | None":
+    """The "U1 alone" charged policy: pvpoke_dp plus the universal rule U1
+    (the side's `_strat_universal` switch), WITHOUT the Cramorant
+    start-scenario sheet. A lab / certification config (the Cramorant
+    "US" policy pair), not a page tier.
+
+    Like pogodives_dp it only delegates; the behavior rides the
+    `_strat_u1_marker` attribute, which simulate() reads at battle start
+    to turn on `_strat_universal` only. It carries no `_pogodives_marker`,
+    so the side's `_pogodives` (sheet) flag stays False and every
+    Cramorant rule read plays PvPoke. For a side that never has a sheet
+    row (a non-Cramorant, or the mirror) it is pogodives_dp exactly. Pair
+    it with a shield policy WITHOUT the pogodives marker (the default
+    pvpoke_simulate_shield): pogodives_shield would turn the sheet on."""
+    return pvpoke_dp(attacker, defender, bait_shields=bait_shields,
+                     mechanics=mechanics)
+
+
+strat_u1_dp._strat_u1_marker = True
 
 
 def _disguise_absorbs(bp: "BattlePokemon", move: dict) -> bool:
@@ -4286,8 +4317,8 @@ def _legacy_mechanics_allowed() -> bool:
 
 
 def _is_plain_dp(policy) -> bool:
-    """pvpoke_dp or pogodives_dp itself, or a functools.partial of either
-    fixing bait_shields.
+    """pvpoke_dp, pogodives_dp or strat_u1_dp itself, or a functools.partial
+    of one fixing bait_shields.
 
     pogodives_dp only delegates to pvpoke_dp; its rules ride the side's
     `_pogodives` flag, read only by _cram_dive_gate_dpe (behind an
@@ -4298,10 +4329,13 @@ def _is_plain_dp(policy) -> bool:
     Rule U1 (the `_strat_universal` switch, run by simulate() after the
     policy) throws only an affordable charged move and writes only the
     damage caches, so every decision those paths skip (energy below the
-    side's cheapest charged move) is a fast move under U1 too."""
-    if policy is pvpoke_dp or policy is pogodives_dp:
+    side's cheapest charged move) is a fast move under U1 too. strat_u1_dp
+    is pvpoke_dp plus U1 alone (its side's `_pogodives` stays False), so
+    the same holds for it."""
+    if policy is pvpoke_dp or policy is pogodives_dp or policy is strat_u1_dp:
         return True
-    return (getattr(policy, 'func', None) in (pvpoke_dp, pogodives_dp)
+    return (getattr(policy, 'func', None) in (pvpoke_dp, pogodives_dp,
+                                              strat_u1_dp)
             and not policy.args
             and set(policy.keywords) <= {'bait_shields'})
 
@@ -4552,8 +4586,10 @@ def simulate(
             (_has_pogodives_marker(_cp) or _has_pogodives_marker(_sp))
             # Sheet row for this start, mirror exemption (_sheet_active).
             and _sheet_active(pokemon[_i], pokemon[1 - _i]))
-        # Universal strat rules (U1): every start, charged policy only.
-        pokemon[_i]._strat_universal = _has_pogodives_marker(_cp)
+        # Universal strat rules (U1): every start, charged policy only;
+        # strat_u1_dp turns on U1 without the sheet.
+        pokemon[_i]._strat_universal = (_has_pogodives_marker(_cp)
+                                        or _has_strat_u1_marker(_cp))
     timeline  = []
     turn      = 0
 

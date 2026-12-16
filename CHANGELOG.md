@@ -2,6 +2,23 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Engine: `strat_u1_dp`, the "U1 alone" policy
+
+PLAN2 commit E1 (`userdata/lab/hold_bug/p8_design/`). `battle.strat_u1_dp`
+delegates to `pvpoke_dp` and carries `_strat_u1_marker`, which turns on the
+side's `_strat_universal` (rule U1) and not its `_pogodives` (Cramorant
+sheet): the "U" seat of the Cramorant US / UP configs, replacing the lab's
+`_NoSheetBP` class swap. Per CRITIQUE2 fix 9 it counts in `_is_plain_dp`, so
+it keeps the shared opening and early-wait skips. Output-neutral for every
+existing policy: differential vs the pre-change `battle.py` over 6 GL focals
+x the GL pool + Cramorant x 7 policy configs x 9 starts (opening on, off,
+`log=True` timelines): 74,844 cells, 0 mismatches. Speed (in-process, GL
+pool sweep, both seats, shared opening): Azumarill 16.2k vs 15.5k sims/s for
+`pogodives_dp`, Registeel 17.5k vs 17.4k, Cramorant 14.8k vs 13.3k; a
+non-plain wrapper reads 9.8-11.1k. Tests: `tests/test_strat_u1_policy.py`
+(== the class swap on 90 Cramorant cells, 38 with US != SS; ==
+`pogodives_dp` where no sheet row exists, full timelines; opening on == off).
+
 ## 2026-12-15 -- Sweep: the quad shares battles between the tiers
 
 Pipeline commit 4b of the both-sides strat tier
