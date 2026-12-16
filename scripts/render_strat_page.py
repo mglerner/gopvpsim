@@ -9,12 +9,13 @@ Every number on the page is filled from data:
   in ``--grid-dir``, default ``userdata/strat_grid/``; all six are
   required), read through ``strat_grid.load_grid``, which refuses a grid
   whose engine or gamemaster stamp is not today's or whose cells file
-  changed; the six must share one engine and gamemaster stamp;
+  changed (so the six share today's stamps);
 - the per-dive ``strat_summary.json`` sidecars (PLAN2 P1) under
   ``--sidecar-root`` (default ``userdata/website/``), when present. A
-  sidecar whose bake stamp differs from the grids' engine or gamemaster is
-  refused (a page baked under another engine cannot share a table with
-  them).
+  sidecar whose bake stamp differs from the grids' engine or gamemaster,
+  whose schema version is not ``tier_diff.STRAT_SUMMARY_VERSION``, or
+  that has no moveset-0 key of its analysis's opponent IVs is refused (a
+  page baked under another engine cannot share a table with them).
 
 Prose is the owner's: ``articles/pogodives-strat.toml`` holds one slot per
 section (ship-mode narrative policy). An empty slot omits its paragraph; a
@@ -27,7 +28,8 @@ with a battle log and must reproduce the grid; the PvPoke-play link (a
 plain pvpoke.com battle) and the strat link (a pvpoke.com sandbox that
 replays our line) are each run through PvPoke's own Battle.js
 (``pvpoke_sandbox.verify_urls``, node + ``../pvpoke``) and shown only when
-the replay matches our battle. Without the flag the page has no links.
+the replay matches our battle; the number left out is logged. Without
+the flag the page has no links.
 
 Writes ``index.html`` into ``--out`` (required; nothing is written into the
 site by default and no ``meta.toml`` is written, so the site index does not
@@ -75,6 +77,9 @@ POOL_LABELS = {'great': 'Great League', 'ultra': 'Ultra League',
 DIVE_LEAGUES = {'great': 'Great League', 'ultra': 'Ultra League',
                 'master': 'Master League'}
 BAIT_LABELS = {'on': 'bait on', 'off': 'bait off'}
+# A dive grid's opponent IVs and bait (deep_dive_rendering.parse_mode).
+DIVE_IV_LABELS = {'pvpoke': 'PvPoke default', 'rank1': 'Rank 1'}
+DIVE_BAIT_TAGS = {'bait': 'on', 'nobait': 'off'}
 VIEW_LABELS = {
     'SP_vs_PP': 'SP vs PP: the focal plays the strat',
     'SS_vs_PP': 'SS vs PP: both sides play the strat',
@@ -157,7 +162,8 @@ def empty_slots(slots):
 
 def load_grids(grid_dir):
     """{(pool, bait tag): (meta, cells)} for every pool x bait; refuses a
-    missing grid, a stale one (load_grid) and mixed stamps."""
+    missing grid and a stale one (load_grid checks each against today's
+    stamps, so the six cannot carry mixed stamps)."""
     grids = {}
     for pool in G.POOLS:
         for bait in BAITS:
@@ -169,38 +175,68 @@ def load_grids(grid_dir):
                 grids[pool, G.bait_tag(bait)] = G.load_grid(js)
             except G.GridStampError as e:
                 raise StratPageError(str(e)) from e
-    stamps = {(m['engine'], m['gamemaster']) for m, _c in grids.values()}
-    if len(stamps) != 1:
-        raise StratPageError(f'grids carry mixed stamps: {sorted(stamps)}')
     return grids
 
 
 def load_sidecars(root, engine, gamemaster):
     """The per-dive strat summaries under ``root`` (sorted by path);
-    refuses one whose bake stamp is missing or not the grids'."""
-    from deep_dive_lib.tier_diff import STRAT_SUMMARY_FILE
+    refuses one whose bake stamp is missing or not the grids', whose
+    schema version is not today's, or without a headline key."""
+    from deep_dive_lib.tier_diff import (STRAT_SUMMARY_FILE,
+                                         STRAT_SUMMARY_VERSION)
     out, probs = [], []
     for p in sorted(Path(root).glob(f'*/{STRAT_SUMMARY_FILE}')):
         s = json.loads(p.read_text())
         st = s.get('bakeStamp') or {}
         if (st.get('engine_hash'), st.get('gamemaster_hash')) != (
                 engine, gamemaster):
-            probs.append(f'{p}: bake stamp {st or None}')
-            continue
-        out.append(s)
+            probs.append(f'{p}: bake stamp {st or None} is not the grids\' '
+                         f'engine {engine} / gamemaster {gamemaster}')
+        elif s.get('version') != STRAT_SUMMARY_VERSION:
+            probs.append(f'{p}: version {s.get("version")!r}, not '
+                         f'{STRAT_SUMMARY_VERSION}')
+        elif headline_key(s) is None:
+            probs.append(f'{p}: no moveset-0 key of analysis mode '
+                         f'{s["analysisMode"]!r} in {sorted(s["keys"])}')
+        else:
+            out.append(s)
     if probs:
-        raise StratPageError(
-            f'sidecars not baked under the grids\' engine {engine} / '
-            f'gamemaster {gamemaster}: ' + '; '.join(probs))
+        raise StratPageError('sidecars refused: ' + '; '.join(probs))
     return out
 
 
 def headline_key(summary):
-    """The sidecar key of the dive's analysis mode, moveset 0 (the PvPoke
-    tier key: the analysis mode without its strat tag)."""
+    """The sidecar key the dives table reads: moveset 0 of the dive's
+    analysis mode on the PvPoke tier (the mode without its strat tag);
+    when the dive baked no such grid (a ``--bait off`` dive analyses
+    bait-on but bakes only bait-off grids), the first moveset-0 key of
+    the same opponent IVs, as deep_dive_rendering.analysis_page_mode
+    picks; None when there is neither."""
+    from deep_dive_rendering import (SCORE_KEY_L51_SUFFIX, SCORE_KEY_SEP,
+                                     parse_mode)
     mode = ':'.join(p for p in summary['analysisMode'].split(':')
                     if p != 'pogodives')
-    return f'0_{mode}'
+    want = f'0{SCORE_KEY_SEP}{mode}'
+    if want in summary['keys']:
+        return want
+    iv = parse_mode(mode)[0]
+    for k in summary['keys']:
+        mi, kmode = k.split(SCORE_KEY_SEP, 1)
+        if (mi == '0' and not k.endswith(SCORE_KEY_L51_SUFFIX)
+                and parse_mode(kmode)[0] == iv):
+            return k
+    return None
+
+
+def example_specs(ros, i, j, bait):
+    """The (focal, opponent) PokeSpecs of grid cell (i, j): the focal on
+    the grid's bait axis, the opponent always baiting (the grid's column
+    convention, strat_grid.config_policies)."""
+    import pvpoke_sandbox as S
+    return [S.PokeSpec(ent['sid'], ent['fast'], list(ent['charged']),
+                       ivs=tuple(ent['ivs']), level=ent['level'],
+                       bait_shields=1 if b else 0)
+            for ent, b in ((ros[i], bait), (ros[j], True))]
 
 
 # ---------------------------------------------------------------- links
@@ -216,12 +252,7 @@ def example_links(meta, cells, examples, bait, pvpoke_root=None):
     for ex in examples:
         i, j, k = ex['i'], ex['j'], ex['k']
         shields = G.SCENARIOS[k]
-        specs = []
-        for ent, b in ((ros[i], bait), (ros[j], True)):
-            specs.append(S.PokeSpec(ent['sid'], ent['fast'],
-                                    list(ent['charged']),
-                                    ivs=tuple(ent['ivs']), level=ent['level'],
-                                    bait_shields=1 if b else 0))
+        specs = example_specs(ros, i, j, bait)
         for config in ('PP', 'SP'):
             p0, p1 = G.make_bp(ros[i], league), G.make_bp(ros[j], league)
             p0.reset_for_battle(shields[0], opponent=p1)
@@ -251,6 +282,12 @@ def example_links(meta, cells, examples, bait, pvpoke_root=None):
     for (cell, config, url, r, p0, p1), rep in zip(pending, reps):
         if not S.replay_mismatches(rep, r, p0, p1):
             out.setdefault(cell, {})[config] = url
+    shown = sum(len(v) for v in out.values())
+    if shown < 2 * len(examples):
+        log.warning('%s bait %s: %d of %d example links left out (not '
+                    'built or not replayed by PvPoke)', meta['pool'],
+                    meta['bait'], 2 * len(examples) - shown,
+                    2 * len(examples))
     return out
 
 
@@ -371,11 +408,12 @@ def limits_html(grids, sidecars, slots):
                'Median change'], sh, 'num', 'limit-shields'),
         '<p class="note">SP vs PP, by the opponent\'s starting shields.</p>\n',
     ]
+    from deep_dive_rendering import SCORE_KEY_SEP, parse_mode
     dives = []
     for s in sidecars:
-        e = s['keys'].get(headline_key(s))
-        if e is None:
-            continue
+        key = headline_key(s)
+        e = s['keys'][key]
+        iv, bait = parse_mode(key.split(SCORE_KEY_SEP, 1)[1])
         r1 = e['rank1']
         sp = e['avgScoreSpearman']
         md = e['mirrorDown']
@@ -383,7 +421,9 @@ def limits_html(grids, sidecars, slots):
                  + ', ' + DIVE_LEAGUES.get(s['league'], s['league'])
                  + (f', {s["cup"]}' if s['cup'] else ''))
         dives.append(dict(
-            row=[esc(label), fint(e['cells']), fint(e['n']), fint(e['up']),
+            row=[esc(label), esc(DIVE_IV_LABELS.get(iv, iv)),
+                 esc(BAIT_LABELS[DIVE_BAIT_TAGS[bait]]),
+                 fint(e['cells']), fint(e['n']), fint(e['up']),
                  fint(e['down']),
                  'yes' if r1['pvpoke'] != r1['pogodives'] else 'no',
                  '-' if sp is None else f'{sp:.3f}',
@@ -401,13 +441,13 @@ def limits_html(grids, sidecars, slots):
               '<h3>The dives</h3>\n', summary]
     if dives:
         parts.append(table(
-            ['Dive', 'Cells', 'Cells that differ', 'Wins gained',
-             'Wins lost', 'Avg-score rank 1 differs',
+            ['Dive', 'Opponent IVs', 'Bait', 'Cells', 'Cells that differ',
+             'Wins gained', 'Wins lost', 'Avg-score rank 1 differs',
              'Avg-score rank correlation (Spearman)',
              'Spreads with fewer mirror wins'],
             [d['row'] for d in dives], 'num', 'dives-table'))
-        parts.append('<p class="note">SS vs PP, PvPoke-default opponent '
-                     'IVs, first moveset of each dive.</p>\n')
+        parts.append('<p class="note">SS vs PP, first moveset of each '
+                     'dive.</p>\n')
     return section('Stated limits', 'limits', ''.join(parts))
 
 
@@ -497,8 +537,9 @@ PAGE_CSS = """
 
 
 def render(grid_dir=G.OUT_DIR, sidecar_root=SIDECAR_ROOT,
-           slots_path=SLOTS_TOML, *, verify_links=False, publish=False, pvpoke_root=None):
-    """The page's HTML. Refuses (StratPageError) stale or mixed inputs,
+           slots_path=SLOTS_TOML, *, verify_links=False, publish=False,
+           pvpoke_root=None):
+    """The page's HTML. Refuses (StratPageError) stale or foreign inputs,
     and with ``publish`` any empty slot or a render without links."""
     slots = load_slots(slots_path)
     if publish:

@@ -107,7 +107,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   `DATA.stratPage` link); a Cramorant cert section (SS vs US from the
   record); the UL / ML grids used the 2026-12-10 rankings cache (refetch
   blocked in the sandbox); the ML pool is Mega Master League only at
-  level 50 (`MASTER_LEVEL`), owner's call.
+  level 50 (`MASTER_LEVEL`), owner's call; the two example links PvPoke
+  does not replay on the real grids (UL / ML bait off, finalStatBuffs
+  differ while score and HP match; now logged) are unexplained.
 - **Cramorant (screened 2026-12-15, stride 13, verified; lab
   `userdata/lab/hold_bug/p4_cram/`):** the sheet's marginal value over
   U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat

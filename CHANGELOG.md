@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Strategy page renderer follow-up: sidecar refusals, tests
+
+Review of the S2 page (6c88856). Five sidecar / stamp mutants and three
+example-link mutants survived its tests (sidecar gamemaster unchecked,
+"No difference" hard-coded 0, rank1Wins read for rank1, headline key
+fixed to `0_pvpoke`, focal or opponent bait flag wrong in the link spec,
+no re-sim == grid check). The fixture now has four dive shapes
+(no-difference, rank1 != rank1Wins, rank-1 analysis, a `--bait off` dive)
+and the link test a floor of 17 of 18; all eight fail now. Behaviour: a
+sidecar with no moveset-0 key of its analysis's opponent IVs was dropped
+silently ("Dives read" 3 vs "per-dive summaries" 4, reviewer MEASURED):
+`headline_key` now falls back like `analysis_page_mode` (a `--bait off`
+dive reads its bait-off grid) and refuses when there is none; a sidecar of
+another schema version is refused (version 99 rendered before); the dives
+table names each row's opponent IVs and bait (its note claimed PvPoke
+default IVs for all); dropped example links are logged. The "mixed grid
+stamps" check was unreachable (each grid is checked against today's
+stamps) and is gone. Output-neutral for the dives; engine hash unchanged.
+
 ## 2026-12-16 -- Strategy page renderer: `render_strat_page.py` (PLAN2 S2)
 
 Ran the S1 grid for real (6 workers, about 2.5 min for all six, 88-96k

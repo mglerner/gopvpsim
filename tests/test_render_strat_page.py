@@ -48,24 +48,38 @@ def stamps(grid_dir):
     return {'engine_hash': m['engine'], 'gamemaster_hash': m['gamemaster']}
 
 
-def _sidecar(stamps, species, mirror_down, rank1, spearman):
+def _sidecar(stamps, species, mirror_down, rank1, spearman, *,
+             rank1_wins=None, no_difference=False,
+             analysis='pvpoke:pogodives', key='0_pvpoke', n=(41, 3, 7)):
     """A sidecar in tier_diff.strat_summary's schema (one key)."""
     return {
         'version': 1, 'species': species, 'league': 'great', 'shadow': False,
-        'cup': None, 'analysisMode': 'pvpoke:pogodives',
+        'cup': None, 'analysisMode': analysis,
         'defaultPolicy': 'pogodives', 'stratSeats': 'both',
         'bakeStamp': dict(stamps), 'nOpponents': 3,
-        'noDifference': False,
-        'keys': {'0_pvpoke': {
-            'strategyKey': '0_pvpoke:pogodives', 'cells': 2700, 'n': 41,
-            'up': 3, 'down': 7, 'opponentsDiffer': 2, 'rank1': rank1,
-            'rank1Wins': rank1, 'mirrorDown': mirror_down,
-            'avgScoreSpearman': spearman}},
+        'noDifference': no_difference,
+        'keys': {key: {
+            'strategyKey': key + ':pogodives', 'cells': 2700, 'n': n[0],
+            'up': n[1], 'down': n[2], 'opponentsDiffer': 2, 'rank1': rank1,
+            'rank1Wins': rank1 if rank1_wins is None else rank1_wins,
+            'mirrorDown': mirror_down, 'avgScoreSpearman': spearman}},
     }
+
+
+# The headline grid of each fixture sidecar's one key, recomputed by hand:
+# (opponent IVs, bait) as the dives table labels them.
+KEY_LABELS = {'0_pvpoke': ('PvPoke default', 'bait on'),
+              '0_rank1': ('Rank 1', 'bait on'),
+              '0_pvpoke:nobait': ('PvPoke default', 'bait off')}
 
 
 @pytest.fixture(scope='module')
 def sidecar_root(tmp_path_factory, stamps):
+    """Four dives: one of each shape the dives table must read. Azumarill
+    has no difference and a rank-1 that differs only by wins (rank1Wins
+    is not the column); Lanturn's analysis is on rank-1 opponent IVs;
+    Swampert is a --bait off dive (analysis 'pvpoke', only a bait-off grid
+    baked)."""
     root = tmp_path_factory.mktemp('site')
     for name, s in (
             ('malamar-great-league',
@@ -73,7 +87,15 @@ def sidecar_root(tmp_path_factory, stamps):
                       0.9254)),
             ('azumarill-great-league',
              _sidecar(stamps, 'Azumarill', None,
-                      {'pvpoke': 4, 'pogodives': 4}, None))):
+                      {'pvpoke': 4, 'pogodives': 4}, None,
+                      rank1_wins={'pvpoke': 4, 'pogodives': 7},
+                      no_difference=True, n=(0, 0, 0))),
+            ('lanturn-great-league',
+             _sidecar(stamps, 'Lanturn', 0, {'pvpoke': 1, 'pogodives': 2},
+                      0.5, analysis='rank1:pogodives', key='0_rank1')),
+            ('swampert-great-league',
+             _sidecar(stamps, 'Swampert', 1, {'pvpoke': 3, 'pogodives': 3},
+                      0.75, analysis='pvpoke', key='0_pvpoke:nobait'))):
         (root / name).mkdir()
         (root / name / 'strat_summary.json').write_text(json.dumps(s))
     return root
@@ -192,10 +214,10 @@ def _expected(grid_dir, sidecar_root):
     dives = []
     for p in sides:
         s = json.loads(p.read_text())
-        e = s['keys']['0_pvpoke']
+        (key, e), = s['keys'].items()
         sp, md = e['avgScoreSpearman'], e['mirrorDown']
-        dives.append([f'{s["species"]}, Great League', _n(e['cells']),
-                      _n(e['n']), _n(e['up']), _n(e['down']),
+        dives.append([f'{s["species"]}, Great League', *KEY_LABELS[key],
+                      _n(e['cells']), _n(e['n']), _n(e['up']), _n(e['down']),
                       'yes' if e['rank1']['pvpoke'] != e['rank1']['pogodives']
                       else 'no', '-' if sp is None else f'{sp:.3f}',
                       'no mirror' if md is None else _n(md)])
@@ -203,8 +225,8 @@ def _expected(grid_dir, sidecar_root):
     exp['dives-summary'] = [[
         _n(len(dives)),
         _n(sum(json.loads(p.read_text())['noDifference'] for p in sides)),
-        _n(sum(d[5] == 'yes' for d in dives)),
-        _n(sum(d[7] not in ('no mirror', '0') for d in dives))]]
+        _n(sum(d[7] == 'yes' for d in dives)),
+        _n(sum(d[9] not in ('no mirror', '0') for d in dives))]]
     return exp
 
 
@@ -216,6 +238,11 @@ def test_every_table_recomputes_from_the_json(page, grid_dir, sidecar_root):
     assert gl['views']['SP_vs_PP']['all']['changed'] > 0
     assert sum(gl['counters']['SS']['u1_throws']) > 0
     assert len(exp) >= 14 and exp['examples-great-on']
+    # Every dives column is exercised both ways: all four dives read, one
+    # with no difference, rank 1 differs in some but not all, a mirror
+    # loss in some but not all, three distinct (IVs, bait) grids.
+    assert exp['dives-summary'] == [['4', '1', '2', '2']]
+    assert len({tuple(r[1:3]) for r in exp['dives-table']}) == 3
     for tid, rows in exp.items():
         assert _rows(page, tid) == rows, tid
 
@@ -232,7 +259,7 @@ def test_no_number_outside_the_checked_tables(page, grid_dir, sidecar_root):
         assert n == 1, tid
     m = _meta(grid_dir, 'great', 'on')
     codes = re.findall(r'<code>(.*?)</code>', body)
-    assert codes[:3] == [m['engine'], m['gamemaster'], '2']
+    assert codes[:3] == [m['engine'], m['gamemaster'], '4']
     body = re.sub(r'<code>.*?</code>', '', body)
     body = re.sub(r'<table[^>]*id="rules-table".*?</table>', '', body,
                   flags=re.S)
@@ -240,24 +267,27 @@ def test_no_number_outside_the_checked_tables(page, grid_dir, sidecar_root):
     assert re.findall(r'\d', text) == []
 
 
-def test_stale_grid_stamp_refused(grid_dir, sidecar_root, tmp_path):
+@pytest.mark.parametrize('field', ['engine', 'gamemaster'])
+def test_stale_grid_stamp_refused(grid_dir, sidecar_root, tmp_path, field):
     bad = tmp_path / 'grid'
     shutil.copytree(grid_dir, bad)
     js = bad / 'ultra_off.json'
     m = json.loads(js.read_text())
-    m['engine'] = 'deadbeef0000'
+    m[field] = 'deadbeef0000'
     js.write_text(json.dumps(m))
-    with pytest.raises(R.StratPageError, match='engine'):
+    with pytest.raises(R.StratPageError, match=field):
         R.render(bad, sidecar_root)
     js.unlink()
     with pytest.raises(R.StratPageError, match='missing'):
         R.render(bad, sidecar_root)
 
 
-def test_sidecar_from_another_engine_refused(grid_dir, stamps, tmp_path):
+@pytest.mark.parametrize('field', ['engine_hash', 'gamemaster_hash'])
+def test_sidecar_from_another_engine_refused(grid_dir, stamps, tmp_path,
+                                             field):
     root = tmp_path / 'site'
     (root / 'x-great-league').mkdir(parents=True)
-    s = _sidecar(dict(stamps, engine_hash='deadbeef0000'), 'X', 0,
+    s = _sidecar(dict(stamps, **{field: 'deadbeef0000'}), 'X', 0,
                  {'pvpoke': 0, 'pogodives': 0}, 1.0)
     (root / 'x-great-league' / 'strat_summary.json').write_text(
         json.dumps(s))
@@ -268,6 +298,62 @@ def test_sidecar_from_another_engine_refused(grid_dir, stamps, tmp_path):
         json.dumps(s))
     with pytest.raises(R.StratPageError, match='bake stamp None'):
         R.render(grid_dir, root)
+
+
+@pytest.mark.parametrize('change, match', [
+    # Before the S2 follow-up: version 99 rendered as version 1.
+    ({'version': 99}, 'version 99'),
+    # Before: a sidecar with no moveset-0 key of its analysis's opponent
+    # IVs was skipped, so "Dives read" (3) disagreed with the provenance
+    # line's per-dive summaries (4).
+    ({'keys': {'1_pvpoke': {}, '0_rank1': {}}}, 'no moveset-0 key'),
+])
+def test_unreadable_sidecar_refused(grid_dir, stamps, tmp_path, change,
+                                    match):
+    root = tmp_path / 'site'
+    (root / 'x-great-league').mkdir(parents=True)
+    s = dict(_sidecar(stamps, 'X', 0, {'pvpoke': 0, 'pogodives': 0}, 1.0),
+             **change)
+    (root / 'x-great-league' / 'strat_summary.json').write_text(
+        json.dumps(s))
+    with pytest.raises(R.StratPageError, match=match):
+        R.render(grid_dir, root)
+
+
+@pytest.mark.parametrize('analysis, keys, want', [
+    ('pvpoke:pogodives', ['0_pvpoke', '0_rank1'], '0_pvpoke'),
+    ('rank1:pogodives', ['0_pvpoke', '0_rank1'], '0_rank1'),
+    ('rank1:nobait:pogodives', ['0_rank1', '0_rank1:nobait'],
+     '0_rank1:nobait'),
+    # --bait off: analysis bait-on, only bait-off grids baked.
+    ('pvpoke', ['0_rank1:nobait', '0_pvpoke:nobait@51', '1_pvpoke:nobait',
+                '0_pvpoke:nobait'], '0_pvpoke:nobait'),
+    ('pvpoke', ['0_rank1', '1_pvpoke'], None),
+])
+def test_headline_key(analysis, keys, want):
+    assert R.headline_key({'analysisMode': analysis,
+                           'keys': dict.fromkeys(keys)}) == want
+
+
+def test_example_specs_follow_the_grid_seats(grid_dir):
+    """Focal on the grid's bait axis, opponent always baiting, as
+    strat_grid.config_policies seats them."""
+    m, _cells = R.load_grids(grid_dir)['great', 'off']
+    for bait in (True, False):
+        focal, opp = R.example_specs(m['roster_entries'], 0, 1, bait)
+        assert (focal.bait_shields, opp.bait_shields) == (int(bait), 1)
+        assert focal.species_id == m['roster_entries'][0]['sid']
+
+
+def test_example_link_refuses_a_cell_the_resim_does_not_reproduce(
+        grid_dir):
+    m, cells = R.load_grids(grid_dir)['great', 'on']
+    exs = m['examples']['SP_vs_PP']
+    ex = (exs['worst'] + exs['best'])[0]
+    bad = {k: v.copy() for k, v in cells.items()}
+    bad['score'][1, ex['i'], ex['j'], ex['k'], 0] += 1
+    with pytest.raises(R.StratPageError, match='re-sim'):
+        R.example_links(m, bad, [ex], True)
 
 
 def _slots_file(tmp_path, fill=None, who='human'):
@@ -349,8 +435,9 @@ def test_real_sidecar_renders(grid_dir, both_tier_state, tmp_path):
     page = R.render(grid_dir, root)
     e = s['keys'][R.headline_key(s)]
     row, = _rows(page, 'dives-table')
-    assert row[:5] == ['Malamar, Great League', _n(e['cells']), _n(e['n']),
-                       _n(e['up']), _n(e['down'])]
+    assert row[:7] == ['Malamar, Great League', 'PvPoke default', 'bait on',
+                       _n(e['cells']), _n(e['n']), _n(e['up']),
+                       _n(e['down'])]
     assert e['n'] > 0
 
 
@@ -383,4 +470,7 @@ def test_example_links_replay_the_printed_scores(grid_dir, sidecar_root):
                     assert round(rep['score'][0]) == int(
                         _cell_text(tds[score_col]).replace(',', '')), tr
                     checked += 1
-    assert checked >= 10
+    # 18 of the 20 possible links replay on these grids (MEASURED; the two
+    # left out are Mega Master bait-off). Before the S2 follow-up the
+    # floor was 10, so a focal PokeSpec forced to bait (16 links) passed.
+    assert checked >= 17
