@@ -2,6 +2,19 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Sweep: sim counts count the sims each result really ran
+
+Pipeline commit 4a of the both-sides strat tier
+(`userdata/lab/hold_bug/p5_pipeline/`). `_sweep_chunk` keeps one count per
+output row: the bait row its own sims, the joint no-bait row and the quad's
+three other rows only their re-sims (`_quad_rows` returns its counts), so a
+shared task's counts add up to its `simulate()` calls. Root cause: the joint
+task reported the bait count for the no-bait twin and the quad the same count
+for all four, so the strat tier's `n_sims` could not show the sharing (lab
+critique, risk L3). Azumarill GL test chunk: joint reported 216 for 144 real
+sims, quad 432 for 184. Observer only; no score moves. Tests:
+`tests/test_sweep_tier_quad.py`.
+
 ## 2026-12-15 -- Pin: signature dedup on == off with both seats on the strat
 
 Pipeline commit 3 of the both-sides strat tier

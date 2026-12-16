@@ -643,7 +643,9 @@ def _sweep_worker_joint(pair_chunk):
     (the opponent baits in both and the focal's bait_shields reads are all
     in pvpoke_dp), so its score, energy and metrics are copied; the others
     are simmed again with the no-bait policy, from the same shared opening
-    (the opening is every decision's early wait, before any bait read)."""
+    (the opening is every decision's early wait, before any bait read).
+    Each result's sim count is the sims run for it: the no-bait one counts
+    only its re-sims."""
     return _sweep_chunk(pair_chunk, True)
 
 
@@ -652,9 +654,10 @@ def _sweep_worker_quad(item):
     pogodives-tier twin at once (see ``_BackgroundSweeps._quad``): ``item``
     is ``(pair_chunk, n_skip)``, the worker state the pvpoke bait sweep's,
     ``n_skip`` the number of scenarios the pogodives sweeps skip
-    (``_tier_skip_si``, for their sim counts). Returns the four results
-    (pvpoke bait, pvpoke no-bait, pogodives bait, pogodives no-bait), each
-    shaped like ``_sweep_worker``'s.
+    (``_tier_skip_si``). Returns the four results (pvpoke bait, pvpoke
+    no-bait, pogodives bait, pogodives no-bait), each shaped like
+    ``_sweep_worker``'s, each sim count the sims run for that result (a
+    cell copied from another result's battle is not counted).
 
     Each pvpoke bait scenario is simmed with both battle._BAIT_PROBE and
     battle._TIER_PROBE on both seats (watched tuple ``(bp0, bp1)``). A
@@ -737,7 +740,9 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
     # separate sim loop. All are deterministic outputs of the same battle, so
     # the signature dedup fans them out exactly like score/energy.
     outs = [({}, {}, {}) for _ in range(4 if quad else 2 if joint else 1)]
-    n_sims = 0
+    # Real sims per output row: a row's cells copied from another row's
+    # battle are not counted, its re-sims are.
+    n_rows = [0] * len(outs)
     for (profile_key, atk_stat, def_stat, hp_stat, a_iv, d_iv, s_iv, lv), oi in pair_chunk:
         opp = opp_cache[oi]
         # One BattlePokemon pair per (profile, opponent), reset between
@@ -789,28 +794,29 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
             else:
                 cells.append(sim_cell(bp0, bp1, s_focal, s_opp,
                                       policies, opening))
-            n_sims += 1
+            n_rows[0] += 1
         rows = [cells]
         if quad:
-            rows += _quad_rows(bp0, bp1, shield_scenarios, cells, sensitive,
-                               tier_flags, sim_cell, nobait_policy,
-                               tier_policy, tier_nobait_policy, opening,
-                               probe_on)
+            more, n_more = _quad_rows(bp0, bp1, shield_scenarios, cells,
+                                      sensitive, tier_flags, sim_cell,
+                                      nobait_policy, tier_policy,
+                                      tier_nobait_policy, opening, probe_on)
+            rows += more
+            for k, n in enumerate(n_more, 1):
+                n_rows[k] += n
         elif joint:
             rows.append([
                 sim_cell(bp0, bp1, s_focal, s_opp, nobait_policy, opening)
                 if flagged else cell
                 for (s_focal, s_opp), cell, flagged
                 in zip(shield_scenarios, cells, sensitive)])
+            n_rows[1] += sum(sensitive)
         for (results, energy_results, metrics_results), row in zip(outs, rows):
             results[(profile_key, oi)] = [c[0] for c in row]
             energy_results[(profile_key, oi)] = [c[1] for c in row]
             if capture_metrics:
                 metrics_results[(profile_key, oi)] = [c[2] for c in row]
-    if quad:
-        n_tier = n_sims - quad_skip * len(pair_chunk)
-        return [(*o, n) for o, n in zip(outs, (n_sims, n_sims, n_tier, n_tier))]
-    return [(*o, n_sims) for o in outs]
+    return [(*o, n) for o, n in zip(outs, n_rows)]
 
 
 def _quad_rows(bp0, bp1, shield_scenarios, cells, sensitive, tier_flags,
@@ -818,8 +824,11 @@ def _quad_rows(bp0, bp1, shield_scenarios, cells, sensitive, tier_flags,
                opening, probe_on):
     """The pvpoke no-bait, pogodives bait and pogodives no-bait rows of one
     pair for ``_sweep_worker_quad``, from its pvpoke bait ``cells`` and their
-    bait (``sensitive``) and tier (``tier_flags``) probe flags."""
+    bait (``sensitive``) and tier (``tier_flags``) probe flags; with the
+    number of sims each row ran (its cells copied from another row's battle
+    are not counted)."""
     import gopvpsim.battle as _battle
+    n_sims = [0, 0, 0]
     nobait, nobait_tier = [], []
     for (s_focal, s_opp), cell, flagged, tflag in zip(
             shield_scenarios, cells, sensitive, tier_flags):
@@ -832,6 +841,7 @@ def _quad_rows(bp0, bp1, shield_scenarios, cells, sensitive, tier_flags,
             finally:
                 _battle._TIER_PROBE = None
             tflag = tprobe[1]
+            n_sims[0] += 1
         nobait.append(cell)
         nobait_tier.append(tflag)
     tier, tier_sensitive = [], []
@@ -847,6 +857,7 @@ def _quad_rows(bp0, bp1, shield_scenarios, cells, sensitive, tier_flags,
             finally:
                 _battle._BAIT_PROBE = None
             flagged = probe[1]
+            n_sims[1] += 1
         tier.append(cell)
         tier_sensitive.append(flagged)
     tier_nobait = []
@@ -860,8 +871,9 @@ def _quad_rows(bp0, bp1, shield_scenarios, cells, sensitive, tier_flags,
         else:
             cell = sim_cell(bp0, bp1, s_focal, s_opp, tier_nobait_policy,
                             opening)
+            n_sims[2] += 1
         tier_nobait.append(cell)
-    return [nobait, tier, tier_nobait]
+    return [nobait, tier, tier_nobait], n_sims
 
 
 def _twin_ok(pb, pn):
