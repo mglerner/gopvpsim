@@ -45,7 +45,8 @@ from gopvpsim.pokemon import Pokemon  # noqa: E402
 from deep_dive_lib import score_pack  # noqa: E402
 from deep_dive_lib.sweep import compute_iv_metadata  # noqa: E402
 from deep_dive_lib.opponents import parse_opponent_spec, resolve_opp_ivs  # noqa: E402
-from gopvpsim.battle import pogodives_dp, pvpoke_dp, simulate  # noqa: E402
+from gopvpsim.battle import pogodives_dp, simulate  # noqa: E402
+from cramorant_certify import BAR, RECORD_VERSION, config_policies  # noqa: E402
 from cramorant_policy_lab import make_bp  # noqa: E402
 from pvpoke_sandbox import (  # noqa: E402
     PokeSpec,
@@ -291,15 +292,23 @@ def _ends(r, names):
     return f'{side(names[0], a, sa)}; {side(names[1], b, sb)}'
 
 
-def _sim(cram, opp, shields, pogodives):
+def _strat_config(data):
+    """What a page's ``:pogodives`` tensors hold, in the certifier's
+    config names: 'SS' (the strat on both seats) on a page whose
+    DATA.stratSeats is 'both', else 'SP' (focal-only strat against a
+    pvpoke_dp opponent: every page baked before the both-seat strat)."""
+    return 'SS' if data.get('stratSeats') == 'both' else 'SP'
+
+
+def _sim(cram, opp, shields, config):
+    """One showcase battle under the certifier's ``config``: 'PP' and 'SS'
+    are the bake's tiers (``sweep.tier_policies``, the same wiring as the
+    dive sweep); 'SP' re-sims a focal-only page (``_strat_config``)."""
     cram.reset_for_battle(shields[0], opp)
     opp.reset_for_battle(shields[1], cram)
-    # Same wiring as the dive sweep (deep_dive_lib/sweep.py): the
-    # PoGoDives tier is the charged policy's marker alone; the default
-    # shield policy reads the flag.
-    return simulate(cram, opp,
-                    charged_policy_0=pogodives_dp if pogodives else pvpoke_dp,
-                    charged_policy_1=pvpoke_dp, log=True)
+    pol = config_policies(config, 'bait')
+    return simulate(cram, opp, charged_policy_0=pol[0],
+                    charged_policy_1=pol[1], log=True)
 
 
 def _showcase(n, league, opp_name, scen, blurb, data, pv, pg):
@@ -335,8 +344,8 @@ def _showcase(n, league, opp_name, scen, blurb, data, pv, pg):
     if lv != (cram_lv, opp_mode['lvl']):
         raise SystemExit(f'{tag}: level mismatch {lv} vs page '
                          f'{(cram_lv, opp_mode["lvl"])}')
-    r_pv = _sim(cram, opp, shields, pogodives=False)
-    r_pg = _sim(cram, opp, shields, pogodives=True)
+    r_pv = _sim(cram, opp, shields, 'PP')
+    r_pg = _sim(cram, opp, shields, _strat_config(data))
     got = (r_pv.pvpoke_score(0), r_pg.pvpoke_score(0))
     if got != (cell_pv, cell_pg):
         raise SystemExit(f'{tag}: re-sim {got} disagrees with the dive '
@@ -398,12 +407,15 @@ def _showcases_html(pages):
         for n, (league, opp, scen, blurb) in enumerate(SHOWCASES, 1))
 
 
-def _lead_guard_effect():
+def _lead_guard_effect(opp_policy=None):
     """How much the far-ahead tank guard (_POGODIVES_TANK_LEAD) decides
     today: the policy-lab corpus (PvPoke-default IVs, Peck / Dive + Fly,
     both leagues, nine starts, both bait modes) run with the guard as
     shipped and with it switched off. Measured at render time so the
-    article's sentence cannot outlive a pool or engine change."""
+    article's sentence cannot outlive a pool or engine change.
+    ``opp_policy``: the opponent's charged policy, as on the pages the
+    article reads (pogodives_dp on both-seat pages; None = the lab's
+    pvpoke_dp default, focal-only pages)."""
     import cramorant_policy_lab as lab
     import gopvpsim.battle as B
     assert ARTICLE_MOVESET == ('PECK', ('DIVE', 'FLY')), \
@@ -421,7 +433,8 @@ def _lead_guard_effect():
         for lg in ('great', 'ultra'):
             pool, _ = lab.load_pool(lg)
             for c in lab.run_variant('x', dict(lab.PVPOKE_DEFAULTS), lg,
-                                     pool, pogodives_focal=True):
+                                     pool, pogodives_focal=True,
+                                     opp_policy=opp_policy):
                 out[(lg, c['opp'], c['s1'], c['s2'], c['bait'])] = (
                     c['score'], c['winner'])
         return out
@@ -438,8 +451,131 @@ def _lead_guard_effect():
             'flips': sum((off[k][1] == 0) - (base[k][1] == 0) for k in base)}
 
 
-def build(out_dir=OUT_DIR):
+# PLAN2 C4. Owner slots: article sentences that are true only of the data
+# they were written for (focal-only pages, the version-1 bar "PoGoDives
+# >= PvPoke in every cell"). When the data makes one false, build() prints
+# the slot's text in its place (str.format over build()'s ``fields``: the
+# hero numbers, ivsec, the record summary, gain11_gl / gain11_ul,
+# n_pages_gl / n_pages_ul, ul_full_total; or the fields a slot's comment
+# names) and refuses to render while that slot is None, naming
+# it: the blocked-claims list. `--check-claims` prints the list without
+# rendering; it being empty is a pre-bake gate (CRITIQUE2 F6), so the
+# chain never reaches a render that refuses. The text is the owner's:
+# leave these None until he writes or approves it.
+OWNER_SLOTS = {
+    # Hero box; replaces everything after "<b>What you get.</b>".
+    # Blocked on both-seat pages: "certified never worse than PvPoke's plan"
+    # was the version-1 bar, and the matchup counts now include the
+    # opponent's own strat.
+    'hero': None,
+    # Methods: replaces "The tuning bar, set by the developer, was strict:
+    # ... below the bar). The loop that got there:". Blocked under a
+    # version-2 record (the bar is SS vs US).
+    'methods_bar': None,
+    # Ledger note on never-bait; replaces the note's last two sentences
+    # ("At 2-0 and 2-1 the plan ... judged against."). Blocked on
+    # both-seat pages when the note is shown.
+    'nb_note_tail': None,
+    # "How good is it in Ultra League?" first paragraph. Blocked under a
+    # version-2 record (the net-wins total is SS vs PP, not the bar).
+    'ul_bar': None,
+    # UL flag "the 2-0 and 2-1 rows are zero by design ... future tuning
+    # round" (the whole flag; fields net_10, mr_10 = the top-100 1-0 row).
+    # Blocked when the UL 2-0 / 2-1 cells are not all identical.
+    'ul_deference_flag': None,
+    # "The flat 2-0 and 2-1 panels are the deference rule doing its job."
+    # Blocked when the GL 2-0 / 2-1 cells are not all identical.
+    'flat_panels': None,
+    # "Which IVs to build": replaces "<b>The short answer: max stat
+    # product.</b>" and the mirror verdict's "Build rank 1" advice when
+    # rank 1 is not the best-scoring spread (O6: the section stays, its
+    # verdict computed; the advice is the owner's).
+    'iv_short_answer': None,
+    'iv_build_advice': None,
+}
+
+
+def _cert_summary(cert, config):
+    """What Methods may state from the certification record, for pages
+    whose strat tensors are ``config`` ('SS' / 'SP', _strat_config).
+
+    A version-1 record (written before the bar moved; no record_version)
+    certified PvPoke vs the focal-only strat: it goes with SP pages only.
+    A version-2 record certifies SS vs US (cramorant_certify.BAR) at some
+    stride: it goes with SS pages only, and only at stride 1 (the article
+    says full resolution). Any other pairing is refused rather than
+    printing one bar's numbers under the other bar's sentence."""
+    if cert['bar_failures'] or cert['exemption_violations']:
+        raise SystemExit('the certification record has bar failures; the '
+                         'article states there are none')
+    legacy = 'record_version' not in cert and 'bar' not in cert
+    if legacy:
+        if config != 'SP':
+            raise SystemExit('the certification record predates the bar '
+                             f'{BAR!r} but the pages carry the strat on both '
+                             'seats: re-certify (cramorant_certify.py --out)')
+        return {'version': 1, 'n_cells': len(cert['cells']),
+                'bar_failures': cert['bar_failures'], 'bar': None}
+    if cert.get('record_version') != RECORD_VERSION or cert.get('bar') != BAR:
+        raise SystemExit(f'certification record is bar {cert.get("bar")!r} '
+                         f'(version {cert.get("record_version")}); this '
+                         f'article reads bar {BAR!r} (version '
+                         f'{RECORD_VERSION}) or a pre-bar record')
+    if config != 'SS':
+        raise SystemExit(f'the certification record is bar {BAR!r} (SS vs '
+                         'US) but the pages carry a focal-only strat tier '
+                         '(DATA.stratSeats != "both"): the record does not '
+                         'describe these pages')
+    if cert.get('stride') != 1:
+        raise SystemExit(f'certification record stride is '
+                         f'{cert.get("stride")}; the article needs a '
+                         'stride-1 record')
+    return {'version': RECORD_VERSION, 'n_cells': len(cert['cells']),
+            'bar_failures': cert['bar_failures'], 'bar': cert['bar']}
+
+
+def _iv_verdict(overall, sp_ranks):
+    """The "Which IVs to build" verdict, computed (O6): the stat-product
+    rank-1 spread, the best-scoring spread (rank 1 on a tie), and whether
+    they are the same spread."""
+    rank1 = sp_ranks.index(1)
+    best = max(range(len(overall)), key=lambda i: (overall[i], i == rank1))
+    return {'rank1': rank1, 'best': best, 'rank1_is_best': best == rank1}
+
+
+def _rows_identical(pv, pg, n_opp, scenarios):
+    """True when every (IV, opponent) cell of ``scenarios`` (labels) is
+    equal in the two tensors."""
+    for lab in scenarios:
+        si = SCEN_LABELS.index(lab)
+        for iv in range(4096):
+            b = iv * 9 * n_opp + si * n_opp
+            if pv[b:b + n_opp] != pg[b:b + n_opp]:
+                return False
+    return True
+
+
+def _blocked_claims(conditions):
+    """Owner slots a render needs but that are still None, in
+    OWNER_SLOTS order. ``conditions``: slot -> the data makes the
+    original sentence false."""
+    return [k for k in OWNER_SLOTS if conditions.get(k) and OWNER_SLOTS[k] is None]
+
+
+def _claim(slot, conditions, fields, original):
+    """The original sentence, or the owner's slot text when the data
+    makes the original false (build() has refused a None slot by then)."""
+    if conditions.get(slot):
+        return OWNER_SLOTS[slot].format(**fields)
+    return original
+
+
+def build(out_dir=OUT_DIR, check_claims=False):
     """Render the article into ``out_dir`` (default: the live site path).
+
+    ``check_claims``: stop before the showcases, the lead-guard sims and
+    the render, and return the blocked-claims list (OWNER_SLOTS the data
+    needs that are still None); [] means a render will not refuse on them.
 
     ``--out`` exists so the post-bake re-render can be REHEARSED into a
     scratch directory. The Cramorant post-bake runbook calls for exactly
@@ -459,9 +595,11 @@ def build(out_dir=OUT_DIR):
                          'cramorant_certify.py --out first (runbook: '
                          'docs/cramorant_policy_plan.md)')
     cert = json.loads(CERT_RECORD.read_text())
-    if cert['bar_failures'] or cert['exemption_violations']:
-        raise SystemExit('the certification record has bar failures; the '
-                         'article states there are none')
+    config = _strat_config(data_gl)
+    if _strat_config(data_ul) != config:
+        raise SystemExit('the Great and Ultra League pages carry different '
+                         'strat tiers (DATA.stratSeats); re-render both')
+    cert_sum = _cert_summary(cert, config)
     n_gl = len(data_gl['opponents'])
     n_ul = len(data_ul['opponents'])
     pv_gl, pg_gl, nb_gl = (_unpack(sc_gl, '0_pvpoke'),
@@ -470,9 +608,6 @@ def build(out_dir=OUT_DIR):
     pv_ul, pg_ul, nb_ul = (_unpack(sc_ul, '0_pvpoke'),
                            _unpack(sc_ul, '0_pvpoke:pogodives'),
                            _unpack(sc_ul, '0_pvpoke:nobait'))
-
-    showcases_html = _showcases_html(
-        {'great': (data_gl, pv_gl, pg_gl), 'ultra': (data_ul, pv_ul, pg_ul)})
 
     vs_pv_gl = _scenario_stats(pv_gl, pg_gl, n_gl)
     vs_pv_ul = _scenario_stats(pv_ul, pg_ul, n_ul)
@@ -509,8 +644,8 @@ def build(out_dir=OUT_DIR):
     def _spread(i):
         mv = ivmeta_gl[i]
         return f"{mv['atk_iv']}/{mv['def_iv']}/{mv['sta_iv']}"
-    lead = _lead_guard_effect()
-    print(f"far-ahead guard off: {lead['moved']} of {lead['cells']} corpus cells change, {lead['flips']:+d} wins")
+    verdict = _iv_verdict(overall, sp_gl)
+    best = verdict['best']
     ivsec = {
         'corr_sp': iv_corr_sp, 'corr_atk': iv_corr_atk,
         'r1': _spread(rank1), 'r1_score': overall[rank1],
@@ -519,11 +654,42 @@ def build(out_dir=OUT_DIR):
         'mb_score': overall[mirror_build], 'mb_wins': _wins(mirror_build),
         'mb_atk': ivmeta_gl[mirror_build]['atk'],
         'mirror_atk': mirror_atk,
+        'best': _spread(best), 'best_rank': sp_gl[best],
+        'best_score': overall[best],
     }
     assert sp_gl[rank1] == 1
-    if max(overall) > overall[rank1]:
-        raise SystemExit('rank 1 is no longer the best-scoring spread; the '
-                         '"Which IVs to build" section says it is')
+
+    # Rows where the plan is NOT ahead of never-bait (the bar is vs PvPoke).
+    def _nb_behind(rows):
+        return [f"{lab} ({r['net']:+,} net wins, {r['mr']:+.1f} rating)"
+                for lab, r in zip(SCEN_LABELS, rows)
+                if r['net'] < 0 or r['mr'] < 0]
+    nb_parts = [f"{lg}: {_names(x)}" for lg, x in
+                (('Great League', _nb_behind(vs_nb_gl)),
+                 ('Ultra League', _nb_behind(vs_nb_ul))) if x]
+
+    # PLAN2 C4: the data-bound sentences this data makes false
+    # (OWNER_SLOTS), decided here, before the showcase replays and the
+    # lead-guard sims, so --check-claims stays cheap.
+    conditions = {
+        'hero': config == 'SS',
+        'methods_bar': cert_sum['version'] != 1,
+        'nb_note_tail': config == 'SS' and bool(nb_parts),
+        'ul_bar': cert_sum['version'] != 1,
+        'ul_deference_flag': not _rows_identical(pv_ul, pg_ul, n_ul,
+                                                 ('2-0', '2-1')),
+        'flat_panels': not _rows_identical(pv_gl, pg_gl, n_gl,
+                                           ('2-0', '2-1')),
+        'iv_short_answer': not verdict['rank1_is_best'],
+        'iv_build_advice': not verdict['rank1_is_best'],
+    }
+    blocked = _blocked_claims(conditions)
+    if check_claims:
+        return blocked
+    if blocked:
+        raise SystemExit('blocked claims: the data makes these article '
+                         'sentences false and their owner slots are empty '
+                         '(OWNER_SLOTS in this script): ' + ', '.join(blocked))
     r1_minus_mb = ivsec['r1_score'] - ivsec['mb_score']
     pct_cost = r1_minus_mb / ivsec['r1_score'] * 100
     scen_deltas_ul, avg_deltas_ul = _per_iv_deltas(pv_ul, pg_ul, n_ul)
@@ -558,14 +724,17 @@ def build(out_dir=OUT_DIR):
             f"converts the Cramorant mirror from {ivsec['r1_wins']}/9 "
             f"scenarios won to <b>{ivsec['mb_wins']}/9</b> (it adds "
             f"{_names(mb_extra)}). Pushing attack higher buys nothing more "
-            f"in the mirror while steadily bleeding bulk. Build rank 1 by "
-            f"default; build the mirror tech if you expect Cramorant "
-            f"mirrors.")
+            f"in the mirror while steadily bleeding bulk. "
+            + _claim('iv_build_advice', conditions, ivsec,
+                     "Build rank 1 by default; build the mirror tech if you "
+                     "expect Cramorant mirrors."))
     else:
         mirror_verdict = (
             f"wins the same {ivsec['r1_wins']}/9 mirror scenarios rank 1 "
             f"already wins, so on today's data the extra attack buys "
-            f"nothing in the mirror. <b>Build rank 1.</b>")
+            f"nothing in the mirror. "
+            + _claim('iv_build_advice', conditions, ivsec,
+                     "<b>Build rank 1.</b>"))
 
     # CMP steps: for each opponent whose attack falls inside Cramorant's IV
     # attack range, how far the pool-averaged delta of a scenario moves
@@ -609,25 +778,24 @@ def build(out_dir=OUT_DIR):
             f"shadow variants behave differently from their normal forms "
             f"- the shadow attack bonus moves the boundary.")
 
-    # Rows where the plan is NOT ahead of never-bait (the bar is vs PvPoke).
-    def _nb_behind(rows):
-        return [f"{lab} ({r['net']:+,} net wins, {r['mr']:+.1f} rating)"
-                for lab, r in zip(SCEN_LABELS, rows)
-                if r['net'] < 0 or r['mr'] < 0]
-    nb_parts = [f"{lg}: {_names(x)}" for lg, x in
-                (('Great League', _nb_behind(vs_nb_gl)),
-                 ('Ultra League', _nb_behind(vs_nb_ul))) if x]
     nb_note = ''
     if nb_parts:
         nb_note = (
             '<p class="note">The plan is not ahead of never-bait in every '
-            'row. ' + '; '.join(nb_parts) + '. At 2-0 and 2-1 the plan '
-            '<em>is</em> PvPoke\'s plan, so a difference in those rows is '
-            'PvPoke\'s plan against never-bait. The certified '
-            'no-negative-cells guarantee is versus PvPoke\'s plan, which '
-            'is the baseline both this plan and never-bait should be judged '
-            'against.</p>')
+            'row. ' + '; '.join(nb_parts) + '. '
+            + _claim('nb_note_tail', conditions, {},
+                     'At 2-0 and 2-1 the plan '
+                     '<em>is</em> PvPoke\'s plan, so a difference in those '
+                     'rows is PvPoke\'s plan against never-bait. The '
+                     'certified no-negative-cells guarantee is versus '
+                     'PvPoke\'s plan, which is the baseline both this plan '
+                     'and never-bait should be judged against.')
+            + '</p>')
 
+    showcases_html = _showcases_html(
+        {'great': (data_gl, pv_gl, pg_gl), 'ultra': (data_ul, pv_ul, pg_ul)})
+    lead = _lead_guard_effect(pogodives_dp if config == 'SS' else None)
+    print(f"far-ahead guard off: {lead['moved']} of {lead['cells']} corpus cells change, {lead['flips']:+d} wins")
     style, picker = _lift_chrome()
     plotly = _lift_plotly()
 
@@ -663,12 +831,14 @@ def build(out_dir=OUT_DIR):
                 f"cells, {r['mr']:+.2f} rating): if you run a max-bulk "
                 f"Cramorant, treat that row's rule as a wash at best")
     s10 = SCEN_LABELS.index('1-0')
-    ul_flags.append(
+    ul_flags.append(_claim(
+        'ul_deference_flag', conditions,
+        {'net_10': ul_top[s10]['net'], 'mr_10': ul_top[s10]['mr']},
         f"the 2-0 and 2-1 rows are zero by design (the plan defers to "
         f"PvPoke there), and on the top-100 builds the 1-0 row adds almost "
         f"nothing ({ul_top[s10]['net']:+,} net wins, "
         f"{ul_top[s10]['mr']:+.2f} rating). Those three starts are where a "
-        f"finer rule would have to earn its place in a future tuning round")
+        f"finer rule would have to earn its place in a future tuning round"))
     ul_flags_html = ('<p class="note"><b>Honest flags for Ultra League.</b> '
                      + '; '.join(x[0].upper() + x[1:] for x in ul_flags)
                      + '.</p>')
@@ -693,6 +863,22 @@ def build(out_dir=OUT_DIR):
                 f'<td class="num">{n["net"]:+,}</td>'
                 f'<td class="num">{n["mr"]:+.2f}</td></tr>')
         return '\n'.join(out)
+
+    fields = {**hero, **ivsec, **cert_sum,
+              'gain11_gl': gain(vs_pv_gl, s11),
+              'gain11_ul': gain(vs_pv_ul, s11),
+              'n_pages_gl': n_pages_gl, 'n_pages_ul': n_pages_ul,
+              'ul_full_total': ul_full_total}
+    if verdict['rank1_is_best']:
+        r1_clause = (f"the rank-1\nstat-product spread <b>{ivsec['r1']}</b> "
+                     f"is the outright best build\n(average score "
+                     f"{ivsec['r1_score']:.1f})")
+    else:
+        r1_clause = (f"the rank-1\nstat-product spread <b>{ivsec['r1']}</b> "
+                     f"averages {ivsec['r1_score']:.1f}, below the "
+                     f"best-scoring spread, <b>{ivsec['best']}</b> "
+                     f"(stat-product rank {ivsec['best_rank']}, average "
+                     f"{ivsec['best_score']:.1f})")
 
     html = f"""<!DOCTYPE html>
 <html lang="en" data-theme="gruvbox-light">
@@ -745,7 +931,7 @@ strat" dropdown simulates.</div>
 <main class="article-main">
 
 <div class="hero">
-<b>What you get.</b> Followed as written, this plan wins
+<b>What you get.</b> {_claim('hero', conditions, fields, f"""Followed as written, this plan wins
 <b>{hero['pv_gl_net']:+,}</b> extra (IV &times; opponent &times; shield
 scenario) matchups in Great League and <b>{hero['pv_ul_net']:+,}</b> in
 Ultra League versus playing PvPoke's default battle plan - about
@@ -758,7 +944,7 @@ never-bait plan it is worth <b>{hero['nb_gl_net']:+,} /
 PvPoke's plan in <em>any</em> of the nine shield scenarios, in either
 league, on every moveset page the dives carry ({n_pages_gl} in Great
 League, {n_pages_ul} in Ultra) - on both net wins and average battle
-rating.</div>
+rating.""")}</div>
 
 <div class="note">The numbers on this page are for one build,
 <b>{ARTICLE_MOVESET_LABEL}</b>, in both leagues. In Great League that is
@@ -844,12 +1030,11 @@ the table.</p>
 
 
 <h2>Which IVs to build</h2>
-<p><b>The short answer: max stat product.</b> Under this plan, the
+<p>{_claim('iv_short_answer', conditions, fields,
+          "<b>The short answer: max stat product.</b>")} Under this plan, the
 scenario-averaged battle score across all 4096 Great League spreads
 correlates with stat product at <b>{ivsec['corr_sp']:.2f}</b> (and
-negatively with attack, {ivsec['corr_atk']:.2f}), and the rank-1
-stat-product spread <b>{ivsec['r1']}</b> is the outright best build
-(average score {ivsec['r1_score']:.1f}). The plan's biggest-value
+negatively with attack, {ivsec['corr_atk']:.2f}), and {r1_clause}. The plan's biggest-value
 scenarios are tank-driven, and tanking loves bulk.</p>
 <p><b>The one tech candidate: the mirror build.</b> The CMP staircase
 (next section's plots) means specific attack thresholds buy discrete
@@ -923,13 +1108,13 @@ project's tripwires re-open the verification when that happens. Details
 and the full disclosure list live in the repo's validation docs.</p>
 
 <h2>Methods: how the strategy was built</h2>
-<p>The tuning bar, set by the developer, was strict: <b>the plan had to
+<p>{_claim('methods_bar', conditions, fields, f"""The tuning bar, set by the developer, was strict: <b>the plan had to
 be at-or-above PvPoke's in every single shield scenario</b> - on
 both net wins and average battle rating, in each league, each opponent
 IV mode, each bait mode, each level cap (50 and 51), and each moveset
-page the dives carry ({len(cert['cells']):,} cells in the current
-certification, {cert['bar_failures']} of them below the bar). The loop
-that got there:</p>
+page the dives carry ({cert_sum['n_cells']:,} cells in the current
+certification, {cert_sum['bar_failures']} of them below the bar). The loop
+that got there:""")}</p>
 <ol>
 <li><b>Cell map.</b> Score every (IV &times; opponent &times; scenario)
 cell of the uniform starting rule against PvPoke's plan, from the dive
@@ -957,8 +1142,8 @@ what survived them.</li>
 <h3>The per-scenario deltas (Great League, {ARTICLE_MOVESET_LABEL})</h3>
 <p>Each point is one of the 4096 IV spreads; y is the PoGoDives plan's
 pool-average battle rating minus PvPoke's plan's, x is stat-product
-rank (rank 1 at the left). The flat 2-0 and 2-1 panels are the
-deference rule doing its job.</p>
+rank (rank 1 at the left). {_claim('flat_panels', conditions, fields, """The flat 2-0 and 2-1 panels are the
+deference rule doing its job.""")}</p>
 <div class="grid3" id="scatters"></div>
 <h3>Delta histograms</h3>
 <div class="grid3" id="histos"></div>
@@ -1024,9 +1209,9 @@ full opponent pool.</p>
 {nb_note}
 
 <h2>How good is it in Ultra League?</h2>
-<p>The certification bar treated both leagues identically, and Ultra
+<p>{_claim('ul_bar', conditions, fields, f"""The certification bar treated both leagues identically, and Ultra
 League passes it everywhere: {ul_full_total:+,} net wins overall, with
-the even-shield endgames (1-1, 1-2, 2-2) carrying most of it.</p>
+the even-shield endgames (1-1, 1-2, 2-2) carrying most of it.""")}</p>
 <p>Because Ultra League Cramorants are usually built from good IVs, the
 table below also restricts to the top-100 stat-product spreads:</p>
 <table class="ledger">
@@ -1161,7 +1346,18 @@ def main(argv=None):
                          '(default: the live site path, %(default)s). Point '
                          'it at a scratch dir to rehearse the re-render '
                          'without touching the published page.')
+    ap.add_argument('--check-claims', action='store_true',
+                    help='render nothing; print the blocked claims (article '
+                         'sentences the current pages and record make '
+                         'false whose OWNER_SLOTS entry is empty) and exit '
+                         '1 if there are any. A pre-bake gate.')
     args = ap.parse_args(argv)
+    if args.check_claims:
+        blocked = build(args.out, check_claims=True)
+        for k in blocked:
+            print(f'  BLOCKED: {k}')
+        print('blocked claims: ' + ('none' if not blocked else str(len(blocked))))
+        sys.exit(1 if blocked else 0)
     build(args.out)
 
 

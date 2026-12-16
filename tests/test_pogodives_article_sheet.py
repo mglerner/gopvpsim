@@ -56,7 +56,7 @@ def test_far_ahead_guard_is_stated_from_a_measurement_not_as_a_table_rule():
     for start, body in _cheat_rows().items():
         assert not re.search(r'ahead\s+on\s+HP|40\s*\+', body), start   # pre-fix: 3 rows
     assert "{lead['moved']}" in SRC and "{lead['cells']:,}" in SRC
-    assert 'lead = _lead_guard_effect()' in SRC
+    assert 'lead = _lead_guard_effect(' in SRC
 
 
 def test_lead_guard_measurement_restores_the_engine_constants():

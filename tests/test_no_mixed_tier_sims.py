@@ -44,9 +44,6 @@ ALLOWLIST = {
         'lab: sheet-constant perturbations through the policy lab',
     'statfx_lab.py':
         'lab: move-identity variants under PvPoke play',
-    'render_pogodives_strategy_article.py:_sim':
-        'out of step until PLAN2 C4: the showcase re-sim is focal-only '
-        'strat (opponent on pvpoke_dp); C4 moves it to tier_policies',
 }
 
 # Floors (today's counts at C3: 31 simulate calls, 15 with both seats

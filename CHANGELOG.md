@@ -2,6 +2,30 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Cramorant strategy article on both seats (PLAN2 C4)
+
+`render_pogodives_strategy_article.py` reads what the pages hold:
+`_strat_config` = SS on a `DATA.stratSeats == 'both'` page, else SP. The
+showcase re-sim takes `cramorant_certify.config_policies` (PP / SS through
+`sweep.tier_policies`; pre-fix the strat re-sim always put `pvpoke_dp` on
+the opponent), the lead-guard corpus runs on both seats for SS pages, and
+the `tests/test_no_mixed_tier_sims.py` allowlist entry is gone.
+`_cert_summary` pairs record and pages: a pre-bar record with SP pages, a
+version-2 (SS vs US) stride-1 record with SS pages; anything else is
+refused (pre-fix any record's cell count printed under "at-or-above
+PvPoke's"). The rank-1 `SystemExit` is a computed verdict (`_iv_verdict`,
+owner call O6; pre-fix it exited when, as on the SS grid of the GL page,
+rank 7 out-scores rank 1, 560.114 vs 560.008, MEASURED p8
+`rank1_probe.py`). Sentences the data makes false (hero, Methods bar, the
+never-bait note, UL bar and deference flag, the flat-panels line, the IV
+advice) print `OWNER_SLOTS` text; an empty slot blocks the render by name,
+and `--check-claims` lists them without rendering (a pre-bake gate,
+CRITIQUE2 F6). All slots ship empty. On today's focal-only pages with the
+pre-bar record the render is byte-identical to the pre-C4 script (MEASURED,
+index.html and meta.toml, into a scratch dir). Tests:
+`tests/test_strategy_article_tiers.py` (synthetic pages under tmp_path).
+Engine hash unchanged (3aacd3306fd3).
+
 ## 2026-12-16 -- Meta Explorer P5 follow-up: one play per count, no mixed versions
 
 Review fixes to c060933. `copyLines` / `meta_analysis.copy_lines` counted
