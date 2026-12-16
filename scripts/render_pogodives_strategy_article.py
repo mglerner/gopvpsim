@@ -492,6 +492,19 @@ OWNER_SLOTS = {
     # verdict computed; the advice is the owner's).
     'iv_short_answer': None,
     'iv_build_advice': None,
+    # "Which IVs to build", mirror paragraph: replaces "rank-1 sits just
+    # below it. The best spread above it, ... clears it for about ...
+    # points of overall average (...%) and" (the mirror verdict follows;
+    # extra fields r1_minus_mb, pct_cost). Blocked when rank 1's attack
+    # is not below the mirror's or the mirror build out-scores rank 1
+    # (the old rank-1 SystemExit kept both true).
+    'iv_mirror_cost': None,
+    # "How this relates to PvPoke's plan": replaces "Where our conditions
+    # say "don't", the plan <em>is</em> PvPoke's, unchanged - and in the
+    # two scenarios ... simply defers to PvPoke entirely." Blocked on
+    # both-seat pages (the opponent plays the strat too) and when the
+    # GL or UL 2-0 / 2-1 cells are not all identical.
+    'pvpoke_defers': None,
 }
 
 
@@ -671,6 +684,8 @@ def build(out_dir=OUT_DIR, check_claims=False):
     # PLAN2 C4: the data-bound sentences this data makes false
     # (OWNER_SLOTS), decided here, before the showcase replays and the
     # lead-guard sims, so --check-claims stays cheap.
+    r1_minus_mb = ivsec['r1_score'] - ivsec['mb_score']
+    pct_cost = r1_minus_mb / ivsec['r1_score'] * 100
     conditions = {
         'hero': config == 'SS',
         'methods_bar': cert_sum['version'] != 1,
@@ -682,7 +697,11 @@ def build(out_dir=OUT_DIR, check_claims=False):
                                            ('2-0', '2-1')),
         'iv_short_answer': not verdict['rank1_is_best'],
         'iv_build_advice': not verdict['rank1_is_best'],
+        'iv_mirror_cost': ivsec['r1_atk'] >= mirror_atk or r1_minus_mb < 0,
     }
+    conditions['pvpoke_defers'] = (config == 'SS'
+                                   or conditions['flat_panels']
+                                   or conditions['ul_deference_flag'])
     blocked = _blocked_claims(conditions)
     if check_claims:
         return blocked
@@ -690,8 +709,6 @@ def build(out_dir=OUT_DIR, check_claims=False):
         raise SystemExit('blocked claims: the data makes these article '
                          'sentences false and their owner slots are empty '
                          '(OWNER_SLOTS in this script): ' + ', '.join(blocked))
-    r1_minus_mb = ivsec['r1_score'] - ivsec['mb_score']
-    pct_cost = r1_minus_mb / ivsec['r1_score'] * 100
     scen_deltas_ul, avg_deltas_ul = _per_iv_deltas(pv_ul, pg_ul, n_ul)
     cram_atk_ul, cmp_bounds_ul = _cmp_boundaries(data_ul, 'ultra')
 
@@ -868,7 +885,8 @@ def build(out_dir=OUT_DIR, check_claims=False):
               'gain11_gl': gain(vs_pv_gl, s11),
               'gain11_ul': gain(vs_pv_ul, s11),
               'n_pages_gl': n_pages_gl, 'n_pages_ul': n_pages_ul,
-              'ul_full_total': ul_full_total}
+              'ul_full_total': ul_full_total,
+              'r1_minus_mb': r1_minus_mb, 'pct_cost': pct_cost}
     if verdict['rank1_is_best']:
         r1_clause = (f"the rank-1\nstat-product spread <b>{ivsec['r1']}</b> "
                      f"is the outright best build\n(average score "
@@ -1039,11 +1057,11 @@ scenarios are tank-driven, and tanking loves bulk.</p>
 <p><b>The one tech candidate: the mirror build.</b> The CMP staircase
 (next section's plots) means specific attack thresholds buy discrete
 wins in the CMP-gated scenarios, and the natural threshold to try is
-the mirror's own attack stat ({ivsec['mirror_atk']:.2f}): rank-1 sits
+the mirror's own attack stat ({ivsec['mirror_atk']:.2f}): {_claim('iv_mirror_cost', conditions, fields, f"""rank-1 sits
 just below it. The best spread above it, <b>{ivsec['mb']}</b>
 (stat-product rank {ivsec['mb_rank']}, attack {ivsec['mb_atk']:.2f}),
 clears it for about
-{r1_minus_mb:.1f} points of overall average ({pct_cost:.1f}%) and
+{r1_minus_mb:.1f} points of overall average ({pct_cost:.1f}%) and""")}
 {mirror_verdict}</p>
 <h2>Why this works (the three mechanisms)</h2>
 <p><b>1. The missile is only free if your Dive isn't punished.</b>
@@ -1073,10 +1091,10 @@ the reference we verify against, cell by cell. PvPoke's plan for
 Cramorant already includes a dive-rush rule and a fish-tanking rule;
 what this page adds is <em>conditioning</em>: the same two levers,
 switched per shield scenario, per CMP, and per the opponent's energy
-state. Where our conditions say "don't", the plan
+state. {_claim('pvpoke_defers', conditions, fields, """Where our conditions say "don't", the plan
 <em>is</em> PvPoke's, unchanged - and in the two scenarios where
 we couldn't beat it cleanly for every spread (2-0 and 2-1), the plan
-simply defers to PvPoke entirely. The one
+simply defers to PvPoke entirely.""")} The one
 philosophical difference is small and honest: PvPoke optimizes each
 fight in isolation with a general rule set; we allowed ourselves nine
 scenario-specific rule rows for one very unusual bird.</p>

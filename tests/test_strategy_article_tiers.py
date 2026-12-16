@@ -39,6 +39,7 @@ sys.path.insert(0, str(REPO / 'src'))
 
 import render_pogodives_strategy_article as art  # noqa: E402
 from cramorant_certify import BAR, RECORD_VERSION  # noqa: E402
+from deep_dive_lib.sweep import compute_iv_metadata  # noqa: E402
 from gopvpsim.battle import pogodives_dp, pvpoke_dp  # noqa: E402
 
 S = {lab: i for i, lab in enumerate(art.SCEN_LABELS)}
@@ -136,6 +137,19 @@ def test_rows_identical():
 # --- build() on synthetic pages ---------------------------------------
 
 OPPS = ['Cramorant', 'Azumarill']
+# Real GL stat-product ranks (rank 1 sits below the mirror's attack, as on
+# the live page; IV 0 = 0/0/0 does not: attack 124.46 vs about 121.25).
+_META = compute_iv_metadata('Cramorant', 'great')
+_BY_SP = sorted(range(4096), key=lambda i: -_META[i]['stat_product'])
+SP_RANKS = [0] * 4096
+for _r, _i in enumerate(_BY_SP, 1):
+    SP_RANKS[_i] = _r
+R1, R7 = _BY_SP[0], _BY_SP[6]
+
+
+def _sp(i):
+    m = _META[i]
+    return f"{m['atk_iv']}/{m['def_iv']}/{m['sta_iv']}"
 
 
 def _page(path, league, seats, strat):
@@ -145,7 +159,7 @@ def _page(path, league, seats, strat):
                           'charged': ['DIVE', 'FLY']}],
             'opponents': OPPS, 'oppLinks': [None, None],
             'ivA': (idx // 256).tolist(), 'ivD': (idx // 16 % 16).tolist(),
-            'ivS': (idx % 16).tolist(), 'spRanks': (idx + 1).tolist(),
+            'ivS': (idx % 16).tolist(), 'spRanks': SP_RANKS,
             **({'stratSeats': seats} if seats else {})}
     pp = np.full((4096, 9, len(OPPS)), 600, dtype='<u2')
     grids = {'0_pvpoke': pp, '0_pvpoke:nobait': pp,
@@ -159,14 +173,18 @@ def _page(path, league, seats, strat):
 
 
 def _site(tmp_path, monkeypatch, seats, record, rank7_best=False,
-          moves_2x=False):
-    """GL + UL pages. Strat = PvPoke (600) except 1-1, where rank 1 (IV 0)
-    wins at 610; ``rank7_best``: IV 6 wins there at 620; ``moves_2x``: the
-    2-0 row moves (the opponent's U1 on a both-seat page)."""
+          moves_2x=False, high_atk_best=False):
+    """GL + UL pages. Strat = PvPoke (600) except 1-1, where stat-product
+    rank 1 (R1) wins at 610; ``rank7_best``: rank 7 (R7) wins there at 620; ``high_atk_best``:
+    15/0/0 (IV 3840, above the mirror's attack) wins there at 640;
+    ``moves_2x``: the 2-0 row moves (the opponent's U1 on a both-seat
+    page)."""
     strat = np.full((4096, 9, len(OPPS)), 600, dtype='<u2')
-    strat[0, S['1-1'], :] = 610
+    strat[R1, S['1-1'], :] = 610
     if rank7_best:
-        strat[6, S['1-1'], :] = 620
+        strat[R7, S['1-1'], :] = 620
+    if high_atk_best:
+        strat[15 * 256, S['1-1'], :] = 640
     if moves_2x:
         strat[100, S['2-0'], 1] = 450
     web = tmp_path / 'web'
@@ -201,7 +219,9 @@ def test_focal_only_render_keeps_every_v1_sentence(tmp_path, monkeypatch):
               'The short answer: max stat product.',
               'The flat 2-0 and 2-1 panels are the\ndeference rule',
               'rows are zero by design',
-              'Ultra\nLeague passes it everywhere'):
+              'Ultra\nLeague passes it everywhere',
+              'rank-1 sits\njust below it',
+              'simply defers to PvPoke entirely.'):
         assert s in html, s
     assert lead_args == [None]          # the lab's pvpoke_dp opponents
 
@@ -212,7 +232,9 @@ def test_both_seat_pages_block_the_false_claims(tmp_path, monkeypatch):
     blocked = art.build(tmp_path / 'o', check_claims=True)
     assert set(blocked) >= {'hero', 'methods_bar', 'ul_bar', 'flat_panels',
                             'ul_deference_flag', 'iv_short_answer',
-                            'iv_build_advice'}
+                            'iv_build_advice', 'nb_note_tail',
+                            'pvpoke_defers'}
+    assert 'iv_mirror_cost' not in blocked   # rank 1 is below the mirror
     with pytest.raises(SystemExit, match='blocked claims'):
         art.build(tmp_path / 'o')       # pre-fix: "rank 1 is no longer ..."
 
@@ -226,15 +248,21 @@ def test_both_seat_render_with_owner_text(tmp_path, monkeypatch):
     art.build(tmp_path / 'o')
     html = (tmp_path / 'o' / 'index.html').read_text()
     for k in ('hero', 'methods_bar', 'ul_bar', 'flat_panels',
-              'ul_deference_flag', 'iv_short_answer', 'iv_build_advice'):
+              'ul_deference_flag', 'iv_short_answer', 'iv_build_advice',
+              'nb_note_tail', 'pvpoke_defers'):
         assert f'SLOT[{k}]' in html, k
     assert 'SLOT[methods_bar] 1,440' in html
+    # Pre-fix (2f2f946) the never-bait note tail and the "defers to PvPoke
+    # entirely" paragraph rendered unchanged on these both-seat pages.
     for s in ('never worse than', 'at-or-above PvPoke',
               'is the outright best build', 'zero by design',
-              'passes it everywhere'):
+              'passes it everywhere', 'no-negative-cells guarantee',
+              'simply defers to PvPoke entirely',
+              'the plan\n<em>is</em> PvPoke'):
         assert s not in html, s
-    # The computed verdict: rank 1 (0/0/0) against the best, rank 7 (0/0/6).
-    assert 'below the best-scoring spread, <b>0/0/6</b> (stat-product rank 7' in html
+    # The computed verdict: rank 1 against the best, rank 7.
+    assert (f'below the best-scoring spread, <b>{_sp(R7)}</b> '
+            '(stat-product rank 7') in html
     assert lead_args == [pogodives_dp]  # the corpus on both seats
 
 
@@ -245,3 +273,35 @@ def test_mismatched_record_is_refused(tmp_path, monkeypatch):
     _site(tmp_path, monkeypatch, None, _rec(2))
     with pytest.raises(SystemExit, match='focal-only'):
         art.build(tmp_path / 'o', check_claims=True)
+
+
+def test_pvpoke_defers_blocks_on_focal_pages_with_moved_rows(tmp_path,
+                                                             monkeypatch):
+    """Focal-only pages whose 2-0 row moved: the "defers to PvPoke
+    entirely" sentence is false even without the both-seat strat."""
+    _site(tmp_path, monkeypatch, None, _rec(1), moves_2x=True)
+    blocked = art.build(tmp_path / 'o', check_claims=True)
+    assert {'pvpoke_defers', 'flat_panels', 'ul_deference_flag'} <= set(blocked)
+    assert 'hero' not in blocked
+
+
+def test_mirror_cost_sentence_blocks_when_best_is_the_mirror_build(
+        tmp_path, monkeypatch):
+    """The best spread clears the mirror's attack, so it IS the mirror
+    build and out-scores rank 1. Pre-fix (2f2f946, MEASURED on this site
+    with every slot filled) the page printed "clears it for about -3.3
+    points of overall average (-0.6%)" under "rank-1 sits just below it"
+    (15/0/0 is the best and the mirror build); before C4 the rank-1 SystemExit
+    kept that sentence true."""
+    _site(tmp_path, monkeypatch, None, _rec(1), high_atk_best=True)
+    blocked = art.build(tmp_path / 'o', check_claims=True)
+    assert 'iv_mirror_cost' in blocked
+    monkeypatch.setattr(art, 'OWNER_SLOTS', {
+        k: f'SLOT[{k}]' + (' {r1_minus_mb:.1f}' if k == 'iv_mirror_cost'
+                           else '')
+        for k in art.OWNER_SLOTS})
+    art.build(tmp_path / 'o')
+    html = (tmp_path / 'o' / 'index.html').read_text()
+    assert 'SLOT[iv_mirror_cost] -' in html
+    assert 'clears it for about' not in html
+    assert 'rank-1 sits\njust below it' not in html

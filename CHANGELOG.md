@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Strategy article C4 follow-up: two more owner slots, nb-note test
+
+Review fixes to 2f2f946. Two sentences rendered ungated where the data can
+make them false: "How this relates to PvPoke's plan" ("the plan *is*
+PvPoke's, unchanged ... simply defers to PvPoke entirely") is now slot
+`pvpoke_defers`, blocked on both-seat pages or when the GL / UL 2-0 / 2-1
+cells move (the reviewer MEASURED 8,052 / 31,080 moved cells in those rows
+on the p8 SS grid); the mirror-build clause ("rank-1 sits just below it
+... clears it for about X points") is slot `iv_mirror_cost`, blocked when
+rank 1's attack reaches the mirror's or the mirror build out-scores rank
+1. The old rank-1 `SystemExit` had kept that clause true; pre-fix, on a
+synthetic page whose best spread 15/0/0 clears the mirror, it printed
+"clears it for about -3.3 points (-0.6%)" (MEASURED). The `nb_note_tail`
+gate is now tested (a never-triggering mutant passed all 13 C4 tests;
+now 2 fail). The test fixture uses real GL stat-product ranks: its old
+rank 1, 0/0/0, has attack 124.46, above the mirror's. Focal-only render
+byte-identical to 2f2f946 on the synthetic site (MEASURED). Engine hash
+unchanged (3aacd3306fd3).
+
 ## 2026-12-16 -- Cramorant strategy article on both seats (PLAN2 C4)
 
 `render_pogodives_strategy_article.py` reads what the pages hold:
