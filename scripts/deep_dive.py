@@ -1726,6 +1726,11 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                 if (_bb_active and md.get('energy_l51')
                         and mode in md['energy_l51']):
                     energy_arrays[score_key(mi, mode, l51=True)] = md['energy_l51'][mode]
+    # Where the two policy tiers differ (PLAN2 4.1, P1): {} on a page that
+    # bakes one tier. Read by the header's Play toggle (P2) and written
+    # into DATA below.
+    _td = tier_diff.tier_diff(score_arrays, energy_arrays, n_scenarios,
+                              n_opponents, data_obj['mirrorOppIdxs'])
     # Pack the grids for the embed below on threads while the page renders
     # (zlib releases the GIL); nothing writes them in between.
     # (An 'l51' render embeds no grids, so it packs none.)
@@ -1928,13 +1933,19 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     y_axis_modes = [
         {'id': 'avgScore', 'label': 'Avg Battle Score', 'maxValue': None},
     ]
-    if 'pvpoke' in opp_iv_modes:
+    # The wins axes read the bait-on, cold-start grid of the SHOWN play
+    # (deep_dive_engine.js winsScoreMode), so a page of either tier offers
+    # them; a PvPoke-only page is unchanged.
+    def _has_wins_grid(base):
+        return any(compose_mode(base, policy=_p) in opp_iv_modes
+                   for _p in ('pvpoke', 'pogodives'))
+    if _has_wins_grid('pvpoke'):
         y_axis_modes.append({
             'id': 'winsPvpoke',
             'label': 'Wins vs PvPoke default',
             'maxValue': n_scenarios * n_opponents,
         })
-    if 'rank1' in opp_iv_modes:
+    if _has_wins_grid('rank1'):
         y_axis_modes.append({
             'id': 'winsRank1',
             'label': 'Wins vs rank 1',
@@ -1960,6 +1971,38 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         _bait_meta = ' | <b style="color:var(--title)">Bait: OFF</b>'
     else:
         _bait_meta = ''
+
+    # The Play toggle (PLAN2 4.1 / P2; CRITIQUE2 F3). On a page that bakes
+    # both policy tiers the header's policy entry is the page's one Play
+    # control (id policy-sel: updateView and the W3 fallback read it), and
+    # it opens on the play the analysis was computed on, which the line
+    # under the header names. Identical tiers get a static sentence, no
+    # select. A strat-only page names its play; a PvPoke-only page is
+    # unchanged.
+    _play_note = ''
+    if _td:
+        _play_default = parse_policy(page_analysis_mode)
+        if tier_diff.no_difference(_td):
+            _play_meta = (' | Play: PoGoDives strat and PvPoke play give '
+                          'identical results on this page')
+        else:
+            _play_opts = ''.join(
+                f'<option value="{_p}"'
+                f'{" selected" if _p == _play_default else ""}>'
+                f'{rendering.PLAY_LABELS[_p]}</option>'
+                for _p in ('pogodives', 'pvpoke'))
+            _play_meta = (f' | <label title="{rendering.PLAY_HELP}">Play: '
+                          f'<select id="policy-sel" onchange="playChanged()">'
+                          f'{_play_opts}</select></label>')
+        _play_note = (
+            '<p class="meta" id="play-note">Cards, tiers, builds and the '
+            'written analysis on this page are computed on '
+            f'{rendering.PLAY_COMPUTED_ON[_play_default]}.'
+            '<span id="play-view-note"></span></p>\n')
+    elif {parse_policy(m) for m in opp_iv_modes} == {'pogodives'}:
+        _play_meta = f' | Play: {rendering.PLAY_LABELS["pogodives"]}'
+    else:
+        _play_meta = ' | Policy: pvpoke_dp'
 
     # ---- User-collection support data ----
     # Built by the module-level build_collection_data() helper so the
@@ -2204,8 +2247,8 @@ def generate_interactive_html(species, league, moveset_data, html_path,
 {theme_picker_html()}
 <h1>{species_pretty} - {_league_title} IV Dive</h1>
 {_cup_banner_html}<p class="meta">Opponents: {opp_desc}
-| Shield scenario(s): {shield_desc} | Policy: pvpoke_dp{_bait_meta}</p>
-<!-- DIVE_CARD_SLOT -->
+| Shield scenario(s): {shield_desc}{_play_meta}{_bait_meta}</p>
+{_play_note}<!-- DIVE_CARD_SLOT -->
 <!-- DD_LAYOUT_OPEN -->
 """
 
@@ -2416,13 +2459,8 @@ def generate_interactive_html(species, league, moveset_data, html_path,
             html += '    <option value="bait">Selective</option>\n'
             html += '    <option value="nobait">Never</option>\n'
             html += '  </select></label>\n'
-        _policy_values = {parse_policy(m) for m in opp_iv_modes}
-        if 'pogodives' in _policy_values and 'pvpoke' in _policy_values:
-            html += ('  <label>Strategy: '
-                     '<select id="policy-sel" onchange="updateView()">\n')
-            html += '    <option value="pvpoke">PvPoke default</option>\n'
-            html += '    <option value="pogodives">PoGoDives</option>\n'
-            html += '  </select></label>\n'
+        # The policy axis is the header's Play toggle (above), not a
+        # control here (PLAN2 4.1).
         _energy_values = sorted({parse_energy(m) for m in opp_iv_modes})
         if len(_energy_values) > 1:
             html += ('  <label>Energy lead: '
@@ -3118,9 +3156,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     data_obj.pop('analysisMode', None)
     # The two-tier toggle's data (PLAN2 4.1, P1), on a page that bakes both
     # policy tiers only: a single-tier page's DATA is unchanged. Counted
-    # from the page's own grids (page-local moveset indices).
-    _td = tier_diff.tier_diff(score_arrays, energy_arrays, n_scenarios,
-                              n_opponents, data_obj['mirrorOppIdxs'])
+    # from the page's own grids (page-local moveset indices; ``_td`` above).
     if _td:
         # Without a recorded analysis mode (a blob baked before the field)
         # the page analysed opp_iv_modes[0] (rendering.analysis_mode). The
@@ -3262,7 +3298,9 @@ _energyReady.then(function() { if (window.cmpRender) window.cmpRender(); });
     final_tier_info = data_obj.get('tiers', tier_info) or tier_info
     html += _interactive_js_engine(n_scenarios, n_opponents, opp_iv_modes,
                                    reference_idx, final_tier_info, opp_desc,
-                                   league, shield_scenarios)
+                                   league, shield_scenarios,
+                                   default_mode=(page_analysis_mode if _td
+                                                 else None))
     html += '\n})();\n'
     html += '</script>\n'
 
@@ -3378,8 +3416,14 @@ _JS_ENGINE_PATH = os.path.join(os.path.dirname(__file__), 'deep_dive_engine.js')
 
 
 def _interactive_js_engine(n_scenarios, n_opponents, opp_iv_modes, reference_idx,
-                           tier_info, opp_desc, league, shield_scenarios):
+                           tier_info, opp_desc, league, shield_scenarios,
+                           default_mode=None):
     """Return the JS code for the interactive deep dive page.
+
+    ``default_mode`` is the mode the page opens on (``state.oppIvMode``):
+    a two-tier page passes the mode its analysis was computed on (PLAN2
+    P2, CRITIQUE2 F3), so the chart opens on the play the cards describe;
+    None keeps ``opp_iv_modes[0]``.
 
     The JS body lives in ``scripts/deep_dive_engine.js`` so it can be
     edited as plain JavaScript (with syntax highlighting, no Python
@@ -3422,7 +3466,7 @@ def _interactive_js_engine(n_scenarios, n_opponents, opp_iv_modes, reference_idx
         body = _f.read()
     substitutions = {
         '__SCENARIO_MODE_DEFAULT__': scenario_mode_default,
-        '__OPP_IV_MODE_DEFAULT__': opp_iv_modes[0],
+        '__OPP_IV_MODE_DEFAULT__': default_mode or opp_iv_modes[0],
         '__TIER_COLORS_JS__': tier_colors_js,
         '__TIER_VARS_JS__': tier_vars_js,
         '__TIER_NAMES_JS__': tier_names_js,

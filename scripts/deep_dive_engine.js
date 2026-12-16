@@ -204,6 +204,41 @@ function composeMode(base, bait, energyLead, policy) {
   return mode;
 }
 
+// ---- Play (policy tier) helpers: PLAN2 4.1 / P2 ----
+// The page mode the server-rendered analysis (cards, tiers, clusters, which
+// build) was computed from. Mirrors deep_dive_rendering.analysis_page_mode
+// with default = the first page mode; pinned by tests/test_play_toggle.py.
+// A page without DATA.analysisMode (every one-tier page) gets the first mode.
+function analysisPageMode(data) {
+  var modes = (data && data.oppIvModes) || [];
+  var am = data && data.analysisMode;
+  if (!am) return modes[0];
+  if (modes.indexOf(am) >= 0) return am;
+  var pol = parseModePolicy(am);
+  for (var i = 0; i < modes.length; i++) {
+    if (parseModePolicy(modes[i]) === pol) return modes[i];
+  }
+  return modes[0];
+}
+// The grid a wins y-axis counts: bait on, cold start, opponent IVs `base`,
+// on the play the reader is shown (so on a one-tier PvPoke page it is the
+// bare `base`, as before the toggle).
+function winsScoreMode(base) {
+  return composeMode(base, 'bait', 0, parseModePolicy(state.oppIvMode));
+}
+// The play a page opens on: a `play=` key in the URL hash, else the reader's
+// stored choice, else the page default (the analysis play). Unknown values
+// are ignored.
+var PLAY_HASH_KEY = 'play';
+var PLAY_STORE_KEY = 'pgd.play';
+function playWanted(hash, stored, dflt) {
+  var m = String(hash || '').match(new RegExp('[#&]' + PLAY_HASH_KEY + '=([^&]+)'));
+  var h = m ? decodeURIComponent(m[1]) : null;
+  if (h === 'pvpoke' || h === 'pogodives') return h;
+  if (stored === 'pvpoke' || stored === 'pogodives') return stored;
+  return dflt;
+}
+
 // ---- Shield-scenario label ----
 // Baked by Python (DATA.scenarioLabels, deep_dive_rendering.scenario_label);
 // never re-formed here. The '{a}v{b}' form is load-bearing -- it keys the
@@ -549,6 +584,8 @@ function initOppFilter() {
           + '<input type="checkbox" checked data-oi="' + oi + '" onchange="oppFilterCheckboxChanged()">'
           + '<span style="color:var(--text-muted);min-width:2.6em;text-align:right">' + badge + '</span>'
           + '<span style="overflow:hidden;text-overflow:ellipsis">' + disp[oi] + '</span>'
+          + (DATA.tierDiff ? '<span class="dd-play-row" data-oi="' + oi + '" '
+             + 'style="font-size:11px;color:var(--text-muted)"></span>' : '')
           + '</label>';
   }
   list.innerHTML = html;
@@ -699,8 +736,8 @@ function computeYValues(mi) {
 
   // Pick the underlying score array for the active mode.
   var scoreMode;
-  if (mode === 'winsPvpoke') scoreMode = 'pvpoke';
-  else if (mode === 'winsRank1') scoreMode = 'rank1';
+  if (mode === 'winsPvpoke') scoreMode = winsScoreMode('pvpoke');
+  else if (mode === 'winsRank1') scoreMode = winsScoreMode('rank1');
   else scoreMode = state.oppIvMode;  // 'avgScore' uses the active oppIvMode
   var scores = getScores(mi, scoreMode);
   if (!scores) return null;
@@ -1697,8 +1734,8 @@ function renderMatchesList() {
         if (yValues[_gi] > _bestV) { _bestV = yValues[_gi]; _guRefIv = _gi; }
       }
     }
-    _guScores = (_guMode === 'winsPvpoke') ? getScores(state.movesetIdx, 'pvpoke')
-              : (_guMode === 'winsRank1') ? getScores(state.movesetIdx, 'rank1')
+    _guScores = (_guMode === 'winsPvpoke') ? getScores(state.movesetIdx, winsScoreMode('pvpoke'))
+              : (_guMode === 'winsRank1') ? getScores(state.movesetIdx, winsScoreMode('rank1'))
               : getScores(state.movesetIdx, state.oppIvMode);
   }
   function _cellGivesUp(rc) {
@@ -3211,7 +3248,7 @@ function _computeMatchupsKept(iv) {
   // Pick score source: active oppIvMode normally, pvpoke in sparse
   // winsMirror mode (slayer-only yMode decouples from a real score).
   var mode = state.yAxisMode || 'avgScore';
-  var src = (mode === 'winsMirror') ? 'pvpoke' : state.oppIvMode;
+  var src = (mode === 'winsMirror') ? winsScoreMode('pvpoke') : state.oppIvMode;
   var scores = getScores(state.movesetIdx, src);
   if (!scores) return NaN;
   var sis = getActiveScenarioIndices();
@@ -3287,8 +3324,8 @@ function _ensurePerShieldBaselines(mi) {
   // different score arrays).
   var mode = state.yAxisMode || 'avgScore';
   var scoreMode;
-  if (mode === 'winsPvpoke') scoreMode = 'pvpoke';
-  else if (mode === 'winsRank1') scoreMode = 'rank1';
+  if (mode === 'winsPvpoke') scoreMode = winsScoreMode('pvpoke');
+  else if (mode === 'winsRank1') scoreMode = winsScoreMode('rank1');
   else scoreMode = state.oppIvMode;  // 'avgScore' follows the Opp-IV/Bait dropdown
   // Cache key includes the opponent-mask signature so a selection change
   // invalidates the per-shield baselines (they average over opponents).
@@ -3560,11 +3597,101 @@ function updateSummaryTable() {
   document.getElementById('summary').innerHTML = h;
 }
 
+// ---- Play toggle notes (PLAN2 4.1 / P2) ----
+// Only a page that bakes both policy tiers carries DATA.tierDiff (keyed by
+// the PvPoke-tier grid key of the view); every other page renders nothing
+// here. Counts only: a PvPoke-vs-strat grid cannot tell an opponent's
+// better play from this Pokemon's own rule (CRITIQUE2 F4), so the row hover
+// hedges, and a mirror row says it is a mirror instead.
+function playDiffEntry() {
+  if (!DATA.tierDiff) return null;
+  var m = state.oppIvMode;
+  var pv = composeMode(parseModeBase(m), parseModeBait(m), parseModeEnergy(m), 'pvpoke');
+  return DATA.tierDiff[getScoreKey(state.movesetIdx, pv)] || null;
+}
+function _playIvTxt(iv) { return DATA.ivA[iv] + '/' + DATA.ivD[iv] + '/' + DATA.ivS[iv]; }
+function playRowTitle(e, oi) {
+  var n = e.n[oi], up = e.up[oi], down = e.down[oi];
+  if (!n) return 'Same results under both plays in this view.';
+  var t = 'In this view ' + n + ' results (spread x shield scenario) differ between the plays: '
+    + up + ' are wins only on the PoGoDives strat, ' + down + ' only on PvPoke play.';
+  if ((DATA.mirrorOppIdxs || []).indexOf(oi) >= 0) {
+    t += ' This is the mirror match: on the PoGoDives strat both sides follow the same rules, '
+      + 'so a change here can come from either side.';
+  } else if (down > 0) {
+    t += ' A result lost on the strat is usually this opponent playing better; it can also be '
+      + 'this Pokemon\'s own rule taking a different line, and these results cannot tell the two apart.';
+  }
+  return t;
+}
+function updatePlayNotes() {
+  var e = playDiffEntry();
+  var marks = document.querySelectorAll('#opp-filter-list .dd-play-row');
+  for (var i = 0; i < marks.length; i++) {
+    var oi = parseInt(marks[i].getAttribute('data-oi'), 10);
+    marks[i].textContent = !e ? '' : (e.n[oi] ? 'differs' : 'same under both');
+    marks[i].title = e ? playRowTitle(e, oi) : '';
+  }
+  var el = document.getElementById('play-view-note');
+  if (!el) return;
+  var bits = [];
+  if (e && document.getElementById('policy-sel')) {
+    var nTot = 0;
+    for (var k = 0; k < e.n.length; k++) nTot += e.n[k];
+    if (!nTot) {
+      bits.push('This view gives the same results under both plays.');
+    } else {
+      if (e.rank1.pvpoke !== e.rank1.pogodives) {
+        bits.push('Highest average score in this view: ' + _playIvTxt(e.rank1.pvpoke)
+          + ' on PvPoke play, ' + _playIvTxt(e.rank1.pogodives) + ' on the PoGoDives strat.');
+      }
+      if (e.mirrorDown) {
+        bits.push(e.mirrorDown + ' spreads win fewer mirror matches on the PoGoDives strat in this view.');
+      }
+    }
+    var aPol = parseModePolicy(analysisPageMode(DATA));
+    if (parseModePolicy(state.oppIvMode) !== aPol) {
+      bits.push('Tier colors and anchors stay as computed on '
+        + (aPol === 'pogodives' ? 'the PoGoDives strat' : 'PvPoke play') + '.');
+    }
+  }
+  el.textContent = bits.length ? ' ' + bits.join(' ') : '';
+}
+// Open on the play the reader asked for (playWanted), and set the axis
+// selects to the mode the page opens on: a two-tier page opens on its
+// analysis mode, which need not be every select's first option. Runs once,
+// before the first updateView; a no-op on a one-tier page.
+function playApplyStored() {
+  if (!DATA.tierDiff) return;
+  var m = state.oppIvMode;
+  var axes = [['oppiv-sel', parseModeBase(m)], ['bait-sel', parseModeBait(m)],
+              ['energy-sel', String(parseModeEnergy(m))], ['policy-sel', parseModePolicy(m)]];
+  for (var i = 0; i < axes.length; i++) {
+    var sel = document.getElementById(axes[i][0]);
+    if (_selHasValue(sel, axes[i][1])) sel.value = axes[i][1];
+  }
+  var psel = document.getElementById('policy-sel');
+  if (!psel) return;
+  var stored = null;
+  try { stored = window.localStorage.getItem(PLAY_STORE_KEY); } catch (err) {}
+  var want = playWanted(location.hash, stored, psel.value);
+  if (_selHasValue(psel, want)) psel.value = want;
+}
+function playChanged() {
+  var psel = document.getElementById('policy-sel');
+  if (psel) {
+    try { window.localStorage.setItem(PLAY_STORE_KEY, psel.value); } catch (err) {}
+    _hashSet(PLAY_HASH_KEY, psel.value);
+  }
+  updateView();
+}
+window.playChanged = playChanged;
+
 // ---- Methodology ----
 function updateMethodology() {
   var scenSel = document.getElementById('scenario-sel');
   var scenDesc = scenSel ? scenSel.options[scenSel.selectedIndex].text : '__SHIELD_DESC_DEFAULT__';
-  var modeDesc = state.oppIvMode === 'rank1' ? 'stat-product rank 1 IVs' :
+  var modeDesc = parseModeBase(state.oppIvMode) === 'rank1' ? 'stat-product rank 1 IVs' :
     "PvPoke\'s default IVs (the IVs pvpoke.com uses when you load a matchup)";
   var h = '<hr style="border-color:var(--border); margin-top:30px">';
   h += '<strong>Methodology</strong><br>';
@@ -3579,7 +3706,10 @@ function updateMethodology() {
   } else {
     h += 'against each of the '+nO+' opponents in the __OPP_DESC_ESCAPED__ pool ';
   }
-  h += 'in the '+scenDesc+' shield scenario(s), using the pvpoke_dp policy. ';
+  h += 'in the '+scenDesc+' shield scenario(s), '
+    + (parseModePolicy(state.oppIvMode) === 'pogodives'
+       ? 'with both sides on the PoGoDives strat (PvPoke\'s battle AI plus the PoGoDives rules). '
+       : 'using the pvpoke_dp policy. ');
   h += 'Opponents use '+modeDesc+' at their best level.<br><br>';
   h += '<strong>Avg Battle Score</strong> = mean PvPoke score across opponents/scenarios. ';
   h += '500 = tie, &gt;500 = win, &lt;500 = loss.<br>';
@@ -3621,7 +3751,9 @@ function updateView() {
     var base = osel ? osel.value : parseModeBase(DATA.oppIvModes[0] || 'pvpoke');
     var bait = bsel ? bsel.value : 'bait';
     var elead = esel ? parseInt(esel.value) : 0;
-    var pol = psel ? psel.value : 'pvpoke';
+    // No Play control (a one-tier page, or two tiers with identical
+    // results): stay on the play the page opened on.
+    var pol = psel ? psel.value : parseModePolicy(state.oppIvMode);
     state.oppIvMode = composeMode(base, bait, elead > 0 ? elead : 0, pol);
   }
   // All-scenarios grid: keep the minis in sync with moveset/mode and the
@@ -3724,6 +3856,7 @@ function updateView() {
   reattachLegendHandlers();
   updateSummaryTable();
   updateMethodology();
+  updatePlayNotes();
   updateHistograms();
 }
 
@@ -4303,6 +4436,7 @@ wbApplyPresetHash();
 // Seed the opponent-filter panel (all checked) before the first render so
 // state.selectedOpps exists; harmless no-op when the panel isn't in the page.
 initOppFilter();
+playApplyStored();
 updateView();
 // Capture the best-buddy L50/L51 grids + prose templates and apply the
 // default display level (no-op unless the dive carried an L51 grid).
@@ -4340,12 +4474,13 @@ function _mcPayloadPage() {
   return root ? _mcPayload(root) : null;
 }
 
-// Labels are baked for moveset 0 at the default opp-IV mode. On any other
-// moveset/mode they would not describe the displayed grid, so every consumer
-// falls back to uncolored points rather than mis-coloring.
+// Labels are baked for moveset 0 at the analysis mode (analysisPageMode: the
+// first page mode on a one-tier page). On any other moveset/mode they would
+// not describe the displayed grid, so every consumer falls back to uncolored
+// points rather than mis-coloring.
 function _mcLabelsApply() {
   return state.movesetIdx === 0 &&
-         (!DATA.oppIvModes || state.oppIvMode === DATA.oppIvModes[0]);
+         (!DATA.oppIvModes || state.oppIvMode === analysisPageMode(DATA));
 }
 
 // Legend / title text for one scenario key: "K=2, silhouette 0.65, split
@@ -5149,7 +5284,7 @@ function _wbClusterSides(sc, L) {
 // then describe groups the reader cannot see).
 function _wbMcApplies(pay, mcPay) {
   return !!(mcPay && pay.mi === 0 &&
-            (!DATA.oppIvModes || pay.mode === DATA.oppIvModes[0]));
+            (!DATA.oppIvModes || pay.mode === analysisPageMode(DATA)));
 }
 
 // Your pasted collection, on this panel, in every view -- same gold star the
@@ -6571,9 +6706,13 @@ function _wbSyncCriteriaHandles(key) {
 // this key is rewritten.
 function _wbWriteHash(key) {
   if (!key) return;
+  _hashSet(WB_HASH_KEY, key);
+}
+// Set one `name=value` key of the URL hash, leaving the others alone.
+function _hashSet(name, key) {
   var parts = (location.hash || '').replace(/^#/, '').split('&')
-                .filter(function(p) { return p && p.indexOf(WB_HASH_KEY + '=') !== 0; });
-  parts.push(WB_HASH_KEY + '=' + encodeURIComponent(key));
+                .filter(function(p) { return p && p.indexOf(name + '=') !== 0; });
+  parts.push(name + '=' + encodeURIComponent(key));
   try {
     history.replaceState(null, '', location.pathname + location.search +
                          '#' + parts.join('&'));

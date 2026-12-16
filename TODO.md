@@ -107,17 +107,14 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   Peck / Dive + Fly 2v2 bait (+0.045 mean at stride 1 on the lab engine;
   on a 16-IV stride-256 sample, SS simulated, its 2v2 bait cells fail at
   both opponent-IV modes, net -4 / -5).
-- **Pages:** default tier, toggle, "no difference" state; Meta Explorer too.
-  The data is baked (PLAN2 P1, CHANGELOG 2026-12-16): a two-tier page
-  carries `DATA.tierDiff` / `analysisMode` / `defaultPolicy` / `oppSpecs`,
-  the blob `state['tier_diff']`, the dive dir `strat_summary.json`; no page
-  JS or prose reads them yet (P2).
-- **Page caveats owed (IV-wide check, design doc "Second looks"):** flag
-  when the avg-score rank-1 spread differs between tiers; mirror-prone
-  self-debuff users (Malamar) can lose a win per spread in the mirror.
-  Data: `tierDiff[key].rank1` / `rank1Wins` / `mirrorDown` / `down`; a
-  PvPoke-vs-strat grid cannot tell an opponent's better play from the
-  focal's own U1 (CRITIQUE2 F4), so the row wording must hedge.
+- **Pages:** the dive page's Play toggle, default, "no difference" state,
+  rank-1 / mirror view notes and hedged row marks are in (PLAN2 P2,
+  CHANGELOG 2026-12-16). Open: the public strings await Michael's review
+  (list in the P2 report); row marks are on the opponent-filter list only
+  (not the compare table or matchup-diff lists); the strategy-page link
+  (`DATA.stratPage`, S1/S2); site tagline and attribution (P3); the Meta
+  Explorer (P5); pre-existing raw PvPoke-tier mode names in the brief
+  ("Fails in: rank1:nobait", "Floor cell in pvpoke:nobait").
 - **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO
   holds; a "throw your lethal move" rule for strat sides (would remove the
   [910] holds U1 loses to when both sides are on the strat).

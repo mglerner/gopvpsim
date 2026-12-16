@@ -71,10 +71,13 @@ REGION_DEPS = {
     'getActiveScenarioIndices': 'function getActiveScenarioIndices(',
     'selectedOppSet': 'function selectedOppSet(',
     'isWin': 'function isWin(',
+    # The wins y-axes read the shown play's grid (PLAN2 P2); no published
+    # page has it yet.
+    'winsScoreMode': 'function winsScoreMode(',
 }
 
 # sha256 of NEW_REGION as of the last hand-verification of REGION_DEPS above.
-REGION_SHA256 = '6ff2edb4fde643f86e871eada738792638068f7bbdd506a8ef422da178163b30'
+REGION_SHA256 = '94ad2eccc251bb70f5ccb0dab747c15b4ead32ddefa09c4114022bdd646f677c'
 
 
 def _region_bounds(text):

@@ -771,7 +771,8 @@ def test_section_panel_reads_the_page_arrays_and_embeds_no_second_grid():
     groups = src[src.index('function _wbGroups('):
                  src.index('function _wbOwnedTrace(')]
     assert '_mcPayloadPage()' in groups
-    assert 'pay.mi === 0' in groups and 'DATA.oppIvModes[0]' in groups
+    # (the mode they were baked on is the analysis mode, PLAN2 P2)
+    assert 'pay.mi === 0' in groups and 'analysisPageMode(DATA)' in groups
     # ...and NOT on the scatter's live-dropdown gate, which asks a different
     # question of a panel that follows no dropdown.
     assert '_mcLabelsApply()' not in groups

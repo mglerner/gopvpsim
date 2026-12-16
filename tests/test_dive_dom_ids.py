@@ -78,12 +78,31 @@ def test_shipped_js_is_actually_injected(small_dive_html):
         assert probe in small_dive_html, f'{path.name} not injected into the dive'
 
 
+# Ids the fixture cannot render, each with the test that pins it on a page
+# that does. The fixture's two policy tiers give identical results (Marill),
+# so its header carries the static "identical results" sentence and no Play
+# select (PLAN2 P2).
+CONDITIONAL_IDS = {
+    'policy-sel': 'tests/test_play_toggle.py::test_page_opens_on_the_analysis_play',
+}
+
+
+def test_conditional_ids_are_real_and_pinned():
+    js = _shipped_js_ids()
+    for i, where in CONDITIONAL_IDS.items():
+        assert i in js, f'{i} is no longer looked up; drop it here'
+        path, name = where.split('::')
+        assert f'def {name}(' in (REPO_ROOT / path).read_text(), where
+        assert f'id="{i}"' in (REPO_ROOT / path).read_text(), where
+
+
 @pytest.mark.render
 def test_every_literal_dom_id_resolves(small_dive_html):
     """The guard itself: every id the shipped JS looks up by literal --
     from the JS files AND from the inline JS deep_dive.py emits -- is
     emitted as an ``id=`` attribute somewhere on the page."""
-    ids = _shipped_js_ids() | _literal_ids(small_dive_html)
+    ids = (_shipped_js_ids() | _literal_ids(small_dive_html)) - set(
+        CONDITIONAL_IDS)
     missing = sorted(i for i in ids
                      if f'id="{i}"' not in small_dive_html
                      and f"id='{i}'" not in small_dive_html)

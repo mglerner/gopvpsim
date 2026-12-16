@@ -68,7 +68,9 @@ from deep_dive_lib.opponents import (
 import deep_dive_matchup_clusters as clusters
 # The analysis tier (PLAN2 A4): the brief reads its modes only, so a
 # both-tier blob's brief does not count PvPoke and strat views together.
-from deep_dive_rendering import analysis_modes, analysis_page_mode
+from deep_dive_rendering import (PLAY_LABELS, analysis_modes,
+                                 analysis_page_mode, mode_without_policy,
+                                 parse_policy)
 
 # ---------------------------------------------------------------------------
 # Selection constants. Every one is a parameter of the stage that uses it and
@@ -3819,6 +3821,16 @@ MODE_PROSE = {
 }
 
 
+def mode_prose(mode, table=MODE_PROSE):
+    """``table``'s words for ``mode``, read through its policy tag: the
+    brief's modes are the analysis tier's only, and the page names that
+    play once (deep_dive_rendering.mode_without_policy), so a strat mode
+    reads as its PvPoke-tier twin does and no raw ``:pogodives`` string is
+    printed. A mode outside the table prints as its tag-free string."""
+    m = mode_without_policy(mode)
+    return table.get(m, m)
+
+
 def league_name(league):
     return {'great': 'Great League', 'ultra': 'Ultra League',
             'master': 'Master League', 'little': 'Little League'}.get(
@@ -4542,7 +4554,7 @@ def _reverses_clause(info):
     alone, which is false on Melmetal (3 of the 4 settings reverse, PvPoke's
     no-bait one among them).
     """
-    bad = list(info.get('modes_fail') or [])
+    bad = [mode_without_policy(m) for m in info.get('modes_fail') or []]
     n_bad = info['modes_total'] - info['modes_ok']
     for base in ('rank1', 'pvpoke'):
         if set(bad) == {base, base + ':nobait'}:
@@ -4550,7 +4562,8 @@ def _reverses_clause(info):
                     f"or not")
     if bad and len(bad) <= 2:
         return ("it reverses under "
-                + _and_list([HEADLINE_MODE_PROSE.get(m, m) for m in bad]))
+                + _and_list([mode_prose(m, HEADLINE_MODE_PROSE)
+                             for m in bad]))
     return (f"it reverses in {_n(n_bad)} of the {_n(info['modes_total'])} "
             f"baked opponent-IV settings")
 
@@ -4915,7 +4928,7 @@ def _f1_header(facts):
         + (f" ({h['pool_label']})" if h.get('pool_label') else '') + ". "
         f"Grid: {_n(h['n_iv'])} IV spreads x {_n(h['n_sc'])} shield scenarios.",
         "Opponent-IV settings baked: "
-        + '; '.join(MODE_PROSE.get(m, m) for m in h['modes']) + ".",
+        + '; '.join(mode_prose(m) for m in h['modes']) + ".",
         f"Rankings snapshot {h['rankings_snapshot']}.",
     ]
     if h['shadow']:
@@ -5066,7 +5079,8 @@ def _f2_floor(facts):
         f"{_n(fl['arms_ok'])} of {_n(fl['arms_total'])} moveset arms (win "
         f"rate at or above it at least {pct(DIRECTION_MIN_ABOVE, 0)}, and "
         f"above the rate below it)."
-        + (f" Fails in: {', '.join(fl['modes_fail'])}." if fl['modes_fail'] else ''))
+        + (f" Fails in: {', '.join(map(mode_without_policy, fl['modes_fail']))}."
+           if fl['modes_fail'] else ''))
     lines.append(
         f"Partition is the stricter question, asked of the SAME printed line: "
         f"it splits the cell exactly (everything at or above the line wins, "
@@ -5075,12 +5089,14 @@ def _f2_floor(facts):
         f"{_n(fl['arms_total'])} arms. A partition implies the direction test, "
         f"never the other way round, so this count can never exceed the one "
         f"above it."
-        + (f" Does not partition: {', '.join(fl['modes_not_partition'])}."
+        + (f" Does not partition: "
+           f"{', '.join(map(mode_without_policy, fl['modes_not_partition']))}."
            if fl['modes_not_partition'] else ''))
     lines.append(_separability_sentence(fl, h['n_iv']))
     pm = fl.get('per_mode_cuts') or {}
     bits = []
     for m, v in pm.items():
+        m = mode_without_policy(m)
         bits.append(f"{m} {fmt(v['printed'], v['dp'])}" if v['clean']
                     else f"{m} no clean cut ({pct(v['rate'])} win)")
     if bits:
@@ -5894,7 +5910,7 @@ def _f11_mirror(facts):
             rows.append([r['scenario'], pct(r['rate'])])
     for rm in m['rank1_modes']:
         lines.append(
-            f"Against a mirror built at {MODE_PROSE.get(rm['mode'], rm['mode'])}, "
+            f"Against a mirror built at {mode_prose(rm['mode'])}, "
             f"the count of our spreads (of {_n(facts['header']['n_iv'])}) that "
             f"win, by shield scenario 0v0 through 2v2: "
             + ' '.join(_n(v) for v in rm['per_scenario']) + ".")
@@ -7262,7 +7278,7 @@ def build_evidence(facts):
         pm = fl.get('per_mode_cuts') or {}
         for m, v in pm.items():
             lines.append(
-                f"Floor cell in {m}: "
+                f"Floor cell in {mode_without_policy(m)}: "
                 + (f"clean cut {fmt(v['printed'], v['dp'])}, "
                      f"{_n(v['n_pass'])} spreads"
                    if v['clean'] else f"no clean cut, {pct(v['rate'])} win"))
@@ -7606,7 +7622,10 @@ def run_blob(path, out_dir, arms='all', mode=None, level='l50'):
     h = all_facts[0]['header']
     title = f"Build brief -- {focal_name(h)}, {league_name(h['league'])}"
     subtitle = (f"Auto-derived from {h['blob']} (bake {h['blob_date']}), "
-                f"{MODE_PROSE.get(mode, mode)}, level view "
+                f"{mode_prose(mode)}"
+                + (f", {PLAY_LABELS[parse_policy(mode)]}"
+                   if parse_policy(mode) != 'pvpoke' else '')
+                + f", level view "
                 f"L{50 if level == 'l50' else 51}. "
                 f"{len(sections)} of {n_arms} moveset arms.")
     lead_html, lead_strings = lead_block(all_facts)

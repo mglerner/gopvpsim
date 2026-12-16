@@ -2,6 +2,29 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- One Play toggle on two-tier dive pages (PLAN2 P2)
+
+CRITIQUE2 F3, F4, fixes 7-8; the three defects the P10 report MEASURED on
+strat-analysis pages. (1) Raw mode strings (`pvpoke:pogodives ...`) in page
+text: the matchup subtitles, Methods "Opp IVs", and the brief's settings,
+mirror, floor-cell, partition and "reverses under" lines now read modes
+through `mode_without_policy` / `mode_prose` (pre-fix 6 lines on the
+fixture page, 152 on the P10 Malamar landing page; 0 after on a full
+re-render of that blob). (2) The page opened on PvPoke play while its cards
+came from the strat: the header's "Policy: pvpoke_dp" is the one Play
+select on a two-tier page (id `policy-sel`, moved from the chart controls),
+opening on the analysis mode; hash `play=` over `localStorage['pgd.play']`
+over the default; cluster labels, the wins y-axes and the methodology
+follow the analysis / shown play. (3) A line under the header says which
+play the analysis used. View note (no difference, rank-1 flag, mirror
+count) and per-opponent "same under both" / "differs" marks in the
+opponent filter from `DATA.tierDiff`; hovers hedge (F4), the mirror row
+takes the mirror caveat. Identical tiers: a static sentence, no select.
+Byte moves: one-tier PvPoke pages change only in the inlined engine JS;
+two-tier PvPoke-analysis pages also in the header, the new line and the
+removed "Strategy:" select (MEASURED on the fixture and on the P10 Malamar
+A blob). Tests: `tests/test_play_toggle.py`.
+
 ## 2026-12-16 -- Cramorant publish gate: pre-bar record still certifies its pages
 
 `cramorant_certify.py --check-record` (gate in `publish_website.sh`) refused

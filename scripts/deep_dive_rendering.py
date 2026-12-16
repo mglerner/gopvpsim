@@ -709,6 +709,35 @@ def analysis_page_mode(obj, default='pvpoke'):
     return rec if rec in own else own[0]
 
 
+# The two plays a two-tier page can show (PLAN2 4.1 / P2), as the page names
+# them. Never "PvPoke default": on these pages that means opponent IVs.
+PLAY_LABELS = {'pogodives': 'PoGoDives strat (both sides)',
+               'pvpoke': 'PvPoke play'}
+# The play the analysis was computed on, in the header's "computed on" line.
+PLAY_COMPUTED_ON = {'pogodives': 'the PoGoDives strat (both sides)',
+                    'pvpoke': 'PvPoke play'}
+# The toggle's hover help. Hedged (CRITIQUE2 F4): a PvPoke-vs-strat grid
+# cannot tell an opponent's better play from the focal's own rule.
+PLAY_HELP = ("PvPoke play: both sides use PvPoke's battle AI. PoGoDives "
+             "strat: both sides use it plus the PoGoDives rules. Where a "
+             "result drops on the strat, the cause is usually the opponent "
+             "playing better, but it can be this Pokemon's own rule taking "
+             "a different line; these results cannot tell the two apart.")
+
+
+def mode_without_policy(mode):
+    """``mode`` with its policy tag dropped (``'rank1:nobait:pogodives'`` ->
+    ``'rank1:nobait'``; a PvPoke-tier mode comes back unchanged).
+
+    For analysis text that names a mode: a page's analysis reads one tier
+    only (``analysis_modes``), and the page says once which play that is
+    (P2's "computed on" line), so the text names the opponent-IV, bait and
+    energy axes as a PvPoke-analysis page does, and a raw ``:pogodives``
+    mode string never reaches the reader."""
+    base, bait = parse_mode(mode)
+    return compose_mode(base, bait, parse_energy(mode))
+
+
 def drop_unmarked_strat_modes(state):
     """Drop a replay state's strat modes when it lacks the both-seat marker.
 
@@ -1109,6 +1138,10 @@ def matchup_subtitle(cat):
     for c in cat.matchup_conditions:
         opp = c.get('opponent', '?')
         opp_iv = c.get('opponent_ivs', '?')
+        # A strat-analysis page records its strat modes here; the label is
+        # the opponent-IV setting either way (the page names the play once).
+        if parse_policy(opp_iv) != 'pvpoke':
+            opp_iv = mode_without_policy(opp_iv)
         oppiv_label = ('PvPoke default' if opp_iv == 'pvpoke'
                         else 'rank 1' if opp_iv == 'rank1' else opp_iv)
         scen = c.get('scenario', (0, 0))
@@ -3406,12 +3439,19 @@ def render_analysis_flips_html(data_obj, flip_summary, flips, avg_scores,
 def render_analysis_methods_html(nIvs, nS, nO, data_obj, moveset_label,
                                  opp_iv_mode, ref_iv, opp_label):
     """Render the Methods documentation section. Returns an HTML string."""
+    # A strat-analysis page names its play here rather than in a raw mode
+    # string (P2); a PvPoke-analysis page is unchanged.
+    play = ''
+    if parse_policy(opp_iv_mode) != 'pvpoke':
+        play = (f" | <strong>Play:</strong> "
+                f"{PLAY_LABELS[parse_policy(opp_iv_mode)]}")
+        opp_iv_mode = mode_without_policy(opp_iv_mode)
     return f"""
 <div class="dd-section" id="dd-methods">
 <h2 class="dd-h2">Methods</h2>
 <p>Automated analysis of {nIvs} IV spreads across {nS} shield scenarios against
 {nO} opponents ({data_obj.get('opponentLabel', '')}).</p>
-<p><strong>Moveset:</strong> {analysis.pretty_moveset(moveset_label)} | <strong>Opp IVs:</strong> {opp_iv_mode}
+<p><strong>Moveset:</strong> {analysis.pretty_moveset(moveset_label)} | <strong>Opp IVs:</strong> {opp_iv_mode}{play}
 | <strong>Reference IV:</strong> {iv_label(data_obj, ref_iv)} (PvPoke default)</p>
 <dl class="dd-methods-dl">
   <dt>Rank volatility</dt>

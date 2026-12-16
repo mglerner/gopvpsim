@@ -351,11 +351,12 @@ def strip_js(text):
 #   --opp-ivs both     -> >1 opponent-IV mode, so 'oppiv-sel' renders
 #   --energy-lead on   -> >1 energy value, so 'energy-sel' renders
 #   (--bait both, the default) -> both bait modes, so 'bait-sel' renders
-#   --policy both      -> both strategy tiers, so 'policy-sel' renders
-#                         (Marill is a non-case species, so the
-#                         pogodives tier is byte-identical pvpoke sims --
-#                         cheap, and it exercises the fallback invariant
-#                         through a real render)
+#   --policy both      -> both strategy tiers, so the header's Play entry
+#                         renders. Marill's two tiers give identical
+#                         results here, so it is the static "identical
+#                         results" sentence, not the 'policy-sel' select
+#                         (PLAN2 P2; test_dive_dom_ids.CONDITIONAL_IDS, and
+#                         tests/test_play_toggle.py renders the select)
 #   (best-buddy auto on Great) -> the sidenav's 'dd-bb-toggle' renders
 #   Marill (not Bastiodon) -> best buddy is ACTIVE (its 14/14/14 IVs are
 #                         under 1500 CP at L50, so they climb to L51), so
