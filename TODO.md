@@ -45,8 +45,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 
 - **NO BAKE YET.** U1 is in the engine (CHANGELOG 2026-12-15) and the
   sweep's strat tier runs it on both seats (`sweep.tier_policies`, column
-  tag `pogodives_both`), but tier sharing is switched off
-  (`_tier_skip_si` returns `()`: correct, slower), and
+  tag `pogodives_both`), the quad shares identical battles per cell
+  between the tiers (`sweep._quad_pair`, batch and background paths; the
+  base mode's strat tier pairs only beside the slayer), and
   the Cramorant re-check below comes first (one cold bake, not two).
   Until pipeline commit 8 the Cramorant tools (`cramorant_certify.py
   --selftest`, `cramorant_mini_sweep.py`, the strategy article's re-sims,

@@ -2,6 +2,29 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Sweep: the quad shares battles between the tiers
+
+Pipeline commit 4b of the both-sides strat tier
+(`userdata/lab/hold_bug/p5_pipeline/`). One pairing helper,
+`sweep._quad_pair`, used by `iv_sweep_batch` (which had no quad) and
+`_BackgroundSweeps`: a PvPoke bait/no-bait twin and its strat twin run as one
+`_sweep_worker_quad` task per chunk, sharing each cell the tier probe (both
+seats) leaves unflagged. The disk cache is allowed; the guards are identical
+chunks, missing columns and worker state but for the tier, compared by name
+(`_init_fields`), not by initargs position. Deleted the dead whole-scenario
+share (`_TierShare`, `_tier_skip_si`, `_tier_export`, `_tier_fill`,
+`skip_si`, `quad_skip`; `_tier_skip_si` returned `()` since U1, so nothing
+paired). One `tier quads: N of M` log line per batch. Root cause: the quad
+was gated on `_TierShare`, refused the disk cache and was missing from the
+batch path. Azumarill GL test batch: strat bait 306 sims before, 83 now
+(PvPoke bait 306). Proof: quad == four unshared `iv_sweep` calls on every
+returned field (Azumarill, Malamar, Cramorant vs Cramorant; dedup on/off;
+batch and background; cache off, cold, warm and mixed), written columns
+equal. The base mode's strat tier stays unpaired outside the
+background-slayer path (its PvPoke bait sweep is Phase 2, outside the
+re-sweep batch). Tests: `tests/test_sweep_tier_quad.py`,
+`tests/test_strat_threat_override.py`.
+
 ## 2026-12-15 -- Sweep: sim counts count the sims each result really ran
 
 Pipeline commit 4a of the both-sides strat tier

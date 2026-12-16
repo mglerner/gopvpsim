@@ -435,13 +435,8 @@ def _sweep_worker_init(species, focal_types, fm_template, cms_template,
                        log_path=None, verbose=False,
                        focal_mon=None, league_cp=1500, focal_shadow=False,
                        focal_energy=0, mechanics='new',
-                       capture_metrics=False, policy_tier='pvpoke',
-                       skip_si=()):
-    """Initialize shared state in each sweep worker process.
-
-    ``skip_si``: shield-scenario indices the worker does not sim (their
-    cells come back None); only a pogodives-tier sweep whose pvpoke-tier
-    sibling fills them sets it (see ``_TierShare``)."""
+                       capture_metrics=False, policy_tier='pvpoke'):
+    """Initialize shared state in each sweep worker process."""
     # Spawn-mode workers (default on macOS) do not inherit the parent
     # logger's handlers; re-attach a FileHandler so any worker-side
     # log record lands in the same per-run file.
@@ -459,7 +454,6 @@ def _sweep_worker_init(species, focal_types, fm_template, cms_template,
     _worker_state['focal_energy'] = focal_energy
     _worker_state['mechanics'] = mechanics
     _worker_state['capture_metrics'] = capture_metrics
-    _worker_state['skip_si'] = frozenset(skip_si)
     (_worker_state['focal_policy'],
      _worker_state['opp_policy']) = tier_policies(policy_tier, focal_bait)
 
@@ -649,12 +643,10 @@ def _sweep_worker_joint(pair_chunk):
     return _sweep_chunk(pair_chunk, True)
 
 
-def _sweep_worker_quad(item):
+def _sweep_worker_quad(pair_chunk):
     """``_sweep_worker_joint`` for a pvpoke-tier bait/no-bait twin and its
-    pogodives-tier twin at once (see ``_BackgroundSweeps._quad``): ``item``
-    is ``(pair_chunk, n_skip)``, the worker state the pvpoke bait sweep's,
-    ``n_skip`` the number of scenarios the pogodives sweeps skip
-    (``_tier_skip_si``). Returns the four results (pvpoke bait, pvpoke
+    pogodives-tier twin at once (see ``_quad_pair``): the worker state is
+    the pvpoke bait sweep's. Returns the four results (pvpoke bait, pvpoke
     no-bait, pogodives bait, pogodives no-bait), each shaped like
     ``_sweep_worker``'s, each sim count the sims run for that result (a
     cell copied from another result's battle is not counted).
@@ -670,11 +662,10 @@ def _sweep_worker_quad(item):
     bait cell when its bait probe stayed False, with the same tier reads),
     else from the pogodives bait battle when its bait probe stayed False,
     else it is simmed."""
-    pair_chunk, n_skip = item
-    return _sweep_chunk(pair_chunk, True, quad_skip=n_skip)
+    return _sweep_chunk(pair_chunk, True, quad=True)
 
 
-def _sweep_chunk(pair_chunk, joint, quad_skip=None):
+def _sweep_chunk(pair_chunk, joint, quad=False):
     import gopvpsim.battle as _battle
     ws = _worker_state
     species = ws['species']
@@ -691,7 +682,6 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
     focal_energy = ws.get('focal_energy', 0)
     mechanics = ws.get('mechanics', 'new')
     capture_metrics = ws.get('capture_metrics', False)
-    skip_si = ws.get('skip_si', frozenset())
     if joint:
         import functools
         # The no-bait twin's own policy (_sweep_worker_init with
@@ -701,7 +691,6 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
         # With a debug/trace log on, re-sim every no-bait scenario.
         probe_on = not (_battle._policy_debug or _battle._dp_trace
                         or _battle._shield_trace)
-    quad = quad_skip is not None
     if quad:
         # The pogodives twins' policies (both seats); the state is the
         # pvpoke bait one's.
@@ -762,12 +751,7 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
         cells = []
         sensitive = []
         tier_flags = []
-        for si, (s_focal, s_opp) in enumerate(shield_scenarios):
-            if si in skip_si:
-                # Filled from the pvpoke-tier sibling (_TierShare).
-                cells.append((None, None, None))
-                sensitive.append(False)
-                continue
+        for s_focal, s_opp in shield_scenarios:
             if quad:
                 probe = [bp0, not probe_on, True]
                 # Both seats: the pogodives twins run the strat on both.
@@ -884,11 +868,71 @@ def _twin_ok(pb, pn):
     pogodives_dp delegates to pvpoke_dp with the same bait_shields, and
     its Cramorant rules, read through the side's ``_pogodives`` flag, never
     read bait_shields)."""
-    a, b = pb.initargs, pn.initargs
-    return (bool(pb.chunks) and a[6] is True and b[6] is False
-            and a[15] in ('pvpoke', 'pogodives') and a[13] == 'new'
-            and a[:6] == b[:6] and a[7:] == b[7:]
+    a, b = _init_fields(pb), _init_fields(pn)
+    return (bool(pb.chunks) and a['focal_bait'] is True
+            and b['focal_bait'] is False
+            and a['policy_tier'] in ('pvpoke', 'pogodives')
+            and a['mechanics'] == 'new'
+            and _fields_but(a, 'focal_bait') == _fields_but(b, 'focal_bait')
             and pb.chunks == pn.chunks)
+
+
+def _init_fields(p):
+    """Prepared sweep ``p``'s worker state, ``_sweep_worker_init``'s
+    arguments by name (``p.initargs`` is positional)."""
+    import inspect
+    bound = inspect.signature(_sweep_worker_init).bind(*p.initargs)
+    bound.apply_defaults()
+    return dict(bound.arguments)
+
+
+def _fields_but(fields, name):
+    return {k: v for k, v in fields.items() if k != name}
+
+
+def _quad_pair(calls, i, ib, pb, jn, pn, taken):
+    """Pair the joint pvpoke-tier sweeps ``ib`` (bait, prepared ``pb``) and
+    ``jn`` (no-bait, ``pn``), the twin pair that call ``i`` formed, with
+    their pogodives-tier twins, to run as one ``_sweep_worker_quad`` task
+    per chunk. Returns ``(it, jt, pt, pu)``, the twins' indices and fresh
+    preps, or None. ``taken(k)`` says whether call ``k`` is already
+    prepared or run. Used by ``iv_sweep_batch`` and ``_BackgroundSweeps``.
+
+    Only when both twins come later in ``calls`` than ``i`` and pair as
+    bait/no-bait themselves (``_twin_candidate``), and their preps match:
+    the same chunks and missing columns as the pvpoke sweeps they share
+    with (so with the disk sweep cache on, both tiers missed the same
+    columns; each prep still writes its own in ``_sweep_finish``), joint
+    twins themselves (``_twin_ok``), and the same worker state but for the
+    policy tier. Otherwise the twins are left to run as they would have:
+    every cell simmed, the same values."""
+    if _init_fields(pb)['policy_tier'] != 'pvpoke':
+        return None
+    it = _tier_candidate(calls, ib)
+    jt = _tier_candidate(calls, jn)
+    if (it is None or jt is None or min(it, jt) <= i
+            or taken(it) or taken(jt)
+            or _twin_candidate(calls, min(it, jt)) != max(it, jt)):
+        return None
+    pt = _sweep_prepare(**calls[it])
+    pu = _sweep_prepare_twin(pt, calls[jt])
+    fb, ft = _init_fields(pb), _init_fields(pt)
+    if not (ft['policy_tier'] == 'pogodives'
+            and _fields_but(ft, 'policy_tier') == _fields_but(fb,
+                                                               'policy_tier')
+            and pt.chunks == pb.chunks and _twin_ok(pt, pu)
+            and list(pt.missing_ois) == list(pb.missing_ois)
+            and list(pu.missing_ois) == list(pn.missing_ois)):
+        return None
+    return it, jt, pt, pu
+
+
+def _n_tier_twins(calls):
+    """The number of pogodives-tier bait/no-bait twin pairs in ``calls``:
+    the most quads a batch of them can form."""
+    return sum(parse_policy(kw.get('opp_iv_mode', 'pvpoke')) == 'pogodives'
+               and _twin_candidate(calls, i) is not None
+               for i, kw in enumerate(calls))
 
 
 # Keywords two calls may differ in and still pair as twins or tier siblings:
@@ -1148,31 +1192,43 @@ def iv_sweep_batch(calls, take=None):
     if take is None:
         def take(result):
             return result
+    n_twins = _n_tier_twins(calls)
     if len(calls) <= 1 or multiprocessing.get_start_method() == 'fork':
+        logger.info(f"      tier quads: 0 of {n_twins} strat twin pairs "
+                    f"shared with their PvPoke twins")
         return [take(iv_sweep(**kw)) for kw in calls]
     out = [None] * len(calls)
     preps = [None] * len(calls)
     n_back = [0] * len(calls)
+    n_quads = 0
     stream = None
-    share = _TierShare(calls)
     try:
         for i, kw in enumerate(calls):
             if preps[i] is not None or out[i] is not None:
                 continue        # prepared with its twin
             p = preps[i] = _sweep_prepare(**kw)
-            share.prepared(i, p)
             # A bait sweep and its no-bait twin run as one joint task per
-            # chunk (see _sweep_worker_joint).
+            # chunk (see _sweep_worker_joint), and with their pogodives-tier
+            # twins as one quad task when those pair (_quad_pair).
             j = _twin_candidate(calls, i)
             if j is not None and preps[j] is not None:
                 j = None
             if j is not None:
                 preps[j] = _sweep_prepare_twin(p, calls[j])
-                share.prepared(j, preps[j])
-                ib, jn = (i, j) if p.initargs[6] else (j, i)
+                ib, jn = (i, j) if _init_fields(p)['focal_bait'] else (j, i)
                 if _twin_ok(preps[ib], preps[jn]):
                     if stream is None:
                         stream = _PhaseStream(p.n_workers)
+                    quad = _quad_pair(
+                        calls, i, ib, preps[ib], jn, preps[jn],
+                        lambda k: preps[k] is not None or out[k] is not None)
+                    if quad is not None:
+                        it, jt, preps[it], preps[jt] = quad
+                        n_quads += 1
+                        stream.submit((ib, jn, it, jt), _sweep_worker_init,
+                                      preps[ib].initargs, _sweep_worker_quad,
+                                      preps[ib].chunks)
+                        continue
                     stream.submit((ib, jn), _sweep_worker_init,
                                   preps[ib].initargs, _sweep_worker_joint,
                                   preps[ib].chunks)
@@ -1182,8 +1238,7 @@ def iv_sweep_batch(calls, take=None):
                     continue
                 pk = preps[k]
                 if not pk.chunks:
-                    for d, res in share.finish(k, pk):
-                        out[d] = take(res)
+                    out[k] = take(_sweep_finish(pk))
                     continue
                 if stream is None:
                     stream = _PhaseStream(pk.n_workers)
@@ -1194,6 +1249,8 @@ def iv_sweep_batch(calls, take=None):
             stream.close()
             _discard_shared_pool()
         raise
+    logger.info(f"      tier quads: {n_quads} of {n_twins} strat twin pairs "
+                f"shared with their PvPoke twins")
     if stream is not None:
         stream.close()
         for tag, result in stream:
@@ -1203,8 +1260,7 @@ def iv_sweep_batch(calls, take=None):
                 _sweep_merge(preps[i], res)
                 n_back[i] += 1
                 if n_back[i] == len(preps[i].chunks):
-                    for d, r in share.finish(i, preps[i]):
-                        out[d] = take(r)
+                    out[i] = take(_sweep_finish(preps[i]))
                     preps[i] = None
     return out
 
@@ -1226,7 +1282,7 @@ class _BackgroundSweeps:
         self._preps = {}
         self._n_back = {}
         self._twin_done = set()
-        self._share = _TierShare(self._calls)
+        self._n_quads = 0
         self._high = collections.deque()
         self._low = collections.deque()
         self._in_flight = 0
@@ -1252,15 +1308,15 @@ class _BackgroundSweeps:
                 if i in self._twin_done:
                     continue        # ran jointly with its twin
                 p = _sweep_prepare(**self._calls[i])
-                self._share.prepared(i, p)
                 # Its bait/no-bait twin, if any, is prepared with it and
-                # the two run as one joint task per chunk.
+                # the two run as one joint task per chunk (with their
+                # pogodives-tier twins as one quad task, _quad_pair).
                 j = _twin_candidate(self._calls, i)
                 q = None
                 if j is not None and j not in self._twin_done:
                     q = _sweep_prepare_twin(p, self._calls[j])
-                    self._share.prepared(j, q)
-                    ib, pb, jn, pn = ((i, p, j, q) if p.initargs[6]
+                    ib, pb, jn, pn = ((i, p, j, q)
+                                      if _init_fields(p)['focal_bait']
                                       else (j, q, i, p))
                     if _twin_ok(pb, pn):
                         self._twin_done.add(j)
@@ -1270,15 +1326,20 @@ class _BackgroundSweeps:
                         _state_seq += 1
                         blob = pickle.dumps(pb.initargs,
                                             protocol=pickle.HIGHEST_PROTOCOL)
-                        quad = self._quad(i, ib, pb, jn, pn)
+                        quad = _quad_pair(self._calls, i, ib, pb, jn, pn,
+                                          self._twin_done.__contains__)
                         if quad is not None:
-                            it, jt, n_skip = quad
+                            it, jt, pt, pu = quad
+                            self._n_quads += 1
+                            self._twin_done.update((it, jt))
+                            for k, pk in ((it, pt), (jt, pu)):
+                                self._preps[k] = pk
+                                self._n_back[k] = 0
                             for chunk in pb.chunks:
                                 self._low.append((
                                     ('joint', ib, jn, it, jt), (
                                         _state_seq, _sweep_worker_init,
-                                        blob, _sweep_worker_quad,
-                                        (chunk, n_skip))))
+                                        blob, _sweep_worker_quad, chunk)))
                             continue
                         for chunk in pb.chunks:
                             self._low.append((('joint', ib, jn), (
@@ -1307,48 +1368,6 @@ class _BackgroundSweeps:
                 return
             self._in_flight += 1
 
-    def _quad(self, i, ib, pb, jn, pn):
-        """Pair the joint pvpoke-tier sweeps ``ib`` (bait) and ``jn``
-        (no-bait) with their pogodives-tier twins, to run as one
-        ``_sweep_worker_quad`` task per chunk: returns ``(it, jt, n_skip)``
-        (the twins' indices and skipped-scenario count) after preparing and
-        registering the twins, or None. Only when both twins come later in
-        the batch than ``i``, take their skipped scenarios from these very
-        sweeps (``_TierShare``) and run jointly themselves (``_twin_ok``),
-        and their chunks and worker state are these sweeps' but for the
-        policy tier and the skipped scenarios."""
-        calls = self._calls
-        if pb.initargs[15] != 'pvpoke':
-            return None
-        it = _tier_candidate(calls, ib)
-        jt = _tier_candidate(calls, jn)
-        if (it is None or jt is None or min(it, jt) <= i
-                or it in self._twin_done or jt in self._twin_done
-                or self._share.sib.get(it) != ib
-                or self._share.sib.get(jt) != jn
-                or _twin_candidate(calls, min(it, jt)) != max(it, jt)):
-            return None
-        pt = _sweep_prepare(**calls[it])
-        pu = _sweep_prepare_twin(pt, calls[jt])
-        if not (pt.sweep_cache is None and pu.sweep_cache is None
-                and pt.chunks == pb.chunks and _twin_ok(pt, pu)
-                and pt.initargs[:15] == pb.initargs[:15]
-                and pt.initargs[15] == 'pogodives'
-                and list(pt.missing_ois) == list(pb.missing_ois)):
-            # Not twins after all: let them run as they would have.
-            return None
-        self._share.prepared(it, pt)
-        self._share.prepared(jt, pu)
-        n_skip = len(getattr(pt, 'tier_skip_si', ()))
-        if (pt.initargs[16:] != (getattr(pt, 'tier_skip_si', ()),)
-                or pu.initargs[16:] != pt.initargs[16:]):
-            raise RuntimeError("tier quad: unexpected worker state")
-        self._twin_done.update((it, jt))
-        for k, pk in ((it, pt), (jt, pu)):
-            self._preps[k] = pk
-            self._n_back[k] = 0
-        return it, jt, n_skip
-
     def _receive(self):
         """The next result off the pool: a sweep's is merged here and None
         returned, as is a submitted task's (kept in its handle); a
@@ -1374,8 +1393,7 @@ class _BackgroundSweeps:
         return None
 
     def _finish(self, i, p):
-        for d, res in self._share.finish(i, p):
-            self.out[d] = self._takes[d](res)
+        self.out[i] = self._takes[i](_sweep_finish(p))
 
     def run_priority(self, initializer, initargs, func, items):
         """``pool_imap_unordered`` for a phase run while the sweeps are
@@ -1423,9 +1441,7 @@ class _BackgroundSweeps:
         follow. No priority phase may follow: the in-flight cap is lifted,
         so the next ``_fill`` prepares and queues every remaining sweep at
         once, as ``iv_sweep_batch`` does, and the pool works through the
-        queued chunks while the parent prepares the next sweep.
-        _TierShare paired only the first calls, so a pogodives call added
-        here sims every scenario itself: the same cells."""
+        queued chunks while the parent prepares the next sweep."""
         self._calls += list(calls)
         self._takes += list(takes)
         self.out += [None] * len(calls)
@@ -1439,6 +1455,9 @@ class _BackgroundSweeps:
                 break
             self._receive()
         self._q.put(None)
+        logger.info(f"      tier quads: {self._n_quads} of "
+                    f"{_n_tier_twins(self._calls)} strat twin pairs shared "
+                    f"with their PvPoke twins")
 
 
 def background_sweeps(calls, takes, fn):
@@ -1461,6 +1480,8 @@ def background_sweeps(calls, takes, fn):
     if (not calls or _background is not None
             or multiprocessing.get_start_method() == 'fork'):
         r = fn()
+        logger.info(f"      tier quads: 0 of {_n_tier_twins(calls)} strat "
+                    f"twin pairs shared with their PvPoke twins")
         return r, [take(iv_sweep(**kw)) for kw, take in zip(calls, takes)]
     processes = max(1, multiprocessing.cpu_count()
                     - calls[0].get('reserve_cpus', 0))
@@ -2073,139 +2094,6 @@ def _sweep_merge(p, chunk_result):
     p.n_sims += chunk_sims
 
 
-def _tier_skip_si(shield_scenarios):
-    """The shield-scenario indices a pogodives-tier sweep need not sim:
-    none. A start with no _POGODIVES_SHEET row leaves the focal's
-    ``_pogodives`` flag False, but universal rule U1 runs in every start
-    (simulate's ``_strat_universal``), so no start is provably the
-    pvpoke-tier battle (UL Cramorant 15/0/0 vs Alolan Muk, 2v1: pvpoke
-    426, pogodives 500; tests/test_strat_threat_override.py). With nothing
-    to skip, _TierShare pairs no sweeps (and so no quad runs) until the
-    tier sharing is reworked (docs/pogodives_strat_universal_rules.md,
-    build order 2)."""
-    return ()
-
-
-def _tier_export(p):
-    """A finished pvpoke-tier sweep's cells at ``p.tier_export_si``, per
-    profile: (scores, energies, metrics or None), each a list in
-    (oi in missing_ois, si) order."""
-    sis = p.tier_export_si
-    ois = p.missing_ois
-    keys = [(si, oi) for oi in ois for si in sis]
-    out = {}
-    for pk, per_opp in p.profile_per_opp.items():
-        e_per_opp = p.profile_energy_per_opp[pk]
-        m_per_opp = (p.profile_metrics_per_opp[pk] if p.capture_metrics
-                     else None)
-        out[pk] = ([per_opp[k] for k in keys], [e_per_opp[k] for k in keys],
-                   [m_per_opp[k] for k in keys] if m_per_opp is not None
-                   else None)
-    return (sis, list(ois), out)
-
-
-def _tier_fill(p, export):
-    """Fill the None cells a pogodives-tier sweep's workers skipped from its
-    pvpoke-tier sibling's ``_tier_export``: per profile (the fan-out) and
-    per representative row (the column memo's source)."""
-    sis, ois, cells = export
-    if list(p.missing_ois) != ois or p.tier_skip_si != sis:
-        raise RuntimeError("tier share: sibling sweep does not match")
-    keys = [(si, oi) for oi in ois for si in sis]
-    for pk, per_opp in p.profile_per_opp.items():
-        sc, en, mt = cells[pk]
-        e_per_opp = p.profile_energy_per_opp[pk]
-        m_per_opp = (p.profile_metrics_per_opp[pk] if p.capture_metrics
-                     else None)
-        for n, k in enumerate(keys):
-            if per_opp[k] is None:
-                per_opp[k] = sc[n]
-                e_per_opp[k] = en[n]
-                if m_per_opp is not None:
-                    m_per_opp[k] = mt[n]
-    if p.memo_keys:
-        pos = {oi: n * len(sis) for n, oi in enumerate(ois)}
-        for (pk, oi), row in p.rep_scores.items():
-            erow = p.rep_energy[(pk, oi)]
-            sc, en, _mt = cells[pk]
-            for j, si in enumerate(sis):
-                if row[si] is None:
-                    row[si] = sc[pos[oi] + j]
-                    erow[si] = en[pos[oi] + j]
-
-
-class _TierShare:
-    """Pairs each pogodives-tier sweep of a batch with its pvpoke-tier
-    sibling (the call that differs only by the policy axis of its mode) and
-    lets the pogodives one skip the scenarios ``_tier_skip_si`` names: its
-    workers return None there and ``_sweep_finish`` copies the sibling's
-    cells. Signature groups, chunks and representatives do not read the
-    tier, so the sibling's cells are the very battles the skipped sims
-    would fight. Only with the disk sweep cache off (its hits depend on the
-    tier) and a sibling earlier in the batch; a pogodives sweep whose
-    sibling has not finished waits for it (``finish``)."""
-
-    def __init__(self, calls):
-        self.sib = {}
-        self.needed = {}
-        self.exports = {}
-        self.parked = {}
-        for i, kw in enumerate(calls):
-            mode = kw.get('opp_iv_mode', 'pvpoke')
-            if (parse_policy(mode) != 'pogodives' or kw.get('use_sweep_cache')
-                    or not _tier_skip_si(kw['shield_scenarios'])):
-                continue
-            rest = {k: v for k, v in kw.items() if k not in _PAIR_FREE_KEYS}
-            for k in range(i):
-                mk = calls[k].get('opp_iv_mode', 'pvpoke')
-                if (parse_policy(mk) == 'pvpoke'
-                        and parse_mode(mk) == parse_mode(mode)
-                        and parse_energy(mk) == parse_energy(mode)
-                        and {a: v for a, v in calls[k].items()
-                             if a not in _PAIR_FREE_KEYS} == rest):
-                    self.sib[i] = k
-                    self.needed[k] = self.needed.get(k, 0) + 1
-                    break
-
-    def prepared(self, i, p):
-        """Mark sweep ``i``'s fresh prep before its chunks are queued."""
-        if p.sweep_cache is not None:
-            # A prep that reran with the disk cache on (never with the
-            # calls this class accepts) neither skips nor supplies.
-            self.sib.pop(i, None)
-            return
-        if i in self.sib:
-            p.tier_skip_si = _tier_skip_si(p.shield_scenarios)
-            p.initargs = p.initargs + (p.tier_skip_si,)
-        if i in self.needed:
-            p.tier_export_si = _tier_skip_si(p.shield_scenarios)
-
-    def finish(self, i, p):
-        """``_sweep_finish(p)`` for sweep ``i`` once it can run: returns the
-        list of (index, result) finished now (empty while ``i`` waits for
-        its sibling; with the dependents a sibling releases)."""
-        k = self.sib.get(i)
-        if k is not None and k not in self.exports:
-            self.parked.setdefault(k, []).append((i, p))
-            return []
-        if k is not None:
-            p.tier_fill = self.exports[k]
-        done = [(i, _sweep_finish(p))]
-        if k is not None:
-            self._release(k)
-        if i in self.needed:
-            self.exports[i] = p.tier_export
-            p.tier_export = None
-            for j, pj in self.parked.pop(i, []):
-                done += self.finish(j, pj)
-        return done
-
-    def _release(self, k):
-        self.needed[k] -= 1
-        if not self.needed[k]:
-            self.exports.pop(k, None)
-
-
 def _sweep_finish(p):
     """``iv_sweep``'s parent-side tail, after every chunk of the pool's
     results went through ``_sweep_merge``: its return value."""
@@ -2227,15 +2115,6 @@ def _sweep_finish(p):
     profile_energy_per_opp = p.profile_energy_per_opp
     profile_metrics_per_opp = p.profile_metrics_per_opp
     n_sims = p.n_sims
-
-    # Tier share (_TierShare): fill the cells this sweep's workers skipped
-    # from its pvpoke-tier sibling's, then keep this sweep's cells at the
-    # skipped scenarios for the pogodives-tier sweeps it supplies.
-    fill = getattr(p, 'tier_fill', None)
-    if fill is not None:
-        _tier_fill(p, fill)
-    if getattr(p, 'tier_export_si', None):
-        p.tier_export = _tier_export(p)
 
     # Base-seeded columns (iv_sweep's base_max_level): every cell of a
     # missing column that no simmed group covered belongs to a profile whose
@@ -2266,15 +2145,15 @@ def _sweep_finish(p):
     # stats, hence identical battles, so the profile's first IV index
     # reads the stored per-IV column exactly.
     iv_idx_by_profile = None
-    # All-hit fast path: when every column is a cache hit (nothing simmed,
-    # base-seeded or tier-filled), read the planes at the representative
+    # All-hit fast path: when every column is a cache hit (nothing simmed
+    # or base-seeded), read the planes at the representative
     # rows with numpy once. The dicts get the same keys in the same order
     # and the same Python float / int values as the per-cell loop below;
     # ``hit_canon`` keeps each profile's cells in canonical (si, oi) order
     # for avg_score and the canonical lists further down.
     hit_canon = None
     if (cached_cols and not missing_ois and p.base_cols is None
-            and fill is None and not profile_per_opp
+            and not profile_per_opp
             and len(cached_cols) == len(opp_cache)):
         import numpy as _np
         n_sc = len(shield_scenarios)

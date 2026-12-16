@@ -455,16 +455,18 @@ def _scripts_path():
         sys.path.insert(0, p)
 
 
-def test_tier_share_skips_no_start():
+def test_tier_share_skips_no_start(monkeypatch):
     """The sweep's _tier_skip_si named every start with no
     _POGODIVES_SHEET row (2v0, 2v1) and copied the pvpoke-tier cell into
-    the pogodives tier there. U1 runs in every start, so it may skip none.
-    Positive control: Ultra 2v1, Cramorant 15/0/0 (level 50) vs Alolan Muk
-    at its PvPoke default IVs, the pogodives focal with `_pogodives`
-    False still scores 500 vs pvpoke 426 (the copied value). Pre-fix:
-    _tier_skip_si returned the (2,0) and (2,1) indices."""
+    the pogodives tier there. U1 runs in every start, so no whole start may
+    be copied; the whole-scenario share (_TierShare, _tier_skip_si) is gone
+    and the quad decides per cell (its tier probe). Positive control: Ultra
+    2v1, Cramorant 15/0/0 (level 50) vs Alolan Muk at its PvPoke default
+    IVs, the pogodives focal with `_pogodives` False still scores 500 vs
+    pvpoke 426 (the copied value), in a direct sim and in the quad's strat
+    row. Pre-fix: _tier_skip_si returned the (2,0) and (2,1) indices."""
     _scripts_path()
-    from deep_dive_lib.sweep import _tier_skip_si
+    from deep_dive_lib import sweep as S
     from .test_battle import _make_battle_pokemon
 
     def pair():
@@ -484,8 +486,26 @@ def test_tier_share_skips_no_start():
                    charged_policy_1=pvpoke_dp)
     assert a._pogodives is False and a._strat_universal is True
     assert (ref.pvpoke_score(0), got.pvpoke_score(0)) == (426, 500)
-    scen = [(x, y) for x in range(3) for y in range(3)]
-    assert _tier_skip_si(scen) == ()
+    assert not hasattr(S, '_tier_skip_si') and not hasattr(S, '_TierShare')
+
+    monkeypatch.setattr(S, '_worker_state', {})
+    meta = S.compute_iv_metadata('Cramorant', 'ultra', False)
+    k = next(i for i, m in enumerate(meta)
+             if (m['atk_iv'], m['def_iv'], m['sta_iv']) == (15, 0, 0))
+    assert meta[k]['level'] == 50.0
+    p = S._sweep_prepare('Cramorant', 'PECK', ['DIVE', 'FLY'], 'ultra',
+                         False, ['Muk (Alolan)'],
+                         [('POISON_JAB', ['BRUTAL_SWING', 'ICE_PUNCH'])],
+                         _NINE, opp_iv_mode='pvpoke', use_sweep_cache=False,
+                         signature_dedup=False, iv_subset=[k])
+    S._sweep_worker_init(*p.initargs)
+    chunk = [x for ch in p.chunks for x in ch]
+    assert len(chunk) == 1
+    quad = S._sweep_worker_quad(chunk)
+    (key,) = quad[0][0]
+    si = _NINE.index((2, 1))
+    assert quad[0][0][key][si] == 426
+    assert quad[2][0][key][si] == 500
 
 
 def test_quad_tier_probe_matches_unshared_sweeps(monkeypatch):
@@ -527,7 +547,7 @@ def test_quad_tier_probe_matches_unshared_sweeps(monkeypatch):
         S._sweep_worker_init(*p.initargs)
         chunk = [x for ch in p.chunks for x in ch]
         assert len(chunk) >= 4
-        quad = S._sweep_worker_quad((chunk, 0))
+        quad = S._sweep_worker_quad(chunk)
         unshared = []
         for tier in ('pvpoke', 'pogodives'):
             for bait in (True, False):
