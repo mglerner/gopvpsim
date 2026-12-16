@@ -131,11 +131,17 @@ Screened at stride 13 over all 720 slice-scenarios, verified
 alone is >= 0 on both bar metrics everywhere, against PvPoke and strat
 opponents. Two decisions (Michael, 2026-12-15):
 
-- **Accepted limit:** GL Peck / Hydro Pump + Surf, 0v0, PvPoke opponent IVs
-  fails the strict bar on mean rating (-0.0635; net wins +349, stride 1),
-  all from Aegislash (Shield) holding a lethal Shadow Ball while it farms.
-  It is U1's "can KO is not will KO" limit, not the sheet. An Aegislash
-  exception was measured and not shipped (next section).
+- **A U1 limit, not a bar item:** GL Peck / Hydro Pump + Surf, 0v0,
+  PvPoke opponent IVs scores below the PvPoke tier on mean rating
+  (-0.0635; net wins +349, stride 1), all from Aegislash (Shield) holding
+  a lethal Shadow Ball while it farms. It is U1's "can KO is not will KO"
+  limit, not the sheet. The certifier's bar is now the sheet's marginal
+  value: sheet + U1 vs U1 alone, the opponent on the strat both times
+  (`scripts/cramorant_certify.py`, bar version 2). On that bar the cell
+  passes (0 failing slice-scenarios of 720 at stride 13,
+  `p4_cram/measure` table 2b), so it is stated as a U1 limit on the
+  strategy page, not accepted as a bar failure. An Aegislash exception was
+  measured and not shipped (next section).
 - **Mirror exemption:** the sheet is off for a side facing a Cramorant, so
   the mirror plays PvPoke + U1. Sheet vs sheet has no stable best reply,
   and the strat deviates only where it is reliably better. The cost is the
@@ -209,8 +215,8 @@ one-spread grid could not show:
 2. Pipeline: both sides play the strat in sweeps; extend the tier probe to
    watch both sides and every rule so identical battles are simmed once;
    cache keys; migration predicate or cold bake.
-3. Cramorant: re-measure the sheet with the strat on both sides (strict bar;
-   its own gate).
+3. Cramorant: re-measure the sheet with the strat on both sides (strict bar,
+   now sheet + U1 vs U1 alone; its own gate).
 4. Pages: default tier + toggle + "no difference" state; Meta Explorer same.
 5. Bake and publish: each needs Michael's explicit go.
 

@@ -155,10 +155,13 @@ def test_opp_specs_win_and_links_are_unchanged():
 
 
 @pytest.mark.local_artifacts
-def test_real_gl_page_pyukumuku_matches_the_tensor_and_selftest_runs(monkeypatch):
+def test_real_gl_page_pyukumuku_matches_the_tensor_and_selftest_runs(
+        monkeypatch, tmp_path):
     """The rendered GL page (opponent 57 = Pyukumuku, link-less): its
-    plain-PvPoke column re-sims tensor-exact, the selftest's 73rd draw no
-    longer crashes, and statfx_lab builds the opponent."""
+    plain-PvPoke column re-sims tensor-exact, the selftest (which since C2
+    draws every opponent column, against a US artifact made here at stride
+    4096 under tmp_path) no longer crashes, and statfx_lab builds the
+    opponent."""
     if not GL_PAGE.exists():
         pytest.skip('no rendered Cramorant GL page on this machine')
     from cramorant_mini_sweep import run_slice
@@ -180,5 +183,9 @@ def test_real_gl_page_pyukumuku_matches_the_tensor_and_selftest_runs(monkeypatch
                 int(pv[iv, si, oi]) for iv in ivs]
             checked += len(ivs)
     assert checked >= 20
-    CC.selftest(GL_PAGE, 'great', 73)       # draw 73 is Pyukumuku
+    class _Serial:
+        def imap_unordered(self, fn, items):
+            return map(fn, items)
+    CC.simulate_page(GL_PAGE, 'great', tmp_path, 4096, ('US',), _Serial())
+    CC.selftest(GL_PAGE, 'great', 0, tmp_path)    # draws column 57 too
     assert statfx_lab.make_opp(data, oi, 'pvpoke', tensors).hp > 0

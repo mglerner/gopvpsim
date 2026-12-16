@@ -52,10 +52,10 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   `deep_dive._mode_sweeps`, and the base-form census sweeps only the
   analysis tier), and
   the Cramorant re-check below comes first (one cold bake, not two).
-  Until pipeline commit 8 the Cramorant tools (`cramorant_certify.py
-  --selftest`, `cramorant_mini_sweep.py`, the strategy article's re-sims,
-  `statfx_lab.py`'s tensor check) re-sim focal-only and will not match a
-  new bake's strat tensors.
+  Until PLAN2 C3/C4 the other Cramorant tools (`cramorant_mini_sweep.py`,
+  the strategy article's re-sims, `statfx_lab.py`'s tensor check) re-sim
+  focal-only and will not match a new bake's strat tensors (the
+  certifier's selftest is both-seat since C2).
 - **Pipeline:** plan + critique in `userdata/lab/hold_bug/p5_pipeline/`
   (`design/PLAN.md`, `critique/`; read the critique's fixes first: one
   shared sheet-activation helper for the marking loop and `_tier_probe_on`,
@@ -71,8 +71,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   default view / JS readers (PLAN2 P2), the owned bundle (A5), compare
   pages, CD articles, bake dashboard, joint-IV / Worlds); Master League gets the strat (measured: top-250 ML, 7,918 of
   562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on); "no difference" is
-  computed per opponent row as well as per page; the Cramorant bar becomes
-  sheet + U1 vs U1 alone; cold vs migration decided when the rule is final.
+  computed per opponent row as well as per page; the Cramorant bar is
+  sheet + U1 vs U1 alone (`cramorant_certify.py`, PLAN2 C2); cold vs
+  migration decided when the rule is final.
 - **Strat cells link to a PvPoke sandbox replay** of our line
   (`scripts/pvpoke_sandbox.py`), built now, not a caveat. The module is
   ready (PLAN2 X1, CHANGELOG 2026-12-16: mirrors, move-id links, @51
@@ -90,12 +91,17 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 - **Cramorant (screened 2026-12-15, stride 13, verified; lab
   `userdata/lab/hold_bug/p4_cram/`):** the sheet's marginal value over
   U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat
-  opponents. The one strict-bar failure (GL Peck / Hydro Pump + Surf,
-  PvPoke opp IVs, 0v0) is accepted as a stated limit (design doc). Open: (b) mirror exemption shipped (CHANGELOG 2026-12-15); the tier probe
+  opponents. GL Peck / Hydro Pump + Surf, PvPoke opp IVs, 0v0 is below
+  the PvPoke tier but passes the new bar: a stated U1 limit, not a bar item
+  (design doc). Open: (b) mirror exemption shipped (CHANGELOG 2026-12-15); the tier probe
   (`_tier_probe_on`) cannot see the opponent and needs the same exemption
-  when tier sharing is rebuilt; (c) stride-1 certification
-  before publish (~7-10 h at 4 workers; `measure/runner.py --stride 1`;
-  look first at GL Peck / Dive + Fly 2v2 bait, +0.045 mean at stride 1).
+  when tier sharing is rebuilt; (c) stride-1 certification before the
+  bake (PLAN2 C6): `cramorant_certify.py --simulate-us --stride 1
+  --with-ss`, runbook in `docs/cramorant_policy_plan.md` (about 5.8 h at 3
+  workers, 2.9 h with `SP_UP = 'off'`, owner call O6); look first at GL
+  Peck / Dive + Fly 2v2 bait (+0.045 mean at stride 1 on the lab engine;
+  on a 16-IV stride-256 sample, SS simulated, its 2v2 bait cells fail at
+  both opponent-IV modes, net -4 / -5).
 - **Pages:** default tier, toggle, "no difference" state; Meta Explorer too.
   The data is baked (PLAN2 P1, CHANGELOG 2026-12-16): a two-tier page
   carries `DATA.tierDiff` / `analysisMode` / `defaultPolicy` / `oppSpecs`,
@@ -244,9 +250,9 @@ engine `a6dffb536332`, slayer `1294f3bbff20`, gamemaster `10d0d903c162`.
 
 ## Cramorant -- open items (record: CHANGELOG 2026-08-24..27, 2026-09-10..12, 2026-09-12, 2026-09-15, 2026-09-27)
 
-**PUBLISH GUARD:** `cramorant_certify.py --check-record` is sha256-only:
-it passes any page that matches the record, however old the record's
-engine. Before relying on it after an engine change, re-run the
+**PUBLISH GUARD:** `cramorant_certify.py --check-record` checks the page
+sha256, the bar version, stride 1 and SS read from the page: it passes any
+page that matches the record, however old the record's engine. Before relying on it after an engine change, re-run the
 certification (runbook below).
 
 - After any bake touching Cramorant: run docs/cramorant_policy_plan.md

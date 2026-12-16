@@ -173,7 +173,34 @@ edits); experiments launch once dives finish.
 
 (Moved from TODO.md "Cramorant -- open items" on 2026-11-18.)
 
-**Standing runbook after every bake that touches Cramorant:**
+**The bar (version 2, PLAN2 C2):** per slice-scenario, sheet + U1
+(`pogodives_dp` on both seats, the page's strat tier, "SS") vs U1 alone
+for Cramorant (`strat_u1_dp`, the opponent on `pogodives_dp`, "US"): net
+win flips >= 0 and mean rating delta >= 0. SS vs the PvPoke tier (the
+page's toggle view) and SS's sheet over U1 against PvPoke-playing
+opponents (SP vs UP, the `SP_UP` constant, owner decision O6 open) are
+reported, not gated. In the sheet's None rows and the mirror column SS must
+equal US cell for cell. US is not on the pages: the certifier simulates it
+into stamped artifacts (`userdata/certify/u1only/<league>/<moveset>.npz`;
+engine hash, gamemaster stamp, page fingerprint, stride) and refuses a
+missing or mis-stamped one with the command to make it.
+
+**Before the bake** (once per engine / gamemaster / pool; hours, detached,
+lid open; resumable):
+
+    python scripts/cramorant_certify.py --simulate-us --stride 1 --with-ss --workers 3
+    python scripts/cramorant_certify.py --league both --selftest 5   # SS from the artifact
+    python scripts/cramorant_certify.py --check-artifact             # before launch
+
+`--with-ss` is for pre-bake pages, which carry no both-seat strat tensors.
+Stride-1 cost at 3 workers (rates MEASURED at stride 256 / 512 on a busy
+machine: GL 33,300 sims/s, UL 29,800 sims/s; totals INFERRED): US alone
+1.5 h, US + SP + UP (`SP_UP = 'report'`, the default) 4.4 h, plus SS 5.8 h.
+The artifact is named by moveset, not page slot; if the strat screen moves
+the page set, the missing movesets fail `--check-artifact`.
+
+**Standing runbook after every bake that touches Cramorant** (seconds, SS
+from the new pages, US from the artifact):
 
     python scripts/cramorant_certify.py --league both --selftest 5 --out \
         userdata/certify/cramorant_record.json
@@ -183,3 +210,6 @@ edits); experiments launch once dives finish.
 
 `publish_website.sh` runs the last check itself and refuses to publish a
 rendered Cramorant page that is missing from, or differs from, the record.
+`--check-record` also refuses a record of another bar version, a stride
+other than 1, or SS read from an artifact instead of the page. Re-run the
+certifier after the last re-render of a Cramorant page (its sha changes).

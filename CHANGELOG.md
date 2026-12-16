@@ -2,6 +2,32 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Cramorant certifier: bar = sheet + U1 vs U1 alone (PLAN2 C2)
+
+Owner decision D6. `cramorant_certify.py` gated the strat tensor against
+the PvPoke tensor (bar version 1) and checked that the sheet's None rows
+were identical between tiers; on both-seat pages that mixes the sheet with
+the opponent's own U1 (map: 108 GL / 162 UL of 360 slice-scenarios fail at
+stride 13, 2v0 rows always differ). Bar version 2: SS (page strat tensor,
+only from a `stratSeats == 'both'` page) vs US (`strat_u1_dp` vs
+`pogodives_dp`), both metrics per slice-scenario; SS vs PP and SP vs UP
+(`SP_UP`, O6 open, default 'report') are reported; identity check: SS ==
+US in None rows and the mirror column. US comes from a stamped artifact
+(`userdata/certify/u1only/<league>/<moveset>.npz`: engine, gamemaster,
+page fingerprint, stride) made by `--simulate-us --stride N [--with-ss]`
+(resumable); a missing or mis-stamped one is refused with the command;
+`--check-artifact` is the pre-launch check. The selftest re-sims every
+opponent column at both caps through `tier_policies` / `strat_u1_dp`.
+`--check-record` refuses another bar version, stride != 1, or SS from an
+artifact. Pre-fix (MEASURED): a synthetic slice SS 480 / US 470 / PP 600
+failed (net -4096, mean -120.0); the selftest put the opponent on
+`pvpoke_dp` (757 where the sweep's both-seat cell is 601). Rates
+(MEASURED, 3 workers, busy machine): GL 33,300, UL 29,800 sims/s; stride 1
+INFERRED 4.4 h (US+SP+UP), 5.8 h with SS. Cross-check: GL Peck / Dive +
+Fly at stride 13 passes 72 of 72 cells (lab: 0 failures). Runbook and the
+design doc's accepted-limit paragraph updated. Tests:
+`tests/test_cramorant_certify_bar.py`.
+
 ## 2026-12-16 -- page_opponent review fix: abort is an Exception (C1 follow-up)
 
 Review of 33dadad. `page_opponent_spec`'s guard and variant aborts raised

@@ -11,8 +11,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 
-from cramorant_certify import (cell_stats, check_record, page_key,  # noqa: E402
-                               page_sha256, per_opponent)
+from cramorant_certify import (BAR, RECORD_VERSION, cell_stats,  # noqa: E402
+                               check_record, page_key, page_sha256,
+                               per_opponent)
 
 
 def _pair(n_opp=3):
@@ -69,10 +70,12 @@ def test_check_record_publish_guard(tmp_path):
     a.write_text('page a')
     b.write_text('page b')
     assert page_key(b) == 'great/index_m4_peck_fly_surf.html'
-    clean = {'bar_failures': 0, 'exemption_violations': 0,
+    # Bar version 2 fields (PLAN2 C2; tests/test_cramorant_certify_bar.py).
+    clean = {'record_version': RECORD_VERSION, 'bar': BAR, 'stride': 1,
+             'bar_failures': 0, 'exemption_violations': 0,
              'selftest_mismatches': 0,
-             'pages': {page_key(a): {'sha256': page_sha256(a)},
-                       page_key(b): {'sha256': page_sha256(b)}}}
+             'pages': {page_key(a): {'sha256': page_sha256(a), 'ss_source': 'page'},
+                       page_key(b): {'sha256': page_sha256(b), 'ss_source': 'page'}}}
     assert check_record(clean, str(tmp_path), ['great']) == []
     # A new, never-certified moveset page.
     (gl / 'index_m5_peck_new.html').write_text('page c')
