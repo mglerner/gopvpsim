@@ -11,7 +11,9 @@ detail lives in the sections below.
   registry bakes both strategies, analysis on ours, sandbox links on.
   Michael's order: (1) an auto-optimize session on the new cost, (2) the
   stride-1 Cramorant certification and pre-dive checklist, (3) bake on his
-  go, (4) publish on a separate go. Publishing from this tree is blocked
+  go, (4) publish on a separate go. (1) is IN SETUP, paused (lid), no
+  baseline yet: `userdata/auto-optimize/2026-12-16-strat-cost`, state in
+  `autooptimize/setup/notes.md`. Publishing from this tree is blocked
   until the bake (section). Waiting on Michael: strategy-page text C1-C12
   (`~/coding/reports/cramorant-article-slot-drafts-2026-12-16.html`).
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
