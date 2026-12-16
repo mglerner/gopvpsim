@@ -44,7 +44,9 @@ bug; logged loudly). The client (PLAN2 X3) builds
 moves>/<opp moves>/<actions>/`` with the same pinned segments
 ``cmpBattleUrl`` emits (``-4-4-1-1``, move-id moves); an energy-lead key
 also needs the ``<hp>/<energy>`` pair (``9999-9999/<e>-0``) before the
-actions, which is how the links here were verified.
+actions, which is how the links here were verified; the page carries ``e``
+per energy-lead key as ``DATA.sandbox.e0`` (:func:`page_start_energy`,
+added at render time) and ``scripts/deep_dive_sandbox.js`` builds the link.
 
 Fails loudly (``SandboxBuildError``) when node or ``../pvpoke`` is missing
 or its gamemaster differs from ours (:func:`preflight`), and when a page
@@ -461,6 +463,24 @@ def _report(out, n_cand, t_sim, t_verify):
                 f'sandbox links: moveset {mi} has {n} differing named cells '
                 f'and no link verified (refusals {dict(ms_codes)}); refusing '
                 'to ship a page without links')
+
+
+def page_start_energy(acts, moveset_data):
+    """``{strat key: focal start energy}`` for each energy-lead key of a
+    page's ``acts`` (page-local keys, ``moveset_data`` in page order): the
+    value :func:`_focal_energy` gives the re-sim, so the page's sandbox URL
+    carries the ``9999-9999/<e>-0`` pair the builder verified (PLAN2 X3).
+    Keys without an energy lead are left out."""
+    fast_db, charged_db = get_moves()
+    out = {}
+    for key in acts:
+        mi, mode, _l51 = _split_key(key)
+        if not rendering.parse_energy(mode):
+            continue
+        fast, charged = rendering.parse_moveset_label(moveset_data[mi]['label'])
+        out[key] = _focal_energy(mode, fast_db[fast],
+                                 [charged_db[c] for c in charged])
+    return out
 
 
 def page_payload(sandbox, movesets):

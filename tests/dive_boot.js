@@ -188,6 +188,7 @@ process.on('unhandledRejection', e => errors.push('REJ ' + String(e && e.stack |
       }
     }
   }
-  console.log(JSON.stringify(out));
-  process.exit(0);
+  // Exit only once the write has drained: stdout to a pipe is asynchronous
+  // on macOS, so an exit right after console.log cut output past 64 KB.
+  process.stdout.write(JSON.stringify(out) + '\n', () => process.exit(0));
 })();

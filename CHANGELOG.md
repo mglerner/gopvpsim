@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Dive: sandbox links on the page (PLAN2 X3)
+
+A compare-panel cell on a page with `DATA.sandbox` links to the PvPoke
+sandbox replay of our battle when the strat is shown and the bake verified
+a script there (tooltip "Our line, replayed on PvPoke"); a differing cell
+without a script (unnamed spread or a `none` refusal) keeps the plain link,
+tooltip "PvPoke's line (ours differs here)"; equal cells and PvPoke play
+keep the plain link. The rule is `scripts/deep_dive_sandbox.js`, appended
+inside the engine closure only on pages with `DATA.sandbox` (it wraps
+`cmpBattleUrl` and rebinds `cmpCellLink`), so every other page is
+byte-identical: MEASURED on 7 rendered pages (both-tier Malamar and Marill,
+single and split), equal after masking the tmp path in the CLI string.
+Energy-lead keys get `DATA.sandbox.e0` (`sandbox_cells.page_start_energy`,
+render time) for the `9999-9999/<e>-0` pair; without it no sandbox link.
+Parity: on the booted axes-fixture page all 911 scripted entries (455 @51,
+32 energy-lead keys) equal the URL the builder verified. `tests/dive_boot.js`
+now exits after stdout drains (macOS pipes cut output past 64 KB). Engine
+hash unchanged (3aacd3306fd3).
+
 ## 2026-12-16 -- Play toggle follow-up: real-engine boot tests, scoped wording
 
 Review of 4a08f41: 8 of 16 single-site mutants of P2 passed its tests (the

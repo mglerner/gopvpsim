@@ -1369,7 +1369,9 @@ def generate_interactive_html(species, league, moveset_data, html_path,
 
     sandbox: this page's ``sandbox_cells.page_payload`` (verified PvPoke
         sandbox scripts of the named spreads, PLAN2 X2), or None. Emitted
-        as ``DATA.sandbox`` on a two-tier page only.
+        as ``DATA.sandbox`` (plus ``e0``, the energy-lead keys' start
+        energy) on a two-tier page only, with deep_dive_sandbox.js, the
+        page's link rule (PLAN2 X3); other pages carry neither.
 
     """
     opp_iv_modes = opp_iv_modes or ['pvpoke']
@@ -3176,6 +3178,12 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                 **sandbox,
                 **{_t: {_k: _v for _k, _v in sandbox[_t].items()
                         if _k in score_arrays} for _t in ('acts', 'none')}}
+            # The focal start energy of each energy-lead key (the hp/energy
+            # pair its sandbox URL carries, PLAN2 X3); absent with no lead.
+            _e0 = sandbox_cells.page_start_energy(
+                data_obj['sandbox']['acts'], moveset_data)
+            if _e0:
+                data_obj['sandbox']['e0'] = _e0
     html += f'<script>var DATA = {json.dumps(data_obj)};\n'
     html += f'var SCORES_GZ = {json.dumps(packed_scores)};\n'
     if packed_energy:
@@ -3301,6 +3309,11 @@ _energyReady.then(function() { if (window.cmpRender) window.cmpRender(); });
                                    league, shield_scenarios,
                                    default_mode=(page_analysis_mode if _td
                                                  else None))
+    # PvPoke sandbox links (PLAN2 X3): only a page with DATA.sandbox gets the
+    # link rule, inside the engine's closure; every other page keeps its bytes.
+    if 'sandbox' in data_obj:
+        with open(_JS_SANDBOX_PATH) as _sbf:
+            html += '\n' + _sbf.read()
     html += '\n})();\n'
     html += '</script>\n'
 
@@ -3413,6 +3426,7 @@ def _write_dive_html(html, html_path):
 
 
 _JS_ENGINE_PATH = os.path.join(os.path.dirname(__file__), 'deep_dive_engine.js')
+_JS_SANDBOX_PATH = os.path.join(os.path.dirname(__file__), 'deep_dive_sandbox.js')
 
 
 def _interactive_js_engine(n_scenarios, n_opponents, opp_iv_modes, reference_idx,
