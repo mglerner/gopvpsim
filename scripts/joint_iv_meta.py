@@ -51,7 +51,7 @@ from deep_dive_lib.opponents import (  # noqa: E402
 )
 from deep_dive_lib.shields import EVEN_SHIELDS  # noqa: E402
 from deep_dive_lib.sweep import BattleSide, build_battle_pair  # noqa: E402
-from deep_dive_rendering import parse_mode  # noqa: E402
+from deep_dive_rendering import parse_mode, parse_policy  # noqa: E402
 from joint_iv_config import load_pair  # noqa: E402
 
 from gopvpsim.battle import pvpoke_dp, simulate  # noqa: E402
@@ -183,8 +183,33 @@ def pool_file_from_state(state):
     return 'unknown'
 
 
-def extract(cfg, state):
-    """Return (arrays dict, provenance dict)."""
+def tier_modes(state, tier='pvpoke'):
+    """[(mode, oppiv, bait)] for the blob modes of ONE policy tier.
+
+    Output keys carry (oppiv, bait) only, so on a blob that bakes both
+    tiers (``pvpoke`` and ``pvpoke:pogodives``) an unfiltered loop let
+    the later strat cube overwrite the PvPoke cube under the same key.
+    Strat-tier grids are only trusted when the blob records both-seat
+    strat semantics (``state['strat_seats'] == 'both'``); older blobs
+    hold focal-only strat grids under the same mode string, so a strat
+    request on a blob without the marker is refused. The PvPoke tier
+    needs no marker: its grids have always been pvpoke_dp on both seats.
+    """
+    if tier != 'pvpoke' and state.get('strat_seats') != 'both':
+        raise ValueError(
+            f'tier {tier!r} requested, but the blob has no '
+            "strat_seats == 'both' marker, so its strat grids may be "
+            'focal-only; refusing to extract them.')
+    modes = [(m, *parse_mode(m)) for m in state['opp_iv_modes']
+             if parse_policy(m) == tier]
+    if not modes:
+        raise ValueError(f'the blob has no {tier!r}-tier modes '
+                         f'(opp_iv_modes: {state["opp_iv_modes"]})')
+    return modes
+
+
+def extract(cfg, state, tier='pvpoke'):
+    """Return (arrays dict, provenance dict) for one policy tier."""
     meta_cfg = cfg.section('meta')
     scenarios = state['shield_scenarios']
     names = state['opponent_names']
@@ -198,10 +223,7 @@ def extract(cfg, state):
               for arm, fast, charged in arms}
 
     out = {}
-    modes = []
-    for mode in state['opp_iv_modes']:
-        oppiv, bait = parse_mode(mode)
-        modes.append((mode, oppiv, bait))
+    modes = tier_modes(state, tier)
 
     bb_live = []
     for short, mi in ms_idx.items():
@@ -475,7 +497,7 @@ def verify(cfg, state, arrays):
     # (c) distribution -----------------------------------------------------
     print('[c] win-count distribution over 4096 spreads (of '
           f'{nO} pool matchups):')
-    modes = [parse_mode(m) for m in state['opp_iv_modes']]
+    modes = [(o, b) for _, o, b in tier_modes(state)]
     for arm, _, _ in arms:
         for oppiv, bait in modes:
             for sc in EVEN_SHIELDS:

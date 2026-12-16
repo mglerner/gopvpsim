@@ -2,6 +2,23 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- joint_iv_meta: extract one policy tier
+
+PLAN2 commit A1 (`userdata/lab/hold_bug/p8_design/`). `extract` keyed its
+arrays by `(oppiv, bait)` from `parse_mode`, which drops the policy axis, so
+on a blob that bakes both tiers the later `:pogodives` cube overwrote the
+PvPoke cube (measured on the 2026-12-10 Cramorant GL blob: 16 of 36 `wins__`
+arrays came from the strat grid). New `tier_modes(state, tier)` keeps only
+the requested tier's modes; `extract` takes `tier` (default `'pvpoke'`), and
+`verify`'s distribution uses the PvPoke modes. A strat request is refused
+unless the blob carries `state['strat_seats'] == 'both'` (that marker lands
+with PLAN2 A2; no blob has it yet), and a tier the blob lacks is refused.
+Output-neutral on single-tier blobs (measured: the Thievul and Medicham GL
+blobs extract identical arrays and provenance old vs new). Tests:
+`tests/test_joint_iv_meta_tier.py` (both-tier synthetic blob gives the
+PvPoke cube, pre-fix the strat cube; both-tier == PvPoke-only blob;
+marker and missing-tier refusals).
+
 ## 2026-12-15 -- Engine: structured charged-move events on `BattleResult`
 
 PLAN2 commit E2 (`userdata/lab/hold_bug/p8_design/`, owner decision O1).
