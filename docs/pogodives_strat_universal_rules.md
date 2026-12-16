@@ -134,7 +134,8 @@ opponents. Two decisions (Michael, 2026-12-15):
 - **Accepted limit:** GL Peck / Hydro Pump + Surf, 0v0, PvPoke opponent IVs
   fails the strict bar on mean rating (-0.0635; net wins +349, stride 1),
   all from Aegislash (Shield) holding a lethal Shadow Ball while it farms.
-  It is U1's "can KO is not will KO" limit, not the sheet.
+  It is U1's "can KO is not will KO" limit, not the sheet. An Aegislash
+  exception was measured and not shipped (next section).
 - **Mirror exemption:** the sheet is off for a side facing a Cramorant, so
   the mirror plays PvPoke + U1. Sheet vs sheet has no stable best reply,
   and the strat deviates only where it is reliably better. The cost is the
@@ -143,6 +144,51 @@ opponents. Two decisions (Michael, 2026-12-15):
 With the strat on both sides, Cramorant's strat tier scores below its
 PvPoke tier in many starts: opponents' U1 lowers mean rating. That is the
 opponent playing better, and page wording must say so.
+
+## Second looks (lab only, each verified; `userdata/lab/hold_bug/p6/`)
+
+**Aegislash exception: not shipped.** What holds Shield-form Aegislash's
+lethal move is bandaid[910] (defer self-debuffing moves): PvPoke stamps
+every Shield-form charged move as self-debuffing so that Aegislash builds
+energy in Shield form (`Pokemon.js:792`), and [910] has no KO check. The
+late farm rule (`ActionLogic.js:1043`) does have one, so a "farm rule"
+exception changes 0 cells. Variants, as grid points for a side-0 adopter
+over the GL and UL Aegislash columns:
+
+| Variant                                 | Points | Cramorant cell | Note                            |
+| --------------------------------------- | ------ | -------------- | ------------------------------- |
+| A: never U1 into Shield form            | -5,304 | passes         | gives back nearly every U1 gain |
+| B: farm-rule state                      | 0      | fails          | complement of U1's own test     |
+| B2: farm energy window                  | -3,142 | passes         | as A                            |
+| C: [910]'s own state (opponent holding) | +593   | passes         | will-it-throw, for one species  |
+
+C is the declined will-it-throw check narrowed to one rule and one species.
+Its numbers are mixed: excluding the Aegislash mirror it gives back one
+cell in GL + UL (Raikou (Shadow) UL 0-1, 366 -> 271), a seat-1 adopter
+gains +1,205, and ten other samples (other IVs, Master League) sum to
++3,351 with two of them negative and one win lost, one recovered. The case
+against it is the principle already decided, not the size of the number.
+
+**U1 across full IV sweeps: safe on mean score.** 8 focal species x 4,096
+IVs x top-100 opponents x 9 starts (162M battles), plus 8 out-of-sample
+runs by the verifier. No spread loses mean score in any run. What a
+one-spread grid could not show:
+
+- Every cell U1 changes is one where the focal strictly wins CMP, so new
+  loss cells appear in CMP-winning IV regions. All traced ones are [910]
+  standoffs in mirrors or against another self-debuff user (Malamar mirror
+  0-0, down to -216; Deoxys (Defense) mirror; Moltres (Galarian) 0-0).
+- Spreads that lose a net win: 6 of 45,056 at PvPoke-default opponent IVs
+  (all GL Malamar, bait off), but 12 of 201 GL Malamar spreads against
+  rank-1 opponent IVs. Mirror-prone self-debuff users carry this caveat.
+- The avg-score ranking of spreads shifts toward Attack for Malamar and UL
+  Pangoro (Spearman 0.95 and 0.87; top-10 overlap 4). The wins ranking
+  barely moves (Spearman >= 0.997).
+- A focal's U1 gain is the same whether or not opponents adopt (the two
+  changed-cell sets are disjoint at default opponent IVs; untested at
+  rank-1). Opponents adopting costs a focal 0 to 1.6 points of mean score;
+  for Azumarill and Deoxys (Defense) that drop is mostly opponents' U1, and
+  only their lost wins are all in the Cramorant column.
 
 ## What moves on the pages (pilot, GL, full 4,096-IV sweeps)
 

@@ -8,8 +8,9 @@ detail lives in the sections below.
 
 - IN PROGRESS, PoGoDives strat universal rules (section below; design
   `docs/pogodives_strat_universal_rules.md`): rule U1 + Disguise + tempo
-  are in the engine and pushed (b9ae3de). NO BAKE, NO PUBLISH yet. Next:
-  Michael's two Cramorant calls, then the sweep pipeline, then pages.
+  are in the engine and pushed. NO BAKE, NO PUBLISH yet. Rule is final
+  unless Michael reopens it (second looks done, design doc). Next: the
+  sweep pipeline (`p5_pipeline/design/PLAN.md` + critique), then pages.
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
   CPM 52.5-55 patch `userdata/hygiene/agent-worktree-cpm-52.5-55.patch`.
@@ -66,10 +67,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 - **Cramorant (screened 2026-12-15, stride 13, verified; lab
   `userdata/lab/hold_bug/p4_cram/`):** the sheet's marginal value over
   U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat
-  opponents. Open: (a) Michael's call on the one strict-bar failure, which
-  is U1's and not the sheet's: GL Peck / Hydro Pump + Surf, PvPoke opp IVs,
-  0v0, mean -0.0635 / net +349 at stride 1, all from Aegislash (Shield)
-  (the will-it-throw limit); (b) mirror exemption shipped (CHANGELOG 2026-12-15); the tier probe
+  opponents. The one strict-bar failure (GL Peck / Hydro Pump + Surf,
+  PvPoke opp IVs, 0v0) is accepted as a stated limit (design doc). Open: (b) mirror exemption shipped (CHANGELOG 2026-12-15); the tier probe
   (`_tier_probe_on`) cannot see the opponent and needs the same exemption
   when tier sharing is rebuilt; (c) stride-1 certification
   before publish (~7-10 h at 4 workers; `measure/runner.py --stride 1`;
@@ -77,7 +76,14 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   (d) `cramorant_mini_sweep.run_slice` and the certifier selftest crash on
   link-less opponents (GL Pyukumuku): port `make_opp` from the lab runner.
 - **Pages:** default tier, toggle, "no difference" state; Meta Explorer too.
-- **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO holds.
+- **Page caveats owed (IV-wide check, design doc "Second looks"):** flag
+  when the avg-score rank-1 spread differs between tiers; mirror-prone
+  self-debuff users (Malamar) can lose a win per spread in the mirror.
+- **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO
+  holds; a "throw your lethal move" rule for strat sides (would remove the
+  [910] holds U1 loses to when both sides are on the strat).
+- Our Aegislash farm-rule port tests max affordable damage where PvPoke
+  tests `bestChargedMove.damage`; not in `docs/pvpoke_divergences.md`.
 - **Reply to the community reporter** (by role only): owed, draft in chat.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
