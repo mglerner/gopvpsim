@@ -91,7 +91,7 @@ def test_cli_policy_flag_and_subtitle(entries, tmp_path, monkeypatch):
         html = out.read_text()
         subtitles[pol] = re.search(r'<p class="subtitle">(.*?)</p>', html,
                                    re.S).group(1)
-    assert 'play: PoGoDives strat (both sides)' in subtitles['pogodives']
+    assert 'strategy: PoGoDives (both sides)' in subtitles['pogodives']
     assert 'PoGoDives' not in subtitles['pvpoke']
     # the default is PvPoke play; elapsed seconds may differ between runs
     strip = lambda t: re.sub(r'\(\d+s\)', '', t)

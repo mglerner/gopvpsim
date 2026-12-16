@@ -81,16 +81,16 @@ BAIT_LABELS = {'on': 'bait on', 'off': 'bait off'}
 DIVE_IV_LABELS = {'pvpoke': 'PvPoke default', 'rank1': 'Rank 1'}
 DIVE_BAIT_TAGS = {'bait': 'on', 'nobait': 'off'}
 VIEW_LABELS = {
-    'SP_vs_PP': 'SP vs PP: the focal plays the strat',
-    'SS_vs_PP': 'SS vs PP: both sides play the strat',
-    'PS_vs_PP': 'PS vs PP: the opponent plays the strat',
+    'SP_vs_PP': 'SP vs PP: the focal plays the PoGoDives strategy',
+    'SS_vs_PP': 'SS vs PP: both sides play the PoGoDives strategy',
+    'PS_vs_PP': 'PS vs PP: the opponent plays the PoGoDives strategy',
 }
 SCOPE_LABELS = {'mega_adopter': 'mega focal', 'vs_mega': 'mega opponent'}
 SCEN = ['%d-%d' % s for s in G.SCENARIOS]
 
 # The rules in force: (rule, applies to, acts when, what it does).
 RULES = [
-    ('U1: threat override', 'every Pokemon on the strat',
+    ('U1: threat override', 'every Pokemon on the PoGoDives strategy',
      'it would use a fast move, has 0 shields, can afford a charged move, '
      'and the opponent can KO it with a charged move now',
      'throws its highest-damage affordable charged move'),
@@ -103,7 +103,7 @@ RULES = [
     ('Cramorant sheet', 'Cramorant',
      'its start scenario has a sheet row', 'plays the sheet'),
     ('Mirror exemption', 'Cramorant sheet', 'the opponent is a Cramorant',
-     'no sheet; PvPoke play + U1'),
+     'no sheet; PvPoke strategy + U1'),
 ]
 
 
@@ -374,7 +374,7 @@ def gains_html(grids, slots):
     out.append('<h3>Mega Master League: megas</h3>\n'
                + table(['Bait', 'View', 'Cells with'] + VIEW_HEADERS, rows,
                        'num', 'gains-megas'))
-    return section('Gains and costs against PvPoke play', 'gains',
+    return section('Gains and costs against the PvPoke strategy', 'gains',
                    slot_html(slots, 'gains') + ''.join(out))
 
 
@@ -472,15 +472,16 @@ def replay_html(grids, links, slots):
                         got = links.get((pool, tag), {}).get((i, j, k), {})
                         row += [f'<a href="{esc(got[c])}">{lab}</a>'
                                 if c in got else '-'
-                                for c, lab in (('PP', 'PvPoke play'),
-                                               ('SP', 'PoGoDives strat'))]
+                                for c, lab in (('PP', 'PvPoke strategy'),
+                                               ('SP', 'PoGoDives strategy'))]
                     rows.append(row)
             if not rows:
                 continue
-            heads = ['', 'Focal', 'Opponent', 'Shields', 'PvPoke play',
-                     'PoGoDives strat (focal)', 'Change']
+            heads = ['', 'Focal', 'Opponent', 'Shields', 'PvPoke strategy',
+                     'PoGoDives strategy (focal)', 'Change']
             if links is not None:
-                heads += ['Replay: PvPoke play', 'Replay: PoGoDives strat']
+                heads += ['Replay: PvPoke strategy',
+                          'Replay: PoGoDives strategy']
             parts.append(f'<h3>{esc(POOL_LABELS[pool])}, '
                          f'{esc(BAIT_LABELS[tag])}</h3>\n'
                          + table(heads, rows, 'num',
@@ -508,8 +509,8 @@ def methods_html(grids, n_sidecars, slots):
                  'and movesets)', 'Megas', 'Battles per config', 'Level',
                  'Rankings snapshot', 'Roster fingerprint'], rows, 'num',
                 'methods-table')
-        + '<p class="note">Configs, focal first: P = PvPoke play, '
-          'S = PoGoDives strat. Shields: focal-opponent.</p>\n'
+        + '<p class="note">Configs, focal first: P = PvPoke strategy, '
+          'S = PoGoDives strategy. Shields: focal-opponent.</p>\n'
         + f'<p class="prov">engine <code>{esc(m0["engine"])}</code> '
           f'gamemaster <code>{esc(m0["gamemaster"])}</code> '
           f'per-dive summaries <code>{n_sidecars}</code></p>\n'
@@ -563,7 +564,7 @@ def render(grid_dir=G.OUT_DIR, sidecar_root=SIDECAR_ROOT,
                 m, cells, exs['worst'][:EXAMPLES_SHOWN]
                 + exs['best'][:EXAMPLES_SHOWN], tag == 'on', pvpoke_root)
     body = (
-        '<h1>The PoGoDives strat</h1>\n'
+        '<h1>The PoGoDives strategy</h1>\n'
         + slot_html(slots, 'intro') + slot_html(slots, 'toggle')
         + rules_html(grids, slots)
         + (section('Decisions', 'decisions', slot_html(slots, 'decisions'))
@@ -578,7 +579,7 @@ def render(grid_dir=G.OUT_DIR, sidecar_root=SIDECAR_ROOT,
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {theme_head_script()}
-<title>The PoGoDives strat</title>
+<title>The PoGoDives strategy</title>
 <style>{theme_css()}{PAGE_CSS}</style>
 </head>
 <body>

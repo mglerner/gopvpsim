@@ -144,9 +144,9 @@ def test_guide_records_its_play_and_the_page_states_it(tmp_path,
                         / 'metagross_iv_envelope_all9.json').read_text())
         assert d.get('policy') == (None if policy == 'pvpoke' else policy)
         pages[policy] = riv.render(d)
-    assert 'Play: PoGoDives strat' in pages['pogodives']
-    assert 'Play: PoGoDives strat' not in pages['pvpoke']
-    assert pages['pogodives'].count('Play: PoGoDives strat') >= 2
+    assert 'Strategy: PoGoDives on both sides' in pages['pogodives']
+    assert 'Strategy: PoGoDives on both sides' not in pages['pvpoke']
+    assert pages['pogodives'].count('Strategy: PoGoDives on both sides') >= 2
 
 
 def test_page_states_the_play_only_on_a_strat_guide():
@@ -158,9 +158,9 @@ def test_page_states_the_play_only_on_a_strat_guide():
     d = json.loads(stored[0].read_text())
     assert 'policy' not in d
     plain = riv.render(d)
-    assert 'Play: PoGoDives' not in plain
+    assert 'Strategy: PoGoDives' not in plain
     strat = riv.render({**d, 'policy': 'pogodives'})
-    assert strat.count('Play: PoGoDives strat') >= 2
+    assert strat.count('Strategy: PoGoDives on both sides') >= 2
     assert "A matchup link opens PvPoke's own battle" in strat
 
 

@@ -129,10 +129,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   Peck / Dive + Fly 2v2 bait (+0.045 mean at stride 1 on the lab engine;
   on a 16-IV stride-256 sample, SS simulated, its 2v2 bait cells fail at
   both opponent-IV modes, net -4 / -5).
-- **Pages:** the dive page's Play toggle, default, "no difference" state,
-  rank-1 / mirror view notes and hedged row marks are in (PLAN2 P2,
-  CHANGELOG 2026-12-16). Open: the public strings await Michael's review
-  (list in the P2 report); row marks are on the opponent-filter list only
+- **Pages:** the dive page's Strategy toggle, default, "no difference"
+  state, rank-1 / mirror view notes and hedged row marks are in (PLAN2 P2,
+  CHANGELOG 2026-12-16; public wording owner-approved). Open: row marks are on the opponent-filter list only
   (not the compare table or matchup-diff lists); the strategy-page link
   (`DATA.stratPage`, S1/S2); site tagline and attribution (P3);
   pre-existing raw PvPoke-tier mode names in the brief
@@ -149,8 +148,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   Cramorant page's sha: re-run the certifier after the last one
   (CRITIQUE2 F6).
 - **Meta Explorer** carries both plays (PLAN2 P5, CHANGELOG 2026-12-16):
-  pgdx v2, a Play switch on the dive pages' key. Open: its public strings
-  await Michael's review (list in the P5 report); the live
+  pgdx v2, a Strategy switch on the dive pages' key (wording
+  owner-approved). Open: the live
   `userdata/meta_export` is v1, so `publish_website.sh` stops at the meta/
   rebuild (`build_meta_report_page.check_export_version`) until
   `meta_export.py --all` re-exports (about an hour; the real-export tests

@@ -711,17 +711,19 @@ def analysis_page_mode(obj, default='pvpoke'):
 
 # The two plays a two-tier page can show (PLAN2 4.1 / P2), as the page names
 # them. Never "PvPoke default": on these pages that means opponent IVs.
-PLAY_LABELS = {'pogodives': 'PoGoDives strat (both sides)',
-               'pvpoke': 'PvPoke play'}
+PLAY_LABELS = {'pogodives': 'PoGoDives strategy',
+               'pvpoke': 'PvPoke strategy'}
+# The play's short name, for "Strategy: PoGoDives (both sides)" lines.
+PLAY_NAMES = {'pogodives': 'PoGoDives', 'pvpoke': 'PvPoke'}
 # The play the analysis was computed on, in the header's "computed on" line.
-PLAY_COMPUTED_ON = {'pogodives': 'the PoGoDives strat (both sides)',
-                    'pvpoke': 'PvPoke play'}
+PLAY_COMPUTED_ON = {'pogodives': 'the PoGoDives strategy',
+                    'pvpoke': 'the PvPoke strategy'}
 # The toggle's hover help. Hedged (CRITIQUE2 F4): a PvPoke-vs-strat grid
 # cannot tell an opponent's better play from the focal's own rule.
-PLAY_HELP = ("PvPoke play: both sides use PvPoke's battle AI. PoGoDives "
-             "strat: both sides use it plus the PoGoDives rules. Where a "
-             "result drops on the strat, the cause is usually the opponent "
-             "playing better, but it can be this Pokemon's own rule taking "
+PLAY_HELP = ("PvPoke strategy: both sides use PvPoke's battle AI. "
+             "PoGoDives strategy: both sides use PvPoke's battle AI plus the "
+             "PoGoDives rules. Where a result drops on the PoGoDives "
+             "strategy, the cause is usually the opponent playing better, but it can be this Pokemon's own rule taking "
              "a different line; these results cannot tell the two apart.")
 
 
@@ -3443,8 +3445,8 @@ def render_analysis_methods_html(nIvs, nS, nO, data_obj, moveset_label,
     # string (P2); a PvPoke-analysis page is unchanged.
     play = ''
     if parse_policy(opp_iv_mode) != 'pvpoke':
-        play = (f" | <strong>Play:</strong> "
-                f"{PLAY_LABELS[parse_policy(opp_iv_mode)]}")
+        play = (f" | <strong>Strategy:</strong> "
+                f"{PLAY_NAMES[parse_policy(opp_iv_mode)]} (both sides)")
         opp_iv_mode = mode_without_policy(opp_iv_mode)
     return f"""
 <div class="dd-section" id="dd-methods">

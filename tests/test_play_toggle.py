@@ -257,9 +257,9 @@ updatePlayNotes();
 out.missing = [_els['play-view-note'].textContent, _marks[0].textContent];
 console.log(JSON.stringify(out));""" % json.dumps(entry))
     note = got['note']
-    assert '1/14/13 on PvPoke play, 0/15/15 on the PoGoDives strat' in note
+    assert '1/14/13 on the PvPoke strategy, 0/15/15 on the PoGoDives strategy' in note
     assert '2 spreads win fewer mirror matches' in note
-    assert 'stay as computed on the PoGoDives strat' in note
+    assert 'stay as computed on the PoGoDives strategy.' in note
     (t0, h0), (t1, h1), (t2, h2) = got['marks']
     assert t0 == 'same under both' and 'Same results' in h0
     assert t1 == 'differs' and 'usually this opponent' in h1
@@ -367,7 +367,7 @@ def test_strat_page_text_has_no_raw_mode_strings(pages):
     # positive controls: the canonical replacements are on the page
     assert sum(DOT + '0v0' + DOT + 'win' in ln and 'PvPoke default ' in ln
                for ln in lines) >= 1
-    assert any('Opp IVs: pvpoke | Play: PoGoDives strat (both sides)' in ln
+    assert any('Opp IVs: pvpoke | Strategy: PoGoDives (both sides)' in ln
                for ln in lines)
     assert any(ln.startswith('Opponent-IV settings baked: PvPoke-default '
                              'opponent IVs') for ln in lines)
@@ -389,11 +389,13 @@ def test_page_opens_on_the_analysis_play(pages):
             ('pvpoke', ' selected' if policy == 'pvpoke' else '')]
         note = re.search(r'<p class="meta" id="play-note">(.*?)<span',
                          page).group(1)
-        assert note.endswith('computed on '
-                             + R.PLAY_COMPUTED_ON[policy] + '.')
+        assert note.endswith('computed on ' + R.PLAY_COMPUTED_ON[policy]
+                             + ', played by both sides.')
         assert 'Policy: pvpoke_dp' not in page
         assert page.count('id="policy-sel"') == 1
-        assert 'Strategy:' not in page
+        # the old axis select (<label>Strategy: ...) is gone; the one
+        # control is the header's policy-sel
+        assert '<label>Strategy: ' not in page
 
 
 @pytest.mark.render
@@ -403,8 +405,8 @@ def test_single_tier_and_identical_tier_pages(pages):
     assert 'id="play-note"' not in single and 'id="policy-sel"' not in single
     assert _init_mode(single) == 'pvpoke'
     same = pages['same']
-    assert ('Play: PoGoDives strat and PvPoke play give identical results '
-            'on this page') in same
+    assert ('Strategy: PoGoDives and PvPoke strategies give identical '
+            'results on this page') in same
     assert 'id="policy-sel"' not in same
     assert _init_mode(same) == STRAT
     # the strat page: its own tiers differ, so it carries the select
@@ -478,7 +480,7 @@ console.log(JSON.stringify(r));"""
     assert r[:5] == [True, True, False, False, True]
     m_rank1, m_strat, m_pv = r[5:]
     assert 'stat-product rank 1 IVs' in m_rank1
-    assert 'PoGoDives strat' in m_strat and 'pvpoke_dp' not in m_strat
+    assert 'PoGoDives strategy' in m_strat and 'pvpoke_dp' not in m_strat
     assert 'using the pvpoke_dp policy' in m_pv and 'PvPoke\'s default IVs' in m_pv
 
 

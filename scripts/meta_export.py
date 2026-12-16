@@ -1000,7 +1000,7 @@ def compatibility_problems(headers):
     # a report shows one play (policy tier); it must be in every file
     plays = [{m.get('policy', PVPOKE_TIER) for m in h['modes']} for h in headers if h.get('modes')]
     if plays and not set.intersection(*plays):
-        probs.append('no play (policy tier) is in every file')
+        probs.append('no strategy (policy tier) is in every file')
     return probs
 
 

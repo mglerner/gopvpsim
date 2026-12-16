@@ -3856,7 +3856,7 @@ def test_strat_modes_print_as_their_pvpoke_twins():
 def test_raw_strat_pattern_self_test():
     assert _RAW_STRAT.search('Fails in: rank1:nobait:pogodives.')
     assert _RAW_STRAT.search(_strat_twin('pvpoke'))
-    assert not _RAW_STRAT.search('Fails in: rank1:nobait. PoGoDives strat')
+    assert not _RAW_STRAT.search('Fails in: rank1:nobait. PoGoDives strategy')
 
 
 def test_brief_subtitle_names_the_play_not_the_raw_mode():
@@ -3865,7 +3865,7 @@ def test_brief_subtitle_names_the_play_not_the_raw_mode():
     # pre-fix (MODE_PROSE.get(mode, mode)): '..., rank1:nobait:pogodives,
     # PoGoDives strat (both sides), level view L50. ...'
     assert not _RAW_STRAT.search(st)
-    assert (B.mode_prose('rank1:nobait') + ', PoGoDives strat (both sides), '
+    assert (B.mode_prose('rank1:nobait') + ', PoGoDives strategy (both sides), '
             'level view L50.') in st
     assert B.brief_subtitle(h, 'pvpoke', 'l51', 2, 2) == (
         'Auto-derived from x.replay.pkl.gz (bake 2026-12-01), '

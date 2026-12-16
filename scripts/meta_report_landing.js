@@ -36,17 +36,17 @@
   }
 
   // The dive pages' play labels (deep_dive_rendering.PLAY_LABELS).
-  const PLAY_LABELS = { pogodives: 'PoGoDives strat (both sides)', pvpoke: 'PvPoke play' };
+  const PLAY_LABELS = { pogodives: 'PoGoDives strategy', pvpoke: 'PvPoke strategy' };
   MRV.PLAY_LABELS = PLAY_LABELS;
   /** The play switch (PLAN2 P5): only when every file of the meta carries
    *  both plays; a sentence instead when they give identical results. */
   function playSwitch(model) {
     const pi = model.playInfo;
     if (!pi || pi.plays.length < 2) return '';
-    if (pi.same) return '<span class="mh-seg-l">Play: PoGoDives strat and PvPoke play give identical results in this meta</span>';
+    if (pi.same) return '<span class="mh-seg-l">Strategy: PoGoDives and PvPoke strategies give identical results in this meta</span>';
     const b = v => `<button type="button" data-play="${v}" aria-pressed="${model.play === v}">${esc(PLAY_LABELS[v])}</button>`;
-    return `<div class="mh-seg" role="group" aria-label="Play"><span class="mh-seg-l">Play:</span>` +
-      b('pogodives') + b('pvpoke') + '</div>' + gloss('play', 'play');
+    return `<div class="mh-seg" role="group" aria-label="Strategy"><span class="mh-seg-l">Strategy:</span>` +
+      b('pogodives') + b('pvpoke') + '</div>' + gloss('play', 'Strategy');
   }
   MRV.playSwitch = playSwitch;
 

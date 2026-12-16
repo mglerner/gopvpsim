@@ -530,7 +530,7 @@
     const plays = headers.filter(h => h.modes && h.modes.length)
       .map(h => new Set(h.modes.map(m => m.policy || 'pvpoke')));
     if (plays.length && !Array.from(plays[0]).some(p => plays.every(x => x.has(p)))) {
-      probs.push('no play (policy tier) is in every file');
+      probs.push('no strategy (policy tier) is in every file');
     }
     return probs;
   }
@@ -2040,13 +2040,13 @@
       else if (view.pair[1] === null) errors.push('cell: needs a pair of two Pokemon');
       else view.cell = c;
     }
-    const enumKey = (key, ok, set) => {
+    const enumKey = (key, ok, set, label = key) => {
       if (!q.has(key)) return;
       const v = q.get(key);
-      if (ok.indexOf(v) >= 0) set(v); else errors.push(`${key}: unknown value "${v}"`);
+      if (ok.indexOf(v) >= 0) set(v); else errors.push(`${label}: unknown value "${v}"`);
     };
     enumKey('setting', ['pvpoke', 'rank1'], v => { view.setting = v; });
-    enumKey('play', PLAYS, v => { view.play = v; });
+    enumKey('play', PLAYS, v => { view.play = v; }, 'strategy');
     enumKey('hist', ['top', 'all'], v => { view.hist = v; });
     enumKey('mode', ['board', 'mine'], v => { view.mode = v; });
     if (q.has('mon')) {

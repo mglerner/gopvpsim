@@ -1073,8 +1073,8 @@ def test_play_switch_markup(node_run):
                                        'play': 'pvpoke'}]},
         {'fn': 'playSwitch', 'args': [{}]}]})
     sw, same, single, none = [g['value'] for g in got]
-    assert '<button type="button" data-play="pogodives" aria-pressed="true">PoGoDives strat (both sides)</button>' in sw
-    assert '<button type="button" data-play="pvpoke" aria-pressed="false">PvPoke play</button>' in sw
+    assert '<button type="button" data-play="pogodives" aria-pressed="true">PoGoDives strategy</button>' in sw
+    assert '<button type="button" data-play="pvpoke" aria-pressed="false">PvPoke strategy</button>' in sw
     assert sw.index('data-play="pogodives"') < sw.index('data-play="pvpoke"') and 'data-gloss="play"' in sw
     assert 'data-play' not in same and 'give identical results in this meta' in same
     assert single == '' and none == ''
@@ -2439,7 +2439,7 @@ def test_view_url_round_trip_errors_and_old_hashes(node_run):
     assert p[13] == {'view': V(pair=[0, 2]), 'errors': []}
     # the play (PLAN2 P5): a view key like setting; unknown values are dropped with a message
     assert p[14] == {'view': V(setting='rank1', play='pogodives'), 'errors': []}
-    assert p[15] == {'view': V(), 'errors': ['play: unknown value "strat"']}
+    assert p[15] == {'view': V(), 'errors': ['strategy: unknown value "strat"']}
     h = got['hash']
     E = lambda **kw: dict({'pair': None, 'mode': None, 'mon': None, 'scroll': None}, **kw)
     assert h == [E(pair=[0, 2]), E(pair=[0, 1]), E(pair=[2, None]), E(mode='mine', mon=1), E(mode='mine', mon=0),

@@ -7609,7 +7609,7 @@ def brief_subtitle(h, mode, level, n_sections, n_arms):
     the raw ``:pogodives`` string), the level view and the arm count."""
     return (f"Auto-derived from {h['blob']} (bake {h['blob_date']}), "
             f"{mode_prose(mode)}"
-            + (f", {PLAY_LABELS[parse_policy(mode)]}"
+            + (f", {PLAY_LABELS[parse_policy(mode)]} (both sides)"
                if parse_policy(mode) != 'pvpoke' else '')
             + f", level view "
             f"L{50 if level == 'l50' else 51}. "

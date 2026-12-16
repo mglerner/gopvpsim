@@ -2010,7 +2010,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     if _td:
         _play_default = parse_policy(page_analysis_mode)
         if tier_diff.no_difference(_td):
-            _play_meta = (' | Play: PoGoDives strat and PvPoke play give '
+            _play_meta = (' | Strategy: PoGoDives and PvPoke strategies give '
                           'identical results on this page')
         else:
             _play_opts = ''.join(
@@ -2018,16 +2018,18 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                 f'{" selected" if _p == _play_default else ""}>'
                 f'{rendering.PLAY_LABELS[_p]}</option>'
                 for _p in ('pogodives', 'pvpoke'))
-            _play_meta = (f' | <label title="{rendering.PLAY_HELP}">Play: '
+            _play_meta = (f' | <label title="{rendering.PLAY_HELP}">Strategy: '
                           f'<select id="policy-sel" onchange="playChanged()">'
                           f'{_play_opts}</select></label>')
         _play_note = (
             '<p class="meta" id="play-note">Cards, tiers, builds and the '
             'written analysis on this page are computed on '
-            f'{rendering.PLAY_COMPUTED_ON[_play_default]}.'
+            f'{rendering.PLAY_COMPUTED_ON[_play_default]}, played by both '
+            'sides.'
             '<span id="play-view-note"></span></p>\n')
     elif {parse_policy(m) for m in opp_iv_modes} == {'pogodives'}:
-        _play_meta = f' | Play: {rendering.PLAY_LABELS["pogodives"]}'
+        _play_meta = (' | Strategy: '
+                      f'{rendering.PLAY_NAMES["pogodives"]} (both sides)')
     else:
         _play_meta = ' | Policy: pvpoke_dp'
 

@@ -2,6 +2,23 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Two-tier toggle: owner-approved "Strategy" wording
+
+Public wording only: the policy-tier toggle and its notes say "Strategy" /
+"PoGoDives strategy" / "PvPoke strategy" instead of "Play" / "PoGoDives
+strat" / "PvPoke play" on the dive pages (`deep_dive_rendering.PLAY_*`, new
+`PLAY_NAMES`; `deep_dive.py` header and "computed on ..., played by both
+sides" line; `deep_dive_engine.js` view note, row hovers, methodology;
+brief subtitle; Methods line), the Meta Explorer (switch, glossary,
+identical-tiers line, `no strategy (policy tier)` refusal, `strategy:
+unknown value` URL error; `meta_export.py` twin), the ML guide bullets, the
+matchup-web subtitle and the strat page's labels/headers/title. Identifiers,
+DOM ids, `play` / `pgd.play` keys, CLI flags and log lines unchanged.
+Single-tier dive pages change only inside the inlined engine JS. Tests:
+pins updated in `test_play_toggle.py`, `test_meta_report_js.py`,
+`meta_report_strings.txt` and four others. Engine hash unchanged
+(3aacd3306fd3).
+
 ## 2026-12-16 -- Cramorant strategy article: owner-approved text in the ten slots
 
 `render_pogodives_strategy_article.OWNER_SLOTS` now carries the text Michael

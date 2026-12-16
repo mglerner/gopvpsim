@@ -474,7 +474,7 @@ render();
                                                        league.title()),
         gen_date=gen_date, pool_name=escape(pool_name), n=n,
         n_sims=n_sims, elapsed=elapsed,
-        PLAY=(' &middot; play: PoGoDives strat (both sides)'
+        PLAY=(' &middot; strategy: PoGoDives (both sides)'
               if policy == 'pogodives' else ''),
         scenario_options=scenario_options,
         species_json=json.dumps(names),

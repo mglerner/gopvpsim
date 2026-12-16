@@ -151,9 +151,9 @@ def _expected(grid_dir, sidecar_root):
     import numpy as np
     exp = {'activity-table': [], 'limit-can-ko': [], 'limit-shields': [],
            'gains-megas': [], 'methods-table': []}
-    labels = {'SP_vs_PP': 'SP vs PP: the focal plays the strat',
-              'SS_vs_PP': 'SS vs PP: both sides play the strat',
-              'PS_vs_PP': 'PS vs PP: the opponent plays the strat'}
+    labels = {'SP_vs_PP': 'SP vs PP: the focal plays the PoGoDives strategy',
+              'SS_vs_PP': 'SS vs PP: both sides play the PoGoDives strategy',
+              'PS_vs_PP': 'PS vs PP: the opponent plays the PoGoDives strategy'}
     for pool in POOLS:
         exp[f'gains-{pool}'] = []
         for tag in BAIT_TAGS:

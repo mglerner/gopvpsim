@@ -1207,11 +1207,11 @@ updShields();
     # A strat guide (iv_envelope_analysis --policy pogodives) says so; a guide
     # without the field was simmed on PvPoke play and renders as before.
     strat = d.get('policy', 'pvpoke') == 'pogodives'
-    play_covers = ('<li>Play: PoGoDives strat on both sides of every '
+    play_covers = ('<li>Strategy: PoGoDives on both sides of every '
                    'battle.</li>\n' if strat else '')
-    play_method = ("<li>Play: PoGoDives strat on both sides. A matchup link "
+    play_method = ("<li>Strategy: PoGoDives on both sides. A matchup link "
                    "opens PvPoke's own battle, which plays PvPoke's line and "
-                   "can end differently where the two plays differ.</li>\n"
+                   "can end differently where the two strategies differ.</li>\n"
                    if strat else '')
     main_parts = [f"""<h2 id="covers">What this covers</h2>
 <ul>

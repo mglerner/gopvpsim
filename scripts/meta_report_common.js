@@ -163,9 +163,9 @@
   };
   // The play switch (PLAN2 P5): wording shared with the dive pages
   // (deep_dive_rendering.PLAY_LABELS / PLAY_HELP; tests pin the labels).
-  GLOSSARY.play = ['Play', 'PvPoke play: both sides use PvPoke\'s battle AI. PoGoDives strat: both sides use it plus ' +
-    'the PoGoDives rules. Simulated results on this page follow the play shown; charged attack priority and damage ' +
-    'steps do not depend on it.'];
+  GLOSSARY.play = ['Strategy', 'PvPoke strategy: both sides use PvPoke\'s battle AI. PoGoDives strategy: both sides use ' +
+    'PvPoke\'s battle AI plus the PoGoDives rules. Simulated results on this page follow the strategy shown; charged ' +
+    'attack priority and damage steps do not depend on it.'];
   GLOSSARY['damage-step'] = GLOSSARY.step;
   MRV.GLOSSARY = GLOSSARY;
   /** The gloss popover for one key (fixed wording; the app places it). */

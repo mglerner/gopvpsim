@@ -3614,16 +3614,16 @@ function playDiffEntry() {
 function _playIvTxt(iv) { return DATA.ivA[iv] + '/' + DATA.ivD[iv] + '/' + DATA.ivS[iv]; }
 function playRowTitle(e, oi) {
   var n = e.n[oi], up = e.up[oi], down = e.down[oi];
-  if (!n) return 'Same results under both plays in this view.';
+  if (!n) return 'Same results under both strategies in this view.';
   // tierDiff sums over every shield scenario (not the one the reader may
   // have picked), so the counts say so.
-  var t = 'Across all shield scenarios, ' + n + ' results (spread x shield scenario) differ between the plays: '
-    + up + ' are wins only on the PoGoDives strat, ' + down + ' only on PvPoke play.';
+  var t = 'Across all shield scenarios, ' + n + ' results (spread x shield scenario) differ between the strategies: '
+    + up + ' are wins only on the PoGoDives strategy, ' + down + ' only on the PvPoke strategy.';
   if ((DATA.mirrorOppIdxs || []).indexOf(oi) >= 0) {
-    t += ' This is the mirror match: on the PoGoDives strat both sides follow the same rules, '
+    t += ' This is the mirror match: on the PoGoDives strategy both sides follow the same rules, '
       + 'so a change here can come from either side.';
   } else if (down > 0) {
-    t += ' A result lost on the strat is usually this opponent playing better; it can also be '
+    t += ' A result lost on the PoGoDives strategy is usually this opponent playing better; it can also be '
       + 'this Pokemon\'s own rule taking a different line, and these results cannot tell the two apart.';
   }
   return t;
@@ -3643,20 +3643,20 @@ function updatePlayNotes() {
     var nTot = 0;
     for (var k = 0; k < e.n.length; k++) nTot += e.n[k];
     if (!nTot) {
-      bits.push('This view gives the same results under both plays.');
+      bits.push('This view gives the same results under both strategies.');
     } else {
       if (e.rank1.pvpoke !== e.rank1.pogodives) {
         bits.push('Highest average score over all opponents and shield scenarios: ' + _playIvTxt(e.rank1.pvpoke)
-          + ' on PvPoke play, ' + _playIvTxt(e.rank1.pogodives) + ' on the PoGoDives strat.');
+          + ' on the PvPoke strategy, ' + _playIvTxt(e.rank1.pogodives) + ' on the PoGoDives strategy.');
       }
       if (e.mirrorDown) {
-        bits.push(e.mirrorDown + ' spreads win fewer mirror matches on the PoGoDives strat, over all shield scenarios.');
+        bits.push(e.mirrorDown + ' spreads win fewer mirror matches on the PoGoDives strategy, over all shield scenarios.');
       }
     }
     var aPol = parseModePolicy(analysisPageMode(DATA));
     if (parseModePolicy(state.oppIvMode) !== aPol) {
       bits.push('Tier colors and anchors stay as computed on '
-        + (aPol === 'pogodives' ? 'the PoGoDives strat' : 'PvPoke play') + '.');
+        + (aPol === 'pogodives' ? 'the PoGoDives strategy' : 'the PvPoke strategy') + '.');
     }
   }
   el.textContent = bits.length ? ' ' + bits.join(' ') : '';
@@ -3712,7 +3712,7 @@ function updateMethodology() {
   }
   h += 'in the '+scenDesc+' shield scenario(s), '
     + (parseModePolicy(state.oppIvMode) === 'pogodives'
-       ? 'with both sides on the PoGoDives strat (PvPoke\'s battle AI plus the PoGoDives rules). '
+       ? 'with both sides on the PoGoDives strategy (PvPoke\'s battle AI plus the PoGoDives rules). '
        : 'using the pvpoke_dp policy. ');
   h += 'Opponents use '+modeDesc+' at their best level.<br><br>';
   h += '<strong>Avg Battle Score</strong> = mean PvPoke score across opponents/scenarios. ';
