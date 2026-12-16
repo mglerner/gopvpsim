@@ -19,7 +19,11 @@ and opponent IVs, so the pool is exactly the published one):
           written incrementally to --out-dir, one .npz per task. The 'engine'
           variant is re-simmed too and must equal the page tensor exactly
           (proves the lab is on the production path); `summarize` aborts if
-          it does not.
+          it does not. The 'pogodives' sentinel plays the bake's strat
+          tier (pogodives_dp on both seats, sweep.tier_policies) and is
+          checked against the page's strat tensor when the run's
+          strat_seats matches the page's; every other variant faces
+          pvpoke_dp.
   summarize  Strict-bar metrics (Cramorant contract: per start scenario x
           opp-IV mode x bait, net win flips >= 0 AND mean rating delta >= 0
           vs plain PvPoke) for every variant, from --out-dir.
@@ -51,8 +55,9 @@ sys.path.insert(0, str(REPO / 'src'))
 sys.path.insert(0, str(REPO / 'scripts'))
 
 from gopvpsim.battle import (BattlePokemon, _calc_turns_to_live,  # noqa: E402
-                             always_shield, never_shield, pogodives_dp,
-                             pvpoke_dp, pvpoke_simulate_shield, simulate)
+                             always_shield, never_shield, pvpoke_dp,
+                             pvpoke_simulate_shield, simulate)
+from deep_dive_lib.sweep import tier_policies  # noqa: E402
 from gopvpsim.moves import get_moves  # noqa: E402
 from gopvpsim.pokemon import Pokemon  # noqa: E402
 
@@ -286,10 +291,10 @@ VARIANTS = {
 def make_policy(rule, bait, script=None, trace=None):
     """pvpoke_dp, with the thrown move re-chosen by `rule` (or by the
     oracle `script`, a sequence of 'E'/'O' over the decision points).
-    The swap target must be affordable, so timing is untouched."""
+    The swap target must be affordable, so timing is untouched. The
+    POGODIVES sentinel is the bake's strat-tier focal policy."""
     if rule == POGODIVES:                 # marker survives the partial
-        return pogodives_dp if bait == 'bait' else functools.partial(
-            pogodives_dp, bait_shields=False)
+        return tier_policies('pogodives', bait == 'bait')[0]
     base = pvpoke_dp if bait == 'bait' else functools.partial(
         pvpoke_dp, bait_shields=False)
     k = [0]
@@ -350,13 +355,22 @@ def make_opp(data, oi, mode, tensors=None):
     return make_bp(clean, data['league'], shadow, fast, charged, ivs)
 
 
-def battle(data, focal_ivs, opp, scen, policy, opp_shield='pvpoke'):
+def opp_policy(name):
+    """The opponent's charged policy for variant ``name``: the bake's own
+    tier, so the POGODIVES sentinel is the both-seat strat tier (D6) and
+    every other variant (move identity under PvPoke's AI) faces
+    pvpoke_dp."""
+    return tier_policies('pogodives' if name == POGODIVES else 'pvpoke')[1]
+
+
+def battle(data, focal_ivs, opp, scen, policy, opp_shield='pvpoke',
+           opp_charged=pvpoke_dp):
     species, shadow, ms = focal_spec(data)
     me = make_bp(species, data['league'], shadow, ms['fast'], ms['charged'],
                  focal_ivs)
     me.reset_for_battle(scen[0], opp)
     opp.reset_for_battle(scen[1], me)
-    r = simulate(me, opp, charged_policy_0=policy, charged_policy_1=pvpoke_dp,
+    r = simulate(me, opp, charged_policy_0=policy, charged_policy_1=opp_charged,
                  shield_policy_1=OPP_SHIELD[opp_shield])
     return round(r.pvpoke_score(0))
 
@@ -384,7 +398,7 @@ def _rules_task(args):
             for vi, name in enumerate(names):
                 scores[a, si, vi] = battle(
                     data, trip, opp, scen, make_policy(VARIANTS[name], bait),
-                    opp_shield)
+                    opp_shield, opp_policy(name))
     tmp = out.with_suffix('.tmp.npz')
     np.savez(tmp, scores=scores, ivs=np.asarray(ivs), variants=np.asarray(names))
     os.replace(tmp, out)
@@ -406,6 +420,7 @@ def cmd_rules(args):
     (out_dir / 'run.json').write_text(json.dumps({
         'page': args.page, 'stride': args.stride, 'offset': args.offset,
         'variants': variants, 'opp_shield': args.opp_shield,
+        'strat_seats': 'both',
         'effect_move': E and E['moveId'], 'other_move': O and O['moveId'],
         'started': time.strftime('%Y-%m-%d %H:%M'),
     }, indent=1))
@@ -446,7 +461,16 @@ def cmd_summarize(args):
             base = tens[ivs]                    # [n_iv, 9, n_opp]
             checks = [('engine', eng, base)]
             pkey = key + ':pogodives'
-            if POGODIVES in names and pkey in tensors:
+            # The sentinel's tensor check needs the run's strat semantics
+            # to be the page's: a run made before 'strat_seats' was
+            # recorded simmed the sentinel focal-only (opponent on
+            # pvpoke_dp), as a page without DATA.stratSeats baked it.
+            same_seats = run.get('strat_seats') == data.get('stratSeats')
+            if POGODIVES in names and pkey in tensors and not same_seats:
+                print(f'{mode}/{bait}: {POGODIVES} not checked against the page '
+                      f"(run strat_seats {run.get('strat_seats')!r}, page "
+                      f"{data.get('stratSeats')!r})")
+            if POGODIVES in names and pkey in tensors and same_seats:
                 ptens = tensors[pkey].reshape(N_IV, 9, n_opp).astype(np.int32)
                 checks.append((POGODIVES, S[..., names.index(POGODIVES)],
                                ptens[ivs]))

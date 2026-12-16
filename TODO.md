@@ -52,10 +52,12 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   `deep_dive._mode_sweeps`, and the base-form census sweeps only the
   analysis tier), and
   the Cramorant re-check below comes first (one cold bake, not two).
-  Until PLAN2 C3/C4 the other Cramorant tools (`cramorant_mini_sweep.py`,
-  the strategy article's re-sims, `statfx_lab.py`'s tensor check) re-sim
-  focal-only and will not match a new bake's strat tensors (the
-  certifier's selftest is both-seat since C2).
+  Until PLAN2 C4 the strategy article's re-sims (`_sim`,
+  `_lead_guard_effect`) are focal-only and will not match a new bake's
+  strat tensors (the certifier, `cramorant_mini_sweep.py`,
+  `cramorant_recertify.py` and `statfx_lab.py`'s sentinel are both-seat
+  since C2 / C3; `tests/test_no_mixed_tier_sims.py` allowlists the
+  article's `_sim` until C4).
 - **Pipeline:** plan + critique in `userdata/lab/hold_bug/p5_pipeline/`
   (`design/PLAN.md`, `critique/`; read the critique's fixes first: one
   shared sheet-activation helper for the marking loop and `_tier_probe_on`,

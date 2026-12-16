@@ -6,14 +6,21 @@ The retuning instrument (rebuilt 2026-09-12; the 2026-08-26 campaign's
 mini_sweep.py lived in a scratchpad and was lost). A "slice" is one
 (league, moveset page, start scenario, opponent-IV mode, bait mode) --
 every opponent in the dive's pool x a sample of Cramorant's 4096 IV
-spreads. Both tiers (plain PvPoke and PoGoDives) are simmed for every
-cell, so the output is directly the strict-bar metrics for that slice
-(net win flips and mean rating delta, plus per-opponent breakdown).
+spreads. Every cell is simmed in the certifier's three configs
+(cramorant_certify.config_policies, D6): PP (pvpoke_dp on both seats),
+SS (pogodives_dp on both seats, the page's strat tier) and US (U1 alone:
+strat_u1_dp vs a pogodives_dp opponent). The output is directly the
+strict-bar metrics for that slice, SS vs US (net win flips and mean
+rating delta, plus per-opponent breakdown), and SS vs PP (the page's
+toggle view, reported only).
 
 Verification discipline (from the strict-bar campaign): at SHIPPED knobs
-and with --check-tensor, every simmed cell must equal the rendered page's
-tensor integer-exactly, or the run aborts -- that proves the instrument
-is on the production path before any variant is trusted. Stride screens
+and with --check-tensor, every simmed PP cell must equal the rendered
+page's tensor, every SS cell the page's strat tensor (a both-seat page
+only, DATA.stratSeats == 'both'; a focal-only strat tensor is not SS),
+and every US cell the certifier's US artifact where one exists and
+samples the IV, integer-exactly, or the run aborts -- that proves the
+instrument is on the production path before any variant is trusted. Stride screens
 ALIAS the stamina IV axis (iv index = atk*256 + def*16 + sta, so stride 8
 covers only sta {0, 8}); use a coprime stride (--stride 7, 13, 17 ...)
 for screening and --stride 1 for certification.
@@ -27,15 +34,17 @@ for screening and --stride 1 for certification.
 
 Knobs are battle.py module globals; sheet rows are keys of
 _POGODIVES_SHEET given as "(a, b)" strings (value null = exempt). All are
-restored on exit. Runs go through gopvpsim.battle.simulate directly and
-never touch the sweep cache. Output: a JSON with per-cell scores for both
-tiers and a printed summary.
+restored on exit. US cannot move under sheet or _POGODIVES_* overrides
+(its focal's sheet is off, and the opponent's sheet is off against a
+Cramorant); _CRAM_* knobs move PP and US alike. Runs go through
+gopvpsim.battle.simulate directly and never touch the sweep cache.
+Output: a JSON with per-cell scores for the three configs and a printed
+summary.
 """
 from __future__ import annotations
 
 import argparse
 import ast
-import functools
 import json
 import sys
 import time
@@ -48,10 +57,14 @@ sys.path.insert(0, str(REPO / 'src'))
 sys.path.insert(0, str(REPO / 'scripts'))
 
 import gopvpsim.battle as B  # noqa: E402
-from gopvpsim.battle import BattlePokemon, pogodives_dp, pvpoke_dp, simulate  # noqa: E402
+from gopvpsim.battle import BattlePokemon, simulate  # noqa: E402
 from gopvpsim.moves import get_moves  # noqa: E402
 from gopvpsim.pokemon import Pokemon  # noqa: E402
-from cramorant_certify import SCENARIOS, load_page, page_opponent  # noqa: E402
+from cramorant_certify import (ARTIFACT_DIR, SCENARIOS, SLICES,  # noqa: E402
+                               ArtifactError, config_policies, load_artifact,
+                               load_page, page_opponent)
+
+CONFIGS = ('PP', 'SS', 'US')   # run_slice's tuple order
 
 
 def parse_knob(s):
@@ -93,9 +106,9 @@ def make_focal(league, fast_id, charged_ids, ivs, cap):
 
 def run_slice(data, league, scenario, opp_ivs, bait, ivs, opponents=None,
               log_cells=(), cap=50, tensors=None):
-    """Return {(iv, oi): (pv, pg)} plus timelines for log_cells.
-    ``tensors`` (the page's) let a link-less opponent be rebuilt and
-    checked (cramorant_certify.page_opponent)."""
+    """Return {(iv, oi): (pp, ss, us)} (CONFIGS order) plus timelines for
+    log_cells. ``tensors`` (the page's) let a link-less opponent be rebuilt
+    and checked (cramorant_certify.page_opponent)."""
     ms = data['movesets'][0]
     si = SCENARIOS.index(scenario)
     shields = (si // 3, si % 3)
@@ -103,8 +116,7 @@ def run_slice(data, league, scenario, opp_ivs, bait, ivs, opponents=None,
     opp_idx = [i for i, n in enumerate(names) if opponents is None or n in opponents]
     if opponents is not None and len(opp_idx) != len(opponents):
         raise SystemExit(f'unknown opponent(s): {set(opponents) - set(names)}')
-    pv_pol = pvpoke_dp if bait == 'bait' else functools.partial(pvpoke_dp, bait_shields=False)
-    pg_pol = pogodives_dp if bait == 'bait' else functools.partial(pogodives_dp, bait_shields=False)
+    pols = [config_policies(c, bait) for c in CONFIGS]
     out, logs = {}, {}
     for oi in opp_idx:
         opp = page_opponent(data, league, opp_ivs, oi, tensors)
@@ -114,16 +126,47 @@ def run_slice(data, league, scenario, opp_ivs, bait, ivs, opponents=None,
                               cap)
             want_log = (iv, oi) in log_cells
             scores = []
-            for pol in (pv_pol, pg_pol):
+            for pol in pols:
                 cram.reset_for_battle(shields[0], opp)
                 opp.reset_for_battle(shields[1], cram)
-                r = simulate(cram, opp, charged_policy_0=pol,
-                             charged_policy_1=pvpoke_dp, log=want_log)
+                r = simulate(cram, opp, charged_policy_0=pol[0],
+                             charged_policy_1=pol[1], log=want_log)
                 scores.append(r.pvpoke_score(0))
                 if want_log:
                     logs.setdefault((iv, oi), []).append(r.timeline)
             out[(iv, oi)] = tuple(scores)
     return out, logs
+
+
+def pairs(cells, base, cand):
+    """{cell: (base score, candidate score)} for two CONFIGS names, e.g.
+    pairs(cells, 'US', 'SS') = the bar, ('PP', 'SS') = the toggle view."""
+    i, j = CONFIGS.index(base), CONFIGS.index(cand)
+    return {k: (v[i], v[j]) for k, v in cells.items()}
+
+
+def load_us(data, league, tensors, artifact_dir=ARTIFACT_DIR):
+    """(stamps, arrays) of the certifier's US artifact for the page, or
+    (None, reason) when there is no usable one (missing, unfinished or
+    mis-stamped: then US is simmed but not checked)."""
+    try:
+        return load_artifact(data, league, tensors, artifact_dir), None
+    except ArtifactError as e:
+        return None, str(e)
+
+
+def artifact_us(loaded, opp_ivs, bait, cap, si):
+    """{(iv, oi): US} from a load_us() artifact for one slice-scenario, on
+    the artifact's IV sample ({} without an artifact)."""
+    if loaded is None:
+        return {}
+    meta, art = loaded
+    s = next(n for n, (m, b, _bs, c, _cs) in enumerate(SLICES)
+             if (m, b, c) == (opp_ivs, bait, str(cap)))
+    us = art['US'][s]
+    return {(iv, oi): int(us[j, si, oi])
+            for j, iv in enumerate(range(0, 4096, meta['stride']))
+            for oi in range(us.shape[-1])}
 
 
 def summarize(cells, names):
@@ -168,7 +211,9 @@ def main():
     ap.add_argument('--check-tensor', action='store_true',
                     help='abort unless every cell equals the page tensor (shipped knobs only)')
     ap.add_argument('--log', default=None,
-                    help='comma-separated "iv:oppname" cells to capture both timelines for')
+                    help='comma-separated "iv:oppname" cells to capture the PP/SS/US timelines for')
+    ap.add_argument('--artifact-dir', default=str(ARTIFACT_DIR),
+                    help="the certifier's US artifacts (checked when present)")
     ap.add_argument('--out', default=None)
     args = ap.parse_args()
 
@@ -205,36 +250,62 @@ def main():
     si = SCENARIOS.index(args.scenario)
     bsuf = '' if args.bait == 'bait' else ':nobait'
     csuf = '' if args.cap == '50' else '@51'
-    pv_t = tensors[f'0_{args.opp_ivs}{bsuf}{csuf}'].reshape(4096, 9, n_opp)
-    pg_t = tensors[f'0_{args.opp_ivs}{bsuf}:pogodives{csuf}'].reshape(4096, 9, n_opp)
-    tensor_cells = {k: (int(pv_t[k[0], si, k[1]]), int(pg_t[k[0], si, k[1]])) for k in cells}
-    mism = [k for k in cells if cells[k] != tensor_cells[k]]
-    # Baseline plain-PvPoke tier must ALWAYS match the tensor (knobs only touch pogodives).
-    pv_mism = [k for k in cells if cells[k][0] != tensor_cells[k][0]]
+    pp_t = tensors[f'0_{args.opp_ivs}{bsuf}{csuf}'].reshape(4096, 9, n_opp)
+    # The page's strat tensor is SS only on a both-seat page.
+    ss_t = (tensors[f'0_{args.opp_ivs}{bsuf}:pogodives{csuf}'].reshape(4096, 9, n_opp)
+            if data.get('stratSeats') == 'both' else None)
+    loaded, us_why = load_us(data, args.league, tensors, Path(args.artifact_dir))
+    us_art = artifact_us(loaded, args.opp_ivs, args.bait, args.cap, si)
+    ref = {k: (int(pp_t[k[0], si, k[1]]),
+               None if ss_t is None else int(ss_t[k[0], si, k[1]]),
+               us_art.get(k)) for k in cells}
+    mism = {c: [k for k in cells if ref[k][i] is not None and cells[k][i] != ref[k][i]]
+            for i, c in enumerate(CONFIGS)}
+    checked = {c: sum(ref[k][i] is not None for k in cells) for i, c in enumerate(CONFIGS)}
 
-    live = summarize(cells, names)
-    shipped = summarize(tensor_cells, names)
+    live = summarize(pairs(cells, 'US', 'SS'), names)
+    toggle = summarize(pairs(cells, 'PP', 'SS'), names)
+    shipped = None
+    if ss_t is not None:
+        # The shipped sheet's bar: the page's SS vs this run's US (US cannot
+        # move under sheet / _POGODIVES_* overrides).
+        shipped = summarize({k: (cells[k][2], ref[k][1]) for k in cells}, names)
     print(f'{args.league} {data["movesets"][0]["label"]} {args.scenario} '
           f'{args.opp_ivs}/{args.bait}/@{args.cap}: {live["n"]} cells in {elapsed:.1f}s '
           f'(stride {args.stride if not args.ivs else "explicit"})')
     if knobs or sheet:
         print(f'  overrides: knobs={dict(knobs)} sheet={sheet}')
-    print(f'  SHIPPED (tensor): net {shipped["net"]:+d} mean {shipped["mean"]:+.3f}')
-    print(f'  THIS RUN        : net {live["net"]:+d} mean {live["mean"]:+.3f} '
-          f'changed-vs-plain {live["changed"]}')
-    if pv_mism:
-        print(f'  WARNING: plain-PvPoke tier differs from the tensor in {len(pv_mism)} '
+    if shipped is not None:
+        print(f'  SHIPPED (page SS vs US): net {shipped["net"]:+d} mean {shipped["mean"]:+.3f}')
+    else:
+        print('  SHIPPED: n/a (the page has no both-seat strat tensor)')
+    print(f'  THIS RUN (SS vs US): net {live["net"]:+d} mean {live["mean"]:+.3f} '
+          f'changed {live["changed"]}')
+    print(f'  toggle   (SS vs PP): net {toggle["net"]:+d} mean {toggle["mean"]:+.3f} '
+          f'changed {toggle["changed"]} (reported, not the bar)')
+    if mism['PP']:
+        print(f'  WARNING: PP differs from the tensor in {len(mism["PP"])} '
               f'cells -- page is not today\'s engine/gamemaster; do not trust deltas')
+    if mism['US']:
+        print(f'  WARNING: US differs from the certifier artifact in {len(mism["US"])} '
+              f'cells -- an override touched U1 or PvPoke play, or the artifact is stale')
+    if us_why:
+        print(f'  US artifact: not checked ({us_why.split(";")[0]})')
     if args.check_tensor:
-        print(f'  tensor check: {len(cells) - len(mism)}/{len(cells)} integer-exact')
-        if mism:
-            for k in mism[:10]:
-                print(f'    iv={k[0]} {names[k[1]]}: live {cells[k]} tensor {tensor_cells[k]}')
+        print('  tensor check: ' + ', '.join(
+            f'{c} {checked[c] - len(mism[c])}/{checked[c]}' for c in CONFIGS)
+            + ' integer-exact')
+        if ss_t is None:
+            print('  (SS not checkable: the page\'s strat tensor is focal-only)')
+        bad = [(c, k) for c in CONFIGS for k in mism[c]]
+        if bad:
+            for c, k in bad[:10]:
+                print(f'    {c} iv={k[0]} {names[k[1]]}: live {cells[k]} reference {ref[k]}')
             raise SystemExit('instrument is NOT on the production path; aborting')
     worst = sorted(live['per_opp'].items(), key=lambda kv: (kv[1]['net'], kv[1]['mean']))[:8]
-    print('  worst opponents (this run): ' + ', '.join(
+    print('  worst opponents (this run, SS vs US): ' + ', '.join(
         f"{k} ({v['net']:+d}, {v['mean']:+.1f})" for k, v in worst))
-    if knobs or sheet:
+    if (knobs or sheet) and shipped is not None:
         delta = {k: (live['per_opp'][k]['net'] - shipped['per_opp'][k]['net'],
                      live['per_opp'][k]['mean'] - shipped['per_opp'][k]['mean'])
                  for k in live['per_opp']}
@@ -243,18 +314,21 @@ def main():
         print('  vs shipped, opponents that moved: ' + ', '.join(
             f"{k} ({delta[k][0]:+d}, {delta[k][1]:+.1f})" for k in moved[:12]))
     for (iv, oi), tls in logs.items():
-        for tier, tl in zip(('plain PvPoke', 'PoGoDives'), tls):
+        for ci, (tier, tl) in enumerate(zip(CONFIGS, tls)):
             print(f'\n--- timeline iv={iv} ({data["ivA"][iv]}/{data["ivD"][iv]}/'
                   f'{data["ivS"][iv]}) vs {names[oi]} [{tier}] score '
-                  f'{cells[(iv, oi)][0 if tier.startswith("plain") else 1]}')
+                  f'{cells[(iv, oi)][ci]}')
             print('\n'.join(tl))
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps({
             'args': vars(args), 'elapsed_s': elapsed, 'live': live,
-            'shipped': shipped, 'tensor_mismatches': len(mism),
-            'cells': [{'iv': k[0], 'opp': names[k[1]], 'pv': v[0], 'pg': v[1],
-                       'tensor_pv': tensor_cells[k][0], 'tensor_pg': tensor_cells[k][1]}
+            'toggle': toggle, 'shipped': shipped,
+            'mismatches': {c: len(v) for c, v in mism.items()},
+            'cells': [{'iv': k[0], 'opp': names[k[1]],
+                       **{c.lower(): v[i] for i, c in enumerate(CONFIGS)},
+                       'tensor_pp': ref[k][0], 'tensor_ss': ref[k][1],
+                       'artifact_us': ref[k][2]}
                       for k, v in cells.items()]}, indent=1))
         print(f'\nwrote {args.out}')
 

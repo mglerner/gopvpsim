@@ -15,10 +15,24 @@ minutes per slice on a loaded machine; screen at a coprime stride first.
         --sheet '{"(2, 2)": {"gate": "always", "tank_aggr": 2.2, "tank_rule": "lead_ready"}}' \
         [--knob NAME=VALUE ...] [--pages index.html,...] [--out JSON]
 
+The bar is the certifier's (D6): live SS (sheet + U1, pogodives_dp on
+both seats, overrides applied) vs live US (U1 alone: strat_u1_dp vs a
+pogodives_dp opponent), per slice-scenario, net win flips >= 0 AND mean
+rating delta >= 0. "was" is the page's SS vs the same US, on a both-seat
+page only (DATA.stratSeats == 'both'; a focal-only strat tensor is not
+SS). SS vs PP (the page's toggle view) is reported, not gated.
+
 Unchanged scenarios are NOT re-simmed here; the certifier already covers
-them from the tensors. The plain-PvPoke tier of every cell is checked
-against the tensor (it cannot move under pogodives-only overrides); a
-mismatch means the page is not today's engine and the run aborts.
+them from the tensors. The plain-PvPoke tier (PP) of every cell is checked
+against the tensor (it cannot move under pogodives-only overrides); an
+opponent whose PP differs is stale on the page and is dropped from the
+slice, with a warning. US cannot move under sheet or _POGODIVES_*
+overrides either (its focal's sheet is off, and the opponent's sheet is
+off against a Cramorant; U1 reads none of them), so where the
+certifier's US artifact exists and samples the IV, live US must equal it
+or the run aborts: an override that touches U1 or PvPoke play (a _CRAM_*
+knob) breaks that invariant, and so does an instrument off the
+production path.
 """
 from __future__ import annotations
 
@@ -35,8 +49,11 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'src'))
 sys.path.insert(0, str(REPO / 'scripts'))
 
-from cramorant_certify import BAITS, CAPS, OPP_IV_MODES, SCENARIOS, TOP_SP, load_page  # noqa: E402
-from cramorant_mini_sweep import apply_overrides, parse_knob, restore, run_slice, summarize  # noqa: E402
+from cramorant_certify import (ARTIFACT_DIR, BAITS, CAPS, OPP_IV_MODES,  # noqa: E402
+                               SCENARIOS, TOP_SP, load_page)
+from cramorant_mini_sweep import (apply_overrides, artifact_us, load_us,  # noqa: E402
+                                  pairs, parse_knob, restore, run_slice,
+                                  summarize)
 
 
 def main():
@@ -51,6 +68,9 @@ def main():
     ap.add_argument('--stride', type=int, default=13)
     ap.add_argument('--knob', action='append', default=[], metavar='NAME=VALUE')
     ap.add_argument('--sheet', default=None)
+    ap.add_argument('--artifact-dir', default=str(ARTIFACT_DIR),
+                    help="the certifier's US artifacts (live US is checked "
+                         "against them where present)")
     ap.add_argument('--out', default=None)
     args = ap.parse_args()
 
@@ -74,6 +94,10 @@ def main():
                 data, tensors = load_page(page)
                 names = data['opponents']; n_opp = len(names)
                 sp = np.asarray(data['spRanks'])
+                loaded, why = load_us(data, league, tensors, Path(args.artifact_dir))
+                if why:
+                    print(f'  {Path(page).name}: live US not checked against an artifact '
+                          f'({why.split(";")[0]})', flush=True)
                 for scen in scenarios:
                     si = SCENARIOS.index(scen)
                     for mode in OPP_IV_MODES:
@@ -82,7 +106,8 @@ def main():
                                 cells, _ = run_slice(data, league, scen, mode, bait,
                                                      ivs, cap=int(cap), tensors=tensors)
                                 pv_t = tensors[f'0_{mode}{bsuf}{csuf}'].reshape(4096, 9, n_opp)
-                                pg_t = tensors[f'0_{mode}{bsuf}:pogodives{csuf}'].reshape(4096, 9, n_opp)
+                                ss_t = (tensors[f'0_{mode}{bsuf}:pogodives{csuf}'].reshape(4096, 9, n_opp)
+                                        if data.get('stratSeats') == 'both' else None)
                                 bad = [k for k, v in cells.items() if v[0] != int(pv_t[k[0], si, k[1]])]
                                 if bad:
                                     # The plain tier cannot move under pogodives-only
@@ -97,10 +122,25 @@ def main():
                                           flush=True)
                                     drop = {k[1] for k in bad}
                                     cells = {k: v for k, v in cells.items() if k[1] not in drop}
-                                live = summarize(cells, names)
-                                shipped = summarize({k: (int(pv_t[k[0], si, k[1]]),
-                                                         int(pg_t[k[0], si, k[1]])) for k in cells}, names)
-                                top = {k: v for k, v in cells.items() if sp[k[0]] <= TOP_SP}
+                                us_art = artifact_us(loaded, mode, bait, cap, si)
+                                us_bad = [k for k, v in cells.items()
+                                          if k in us_art and v[2] != us_art[k]]
+                                if us_bad:
+                                    k = us_bad[0]
+                                    raise SystemExit(
+                                        f'{Path(page).name} {scen} {mode}/{bait}/@{cap}: live US '
+                                        f'differs from the certifier artifact in {len(us_bad)} cells '
+                                        f'(e.g. iv={k[0]} {names[k[1]]}: {cells[k][2]} vs '
+                                        f'{us_art[k]}); US cannot move under sheet overrides, so '
+                                        f'an override touched U1 / PvPoke play or the run is off '
+                                        f'the production path')
+                                bar = pairs(cells, 'US', 'SS')
+                                live = summarize(bar, names)
+                                toggle = summarize(pairs(cells, 'PP', 'SS'), names)
+                                shipped = (summarize({k: (v[2], int(ss_t[k[0], si, k[1]]))
+                                                      for k, v in cells.items()}, names)
+                                           if ss_t is not None else None)
+                                top = {k: v for k, v in bar.items() if sp[k[0]] <= TOP_SP}
                                 live_top = summarize(top, names) if top else {'net': 0, 'mean': 0.0}
                                 offenders = sorted(((k, v) for k, v in live['per_opp'].items()
                                                     if v['net'] < 0 or v['mean'] < 0),
@@ -109,21 +149,27 @@ def main():
                                        'moveset': data['movesets'][0]['label'], 'scenario': scen,
                                        'opp_ivs': mode, 'bait': bait, 'cap': cap, 'n': live['n'],
                                        'net': live['net'], 'mean': live['mean'],
-                                       'shipped_net': shipped['net'], 'shipped_mean': shipped['mean'],
+                                       'shipped_net': shipped and shipped['net'],
+                                       'shipped_mean': shipped and shipped['mean'],
+                                       'toggle_net': toggle['net'], 'toggle_mean': toggle['mean'],
+                                       'us_artifact_cells': sum(k in us_art for k in cells),
                                        'top_sp_net': live_top['net'], 'top_sp_mean': live_top['mean'],
                                        'offenders': [{'opp': k, **v} for k, v in offenders[:8]],
                                        'bar_ok': live['net'] >= 0 and live['mean'] >= 0}
                                 rows.append(row)
                                 flag = '' if row['bar_ok'] else '  <-- FAIL'
+                                was = (f"(was {shipped['net']:+6d})" if shipped else '(was    n/a)')
+                                was_m = (f"(was {shipped['mean']:+7.3f})" if shipped else '(was     n/a)')
                                 print(f"{league:5s} {row['moveset']:24s} {scen} {mode:6s}/{bait:6s}/@{cap} "
-                                      f"net {live['net']:+6d} (was {shipped['net']:+6d}) "
-                                      f"mean {live['mean']:+7.3f} (was {shipped['mean']:+7.3f}) "
+                                      f"net {live['net']:+6d} {was} "
+                                      f"mean {live['mean']:+7.3f} {was_m} "
                                       f"top100 {live_top['net']:+4d}/{live_top['mean']:+6.2f} "
+                                      f"toggle {toggle['net']:+6d}/{toggle['mean']:+7.3f} "
                                       f"[{time.time() - t0:.0f}s]{flag}", flush=True)
     finally:
         restore(saved, saved_sheet)
     fails = [r for r in rows if not r['bar_ok']]
-    print(f'\n{len(rows)} slices, {len(fails)} fail the bar; stride {args.stride}; '
+    print(f'\n{len(rows)} slices, {len(fails)} fail the bar (SS vs US); stride {args.stride}; '
           f'overrides knobs={dict(knobs)} sheet={sheet}')
     for r in fails:
         offs = ', '.join(f"{o['opp']} ({o['net']:+d}, {o['mean']:+.1f})" for o in r['offenders'][:5])

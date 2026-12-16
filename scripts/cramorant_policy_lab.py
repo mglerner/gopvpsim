@@ -126,13 +126,22 @@ def run_variant(name, knobs, league, pool, opponent_counter=None,
                 progress=None, focal_ivs=None,
                 focal_moveset=('PECK', ['DIVE', 'FLY']),
                 focal_shield_policy=None, pogodives_focal=False,
-                focal_charged_policy=None, pvpoke_scenarios=None):
-    """All cells for one variant. Returns list of cell dicts."""
+                focal_charged_policy=None, pvpoke_scenarios=None,
+                opp_policy=None):
+    """All cells for one variant. Returns list of cell dicts.
+
+    ``opp_policy``: the opponent's charged policy, default pvpoke_dp (so
+    old rounds reproduce). Pass pogodives_dp for both-seat rounds (D6:
+    the bake's strat tier, sweep.tier_policies); with
+    ``focal_charged_policy=strat_u1_dp`` that is the certifier's US."""
+    if opp_policy is not None and opponent_counter is not None:
+        raise ValueError('opp_policy and opponent_counter are exclusive')
     for k, v in knobs.items():
         setattr(B, k, v)
     cells = []
-    opp_policy = (make_withhold_policy() if opponent_counter == 'withhold'
-                  else pvpoke_dp)
+    if opp_policy is None:
+        opp_policy = (make_withhold_policy() if opponent_counter == 'withhold'
+                      else pvpoke_dp)
     if focal_charged_policy is not None:
         focal_bait = focal_charged_policy
         nobait = functools.partial(focal_charged_policy, bait_shields=False)
@@ -468,6 +477,11 @@ def main():
     ap.add_argument('--opponent-counter', default=None,
                     choices=['withhold'],
                     help='robustness round: opponent counter-policy')
+    ap.add_argument('--opp-policy', default='pvpoke',
+                    choices=['pvpoke', 'pogodives'],
+                    help="opponent's charged policy: pvpoke (default, the "
+                         "historical rounds) or pogodives (both seats on "
+                         "the strat, as the bake's strat tier)")
     ap.add_argument('--focal-moveset', default='PECK:DIVE,FLY',
                     metavar='FAST:CM1,CM2',
                     help='focal Cramorant moveset (default: PvPoke default '
@@ -523,6 +537,12 @@ def main():
         for v in variants.values():
             v['_CRAM_LETHAL_DIVE_SHIELD_FIX'] = True
 
+    if args.opp_policy == 'pogodives' and args.opponent_counter:
+        ap.error('--opp-policy pogodives and --opponent-counter are exclusive')
+    opp_pol = None
+    if args.opp_policy == 'pogodives':
+        from gopvpsim.battle import pogodives_dp
+        opp_pol = pogodives_dp
     focal_ivs = (tuple(int(x) for x in args.focal_ivs.split('/'))
                  if args.focal_ivs else None)
     _fm_part, _cm_part = args.focal_moveset.split(':')
@@ -559,7 +579,8 @@ def main():
                                 focal_shield_policy=wrapper,
                                 pogodives_focal=name.startswith('pg'),
                                 focal_charged_policy=_r7_charged,
-                                pvpoke_scenarios=_pv_scen)
+                                pvpoke_scenarios=_pv_scen,
+                                opp_policy=opp_pol)
             cells_by_variant.setdefault(name, []).extend(cells)
             print(f'[{league}] {i + 1}/{len(variants)} {name} '
                   f'({time.time() - t0:.0f}s)', flush=True)
@@ -571,7 +592,8 @@ def main():
                          league, pool[:3],
                          opponent_counter=args.opponent_counter,
                          focal_ivs=focal_ivs,
-                         focal_moveset=focal_moveset)
+                         focal_moveset=focal_moveset,
+                         opp_policy=opp_pol)
     orig = [c for c in cells_by_variant['baseline']
             if c.get('league') == league
             and c.get('opp') in {p[0] for p in pool[:3]}]
@@ -583,6 +605,7 @@ def main():
     result = {
         'meta': {'leagues': leagues, 'n_variants': len(variants),
                  'opponent_counter': args.opponent_counter,
+                 'opp_policy': args.opp_policy,
                  'lethal_dive_fix': args.lethal_dive_fix,
                  'focal': f'Cramorant {args.focal_moveset}, '
                           + (f'IVs {args.focal_ivs}' if args.focal_ivs

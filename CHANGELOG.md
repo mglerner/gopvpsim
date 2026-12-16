@@ -2,6 +2,29 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Cramorant instruments on both seats, no-mixed-tier guard (PLAN2 C3)
+
+Owner decision D6. `cramorant_mini_sweep.run_slice` (and through it
+`cramorant_recertify.py`) and `statfx_lab.py`'s 'pogodives' sentinel put
+the opponent on `pvpoke_dp`, so their strat cell was focal-only (SP), not
+the bake's both-seat tier (SS). `run_slice` now returns (PP, SS, US)
+through `cramorant_certify.config_policies`; mini_sweep and recertify gate
+SS vs US (SS vs PP reported), check SS against the page only on a
+`stratSeats == 'both'` page and live US against the certifier's US
+artifact where one exists (`--artifact-dir`); the statfx sentinel plays
+`tier_policies('pogodives')` on both seats and its tensor check runs only
+when the run's `strat_seats` matches the page's. `cramorant_policy_lab
+.run_variant` takes `opp_policy` (default `pvpoke_dp`, old rounds
+reproduce; CLI `--opp-policy`). Pre-fix (MEASURED, synthetic GL Feraligatr
+page): focal 0/15/15 2v1, live strat 757 vs both-seat 601, so `--check-tensor`
+and `statfx_lab summarize` aborted; recertify gated SP vs PP (mean +120.0
+where SS vs US is +116.0). New `tests/test_no_mixed_tier_sims.py`: an ast
+guard (CRITIQUE2 fix 12) flags a `simulate()` in `scripts/` whose two
+seats resolve to different literal tier names, outside an allowlist (the
+certifier's controls, the labs, the article's `_sim` until C4); it flags
+the pre-C3 `run_slice` and not the sweep. Tests:
+`tests/test_cramorant_c3_instruments.py`.
+
 ## 2026-12-16 -- Cramorant certifier review fixes (C2 follow-up)
 
 Review of 0071736: the code was right (reviewer MEASURED: 6,000 direct
