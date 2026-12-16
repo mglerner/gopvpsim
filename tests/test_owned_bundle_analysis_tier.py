@@ -11,11 +11,8 @@
   ``moveset_data[0]['meta']``, keep their schema on a strat-analysis blob
   (values may move with the tier; D2).
 """
-import base64
 import copy
-import gzip
 import importlib.util
-import struct
 from pathlib import Path
 
 import pytest
@@ -100,8 +97,7 @@ def strat_page(both_tier_state, tmp_path_factory):
 def _drops_from(path, key):
     """The bundle's per-IV drops recomputed from one named grid."""
     data, sgz = EX.parse_dive(path)
-    raw = gzip.decompress(base64.b64decode(sgz[key]))
-    scores = struct.unpack(f'<{len(raw) // 2}H', raw)
+    scores = EX.decode(sgz, key)      # PvPoke-tier grids may ship sparse
     nO, nS = data['nOpponents'], data['nScenarios']
     even = [si for si, sc in enumerate(data['scenarios'])
             if tuple(sc) in EX.EVEN]

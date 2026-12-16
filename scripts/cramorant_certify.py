@@ -63,10 +63,8 @@ sha256, and the record is clean (0 bar failures, 0 identity violations,
 from __future__ import annotations
 
 import argparse
-import base64
 import functools
 import glob
-import gzip
 import hashlib
 import json
 import os
@@ -113,12 +111,11 @@ def load_page(path):
                   html, re.S)
     if not m:
         raise SystemExit(f'{path}: no DATA/SCORES_GZ block')
-    data = json.loads(m.group(1))
-    tensors = {}
-    for k, b64 in json.loads(m.group(2)).items():
-        raw = gzip.decompress(base64.b64decode(b64))
-        tensors[k] = np.frombuffer(raw, dtype='<u2')
-    return data, tensors
+    from deep_dive_lib import score_pack
+    # Through the shared decoder: a two-tier page may ship its PvPoke-tier
+    # grids as sparse deltas over the strat (PLAN2 P4).
+    return json.loads(m.group(1)), score_pack.decode_grids(
+        json.loads(m.group(2)))
 
 
 def species_from_link(link):

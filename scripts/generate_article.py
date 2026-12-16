@@ -21,18 +21,16 @@ the authorship precedence rule.
 from __future__ import annotations
 
 import argparse
-import base64
-import gzip
 import html
 import json
 import logging
-import struct
 import sys
 import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
+from deep_dive_lib import score_pack  # type: ignore[import-not-found]  # noqa: E402
 
 from render_article import (  # type: ignore[import-not-found]
     authored_by_class,
@@ -223,11 +221,11 @@ def _extract_js_assignment(content: str, var_name: str) -> str:
     return content[start:end]
 
 
-def _decompress_scores(b64: str) -> list[int]:
+def _decompress_scores(scores_gz: dict, key: str) -> list[int]:
     """Decode one SCORES_GZ entry into a flat list of uint16 scores."""
-    raw = gzip.decompress(base64.b64decode(b64))
-    n = len(raw) // 2
-    return list(struct.unpack(f'<{n}H', raw))
+    # Through the shared page decoder: a two-tier page may ship its
+    # PvPoke-tier grids as sparse deltas over the strat (PLAN2 P4).
+    return score_pack.unpack_key(scores_gz, key).tolist()
 
 
 OPP_IV_MODE_KEYS = ('pvpoke', 'pvpoke:nobait', 'rank1', 'rank1:nobait')
@@ -304,7 +302,7 @@ def _load_one_dive_file(path: Path) -> dict:
         gz_key = f'0_{mode}'
         if gz_key not in scores_gz:
             continue
-        scores = _decompress_scores(scores_gz[gz_key])
+        scores = _decompress_scores(scores_gz, gz_key)
         if len(scores) != expected:
             raise ValueError(
                 f'{path}: {gz_key} score length {len(scores)} != {expected}')

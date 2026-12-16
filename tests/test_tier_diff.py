@@ -13,9 +13,7 @@ Pre-fix values (the commit before P1): no page had ``tierDiff``,
 ``defaultPolicy`` or ``oppSpecs``; ``analysisMode`` was dropped before
 DATA was written; the blob had no ``tier_diff``; no sidecar was written.
 """
-import base64
 import copy
-import gzip
 import json
 import re
 from pathlib import Path
@@ -27,6 +25,7 @@ from tests.conftest import load_deep_dive
 
 dd = load_deep_dive()                       # puts scripts/ on sys.path
 import deep_dive_rendering as R             # noqa: E402
+from deep_dive_lib import score_pack         # noqa: E402
 from deep_dive_lib import tier_diff as T    # noqa: E402
 
 from gopvpsim.battle import WIN_RATING      # noqa: E402
@@ -167,12 +166,9 @@ def _render(state, tmp_path):
 
 
 def _grids(html, var):
-    m = re.search(rf'var {var} = (\{{.*?\}});\n', html)
-    if not m:
-        return {}
-    return {k: np.frombuffer(gzip.decompress(base64.b64decode(v)),
-                             dtype='<u2').astype(int).tolist()
-            for k, v in json.loads(m.group(1)).items()}
+    # the shared page decoder: PvPoke-tier grids may ship sparse (PLAN2 P4)
+    return {k: v.astype(int).tolist()
+            for k, v in score_pack.page_grids(html, var).items()}
 
 
 @pytest.fixture(scope='module')

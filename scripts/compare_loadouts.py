@@ -24,20 +24,18 @@ Design notes:
 from __future__ import annotations
 
 import argparse
-import base64
 import dataclasses
-import gzip
 import html
 import itertools
 import json
 import re
-import struct
 import sys
 import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
+from deep_dive_lib import score_pack  # type: ignore[import-not-found]  # noqa: E402
 from gopvpsim.attribution import PVPOKE_ATTRIBUTION_SHORT, support_footer_html  # type: ignore[import-not-found]
 from gopvpsim.theme import (  # type: ignore[import-not-found]  # noqa: E402
     data_theme_attr,
@@ -97,10 +95,10 @@ def _extract_js_assignment(content: str, var_name: str) -> str:
     return content[start:end]
 
 
-def _decompress_scores(b64: str) -> list[int]:
-    raw = gzip.decompress(base64.b64decode(b64))
-    n = len(raw) // 2
-    return list(struct.unpack(f'<{n}H', raw))
+def _decompress_scores(scores_gz: dict, key: str) -> list[int]:
+    # Through the shared page decoder: a two-tier page may ship its
+    # PvPoke-tier grids as sparse deltas over the strat (PLAN2 P4).
+    return score_pack.unpack_key(scores_gz, key).tolist()
 
 
 def _moveset_slug(fast_move: str, charged_moves: tuple[str, ...]) -> str:
@@ -162,7 +160,7 @@ def load_loadout_data(spec: LoadoutSpec) -> dict:
     scores_gz = json.loads(_extract_js_assignment(content, 'SCORES_GZ'))
     if '0_pvpoke' not in scores_gz:
         raise ValueError(f'{path}: SCORES_GZ missing "0_pvpoke"')
-    scores = _decompress_scores(scores_gz['0_pvpoke'])
+    scores = _decompress_scores(scores_gz, '0_pvpoke')
 
     n_ivs = data['nIvs']
     n_s = data['nScenarios']

@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -38,6 +39,7 @@ import numpy as np
 import pytest
 
 import gopvpsim.data as data_module
+from tests.conftest import SCRIPTS_DIR
 
 PIN = (Path(__file__).resolve().parent / 'fixtures'
        / 'tail_small_dive_canonical.json')
@@ -56,10 +58,15 @@ _VAR_RE = re.compile(r'\s*(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*')
 _JSON = json.JSONDecoder()
 
 
-def _decode_packed_u16(b64):
-    """``score_pack.pack_u16``'s inverse: base64 -> gunzip -> LE uint16."""
-    raw = gzip.decompress(base64.b64decode(b64))
-    return np.frombuffer(raw, dtype='<u2').astype(int).tolist()
+def _decode_packed(packed):
+    """A page's packed-grid object, decoded through the shared page decoder
+    (``score_pack``; a two-tier page may ship PvPoke-tier grids sparse,
+    PLAN2 P4)."""
+    if str(SCRIPTS_DIR) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+    from deep_dive_lib import score_pack
+    return {k: v.astype(int).tolist()
+            for k, v in score_pack.decode_grids(packed).items()}
 
 
 def _split_data_statements(body):
@@ -83,7 +90,7 @@ def _split_data_statements(body):
         if not tail:
             break
         if m.group(1).endswith('_GZ') and isinstance(value, dict):
-            value = {k: _decode_packed_u16(v) for k, v in value.items()}
+            value = _decode_packed(value)
         data[m.group(1)] = value
         pos = end + tail.end()
     return data, body[pos:]

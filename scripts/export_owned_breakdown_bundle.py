@@ -40,10 +40,12 @@ Usage:
 import argparse
 import base64
 import glob
-import gzip
 import json
 import os
-import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from deep_dive_lib import score_pack  # noqa: E402
 
 EVEN = {(0, 0), (1, 1), (2, 2)}
 
@@ -59,9 +61,10 @@ def parse_dive(path):
     return data, sgz
 
 
-def decode(b64):
-    raw = gzip.decompress(base64.b64decode(b64))
-    return struct.unpack(f'<{len(raw) // 2}H', raw)
+def decode(sgz, key):
+    """The flat score grid of ``sgz[key]`` through the shared page decoder
+    (a two-tier page may ship PvPoke-tier grids sparse, PLAN2 P4)."""
+    return tuple(score_pack.unpack_key(sgz, key).tolist())
 
 
 def grid_key(data, sgz):
@@ -87,7 +90,7 @@ def _lost_cells(path):
     {iv_idx: {(oi, si), ...}})."""
     data, sgz = parse_dive(path)
     key = grid_key(data, sgz)
-    scores = decode(sgz[key])
+    scores = decode(sgz, key)
     nO, nS = data['nOpponents'], data['nScenarios']
     opps = data.get('opponentsDisplay') or data['opponents']
     scen = data['scenarios']

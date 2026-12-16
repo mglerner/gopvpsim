@@ -2,6 +2,26 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Dive: sparse PvPoke-tier grids (PLAN2 P4)
+
+On a page that bakes both tiers, each PvPoke-tier grid of `SCORES_GZ` /
+`ENERGY_GZ` ships as `{"base": <strat twin>, "idx", "val"}` (cells that
+differ: uint32 index gaps + uint16 values, each gzip+base64) when that is
+shorter than the dense string (`score_pack.pack_sparse_u16`,
+`deep_dive.SPARSE_PVPOKE_TIER`, owner call O2 open, on). The page's decode
+loop expands it before `_scoresReady` / `_energyReady` resolve, keeping key
+order; single-tier pages and their JS are byte-identical (MEASURED: a
+single-tier render at 2f936d5 and here are equal). Every page-tensor reader
+decodes through `score_pack.unpack_key` (`cramorant_certify.load_page` and
+so `probe_page_cells`, the owned bundle, `generate_article`,
+`compare_loadouts`, the strategy article; pre-fix each decoded on its own
+and raised TypeError on a sparse entry). MEASURED, Cramorant GL blob of
+12-10 (focal-only strat grids): 5 pages 158.6 -> 115.8 MB, `index.html`
+33.5 -> 24.1 MB, every key decoding equal. Tests:
+`tests/test_score_pack_sparse.py` (Python round trip, node parity incl.
+index gaps above 65535, readers on a sparse render). Engine hash unchanged
+(3aacd3306fd3).
+
 ## 2026-12-16 -- Dive: sandbox links on the page (PLAN2 X3)
 
 A compare-panel cell on a page with `DATA.sandbox` links to the PvPoke

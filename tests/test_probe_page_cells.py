@@ -11,19 +11,17 @@ only: on this 48-spread fixture page it raised on the reshape, on a page
 with a link-less opponent it raised TypeError, and on any page an edited
 strat cell went unseen (0 mismatches).
 """
-import base64
 import copy
-import gzip
 import json
 import re
 
-import numpy as np
 import pytest
 
 from tests.conftest import load_deep_dive
 
 dd = load_deep_dive()                       # puts scripts/ on sys.path
 import probe_page_cells as P                # noqa: E402
+from deep_dive_lib import score_pack as SP   # noqa: E402
 
 
 def _render(state, tmp_path):
@@ -48,14 +46,18 @@ def _edit_cell(page, out, key, iv, si, oi):
     html = page.read_text()
     m = re.search(r'(var SCORES_GZ = )(\{.*?\})(;\n)', html)
     sgz = json.loads(m.group(2))
-    data, _ = P.load_page(page)
-    g = np.frombuffer(gzip.decompress(base64.b64decode(sgz[key])),
-                      dtype='<u2').copy()
+    data, grids = P.load_page(page)
+    g = grids[key].copy()
     c = (iv * data['nScenarios'] + si) * data['nOpponents'] + oi
     old = int(g[c])
     g[c] = old + 1 if old < 1000 else old - 1
-    sgz[key] = base64.b64encode(gzip.compress(g.astype('<u2').tobytes())
-                                ).decode('ascii')
+    grids[key] = g
+    # Re-pack every key in the form the page shipped it: a PvPoke-tier grid
+    # may be a sparse delta over its strat twin (PLAN2 P4), so an edit to a
+    # strat grid must not leak into the PvPoke grid that reads through it.
+    sgz = {k: (SP.pack_sparse_u16(grids[k], grids[v['base']], v['base'])
+               if isinstance(v, dict) else SP.pack_u16(grids[k]))
+           for k, v in sgz.items()}
     out.write_text(html[:m.start(2)] + json.dumps(sgz) + html[m.end(2):])
     return old, int(g[c])
 
@@ -63,6 +65,10 @@ def _edit_cell(page, out, key, iv, si, oi):
 def test_both_tier_page_is_exact_on_both_tiers(both_page, capsys):
     data, t = P.load_page(both_page)
     assert '0_pvpoke:pogodives' in t and '0_pvpoke:nobait:pogodives' in t
+    # the page ships its PvPoke-tier grids sparse (PLAN2 P4): the probe
+    # reads them through the shared decoder
+    sgz = SP.page_var(both_page.read_text(), 'SCORES_GZ')
+    assert isinstance(sgz['0_pvpoke:nobait'], dict)
     assert P.probe(str(both_page)) == {}
     out = capsys.readouterr().out
     n_opp = data['nOpponents']

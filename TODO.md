@@ -121,6 +121,11 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   axis stays on the analysis play after a toggle (baked
   `mirrorWinsByIv`); the scatter hover's reference-IV diff still tests
   `=== 'rank1'` (a `rank1:*` view diffs against the PvPoke-default IV).
+  Sparse PvPoke-tier grids (P4, CHANGELOG 2026-12-16) are in behind
+  `deep_dive.SPARSE_PVPOKE_TIER` (on): owner call O2, and the same
+  question for the Meta Explorer export (P5). A re-render changes every
+  Cramorant page's sha: re-run the certifier after the last one
+  (CRITIQUE2 F6).
 - **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO
   holds; a "throw your lethal move" rule for strat sides (would remove the
   [910] holds U1 loses to when both sides are on the strat).

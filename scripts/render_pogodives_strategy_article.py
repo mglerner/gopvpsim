@@ -24,12 +24,9 @@ Data: every number is recomputed from the rendered dive pages'
 embedded score tensors at render time, so the article can never
 disagree with the dives it links.
 """
-import base64
 import glob
-import gzip
 import json
 import re
-import struct
 import sys
 from pathlib import Path
 
@@ -45,6 +42,7 @@ from gopvpsim.attribution import (  # noqa: E402
 )
 from gopvpsim.data import load_gamemaster  # noqa: E402
 from gopvpsim.pokemon import Pokemon  # noqa: E402
+from deep_dive_lib import score_pack  # noqa: E402
 from deep_dive_lib.sweep import compute_iv_metadata  # noqa: E402
 from deep_dive_lib.opponents import parse_opponent_spec, resolve_opp_ivs  # noqa: E402
 from gopvpsim.battle import pogodives_dp, pvpoke_dp, simulate  # noqa: E402
@@ -61,9 +59,10 @@ from pvpoke_sandbox import (  # noqa: E402
 SCEN_LABELS = ['0-0', '0-1', '0-2', '1-0', '1-1', '1-2', '2-0', '2-1', '2-2']
 
 
-def _unpack(b64):
-    raw = gzip.decompress(base64.b64decode(b64))
-    return struct.unpack(f'<{len(raw) // 2}H', raw)
+def _unpack(sc, key):
+    """The flat grid of ``sc[key]`` (a page's SCORES_GZ) through the shared
+    page decoder (a two-tier page may ship PvPoke-tier grids sparse)."""
+    return tuple(score_pack.unpack_key(sc, key).tolist())
 
 
 # The article is written around one build, in both leagues: Peck / Dive +
@@ -465,12 +464,12 @@ def build(out_dir=OUT_DIR):
                          'article states there are none')
     n_gl = len(data_gl['opponents'])
     n_ul = len(data_ul['opponents'])
-    pv_gl, pg_gl, nb_gl = (_unpack(sc_gl['0_pvpoke']),
-                           _unpack(sc_gl['0_pvpoke:pogodives']),
-                           _unpack(sc_gl['0_pvpoke:nobait']))
-    pv_ul, pg_ul, nb_ul = (_unpack(sc_ul['0_pvpoke']),
-                           _unpack(sc_ul['0_pvpoke:pogodives']),
-                           _unpack(sc_ul['0_pvpoke:nobait']))
+    pv_gl, pg_gl, nb_gl = (_unpack(sc_gl, '0_pvpoke'),
+                           _unpack(sc_gl, '0_pvpoke:pogodives'),
+                           _unpack(sc_gl, '0_pvpoke:nobait'))
+    pv_ul, pg_ul, nb_ul = (_unpack(sc_ul, '0_pvpoke'),
+                           _unpack(sc_ul, '0_pvpoke:pogodives'),
+                           _unpack(sc_ul, '0_pvpoke:nobait'))
 
     showcases_html = _showcases_html(
         {'great': (data_gl, pv_gl, pg_gl), 'ultra': (data_ul, pv_ul, pg_ul)})

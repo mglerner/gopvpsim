@@ -1110,6 +1110,31 @@ _pack_u16 = score_pack.pack_u16
 # sweep chunks running beside it.
 _PACK_THREADS = 8
 
+# PLAN2 P4, owner decision O2 (open; the plan recommends yes): on a page
+# that bakes both policy tiers, each PvPoke-tier grid ships as a sparse
+# delta over its dense strat twin (score_pack.pack_sparse_u16) when that is
+# smaller than the dense string. False ships every grid dense. A single-tier
+# page has no twins, so it is byte-identical either way.
+SPARSE_PVPOKE_TIER = True
+
+
+def _sparse_pvpoke_tier(packed, arrays):
+    """Replace, in ``packed`` (key -> dense packed string, from ``arrays``),
+    every PvPoke-tier grid that has a strat twin by its sparse entry over
+    that twin, where the entry is shorter. Returns True when any entry went
+    sparse. Twins stay dense, so every sparse base is dense."""
+    deltas = {}           # an aliased @51 pair is encoded once
+    sparse = False
+    for pk, sk in tier_diff.tier_pairs(arrays):
+        ids = (id(arrays[pk]), id(arrays[sk]))
+        if ids not in deltas:
+            deltas[ids] = score_pack.pack_sparse_u16(arrays[pk], arrays[sk], sk)
+        entry = {**deltas[ids], 'base': sk}
+        if len(json.dumps(entry)) < len(json.dumps(packed[pk])):
+            packed[pk] = entry
+            sparse = True
+    return sparse
+
 
 def _pack_grids_async(*grid_dicts):
     """Start ``_pack_u16`` of every distinct grid object in ``grid_dicts``
@@ -3141,6 +3166,10 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     # which case ZERO new bytes are emitted below (byte-identical when off).
     packed_energy = {key: _packed[id(arr)].result()
                      for key, arr in energy_arrays.items()}
+    _sparse_scores = (SPARSE_PVPOKE_TIER
+                      and _sparse_pvpoke_tier(packed_scores, score_arrays))
+    _sparse_energy = (SPARSE_PVPOKE_TIER
+                      and _sparse_pvpoke_tier(packed_energy, energy_arrays))
     # Dedup'd tooltip table: renderers register tooltip text as they
     # emit data-t="<sid>" attrs; we dump {sid: text} here and a
     # DOMContentLoaded pass (below) populates el.title from the
@@ -3218,18 +3247,27 @@ def generate_interactive_html(species, league, moveset_data, html_path,
 // -------------------------------------------------------------------
 
 """
+    if _sparse_scores or _sparse_energy:
+        html += """\
+// On this page a PvPoke-play grid can ship as {"base": <its PoGoDives
+// strat twin>, "idx": ..., "val": ...}: only the cells where the two
+// differ (idx = gaps between cell indices, uint32; val = the PvPoke-play
+// values, uint16), written into a copy of the twin before the page reads
+// any grid.
+
+"""
     # ONE decoder, emitted from deep_dive_lib/score_pack.py -- the module that
     # also owns _pack_u16, so the page's decode and the bake's encode cannot
     # drift (DRY review 2026-08-05 entry 12, js-py-score-pack). The scores and
     # energy blocks were two hand-maintained literals of the same 20 lines.
     html += score_pack.decoder_js('_unpackU16')
     html += score_pack.decode_map_js('SCORES_GZ', 'SCORES', '_scoresReady',
-                                     '_unpackU16')
+                                     '_unpackU16', sparse=_sparse_scores)
     # Parallel ENERGY decode -- emitted ONLY when --compare-energy embedded a
     # grid (an energy-off dive gets no ENERGY var and no second loop).
     if packed_energy:
         html += score_pack.decode_map_js('ENERGY_GZ', 'ENERGY', '_energyReady',
-                                         '_unpackU16')
+                                         '_unpackU16', sparse=_sparse_energy)
         html += """\
 // Re-render the compare widget once energy is decoded, so the margin panel
 // picks up the "+N energy" detail even if candidates were added during decode.

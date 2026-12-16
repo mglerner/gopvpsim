@@ -25,6 +25,13 @@ default timestamp made byte-identical data produce different HTML
 run-to-run -- caught by replay-vs-original diffing, arc S4), then
 base64'd for inline embedding.
 
+Sparse entries (PLAN2 P4): on a page that bakes both policy tiers, a
+PvPoke-tier grid may ship as a delta over its dense strat twin
+(:func:`pack_sparse_u16`), a JSON object in place of the string. The page
+JS expands it before the grids' readiness promise resolves
+(:func:`decode_map_js` with ``sparse=True``) and every offline reader
+decodes through :func:`unpack_key`, so no reader sees the encoding.
+
 Stdlib plus numpy only, and deliberately importable on its own: the
 ML-guide renderer must not have to import the ~8k-line ``deep_dive``
 module just to spell its decoder. That also keeps it outside the
@@ -33,6 +40,7 @@ docstring -- ``score_pack`` depends on nothing in the package.
 """
 import base64
 import gzip
+import json
 import struct
 
 import numpy as np
@@ -77,6 +85,39 @@ var __READY__ = (async function() {
 })();
 """
 
+# The same loop for a packed object that holds sparse entries (see
+# :func:`pack_sparse_u16`): dense grids first, then each sparse grid as a
+# copy of its dense base with the listed cells replaced, all before the
+# readiness promise resolves. Every key is created in source order first,
+# so ``for (k in __DST__)`` sees the order the page packed. The index list
+# is uint32 LE, read here as uint16 pairs through the same decoder.
+_DECODE_MAP_SPARSE_JS = """\
+var __DST__ = {};
+var __READY__ = (async function() {
+  var sparse = [];
+  for (var key in __SRC__) {
+    __DST__[key] = null;
+    if (typeof __SRC__[key] === 'string') __DST__[key] = await __FN__(__SRC__[key]);
+    else sparse.push(key);
+  }
+  for (var i = 0; i < sparse.length; i++) {
+    var e = __SRC__[sparse[i]];
+    var out = __DST__[e.base].slice();
+    var gaps = await __FN__(e.idx);
+    var vals = await __FN__(e.val);
+    if (gaps.length !== 2 * vals.length) {
+      throw new Error('sparse grid ' + sparse[i] + ': index/value length mismatch');
+    }
+    var at = 0;
+    for (var j = 0; j < vals.length; j++) {
+      at += gaps[2 * j] + gaps[2 * j + 1] * 65536;
+      out[at] = vals[j];
+    }
+    __DST__[sparse[i]] = out;
+  }
+})();
+"""
+
 
 def pack_u16(values):
     """Pack a numeric sequence as gzip'd little-endian uint16, base64'd.
@@ -94,6 +135,11 @@ def pack_u16(values):
     non-numeric input) takes that original per-value path, so it fails
     exactly as before (tests/test_pack_u16_numpy_parity.py).
     """
+    return _gz64(_u16_bytes(values))
+
+
+def _u16_bytes(values):
+    """The clamped little-endian uint16 bytes :func:`pack_u16` packs."""
     arr = np.asarray(values)
     if (arr.ndim == 1 and arr.dtype.kind in 'biuf'
             and (arr.dtype.kind != 'f' or np.isfinite(arr).all())):
@@ -101,12 +147,88 @@ def pack_u16(values):
             arr = np.trunc(arr)
         elif arr.dtype.kind == 'b':
             arr = arr.astype(np.int64)
-        raw = np.clip(arr, 0, 65535).astype('<u2').tobytes()
-    else:
-        clamped = [max(0, min(65535, int(v))) for v in values]
-        raw = struct.pack(f'<{len(clamped)}H', *clamped)
+        return np.clip(arr, 0, 65535).astype('<u2').tobytes()
+    clamped = [max(0, min(65535, int(v))) for v in values]
+    return struct.pack(f'<{len(clamped)}H', *clamped)
+
+
+def _gz64(raw):
     gz = gzip.compress(raw, compresslevel=9, mtime=0)
     return base64.b64encode(gz).decode('ascii')
+
+
+def pack_sparse_u16(values, base_values, base_key):
+    """``values`` as a delta over the dense grid ``base_values`` (packed
+    under ``base_key`` in the same object): the JSON entry
+    ``{"base": base_key, "idx": <packed>, "val": <packed>}``.
+
+    ``idx`` is the gaps between the flat indices of the cells whose
+    (clamped) values differ, the first counted from 0, as gzip'd uint32
+    LE, base64'd; ``val`` is :func:`pack_u16` of ``values`` at those
+    cells. Both grids are clamped exactly as :func:`pack_u16` clamps, so
+    the decoded grid equals the dense decode of ``values``. The base must
+    ship dense (:func:`unpack_key` refuses a sparse base).
+    """
+    a = np.frombuffer(_u16_bytes(values), dtype='<u2')
+    b = np.frombuffer(_u16_bytes(base_values), dtype='<u2')
+    if a.shape != b.shape:
+        raise ValueError(f'sparse grid over {base_key}: {a.size} cells '
+                         f'vs {b.size}')
+    idx = np.flatnonzero(a != b)
+    gaps = np.diff(idx, prepend=0).astype('<u4')
+    return {'base': base_key, 'idx': _gz64(gaps.tobytes()),
+            'val': _gz64(a[idx].tobytes())}
+
+
+def unpack_u16(b64):
+    """:func:`pack_u16`'s inverse: a read-only little-endian uint16 array."""
+    return np.frombuffer(gzip.decompress(base64.b64decode(b64)), dtype='<u2')
+
+
+def unpack_key(packed, key):
+    """The flat uint16 grid of ``packed[key]``, where ``packed`` is one
+    page object of packed grids (``SCORES_GZ`` / ``ENERGY_GZ``): a dense
+    string or a :func:`pack_sparse_u16` entry over a dense key of the same
+    object. THE Python decoder of page grids: every tool that reads them
+    goes through here (or :func:`decode_grids` / :func:`page_grids`)."""
+    v = packed[key]
+    if isinstance(v, str):
+        return unpack_u16(v)
+    base = packed[v['base']]
+    if not isinstance(base, str):
+        raise ValueError(f'{key}: sparse base {v["base"]} is not dense')
+    out = unpack_u16(base).copy()
+    gaps = np.frombuffer(gzip.decompress(base64.b64decode(v['idx'])),
+                         dtype='<u4')
+    vals = unpack_u16(v['val'])
+    if gaps.size != vals.size:
+        raise ValueError(f'{key}: {gaps.size} indices vs {vals.size} values')
+    out[np.cumsum(gaps, dtype=np.int64)] = vals
+    return out
+
+
+def decode_grids(packed):
+    """``{key: flat uint16 grid}`` for every key of ``packed``, in its
+    order (see :func:`unpack_key`)."""
+    return {k: unpack_key(packed, k) for k in packed}
+
+
+def page_var(html, name):
+    """The JSON value a dive page assigns as ``var <name> = ...;\n``
+    (the slice contract every offline reader uses); None when absent."""
+    marker = f'var {name} = '
+    i = html.find(marker)
+    if i < 0:
+        return None
+    i += len(marker)
+    return json.loads(html[i:html.index(';\n', i)])
+
+
+def page_grids(html, name='SCORES_GZ'):
+    """:func:`decode_grids` of a page's ``SCORES_GZ`` (or ``ENERGY_GZ``);
+    ``{}`` when the page embeds no such object."""
+    packed = page_var(html, name)
+    return decode_grids(packed) if packed else {}
 
 
 def _indent(text, prefix):
@@ -129,15 +251,19 @@ def decoder_js(fn_name, indent=''):
     return _indent(_DECODER_JS.replace('__FN__', fn_name), indent)
 
 
-def decode_map_js(packed_var, target_var, ready_var, fn_name, indent=''):
+def decode_map_js(packed_var, target_var, ready_var, fn_name, indent='',
+                  sparse=False):
     """JS source that decodes every value of ``packed_var`` into
     ``target_var``, exposing ``ready_var`` as the completion promise.
 
     ``decoder_js(fn_name)`` must already have been emitted into the same
     scope. Emitted once per grid the dive ships (scores, energy).
+    ``sparse=True`` (the object holds :func:`pack_sparse_u16` entries)
+    emits the loop that also expands those; False emits the dense loop
+    every page carried before sparse entries existed.
     """
     return _indent(
-        _DECODE_MAP_JS
+        (_DECODE_MAP_SPARSE_JS if sparse else _DECODE_MAP_JS)
         .replace('__SRC__', packed_var)
         .replace('__DST__', target_var)
         .replace('__READY__', ready_var)
