@@ -20,7 +20,9 @@ byte-identical too, its two tiers being identical cell for cell).
 """
 import ast
 import copy
+import json
 import os
+import re
 
 from tests.conftest import load_deep_dive
 
@@ -397,6 +399,12 @@ def single_tier(state, tier):
     return st
 
 
+# The page DATA fields the analysis pass writes (tiers, anchor-flip sets,
+# per-spread tier and slayer tags, the mirror columns).
+ANALYSIS_DATA_KEYS = ('tiers', 'pasteTiers', 'anchorFlipSets', 'ivTiers',
+                      'ivAllTiers', 'envelopePositions', 'anchorClearIvs',
+                      'anchorClearByIv', 'slayerCatsByIv', 'mirrorWinsByIv',
+                      'recIvs', 'recNames', 'effectiveTierCount')
 _REAL_GAS = dd.generate_analysis_sections
 _REAL_NARRATIVE = dd._generate_narrative_for_moveset
 
@@ -430,6 +438,9 @@ def analysis_output(state, tmp_path, monkeypatch):
     dd.render_dive_html(st)
     wb = dd._which_build_sections(st)
     got['which_build'] = (wb[0], wb[2])
+    html = (tmp_path / 'page.html').read_text()
+    data = json.loads(re.search(r'var DATA = (\{.*?\});\n', html).group(1))
+    got['data'] = {k: data.get(k) for k in ANALYSIS_DATA_KEYS}
     return got
 
 
@@ -480,3 +491,205 @@ def test_dive_card_robustness_uses_the_analysis_tier(
     seen.clear()
     dd.render_dive_html(st)
     assert seen == ['pvpoke']
+
+
+# ---------------------------------------------------------------------------
+# The other tier's grids never reach the analysis (review of A4, finding 2)
+# ---------------------------------------------------------------------------
+
+def invert_other_tier(state):
+    """``state`` with every grid of the NON-analysis tier replaced by its
+    mirror image about 500 (each win a loss, each loss a win). A reader
+    that reads only the analysis tier renders the same analysis from it."""
+    st = copy.deepcopy(state)
+    tier = R.parse_policy(st['analysis_mode'])
+    other = [m for m in st['opp_iv_modes'] if R.parse_policy(m) != tier]
+    assert other
+    for md in st['moveset_data']:
+        for key in ('scores', 'scores_l51', 'scores_base'):
+            grids = md.get(key)
+            if isinstance(grids, dict):
+                for m in other:
+                    if m in grids:
+                        grids[m] = [1000 - x for x in grids[m]]
+    return st
+
+
+def test_other_tier_grids_do_not_reach_the_analysis(
+        both_tier_state, tmp_path, monkeypatch):
+    """Inverting every grid of the other tier changes nothing the analysis
+    renders: sections (flip lines, census, anchor flips, boundaries, tier
+    cards, the mirror tier), narratives, which-build, and the analysis
+    fields of DATA -- on the strat analysis and on the PvPoke one.
+
+    MEASURED with single reverting mutations of A4 and its review fix: the
+    sections' tier_modes, the narrative's tier_modes, the brief's other
+    views, the tier cards' grid, the anchor overlay's grid, the probe and
+    narrative readers and the bait cards' no-bait twin each make this test
+    fail. The old-blob control below shows the inversion reaches a reader
+    that reads every mode."""
+    for amode in (STRAT, 'pvpoke'):
+        st = copy.deepcopy(both_tier_state)
+        st['analysis_mode'] = amode
+        base = analysis_output(st, tmp_path / f'{amode}_a', monkeypatch)
+        inv = analysis_output(invert_other_tier(st), tmp_path / f'{amode}_b',
+                              monkeypatch)
+        assert base['sections'] and base['narratives']
+        assert base['which_build'][0] and base['data']['anchorFlipSets']
+        assert base == inv, amode
+    # Positive control: an old blob (no analysis_mode) analyses every page
+    # mode, so the same inversion of the PvPoke tier changes its analysis.
+    st = copy.deepcopy(both_tier_state)
+    inv = invert_other_tier(st)
+    del st['analysis_mode'], inv['analysis_mode']
+    old = analysis_output(st, tmp_path / 'old_a', monkeypatch)
+    old_inv = analysis_output(inv, tmp_path / 'old_b', monkeypatch)
+    assert old['sections'] != old_inv['sections']
+
+
+def test_mirror_population_is_baked_and_read_on_the_analysis_tier(
+        both_tier_state):
+    """The dive bakes the mirror population on the analysis tier, and the
+    builds read it only for a grid of that tier. Pre-A4 (CODE-READ) the
+    bake swept {'bait': 'pvpoke', 'nobait': 'pvpoke:nobait'}; reverting it
+    left every A4 test green (review) and fails this one (MEASURED). Before
+    the guard (MEASURED) population_arm returned the strat population for a
+    PvPoke-tier grid."""
+    import deep_dive_builds as builds
+    import numpy as np
+    pop = both_tier_state['mirror_population']
+    assert pop['render_mode'] == STRAT
+    assert pop['bait_modes'] == {'bait': STRAT,
+                                 'nobait': 'pvpoke:nobait:pogodives'}
+    arm = next(i for i, a in enumerate(pop['arms']) if a is not None)
+    n_iv, n_sc, _m = np.asarray(pop['arms'][arm]['scores']['bait']).shape
+    for mode, want in ((STRAT, True), ('pvpoke:nobait:pogodives', True),
+                       ('pvpoke', False), ('pvpoke:nobait', False)):
+        ctx = {'state': both_tier_state, 'arm': arm, 'mode': mode,
+               'n_iv': n_iv, 'n_sc': n_sc}
+        assert (builds.population_arm(ctx) is not None) is want, mode
+
+
+_BAIT_CARD = re.compile(r'Beats PvPoke default ([^<>"\\]+?) in the '
+                        r'([^<>"\\]+?) (with bait|no bait) only')
+
+
+def bait_cards(out):
+    """The bait-differential cards ('Per-matchup IV finder') in the
+    analysis sections, as a sorted list of (opponent, scenario, bait)."""
+    txt = json.dumps(out['sections'])
+    return sorted(set(_BAIT_CARD.findall(txt)))
+
+
+def test_bait_differential_cards_compare_within_the_tier(
+        both_tier_state, tmp_path, monkeypatch):
+    """The bait-differential cards compare the analysis grid with ITS
+    no-bait twin. Planted: the strat no-bait grid equals the strat bait
+    grid except against opponent 0 in scenario 0, where half the spreads
+    flip. The strat analysis then names that one matchup, on the both-tier
+    page and on its single-tier twin alike.
+
+    MEASURED pre-fix (the twin was compose_mode(base, 'nobait'), which
+    drops the tier): no card on either page. The both-tier page compared
+    the strat bait grid with the PvPoke no-bait grid, which the plant does
+    not touch, and the single-tier strat page found no no-bait grid at all
+    (the review's Cramorant UL blob: 3 such cards on the page, 1 on the
+    strat tier alone)."""
+    st = copy.deepcopy(both_tier_state)
+    assert st['analysis_mode'] == STRAT
+    n_sc = len(st['shield_scenarios'])
+    n_opp = len(st['opponent_names'])
+    for md in st['moveset_data']:
+        bait = md['scores'][STRAT]
+        nb = list(bait)
+        n_iv = len(nb) // (n_sc * n_opp)
+        for iv in range(0, n_iv, 2):
+            nb[iv * n_sc * n_opp] = 1000 - nb[iv * n_sc * n_opp]
+        md['scores']['pvpoke:nobait:pogodives'] = nb
+    both = bait_cards(analysis_output(st, tmp_path / 'a', monkeypatch))
+    one = bait_cards(analysis_output(single_tier(st, 'pogodives'),
+                                     tmp_path / 'b', monkeypatch))
+    assert both, 'no bait-differential card: the plant did not take'
+    assert {c[0] for c in both} == {st['opponent_names'][0]}
+    assert both == one
+
+
+def test_other_tier_grids_do_not_reach_the_l51_analysis(
+        both_tier_bb_state, tmp_path, monkeypatch):
+    """The same inversion on the best-buddy dive: the L51 pass's analysis
+    (its own generate_analysis_sections call, from the L51 score arrays)
+    reads the analysis tier too, with the energy-lead and rank-1 twins on
+    the page. (MEASURED: building the L51 score arrays from every page mode
+    leaves this green, because every reader of them filters by tier; that
+    narrowing is pinned by the census only.)"""
+    st = both_tier_bb_state
+    assert st['best_buddy']['active'] and not st['best_buddy']['noop']
+    assert any(md.get('scores_l51') for md in st['moveset_data'])
+    base = analysis_output(st, tmp_path / 'a', monkeypatch)
+    inv = analysis_output(invert_other_tier(st), tmp_path / 'b', monkeypatch)
+    # Two passes per page (L50, then L51), each with its sections.
+    assert len(base['sections']) >= 2 and all(base['sections'])
+    assert base == inv
+
+
+def test_mirror_synth_scores_reads_the_given_grid(both_tier_state, tmp_path,
+                                                  monkeypatch):
+    """The mirror-tier synthesis reads the analysis grid: the helper takes
+    the grid it is given (pre-A4 it took a literal '{mi}_pvpoke'), and both
+    of its callers (the sections and the narrative) pass the analysis
+    page mode."""
+    from deep_dive_lib import render
+    arrays = {'0_pvpoke': [1], f'0_{STRAT}': [2], '1_rank1': [3]}
+    assert render._mirror_synth_scores(arrays, 0, STRAT) == [2]
+    assert render._mirror_synth_scores(arrays, 0, 'pvpoke') == [1]
+    assert render._mirror_synth_scores(arrays, 1, 'pvpoke') == [3]
+    seen = []
+    real = render._mirror_synth_scores
+
+    def spy(score_arrays, moveset_idx, mode):
+        seen.append(mode)
+        return real(score_arrays, moveset_idx, mode)
+    monkeypatch.setattr(render, '_mirror_synth_scores', spy)
+    analysis_output(both_tier_state, tmp_path, monkeypatch)
+    assert len(seen) >= 2 and set(seen) == {STRAT}
+
+
+def test_builds_other_views_are_the_analysis_tier(both_tier_state):
+    """The builds' 'holds in N of M views' counts run over the analysis
+    tier's other grids only. MEASURED pre-fix shape: other_modes held the
+    three other page modes, two of them PvPoke grids."""
+    import deep_dive_builds as builds
+    for amode, want in ((STRAT, ['pvpoke:nobait:pogodives']),
+                        ('pvpoke', ['pvpoke:nobait'])):
+        st = copy.deepcopy(both_tier_state)
+        st['analysis_mode'] = amode
+        ctx = builds.build_ctx(st, 0)
+        assert ctx['mode'] == amode
+        assert sorted(ctx['other_modes']) == want
+
+
+def test_l51_pass_gets_the_analysis_tier_arrays(both_tier_bb_state, tmp_path,
+                                                monkeypatch):
+    """The L51 pass hands its analysis the analysis tier's L51 grids only
+    (the L50 pass gets the page's arrays, which the page also embeds).
+    MEASURED pre-A4: the L51 arrays held every page mode (24 per moveset
+    here); the readers' own tier filter hides that from the output, so this
+    pins the hand-off itself."""
+    seen = []
+    real = _REAL_GAS
+
+    def spy(*a, **kw):
+        seen.append(sorted(a[1]))
+        return real(*a, **kw)
+    monkeypatch.setattr(dd, 'generate_analysis_sections', spy)
+    st = copy.deepcopy(both_tier_bb_state)
+    st['html_path'] = str(tmp_path / 'page.html')
+    st['split_movesets'] = False
+    dd.render_dive_html(st)
+    assert len(seen) == 2
+    l50, l51 = seen
+    assert sum(R.parse_policy(k.split('_', 1)[1]) == 'pvpoke'
+               for k in l50) >= 4
+    assert len(l51) >= 4
+    assert all(R.parse_policy(k.split('_', 1)[1]) == 'pogodives'
+               for k in l51)

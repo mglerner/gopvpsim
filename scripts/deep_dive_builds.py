@@ -58,6 +58,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deep_dive_brief as brief  # noqa: E402
 import deep_dive_matchup_clusters as clusters  # noqa: E402
 from deep_dive_lib.opponents import parse_opponent_spec  # noqa: E402
+from deep_dive_rendering import parse_policy  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Knobs. Every one is the reference implementation's value; changing one is a
@@ -2411,6 +2412,11 @@ def population_arm(ctx, level='l50'):
     """
     pop = ctx['state'].get('mirror_population')
     if not pop or pop.get('level') != level:
+        return None
+    # A population baked on the other policy tier (mirror_population.
+    # render_mode; 'pvpoke' before the field) does not describe this grid.
+    if (parse_policy(pop.get('render_mode') or 'pvpoke')
+            != parse_policy(str(ctx['mode']))):
         return None
     arms = pop.get('arms') or []
     if ctx['arm'] >= len(arms) or arms[ctx['arm']] is None:

@@ -3948,7 +3948,12 @@ def render_results_section(data_obj, moveset_label, opp_label,
     # where the win set differs between bait-on and bait-off. Emit
     # categories for "only wins with bait" and "only wins without bait".
     if has_bait_axis and score_arrays is not None:
-        nobait_mode = compose_mode(parse_mode(opp_iv_mode)[0], 'nobait')
+        # The no-bait twin of the analysis grid: same opp IVs, energy and
+        # policy tier (dropping the tier compared a strat bait grid with the
+        # PvPoke no-bait grid, so a tier difference read as a bait one).
+        nobait_mode = compose_mode(parse_mode(opp_iv_mode)[0], 'nobait',
+                                   parse_energy(opp_iv_mode),
+                                   parse_policy(opp_iv_mode))
         nobait_key = f'{moveset_idx}_{nobait_mode}'
         nobait_scores = score_arrays.get(nobait_key, [])
         n_ivs = data_obj['nIvs']

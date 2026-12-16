@@ -2,6 +2,27 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Analysis tier: bait cards' twin, population guard, tests
+
+Review of A4 (15a82d5). Root cause: the bait-differential cards ('Per-matchup
+IV finder', `render_results_section`) built the no-bait twin of the analysis
+grid as `compose_mode(base, 'nobait')`, dropping its tier and energy, so a
+strat analysis compared the strat bait grid with the PvPoke no-bait grid (a
+tier difference read as a bait one) and a single-tier strat page lost the
+cards; the twin now keeps energy and tier (same string at defaults).
+`deep_dive_builds.population_arm` returns None for a population baked on the
+other tier. Tests (`tests/test_analysis_tier_readers.py`): the other tier's
+grids inverted change no analysis output (sections, narratives, which-build,
+DATA tiers / anchor-flip sets; strat and PvPoke analysis; old-blob control
+changes), the same on a best-buddy Marill dive (L51 pass, new fixture
+`both_tier_bb_state`), a planted bait difference (pre-fix: no card on either
+page), population tier, builds' other views, mirror-synth grid, L51 array
+hand-off. `both_tier_state` now runs the mirror slayer and the mirror
+population (blob to tmp). Measured: 16 of 17 single reverting mutations of
+A4 fail a behaviour test (brief `gate_recompute` is census-only: no affordable
+fixture has a floor); the render fixture's page is byte-identical apart from
+the CLI line.
+
 ## 2026-12-15 -- Analysis readers read the analysis tier only
 
 PLAN2 commit A4 with CRITIQUE2 F1 and fixes 1-2

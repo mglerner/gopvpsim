@@ -411,57 +411,88 @@ def small_dive_html(tmp_path_factory):
 
 
 # A both-tier dive whose tiers DIFFER (PLAN2 A4): Malamar GL, `--policy both
-# --analysis-tier pogodives`, on a 36-spread IV subset against six opponents
+# --analysis-tier pogodives`, on a 48-spread IV subset against six opponents
 # (the mirror among them), cache off, no blob under userdata/. Malamar is the
 # map's D8 case (its mirror and self-debuff lines move under the strat), so
-# the analysis read from either tier is visibly different.
+# the analysis read from either tier is visibly different. The mirror slayer
+# and the mirror population run (the subset holds the slayer's seed spread
+# 4/15/15), so the anchor readers and the population have data; thresholds
+# stay off (malamar.toml is stale) and best buddy is a no-op for Malamar.
 BOTH_TIER_OPPONENTS = ['Malamar', 'Azumarill', 'Medicham', 'Galvantula',
                        'Sableye (Shadow)', 'Lanturn']
 BOTH_TIER_ARGS = [
     'Malamar', '--league', 'great', '--no-active-variants',
-    '--species-iv-floor', '12,13,13', '--top-movesets', '2',
+    '--species-iv-floor', '4,14,14', '--top-movesets', '2',
     '--policy', 'both', '--analysis-tier', 'pogodives',
-    '--no-thresholds', '--no-mirror-slayer', '--best-buddy', 'off',
-    '--no-cache', '--no-sweep-cache', '--no-replay-dump',
+    '--no-thresholds', '--best-buddy', 'off',
+    '--no-cache', '--no-sweep-cache',
     '--quiet', '--log-file', '/dev/null',
 ]
 
 
-@pytest.fixture(scope='session')
-def both_tier_state(tmp_path_factory):
-    """The render state of ONE real both-tier dive (BOTH_TIER_ARGS), with
-    its replay blob written under a tmp dir (``replay_blob_path`` set, so
-    the which-build section computes). Built once per session (a few
-    seconds: sims, no render). Returns the state itself: callers that
-    change it must ``copy.deepcopy`` first."""
+def _capture_dive_state(tmp, args):
+    """Run ``deep_dive.main()`` in-process on ``args`` and return the state
+    it would render (the render itself is skipped). A replay blob, when the
+    args ask for one, goes to ``tmp/dive.replay.pkl.gz``, never under
+    userdata/replay/."""
     import os
     dd = load_deep_dive()
-    tmp = tmp_path_factory.mktemp('both_tier')
-    opp_file = tmp / 'opps.txt'
-    opp_file.write_text('\n'.join(BOTH_TIER_OPPONENTS) + '\n')
+    blob = tmp / 'dive.replay.pkl.gz'
     seen = {}
-    real_render = dd.render_dive_html
+    real_render, real_dump = dd.render_dive_html, dd.dump_replay_state
+    dd.dump_replay_state = (lambda state, path=None, background=False:
+                            real_dump(state, path=str(blob),
+                                      background=background))
     old_argv, old_pin = sys.argv, os.environ.get('GOPVPSIM_PIN_DATA_CACHE')
     os.environ['GOPVPSIM_PIN_DATA_CACHE'] = '1'
     dd.render_dive_html = lambda state: seen.setdefault('state', state)
-    sys.argv = (['deep_dive.py'] + BOTH_TIER_ARGS
-                + ['--opponents-file', str(opp_file),
-                   '--reserve-cpus', str(max(0, (os.cpu_count() or 4) - 4)),
+    sys.argv = (['deep_dive.py'] + args
+                + ['--reserve-cpus', str(max(0, (os.cpu_count() or 4) - 4)),
                    '--html', str(tmp / 'unused.html')])
     try:
         dd.main()
     finally:
         sys.argv = old_argv
         dd.render_dive_html = real_render
+        dd.dump_replay_state = real_dump
         if old_pin is None:
             os.environ.pop('GOPVPSIM_PIN_DATA_CACHE', None)
         else:
             os.environ['GOPVPSIM_PIN_DATA_CACHE'] = old_pin
-    state = seen['state']
-    blob = tmp / 'dive.replay.pkl.gz'
-    dd.dump_replay_state(state, path=str(blob))
-    state['replay_blob_path'] = str(blob)
+    return seen['state']
+
+
+@pytest.fixture(scope='session')
+def both_tier_state(tmp_path_factory):
+    """The render state of ONE real both-tier dive (BOTH_TIER_ARGS), with
+    its replay blob written under a tmp dir (``replay_blob_path`` set, so
+    the which-build section computes, and the dive bakes its mirror
+    population). Built once per session (a few seconds: sims, no render).
+    Returns the state itself: callers that change it must
+    ``copy.deepcopy`` first."""
+    import os
+    tmp = tmp_path_factory.mktemp('both_tier')
+    opp_file = tmp / 'opps.txt'
+    opp_file.write_text('\n'.join(BOTH_TIER_OPPONENTS) + '\n')
+    state = _capture_dive_state(
+        tmp, BOTH_TIER_ARGS + ['--opponents-file', str(opp_file)])
+    assert state['replay_blob_path'] == os.path.abspath(
+        tmp / 'dive.replay.pkl.gz')
     return state
+
+
+@pytest.fixture(scope='session')
+def both_tier_bb_state(tmp_path_factory):
+    """The render state of the render fixture's dive (SMALL_DIVE_ARGS:
+    Marill, best buddy ACTIVE, both opp-IV modes, energy lead, both
+    policies) analysed on the strat (``--analysis-tier pogodives``). The
+    one both-tier state with an L51 grid and an energy axis. Marill's two
+    tiers are identical cell for cell, so only a test that changes one
+    tier's grids can tell the tiers apart on it. No blob, no render; about
+    a second. Callers that change it must ``copy.deepcopy`` first."""
+    return _capture_dive_state(tmp_path_factory.mktemp('both_tier_bb'),
+                               SMALL_DIVE_ARGS
+                               + ['--analysis-tier', 'pogodives'])
 
 
 @pytest.fixture
