@@ -174,7 +174,7 @@ def test_events_agree_with_the_display_timeline():
 
 def test_mirror_events_identify_the_actor():
     """Malamar vs Malamar: the display timeline cannot say who threw what
-    (timeline_to_actions refuses it). Ground truth: the same battle with
+    (without events timeline_to_actions refuses it). Ground truth: the same battle with
     seat 1 renamed (display only; the outcome is identical), whose
     timeline IS attributable. The events of the unrenamed mirror give the
     actor of every charged move, and timeline_to_actions(actors=...) then
@@ -191,8 +191,10 @@ def test_mirror_events_identify_the_actor():
             b.reset_for_battle(s1, a)
             r = simulate(a, b, charged_policy_0=pol, charged_policy_1=pol,
                          log=True)
-            with pytest.raises(ValueError):
-                S.timeline_to_actions(r, a, b, partial_buffs='assume_none')
+            # Pre-X1 the mirror was refused here (ValueError); X1 reads the
+            # events, so it now equals the actors= route below.
+            by_events, _ = S.timeline_to_actions(r, a, b,
+                                                 partial_buffs='assume_none')
             _check_shield_accounting(r, (s0, s1))
 
             a2, b2 = _gl_mon('Malamar'), _gl_mon('Malamar')
@@ -209,6 +211,7 @@ def test_mirror_events_identify_the_actor():
                                          partial_buffs='assume_none')
             assert acts == S.timeline_to_actions(r2, a2, b2,
                                                  partial_buffs='assume_none')
+            assert by_events == acts[0]
             n_events += len(r.charged_events)
             actors_seen |= {e.actor for e in r.charged_events}
     assert actors_seen == {0, 1}

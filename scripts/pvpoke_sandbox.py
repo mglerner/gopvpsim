@@ -31,6 +31,10 @@ Typical use -- verify THROUGH THE URL, not through the spec
     assert got['score'][0] == r.pvpoke_score(0)
     assert got['hp'] == r.hp_remaining and got['shields'] == r.shields_remaining
 
+    # The full comparison (score, HP, final stat stages, the page's first
+    # run); verify_urls(urls) does many links in one node process.
+    assert replay_mismatches(got, r, p0, p1) == []
+
 :func:`verify_url` takes the URL **string** and re-derives everything
 from it -- routing, the dropdown-index decode, the pinned spread, the
 action script.  That is deliberate: the move segment is the only
@@ -118,6 +122,13 @@ Both link forms are positional paths, produced by PvPoke's
                 ``undefined <= 1500`` is false, and seven entries have no
                 such field -- + ``FRUSTRATION`` for a ``_shadow`` entry),
                 **sorted by moveId**.  See :func:`move_pools`.
+                ``move_ids=True`` emits the other accepted form instead,
+                ``FAST-CHARGED1-CHARGED2[-CHARGED3]`` move ids, which is
+                what the dive pages' ``cmpBattleUrl`` builds
+                (``pvpoke_links.moveset_segment``).  It needs two charged
+                moves: a one-move set has no id form (the parser would
+                leave slot 2 auto-selected), so it is refused with code
+                ``c`` (:class:`SandboxLinkRefused`).
                 A third charged slot indexes a *different* pool
                 (``extraChargedMovePool``); since pvpoke 574aeb0da
                 ``hasThirdChargedMove()`` is ``hasTag("mega")``, so it is
@@ -143,7 +154,12 @@ the numeric block when it has at least 8 elements, so emit all nine::
 
     {speciesId}-{level}-{atkIV}-{defIV}-{hpIV}-{atkBuff+4}-{defBuff+4}-{baitShields}-{optimizeMoveTiming}
 
-* ``level``   half-levels allowed (``40.5``).
+* ``level``   half-levels allowed (``40.5``).  A level above the
+  league's default cap of 50 (a best-buddy ``@51`` spread at 50.5 or 51)
+  needs no cap segment: ``Pokemon.setLevel`` raises that Pokemon's own
+  ``levelCap`` to the level it is given (Pokemon.js:2011), so the pinned
+  block alone carries it.  Measured through :func:`verify_url` (the
+  local driver, not a browser) in ``tests/test_pvpoke_sandbox.py``.
 * ``*IV``     0..15.
 * ``*Buff+4`` starting stat stages, offset by 4 so the URL has no minus
   signs (4 = neutral, 5 = +1, 3 = -1).  PvPoke clamps to -4..4; a stage
@@ -168,7 +184,15 @@ spread (PvPoke only ``console.error``s), so this module warns instead.
 
 Coupling to watch
 -----------------
-:func:`timeline_to_actions` parses ``BattleResult.timeline``, which is a
+:func:`timeline_to_actions` reads ``BattleResult.charged_events`` (the
+structured ``(turn, actor, move_id, shielded, cancelled)`` list a
+``log=True`` sim fills) when it is present; that is what makes a mirror
+transcribable.  On a non-mirror battle it ALSO parses the display
+timeline and raises unless the two agree, so the parse below stays a
+live cross-check.  Without events (an older result) the display parse is
+the only source.
+
+The display parse reads ``BattleResult.timeline``, which is a
 *human-readable display log* with no stability contract -- a wording
 change silently yields zero actions.  Two patterns are pinned:
 ``_CHARGED_RE`` (resolved charged moves) and ``_CANCEL_RE`` (charged
@@ -177,10 +201,7 @@ moves decided then cancelled, which must ALSO be scripted -- see
 at least one action whenever the timeline contains ``" uses "``; a line
 containing ``" CANCELLED ("`` that ``_CANCEL_RE`` cannot parse is a hard
 error; and the pre-publish gate is :func:`verify_url`, which would catch
-a truncated action list as a score mismatch.  If ``BattleResult`` ever
-grows a structured per-event list (actor index, turn, move id, shielded),
-switch to it -- that would also make mirror matchups transcribable, which
-the string log fundamentally is not (see :func:`timeline_to_actions`).
+a truncated action list as a score mismatch.
 
 Gamemaster provenance
 ---------------------
@@ -206,9 +227,10 @@ from pathlib import Path
 
 __all__ = [
     'PokeSpec', 'Action', 'timeline_to_actions', 'action_str',
-    'move_pools', 'move_index_str', 'poke_url_segment',
+    'move_pools', 'move_index_str', 'move_id_str', 'poke_url_segment',
     'sandbox_url', 'plain_battle_url', 'verify_url', 'run_pvpoke',
-    'load_gamemaster', 'DEFAULT_PVPOKE_ROOT',
+    'load_gamemaster', 'DEFAULT_PVPOKE_ROOT', 'SandboxLinkRefused',
+    'verify_urls', 'replay_mismatches', 'PAGE_LINK_PARTIAL_BUFFS',
 ]
 
 DEFAULT_PVPOKE_ROOT = Path(__file__).resolve().parents[1].parent / 'pvpoke'
@@ -218,6 +240,27 @@ URL_DRIVER = _HERE / 'pvpoke_url_run.js'      # URL string -> Battle.js
 HOST = 'https://pvpoke.com'
 
 SHADOW_TYPES = ('normal', 'shadow', 'purified')
+
+#: How dive-page links treat a partial-chance buff move (owner decision O7,
+#: open; PLAN2 recommends this value). ``'assume_none'`` scripts every such
+#: move with its buffs digit 0 and relies on :func:`replay_mismatches`,
+#: which compares the final stat stages, to reject a battle where the buff
+#: landed in our engine; ``'refuse'`` gives those battles no link (30 of
+#: 171 strat-differing cells in the PLAN2 sample).
+PAGE_LINK_PARTIAL_BUFFS = 'assume_none'
+
+
+class SandboxLinkRefused(ValueError):
+    """A link this module will not build, with a short machine code.
+
+    ``code``: ``'m'`` mirror the display log cannot attribute (no
+    ``charged_events``), ``'c'`` one charged move in a move-id segment,
+    ``'l'`` a level-cap segment on a sandbox link.
+    """
+
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
 
 
 @lru_cache(maxsize=4)
@@ -487,11 +530,16 @@ def timeline_to_actions(result, p0, p1, *, actors=None,
     encoder gap resolved 2026-08-27 (UL Cramorant vs Lapras 1-1 read 656
     through the link against 662 in the sim, exactly one phantom Psywave).
 
+    Structured events.  When ``result.charged_events`` is non-empty (any
+    ``log=True`` sim with a charged move) and ``actors`` is not given, the
+    actions come from the events: they carry the player index, so a mirror
+    is transcribable.  On a non-mirror battle the display timeline is
+    parsed as well and a disagreement is a hard error.
+
     Pass ``actors=[...]`` (one player index per charged line, in timeline
     order, excluding auto-fired moves and non-replayable cancels) to
-    supply the true indices from a caller that has them; that is the
-    supported route for mirrors until ``BattleResult`` exposes a
-    structured event list.
+    supply the indices yourself; the display parse then uses them and the
+    events are not read.
     """
     if not result.timeline:
         raise ValueError('empty timeline: re-run simulate() with log=True')
@@ -512,21 +560,92 @@ def timeline_to_actions(result, p0, p1, *, actors=None,
                 'buffs digit by hand, or pass partial_buffs="assume_none" AND '
                 'prove it with verify_url: compare BOTH the score/HP/shields '
                 'and the final stat stages (verify_url returns '
-                '"finalStatBuffs"), which is what makes a missed or spurious '
-                'proc observable rather than merely unlikely.')
+                '"finalStatBuffs"; replay_mismatches compares both), which is '
+                'what makes a missed or spurious proc observable rather than '
+                'merely unlikely.')
 
-    if actors is None and _base_name(n0) == _base_name(n1):
-        raise ValueError(
-            f'cannot attribute actions from the display log: both sides are '
-            f'{_base_name(n0)!r} (a mirror), so every line names the same '
-            'species. Pass actors=[...] with the true player index per charged '
-            'line, in timeline order.')
+    mirror = _base_name(n0) == _base_name(n1)
+    events = getattr(result, 'charged_events', None)
+    if events and actors is None:
+        parsed, auto = _parse_events(events, p0, p1)
+        if not mirror:
+            check, check_auto = _parse_timeline(result, slots)
+            check = _attributed(check, None, n0, n1)
+            if (check, check_auto) != (parsed, auto):
+                raise ValueError(
+                    'BattleResult.charged_events and the display timeline '
+                    f'disagree:\n events   {parsed} {auto}\n timeline '
+                    f'{check} {check_auto}')
+    else:
+        if actors is None and mirror:
+            raise SandboxLinkRefused('m', (
+                f'cannot attribute actions from the display log: both sides '
+                f'are {_base_name(n0)!r} (a mirror), so every line names the '
+                'same species, and the result has no charged_events. Re-run '
+                'simulate() with log=True, or pass actors=[...] with the true '
+                'player index per charged line, in timeline order.'))
+        parsed, auto = _parse_timeline(result, slots)
+        parsed = _attributed(parsed, actors, n0, n1)
+    return _encode(parsed, slots), auto
 
+
+def _parse_events(events, p0, p1):
+    """``charged_events`` -> ``([(turn, actor, move name, shielded)], auto)``
+    with the same filters as the display parse: auto-fired moves go to
+    ``auto``, cancels are kept only for :data:`_CANCEL_REPLAYABLE` reasons.
+    Moves are named the way the display log names them, so the slot lookup
+    in :func:`_encode` is shared with the display path."""
+    names = {}
+    for bp in (p0, p1):
+        for m in list(bp.charged_moves) + list(
+                (getattr(bp, '_extra_charged', None) or {}).values()):
+            names.setdefault(m['moveId'], m.get('name', m['moveId']))
+    missing = {e.move_id for e in events} - set(names)
+    if missing:
+        from gopvpsim.moves import get_moves
+        allc = get_moves()[1]
+        for mid in missing:
+            if mid in allc:
+                names[mid] = allc[mid].get('name', mid)
+    parsed, auto = [], []
+    for e in events:
+        name = names.get(e.move_id, e.move_id)
+        if name.startswith(AUTO_FIRED_PREFIXES):
+            auto.append((e.turn, name))
+            continue
+        if e.cancelled is not None and e.cancelled not in _CANCEL_REPLAYABLE:
+            continue
+        parsed.append((e.turn, int(e.actor), name,
+                       bool(e.shielded) and e.cancelled is None,
+                       e.cancelled is None))
+    return parsed, auto
+
+
+def _attributed(parsed, actors, n0, n1):
+    """Display-parse rows ``(turn, who, move, shielded, resolved)`` ->
+    ``(turn, actor, move, shielded, resolved)``."""
+    if actors is not None and len(actors) != len(parsed):
+        raise ValueError(f'actors has {len(actors)} entries but the timeline '
+                         f'has {len(parsed)} encodable charged moves')
+    out = []
+    for i, (turn, who, move, shielded, resolved) in enumerate(parsed):
+        if actors is not None:
+            actor = int(actors[i])
+            if actor not in (0, 1):
+                raise ValueError('actors entries must be 0 or 1')
+        else:
+            actor = _attribute(who, n0, n1, turn)
+        out.append((turn, actor, move, shielded, resolved))
+    return out
+
+
+def _parse_timeline(result, slots):
+    """The display-log parse: ``([(turn, who, move, shielded, resolved)],
+    auto)``, ``who`` being the logged species name."""
     # Longest-first so "Ice Beam" never eats the tail of a longer name.
     _move_names = sorted(set(slots[0]) | set(slots[1]), key=len, reverse=True)
 
     parsed, auto, saw_uses = [], [], False
-    resolved_turns = set()   # our-clock turns on which a thrown charged move RESOLVED
     for line in result.timeline:
         if ' uses ' in line:
             saw_uses = True
@@ -537,8 +656,7 @@ def timeline_to_actions(result, p0, p1, *, actors=None,
             if move.startswith(AUTO_FIRED_PREFIXES):
                 auto.append((turn, move))
                 continue
-            parsed.append((turn, who, move, tail == 'SHIELDED'))
-            resolved_turns.add(turn)
+            parsed.append((turn, who, move, tail == 'SHIELDED', True))
             continue
 
         # A charged move that was DECIDED and then cancelled.  It must still
@@ -566,7 +684,7 @@ def timeline_to_actions(result, p0, p1, *, actors=None,
             continue
         if reason not in _CANCEL_REPLAYABLE:
             continue
-        parsed.append((turn, who, move, False))
+        parsed.append((turn, who, move, False, False))
 
     if saw_uses and not parsed and not auto:
         raise ValueError(
@@ -574,19 +692,17 @@ def timeline_to_actions(result, p0, p1, *, actors=None,
             'move pattern -- BattleResult.timeline\'s wording has probably '
             'changed and _CHARGED_RE needs updating (see module docstring, '
             '"Coupling to watch")')
+    return parsed, auto
 
-    if actors is not None and len(actors) != len(parsed):
-        raise ValueError(f'actors has {len(actors)} entries but the timeline '
-                         f'has {len(parsed)} encodable charged moves')
 
+def _encode(parsed, slots):
+    """``(turn, actor, move name, shielded, resolved)`` rows -> sandbox
+    actions on PvPoke's turn clock."""
+    # our-clock turns on which a thrown charged move RESOLVED
+    resolved_turns = {turn for turn, _a, _m, _s, resolved in parsed
+                      if resolved}
     actions, seen = [], set()
-    for i, (turn, who, move, shielded) in enumerate(parsed):
-        if actors is not None:
-            actor = int(actors[i])
-            if actor not in (0, 1):
-                raise ValueError('actors entries must be 0 or 1')
-        else:
-            actor = _attribute(who, n0, n1, turn)
+    for turn, actor, move, shielded, _resolved in parsed:
         if move not in slots[actor]:
             raise ValueError(
                 f'turn {turn}: {move!r} is not a selected charged move of '
@@ -635,7 +751,7 @@ def timeline_to_actions(result, p0, p1, *, actors=None,
     for a in actions:
         prior = sum(1 for t in resolved_turns if t < a.turn)
         shifted.append(dataclasses.replace(a, turn=a.turn + prior))
-    return shifted, auto
+    return shifted
 
 
 # ---------------------------------------------------------------------------
@@ -795,10 +911,24 @@ def _shields_segment(shields):
     return f'{a}{b}'
 
 
+def move_id_str(spec: PokeSpec):
+    """The move-id form of the ``{m1}``/``{m2}`` segment
+    (``FAST-CHARGED1-CHARGED2[-CHARGED3]``), built by
+    ``pvpoke_links.moveset_segment`` like every other hard-moveset link."""
+    from pvpoke_links import moveset_segment
+    seg = moveset_segment(spec.fast, list(spec.charged))
+    if seg is None:
+        raise SandboxLinkRefused('c', (
+            f'{spec.species_id}: a move-id segment needs two charged moves '
+            f'(got {spec.charged!r}); with one, PvPoke leaves slot 2 '
+            'auto-selected. Use the dropdown-index form (move_ids=False).'))
+    return seg
+
+
 def _battle_path(cp, p1, p2, shields, gamemaster, sandbox, actions,
-                 level_cap, pvpoke_root):
+                 level_cap, pvpoke_root, move_ids=False):
     if sandbox and level_cap:
-        raise ValueError(
+        raise SandboxLinkRefused('l',
             'a sandbox link cannot carry a level cap: the two '
             'battle/sandbox/ rewrite rules match the CP segment with '
             r'(\d+), so "%s-%s" matches no rule and the URL 404s. '
@@ -811,9 +941,12 @@ def _battle_path(cp, p1, p2, shields, gamemaster, sandbox, actions,
     for spec in (p1, p2):
         _warn_cp(spec, cp, pvpoke_root)
     path += [cp_seg, poke_url_segment(p1), poke_url_segment(p2),
-             _shields_segment(shields),
-             move_index_str(p1, cp, gamemaster, pvpoke_root=pvpoke_root),
-             move_index_str(p2, cp, gamemaster, pvpoke_root=pvpoke_root)]
+             _shields_segment(shields)]
+    if move_ids:
+        path += [move_id_str(p1), move_id_str(p2)]
+    else:
+        path += [move_index_str(p1, cp, gamemaster, pvpoke_root=pvpoke_root),
+                 move_index_str(p2, cp, gamemaster, pvpoke_root=pvpoke_root)]
     # Optional starting HP / energy pair -- both segments or neither.
     if any(x is not None for x in (p1.start_hp, p2.start_hp,
                                    p1.start_energy, p2.start_energy)):
@@ -831,17 +964,22 @@ def _battle_path(cp, p1, p2, shields, gamemaster, sandbox, actions,
 
 def plain_battle_url(cp, p1: PokeSpec, p2: PokeSpec, shields, *,
                      gamemaster=None, level_cap=None, host=HOST,
-                     pvpoke_root=None):
-    """A normal (AI-driven) pvpoke.com battle link for this matchup."""
+                     pvpoke_root=None, move_ids=False):
+    """A normal (AI-driven) pvpoke.com battle link for this matchup.
+    ``move_ids=True``: move-id segments (see URL GRAMMAR)."""
     return f'{host}/' + _battle_path(cp, p1, p2, shields, gamemaster,
-                                     False, None, level_cap, pvpoke_root)
+                                     False, None, level_cap, pvpoke_root,
+                                     move_ids)
 
 
 def sandbox_url(cp, p1: PokeSpec, p2: PokeSpec, shields, actions, *,
-                gamemaster=None, level_cap=None, host=HOST, pvpoke_root=None):
-    """A sandbox link that replays ``actions`` instead of PvPoke's AI."""
+                gamemaster=None, level_cap=None, host=HOST, pvpoke_root=None,
+                move_ids=False):
+    """A sandbox link that replays ``actions`` instead of PvPoke's AI.
+    ``move_ids=True``: move-id segments (see URL GRAMMAR)."""
     return f'{host}/' + _battle_path(cp, p1, p2, shields, gamemaster,
-                                     True, actions, level_cap, pvpoke_root)
+                                     True, actions, level_cap, pvpoke_root,
+                                     move_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -889,6 +1027,71 @@ def verify_url(url, *, pvpoke_root=None, default_ivs='gamemaster',
     if res.get('error'):
         raise ValueError(f'{res["error"]}: {url}')
     return res
+
+
+def verify_urls(urls, *, pvpoke_root=None, default_ivs='gamemaster',
+                driver=URL_DRIVER, page=True):
+    """:func:`verify_url` for many URLs in ONE node process (the driver's
+    ``--batch`` mode): PvPoke is booted once instead of once per URL.
+
+    Returns one dict per URL, in order.  Unlike :func:`verify_url` a bad
+    URL does not raise: its dict carries ``'error'`` (the driver's code,
+    or ``'EXCEPTION: ...'``), so one bad link cannot hide the rest.  A
+    driver crash still raises.
+    """
+    urls = list(urls)
+    if not urls:
+        return []
+    if any('\n' in u for u in urls):
+        raise ValueError('a URL contains a newline; the batch is line-based')
+    cmd = ['node', str(driver), '--batch', '--default-ivs', default_ivs]
+    if not page:
+        cmd.append('--single-run')
+    out = subprocess.run(
+        cmd, input='\n'.join(urls) + '\n', capture_output=True, text=True,
+        env={**os.environ,
+             'PVPOKE_ROOT': str(pvpoke_root or DEFAULT_PVPOKE_ROOT)})
+    if out.returncode:
+        raise RuntimeError(f'url driver failed:\n{out.stderr}')
+    res = [json.loads(line) for line in out.stdout.splitlines() if line]
+    if len(res) != len(urls):
+        raise RuntimeError(f'url driver returned {len(res)} results for '
+                           f'{len(urls)} URLs')
+    return res
+
+
+def replay_mismatches(rep, result, p0, p1):
+    """How a :func:`verify_url` replay differs from our battle; ``[]`` =
+    the link replays it.
+
+    Compares what the page shows (score of both sides, ending HP, final
+    stat stages) and the page's FIRST run's HP (so a link that matches
+    only because of the double-run leak is not accepted).  The stat-stage
+    check is what makes ``partial_buffs='assume_none'`` safe: a
+    partial-chance buff that landed in our engine (deterministic meter)
+    never lands in the sandbox (buffs digit 0), and the stages differ.
+    Shields are not compared: the page gives both sides 2 shields when a
+    sandbox link loads, so its end count means nothing for other starts.
+    ``p0``/``p1`` are the simulated ``BattlePokemon`` objects, read after
+    the sim.
+    """
+    if rep.get('error'):
+        return [f'error {rep["error"]}']
+    out = []
+    ours = [result.pvpoke_score(0), result.pvpoke_score(1)]
+    theirs = [round(x) for x in rep['score']]
+    if theirs != ours:
+        out.append(f'score {theirs} != ours {ours}')
+    if list(rep['hp']) != list(result.hp_remaining):
+        out.append(f'hp {rep["hp"]} != ours {result.hp_remaining}')
+    stages = [[p.atk_stage, p.def_stage] for p in (p0, p1)]
+    if [list(b) for b in rep['finalStatBuffs']] != stages:
+        out.append(f'finalStatBuffs {rep["finalStatBuffs"]} != ours {stages}')
+    if 'firstRun' in rep and list(rep['firstRun']['hp']) != list(
+            result.hp_remaining):
+        out.append(f'first-run hp {rep["firstRun"]["hp"]} != ours '
+                   f'{result.hp_remaining}')
+    return out
 
 
 def run_pvpoke(cp, p1: PokeSpec, p2: PokeSpec, shields, *, actions=None,

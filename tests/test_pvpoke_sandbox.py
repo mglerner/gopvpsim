@@ -52,18 +52,27 @@ def test_single_charged_move_pads_move_segment():
 def test_mirror_timeline_refused():
     """Gating fix 2: mirror matches cannot be actor-attributed from
     names; timeline_to_actions must refuse rather than silently
-    misattribute (pre-fix: every action went to player 0)."""
+    misattribute (pre-fix: every action went to player 0). Since X1 the
+    refusal (code 'm') applies only to a result WITHOUT charged_events;
+    with them the mirror is transcribed (see
+    test_mirror_links_replay_through_pvpoke below)."""
+    import types
     from gopvpsim.battle import simulate, pvpoke_dp
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
     from cramorant_policy_lab import make_bp
+    from pvpoke_sandbox import SandboxLinkRefused
     a = make_bp('Cramorant', 'great', False, 'PECK', ['DIVE', 'FLY'])
     b = make_bp('Cramorant', 'great', False, 'PECK', ['DIVE', 'FLY'])
     a.reset_for_battle(1, b)
     b.reset_for_battle(1, a)
     r = simulate(a, b, charged_policy_0=pvpoke_dp,
                  charged_policy_1=pvpoke_dp, log=True)
-    with pytest.raises(ValueError):
-        timeline_to_actions(r, a, b)
+    display_only = types.SimpleNamespace(timeline=r.timeline)
+    with pytest.raises(SandboxLinkRefused) as exc:
+        timeline_to_actions(display_only, a, b)
+    assert exc.value.code == 'm'
+    acts, _auto = timeline_to_actions(r, a, b)
+    assert {x.actor for x in acts} == {0, 1}, acts
 
 
 def test_level_cap_sandbox_url_refused():
@@ -301,3 +310,164 @@ def test_cancel_line_wording_change_is_a_hard_error():
         for ln in r.timeline])
     with pytest.raises(ValueError, match='unparseable cancelled-charged'):
         timeline_to_actions(broken, a, b)
+
+
+# ---------------------------------------------------------------------------
+# X1 (PLAN2 4.3): events, batch mode, move-id links, @51 levels, stage check
+# ---------------------------------------------------------------------------
+
+def _dive_bp(species, fast, charged, shields, ivs, max_level=None):
+    """(BattlePokemon as the dive sweep builds it, its PokeSpec)."""
+    from deep_dive_lib.sweep import make_battle_pokemon
+    from gopvpsim.pokemon import Pokemon
+    kw = {'max_level': max_level} if max_level else {}
+    bp = make_battle_pokemon(species, fast, charged, 'great', shields, *ivs,
+                             **kw)
+    lv = Pokemon.at_best_level(species, *ivs, league='great', **kw).level
+    return bp, PokeSpec(species.lower(), fast, list(charged), ivs=tuple(ivs),
+                        level=lv)
+
+
+def test_batch_equals_one_at_a_time():
+    """verify_urls (one node process, the driver's --batch mode) returns
+    exactly what verify_url returns URL by URL, page and single-run; a bad
+    URL yields an error dict on its own line instead of failing the batch
+    (verify_url raises on the same URL). MEASURED at X1: 549 links in
+    0.25 s batched (about 2,200 URLs/s) against 15.7 URLs/s one node per
+    URL."""
+    from pvpoke_sandbox import verify_urls
+    base = ('https://pvpoke.com/battle/sandbox/1500/'
+            'cramorant-26-5-15-13-4-4-1-1/azumarill-43-4-15-13-4-4-1-1/')
+    urls = [base + '00/0-1-2/0-2-3/15.100000-20.110000-30.101000/',
+            base + '12/0-1-2/0-2-3/15.100000-20.110000-30.101000/',
+            base + '00/PECK-DIVE-FLY/BUBBLE-ICE_BEAM-PLAY_ROUGH/0/',
+            base.replace('sandbox/', '') + '21/0-1-2/0-2-3/',
+            'https://pvpoke.com/battle/sandbox/1500-40/cramorant/azumarill/'
+            '00/0-1-2/0-2-3/0/',
+            'https://pvpoke.com/battle/1500/nosuchmon/azumarill/00/0-1-2/'
+            '0-2-3/']
+    for page in (True, False):
+        batch = verify_urls(urls, page=page)
+        assert len(batch) == len(urls)
+        for url, got in zip(urls, batch):
+            try:
+                one = verify_url(url, page=page)
+            except ValueError as e:
+                assert got['error'] and got['error'] in str(e), (url, got)
+                continue
+            assert got == one, url
+        assert sum('error' in g for g in batch) == 2
+    assert verify_urls([]) == []
+
+
+def test_mirror_links_replay_through_pvpoke():
+    """X1's point: mirrors get links. GL Cramorant vs Cramorant (missiles
+    on both sides), PvPoke default IVs, all 9 starts, both seats on
+    pvpoke_dp and both on pogodives_dp: timeline_to_actions (events route,
+    no actors=) builds a link that replays our battle through PvPoke's
+    Battle.js on every field replay_mismatches checks. Pre-X1 every one of
+    these was refused (ValueError, mirror). MEASURED at X1 over 72 mirror
+    cells (Malamar, Azumarill, Cramorant, Medicham): 72 of 72 verified."""
+    from gopvpsim.battle import pogodives_dp, pvpoke_dp, simulate
+    from gopvpsim.data import get_default_moveset
+    from gopvpsim.pokemon import pvpoke_default_ivs
+    from pvpoke_sandbox import replay_mismatches, verify_urls
+    fast, charged = get_default_moveset('Cramorant', 'great')
+    charged = list(charged)[:2]
+    ivs = tuple(pvpoke_default_ivs('Cramorant', league='great')[1:])
+    cells, urls = [], []
+    for pol in (pvpoke_dp, pogodives_dp):
+        for si in range(9):
+            s0, s1 = divmod(si, 3)
+            a, spec = _dive_bp('Cramorant', fast, charged, s0, ivs)
+            b, _ = _dive_bp('Cramorant', fast, charged, s1, ivs)
+            r = simulate(a, b, charged_policy_0=pol, charged_policy_1=pol,
+                         log=True)
+            acts, _auto = timeline_to_actions(r, a, b)
+            urls.append(sandbox_url(1500, spec, spec, (s0, s1), acts))
+            cells.append((r, a, b, acts))
+    reps = verify_urls(urls)
+    for (r, a, b, acts), rep, url in zip(cells, reps, urls):
+        assert replay_mismatches(rep, r, a, b) == [], url
+    assert sum({x.actor for x in c[3]} == {0, 1} for c in cells) >= 12
+    assert len({c[0].pvpoke_score(0) for c in cells}) >= 4
+
+
+def test_l51_pinned_level_links_replay():
+    """Best-buddy (@51) spreads need no level-cap segment: the pinned
+    level in the Pokemon segment carries 50.5 / 51 (Pokemon.setLevel
+    raises that Pokemon's own cap). GL Medicham 15/3/0 at its cap-51 level
+    50.5 vs four opponents, both seats pogodives_dp, all 9 starts: PvPoke
+    runs the focal at 50.5 and every link replays our battle; the move-id
+    form replays identically. MEASURED at X1: 306 of 306 such cells
+    (Azumarill and Medicham at 50.5, 17 opponents each) verified."""
+    from gopvpsim.battle import pogodives_dp, simulate
+    from gopvpsim.data import get_default_moveset
+    from gopvpsim.pokemon import pvpoke_default_ivs
+    from pvpoke_sandbox import replay_mismatches, verify_urls
+    fast, charged = get_default_moveset('Medicham', 'great')
+    charged = list(charged)[:2]
+    cells, urls, id_urls = [], [], []
+    for opp in ('Azumarill', 'Registeel', 'Lickitung', 'Jellicent'):
+        of, och = get_default_moveset(opp, 'great')
+        och = list(och)[:2]
+        oivs = tuple(pvpoke_default_ivs(opp, league='great')[1:])
+        for si in range(9):
+            s0, s1 = divmod(si, 3)
+            a, s_a = _dive_bp('Medicham', fast, charged, s0, (15, 3, 0),
+                              max_level=51)
+            b, s_b = _dive_bp(opp, of, och, s1, oivs)
+            assert s_a.level == 50.5
+            r = simulate(a, b, charged_policy_0=pogodives_dp,
+                         charged_policy_1=pogodives_dp, log=True)
+            acts, _auto = timeline_to_actions(r, a, b,
+                                              partial_buffs='assume_none')
+            urls.append(sandbox_url(1500, s_a, s_b, (s0, s1), acts))
+            id_urls.append(sandbox_url(1500, s_a, s_b, (s0, s1), acts,
+                                       move_ids=True))
+            cells.append((r, a, b))
+    reps, id_reps = verify_urls(urls), verify_urls(id_urls)
+    for (r, a, b), rep, rep_id, url in zip(cells, reps, id_reps, urls):
+        assert float(rep['level'][0]) == 50.5, url
+        assert replay_mismatches(rep, r, a, b) == [], url
+        assert {k: rep_id[k] for k in ('score', 'hp', 'finalStatBuffs',
+                                       'firstRun')} == {
+            k: rep[k] for k in ('score', 'hp', 'finalStatBuffs',
+                                'firstRun')}, url
+
+
+def test_assume_none_needs_the_stage_check():
+    """partial_buffs='assume_none' scripts a partial-chance buff move with
+    buffs digit 0, so the buff never lands in the sandbox; our engine's
+    deterministic meter can land it. GL Octillery (Octazooka, 50% chance)
+    vs Registeel 2-0, both seats pvpoke_dp: our second Octazooka drops
+    Registeel's Attack by 2 and the battle ends with the same score and HP
+    either way, so a score/HP-only gate (the showcase rule) accepts a link
+    that replays a different battle. replay_mismatches rejects it on the
+    final stat stages alone. MEASURED at X1 (four partial-buff focals x 10
+    opponents x 9 starts): 59 of 360 links rejected, 31 of them on the
+    stages alone."""
+    from gopvpsim.battle import pvpoke_dp, simulate
+    from gopvpsim.data import get_default_moveset
+    from gopvpsim.pokemon import pvpoke_default_ivs
+    from pvpoke_sandbox import replay_mismatches
+    ivs = tuple(pvpoke_default_ivs('Octillery', league='great')[1:])
+    a, s_a = _dive_bp('Octillery', 'WATER_GUN', ['OCTAZOOKA', 'AURORA_BEAM'],
+                      2, ivs)
+    of, och = get_default_moveset('Registeel', 'great')
+    oivs = tuple(pvpoke_default_ivs('Registeel', league='great')[1:])
+    b, s_b = _dive_bp('Registeel', of, list(och)[:2], 0, oivs)
+    r = simulate(a, b, charged_policy_0=pvpoke_dp, charged_policy_1=pvpoke_dp,
+                 log=True)
+    with pytest.raises(ValueError, match='partial-chance'):
+        timeline_to_actions(r, a, b)
+    acts, _ = timeline_to_actions(r, a, b, partial_buffs='assume_none')
+    url = sandbox_url(1500, s_a, s_b, (2, 0), acts)
+    rep = verify_url(url)
+    # the score/HP-only rule passes ...
+    assert (round(rep['score'][0]), rep['hp'], rep['firstRun']['hp']) == (
+        r.pvpoke_score(0), r.hp_remaining, r.hp_remaining), url
+    # ... the stage check does not
+    assert [b.atk_stage, b.def_stage] == [-2, 0]
+    got = replay_mismatches(rep, r, a, b)
+    assert len(got) == 1 and got[0].startswith('finalStatBuffs'), got

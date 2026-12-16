@@ -74,8 +74,11 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   computed per opponent row as well as per page; the Cramorant bar becomes
   sheet + U1 vs U1 alone; cold vs migration decided when the rule is final.
 - **Strat cells link to a PvPoke sandbox replay** of our line
-  (`scripts/pvpoke_sandbox.py`, gated by `verify_url`), built now, not a
-  caveat. Open: which cells get a precomputed action script (payload).
+  (`scripts/pvpoke_sandbox.py`), built now, not a caveat. The module is
+  ready (PLAN2 X1, CHANGELOG 2026-12-16: mirrors, move-id links, @51
+  levels, `verify_urls` batch, `replay_mismatches`). Open: the bake-time
+  builder and payload (X2); owner call O7 (`PAGE_LINK_PARTIAL_BUFFS`); one
+  real-browser check of an @51 and a mirror link before publish.
 - **Strategy page on the site** (Michael 2026-12-15): what the strat does,
   each rule and each decision taken, and tables of what it gains and gives
   up (per league; the stated limits; Cramorant; the mirror).

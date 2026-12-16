@@ -15,7 +15,8 @@
 // Structure and the .htaccess port are adapted from the review instrument
 // $S/rev_url_run.js (adversarial review, 2026-08-27).
 //
-// Usage:  node pvpoke_url_run.js <url> [--default-ivs gamemaster|maximize|scale]
+// Usage:  node pvpoke_url_run.js <url> [--default-ivs gamemaster|maximize|scale] [--single-run]
+//         node pvpoke_url_run.js --batch [same flags] < urls.txt   (one URL per line)
 //         PVPOKE_ROOT=<path>  (default ~/coding/pvpoke)
 //
 // --default-ivs emulates the visitor's Settings -> Default IV's, which is what
@@ -69,11 +70,8 @@ const chargedOptions = pk => ['none'].concat(pk.chargedMovePool.map(m => m.moveI
 const extraOptions = pk => pk.hasThirdChargedMove()
   ? ['none'].concat(pk.extraChargedMovePool.map(m => m.moveId)).concat(['custom']) : [];
 
-function main() {
-  const url = process.argv[2];
-  const dIdx = process.argv.indexOf('--default-ivs');
-  const defaultIVs = dIdx > -1 ? process.argv[dIdx + 1] : 'gamemaster';
-
+// Boot PvPoke once per process (the batch mode reuses it for every URL).
+function boot() {
   // Route PvPoke's chatter to stderr BEFORE booting: GameMaster logs on load
   // and would otherwise corrupt the JSON on stdout.
   console.log = (...a) => process.stderr.write(a.join(' ') + '\n');
@@ -83,9 +81,14 @@ function main() {
     'pokemon/Pokemon.js', 'battle/Battle.js']) ev(path.join(ROOT, 'src', 'js', r));
   const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'data', 'gamemaster.json'), 'utf8'));
   const gm = GameMaster.getInstance(); global.__s(data);
+  return gm;
+}
 
+// One URL -> the result object. Every Battle and Pokemon is built fresh here,
+// so a batch run shares only the booted GameMaster between URLs.
+function runUrl(gm, url, defaultIVs, singleRun) {
   const get = route(url);
-  if (!get) { process.stdout.write(JSON.stringify({ error: 'NO_REWRITE_RULE_MATCHED', url })); return; }
+  if (!get) return { error: 'NO_REWRITE_RULE_MATCHED', url };
 
   const battle = new Battle();
   let cp, cap = 50;                        // leagueselect.php: every option is cap 50
@@ -97,7 +100,7 @@ function main() {
   for (const key of ['p1', 'p2']) {
     const idx = key === 'p2' ? 1 : 0, arr = get[key].split('-');
     const pk = new Pokemon(arr[0], idx, battle);
-    if (!pk.speciesId) { process.stdout.write(JSON.stringify({ error: 'unknown species ' + arr[0] })); return; }
+    if (!pk.speciesId) return { error: 'unknown species ' + arr[0] };
     pk.initialize(battle.getCP(), defaultIVs);   // PokeSelect.js:794 passes settings.defaultIVs
     pk.autoLevel = true;
     if (arr.length >= 8) {                       // Interface.js:1874
@@ -185,7 +188,6 @@ function main() {
   const firstRun = (() => { const q = battle.getPokemon();
     return { hp: [q[0].hp, q[1].hp], shields: [q[0].shields, q[1].shields], turns: battle.getTurns() }; })();
   // --single-run skips the page's second run: engine-level semantics only.
-  const singleRun = process.argv.includes('--single-run');
   if (get.sandbox && !singleRun) { useLog.length = 0; battle.simulate(); }
   const pk = battle.getPokemon();
   // Pokemon.js:2124 getBattleRating (via Battle.js:665) -- the number the
@@ -195,7 +197,7 @@ function main() {
   // exact fractions (e.g. 46/125 + 1 -> 683 instead of 684).
   const score = (a, b) => Math.floor((500 * ((b.stats.hp - b.hp) / b.stats.hp)) + (500 * (a.hp / a.stats.hp)));
   const winner = (pk[0].hp > 0 && pk[1].hp <= 0) ? 0 : ((pk[1].hp > 0 && pk[0].hp <= 0) ? 1 : null);
-  process.stdout.write(JSON.stringify({
+  return {
     rule: get.rule, get, defaultIVs, resolved,
     score: [score(pk[0], pk[1]), score(pk[1], pk[0])], winner, turns: battle.getTurns(),
     hp: [pk[0].hp, pk[1].hp], maxHp: [pk[0].stats.hp, pk[1].stats.hp],
@@ -203,6 +205,29 @@ function main() {
     ivs: [pk[0].ivs, pk[1].ivs], cp: [pk[0].cp, pk[1].cp],
     statBuffs: [pk[0].startStatBuffs, pk[1].startStatBuffs],
     finalStatBuffs: [pk[0].statBuffs, pk[1].statBuffs], useLog, firstRun,
-  }));
+  };
+}
+
+// --batch: one URL per stdin line, one JSON object per stdout line, in input
+// order. A URL that throws yields {"error": "EXCEPTION: ...", url} on its line
+// instead of ending the run, so one bad link cannot hide the others' results.
+function main() {
+  const dIdx = process.argv.indexOf('--default-ivs');
+  const defaultIVs = dIdx > -1 ? process.argv[dIdx + 1] : 'gamemaster';
+  const singleRun = process.argv.includes('--single-run');
+  const gm = boot();
+  if (!process.argv.includes('--batch')) {
+    process.stdout.write(JSON.stringify(runUrl(gm, process.argv[2], defaultIVs, singleRun)));
+    return;
+  }
+  const urls = fs.readFileSync(0, 'utf8').split('\n').filter(u => u.trim() !== '');
+  const out = [];
+  for (const url of urls) {
+    let res;
+    try { res = runUrl(gm, url.trim(), defaultIVs, singleRun); }
+    catch (e) { res = { error: 'EXCEPTION: ' + e.message, url: url.trim() }; }
+    out.push(JSON.stringify(res));
+  }
+  process.stdout.write(out.join('\n') + (out.length ? '\n' : ''));
 }
 try { main() } catch (e) { process.stderr.write('ERR: ' + e.message + '\n' + e.stack + '\n'); process.exit(1) }

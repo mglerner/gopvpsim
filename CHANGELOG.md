@@ -2,6 +2,24 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Sandbox links: events, mirrors, batch verify, @51 (PLAN2 X1)
+
+`scripts/pvpoke_sandbox.py` + `pvpoke_url_run.js`, offline (node + the
+local `../pvpoke`). `timeline_to_actions` reads `BattleResult.charged_events`
+when present, so mirrors get links (they were refused: the display log names
+only the species); on non-mirrors the display parse still runs and must
+agree. New: `move_ids=True` links (the form `cmpBattleUrl` builds),
+`SandboxLinkRefused` codes (`m` / `c` / `l`), `verify_urls` (the driver's
+`--batch` mode, one node process), `replay_mismatches` (score, HP, final stat
+stages, the page's first run) and `PAGE_LINK_PARTIAL_BUFFS = 'assume_none'`
+(owner call O7 open). @51 links need no cap segment: the pinned level carries
+50.5 / 51. Measured (driver level): 171 / 171 strat-differing GL cells, 72 /
+72 mirror cells, 306 / 306 @51 cells verified; the move-id form replays as
+the index form (6 one-charged-move cells refused `c`); batch about 2,200
+URLs/s against 15.7 one node per URL; partial-buff focals 59 of 360
+rejected, 31 on the stages alone (a score / HP gate passes them). Tests: `tests/test_pvpoke_sandbox_events.py`,
+`tests/test_pvpoke_sandbox.py`.
+
 ## 2026-12-16 -- Dive: tier-diff data, oppSpecs, strat sidecar (PLAN2 P1)
 
 PLAN2 4.1 / P1 with CRITIQUE2 fixes 7-8 on the data side. A page that bakes
