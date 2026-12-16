@@ -114,7 +114,12 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   (not the compare table or matchup-diff lists); the strategy-page link
   (`DATA.stratPage`, S1/S2); site tagline and attribution (P3); the Meta
   Explorer (P5); pre-existing raw PvPoke-tier mode names in the brief
-  ("Fails in: rank1:nobait", "Floor cell in pvpoke:nobait").
+  ("Fails in: rank1:nobait", "Floor cell in pvpoke:nobait"); the view note
+  and row hovers count over all shield scenarios (`tierDiff` has no
+  per-scenario split; the text now says so); the "Wins vs mirror cohort"
+  axis stays on the analysis play after a toggle (baked
+  `mirrorWinsByIv`); the scatter hover's reference-IV diff still tests
+  `=== 'rank1'` (a `rank1:*` view diffs against the PvPoke-default IV).
 - **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO
   holds; a "throw your lethal move" rule for strat sides (would remove the
   [910] holds U1 loses to when both sides are on the strat).

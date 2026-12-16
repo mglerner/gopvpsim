@@ -3794,3 +3794,79 @@ def test_a_merged_rung_does_not_claim_its_gate_cells():
     assert int(clearers.sum()) == 1210 and clearers.size == 1235
     # ... and the guard that caught it now passes on this arm.
     B.gate_recompute(state, 6, str(path), 'pvpoke', 'l50', facts, CTX)
+
+
+# ---------------------------------------------------------------------------
+# Strat modes print as their PvPoke-tier twins (PLAN2 P2 follow-up)
+# ---------------------------------------------------------------------------
+
+_RAW_STRAT = re.compile(r'\b(?:pvpoke|rank1)(?::[a-z0-9]+)*:pogodives\b')
+
+
+def _strat_twin(mode):
+    from deep_dive_rendering import compose_mode, parse_energy, parse_mode
+    base, bait = parse_mode(mode)
+    return compose_mode(base, bait, parse_energy(mode), policy='pogodives')
+
+
+def _mode_lines(facts):
+    return (B._f1_header(facts)['lines'] + B._f2_floor(facts)['lines']
+            + B._f11_mirror(facts)['lines'] + B.build_evidence(facts)['lines'])
+
+
+@pytest.mark.local_artifacts
+def test_strat_modes_print_as_their_pvpoke_twins():
+    """A strat-analysis brief carries strat modes in its floor and mirror
+    facts; the printed lines are those of the same facts on the PvPoke
+    tier (the page names the play once). Differential: the facts with
+    every mode swapped for its strat twin print exactly the original
+    lines. Pre-fix (4a08f41 with one site reverted) the 'Fails in',
+    'Does not partition', per-setting cut, 'Floor cell in' and 'mirror
+    built at' lines printed e.g. 'rank1:nobait:pogodives'."""
+    facts = copy.deepcopy(facts_for(MELMETAL, 2))
+    fl = facts['floor']
+    # Every mode-bearing field is populated, so each site is exercised
+    # (modes_fail is empty on this arm: give it the non-partition list).
+    fl['modes_fail'] = list(fl['modes_not_partition'])
+    assert fl['modes_fail'] and fl['per_mode_cuts']
+    assert facts['mirror']['rank1_modes']
+    pv = _mode_lines(facts)
+    st = copy.deepcopy(facts)
+    st['header']['modes'] = [_strat_twin(m) for m in st['header']['modes']]
+    sfl = st['floor']
+    sfl['modes_fail'] = [_strat_twin(m) for m in sfl['modes_fail']]
+    sfl['modes_not_partition'] = [_strat_twin(m)
+                                  for m in sfl['modes_not_partition']]
+    sfl['per_mode_cuts'] = {_strat_twin(m): v
+                            for m, v in sfl['per_mode_cuts'].items()}
+    for rm in st['mirror']['rank1_modes']:
+        rm['mode'] = _strat_twin(rm['mode'])
+    got = _mode_lines(st)
+    joined = ' '.join(got)
+    assert not _RAW_STRAT.search(joined)
+    assert got == pv
+    # positive controls: each site printed its modes
+    assert 'Fails in: rank1' in joined
+    assert 'Does not partition: rank1' in joined
+    assert "The same cell's cut in each setting: pvpoke " in joined
+    assert 'Floor cell in rank1:nobait: ' in joined
+    assert 'Against a mirror built at ' in joined
+
+
+def test_raw_strat_pattern_self_test():
+    assert _RAW_STRAT.search('Fails in: rank1:nobait:pogodives.')
+    assert _RAW_STRAT.search(_strat_twin('pvpoke'))
+    assert not _RAW_STRAT.search('Fails in: rank1:nobait. PoGoDives strat')
+
+
+def test_brief_subtitle_names_the_play_not_the_raw_mode():
+    h = {'blob': 'x.replay.pkl.gz', 'blob_date': '2026-12-01'}
+    st = B.brief_subtitle(h, 'rank1:nobait:pogodives', 'l50', 1, 2)
+    # pre-fix (MODE_PROSE.get(mode, mode)): '..., rank1:nobait:pogodives,
+    # PoGoDives strat (both sides), level view L50. ...'
+    assert not _RAW_STRAT.search(st)
+    assert (B.mode_prose('rank1:nobait') + ', PoGoDives strat (both sides), '
+            'level view L50.') in st
+    assert B.brief_subtitle(h, 'pvpoke', 'l51', 2, 2) == (
+        'Auto-derived from x.replay.pkl.gz (bake 2026-12-01), '
+        + B.MODE_PROSE['pvpoke'] + ', level view L51. 2 of 2 moveset arms.')

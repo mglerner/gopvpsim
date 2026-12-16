@@ -7603,6 +7603,19 @@ def json_safe(obj):
     return obj
 
 
+def brief_subtitle(h, mode, level, n_sections, n_arms):
+    """The standalone brief's subtitle: the blob, the mode in words (a
+    strat mode reads as its PvPoke-tier twin plus the play's name, never
+    the raw ``:pogodives`` string), the level view and the arm count."""
+    return (f"Auto-derived from {h['blob']} (bake {h['blob_date']}), "
+            f"{mode_prose(mode)}"
+            + (f", {PLAY_LABELS[parse_policy(mode)]}"
+               if parse_policy(mode) != 'pvpoke' else '')
+            + f", level view "
+            f"L{50 if level == 'l50' else 51}. "
+            f"{n_sections} of {n_arms} moveset arms.")
+
+
 def run_blob(path, out_dir, arms='all', mode=None, level='l50'):
     """Write <slug>_brief.html and <slug>_brief.json for one blob
     (``mode`` None: the blob's analysis grid)."""
@@ -7621,13 +7634,7 @@ def run_blob(path, out_dir, arms='all', mode=None, level='l50'):
         all_facts.append(facts)
     h = all_facts[0]['header']
     title = f"Build brief -- {focal_name(h)}, {league_name(h['league'])}"
-    subtitle = (f"Auto-derived from {h['blob']} (bake {h['blob_date']}), "
-                f"{mode_prose(mode)}"
-                + (f", {PLAY_LABELS[parse_policy(mode)]}"
-                   if parse_policy(mode) != 'pvpoke' else '')
-                + f", level view "
-                f"L{50 if level == 'l50' else 51}. "
-                f"{len(sections)} of {n_arms} moveset arms.")
+    subtitle = brief_subtitle(h, mode, level, len(sections), n_arms)
     lead_html, lead_strings = lead_block(all_facts)
     ctx = {'blob': os.path.basename(path), 'arm': '-', 'mode': mode,
            'focal': focal_name(h)}

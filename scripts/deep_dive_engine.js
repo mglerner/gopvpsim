@@ -233,7 +233,9 @@ var PLAY_HASH_KEY = 'play';
 var PLAY_STORE_KEY = 'pgd.play';
 function playWanted(hash, stored, dflt) {
   var m = String(hash || '').match(new RegExp('[#&]' + PLAY_HASH_KEY + '=([^&]+)'));
-  var h = m ? decodeURIComponent(m[1]) : null;
+  var h = null;
+  // A malformed escape (a hand-edited link) is ignored, not a boot failure.
+  if (m) { try { h = decodeURIComponent(m[1]); } catch (err) {} }
   if (h === 'pvpoke' || h === 'pogodives') return h;
   if (stored === 'pvpoke' || stored === 'pogodives') return stored;
   return dflt;
@@ -3613,7 +3615,9 @@ function _playIvTxt(iv) { return DATA.ivA[iv] + '/' + DATA.ivD[iv] + '/' + DATA.
 function playRowTitle(e, oi) {
   var n = e.n[oi], up = e.up[oi], down = e.down[oi];
   if (!n) return 'Same results under both plays in this view.';
-  var t = 'In this view ' + n + ' results (spread x shield scenario) differ between the plays: '
+  // tierDiff sums over every shield scenario (not the one the reader may
+  // have picked), so the counts say so.
+  var t = 'Across all shield scenarios, ' + n + ' results (spread x shield scenario) differ between the plays: '
     + up + ' are wins only on the PoGoDives strat, ' + down + ' only on PvPoke play.';
   if ((DATA.mirrorOppIdxs || []).indexOf(oi) >= 0) {
     t += ' This is the mirror match: on the PoGoDives strat both sides follow the same rules, '
@@ -3642,11 +3646,11 @@ function updatePlayNotes() {
       bits.push('This view gives the same results under both plays.');
     } else {
       if (e.rank1.pvpoke !== e.rank1.pogodives) {
-        bits.push('Highest average score in this view: ' + _playIvTxt(e.rank1.pvpoke)
+        bits.push('Highest average score over all opponents and shield scenarios: ' + _playIvTxt(e.rank1.pvpoke)
           + ' on PvPoke play, ' + _playIvTxt(e.rank1.pogodives) + ' on the PoGoDives strat.');
       }
       if (e.mirrorDown) {
-        bits.push(e.mirrorDown + ' spreads win fewer mirror matches on the PoGoDives strat in this view.');
+        bits.push(e.mirrorDown + ' spreads win fewer mirror matches on the PoGoDives strat, over all shield scenarios.');
       }
     }
     var aPol = parseModePolicy(analysisPageMode(DATA));

@@ -185,8 +185,12 @@ console.log(JSON.stringify([
   playWanted('#play=bogus', 'pvpoke', 'pogodives'),
   playWanted('', 'junk', 'pogodives'),
   playWanted('', null, 'pvpoke'),
+  playWanted('#play=%', 'pvpoke', 'pogodives'),
   w1, w2, w3]));""")
-    assert got == ['pvpoke', 'pvpoke', 'pogodives', 'pvpoke',
+    # '#play=%' (a malformed escape): pre-fix URIError, and the page's
+    # boot died before its first updateView; now ignored like any unknown
+    # value (the stored choice wins).
+    assert got == ['pvpoke', 'pvpoke', 'pogodives', 'pvpoke', 'pvpoke',
                    STRAT, 'rank1:pogodives', 'pvpoke']
 
 
@@ -259,6 +263,12 @@ console.log(JSON.stringify(out));""" % json.dumps(entry))
     (t0, h0), (t1, h1), (t2, h2) = got['marks']
     assert t0 == 'same under both' and 'Same results' in h0
     assert t1 == 'differs' and 'usually this opponent' in h1
+    # tierDiff sums over every shield scenario; pre-fix the hover said
+    # 'In this view 5 results ...', false once a single scenario is picked
+    assert h1.startswith('Across all shield scenarios, 5 results')
+    assert 'In this view' not in h1 + h2
+    assert 'over all opponents and shield scenarios' in note
+    assert 'in this view' not in note.lower()
     assert 'cannot tell the two apart' in h1 and 'mirror' not in h1
     # the mirror row takes the mirror caveat, not the opponent sentence
     assert t2 == 'differs' and 'mirror match' in h2
@@ -303,7 +313,8 @@ def pages(both_tier_state, tmp_path_factory):
     pv['analysis_mode'] = 'pvpoke'
     cases = {'strat': both_tier_state, 'pvpoke': pv,
              'single': _single_tier(pv, 'pvpoke'),
-             'same': _identical_tiers(both_tier_state)}
+             'same': _identical_tiers(both_tier_state),
+             'stratonly': _single_tier(both_tier_state, 'pogodives')}
     out = {}
     for name, state in cases.items():
         st = copy.deepcopy(state)
@@ -469,3 +480,150 @@ console.log(JSON.stringify(r));"""
     assert 'stat-product rank 1 IVs' in m_rank1
     assert 'PoGoDives strat' in m_strat and 'pvpoke_dp' not in m_strat
     assert 'using the pvpoke_dp policy' in m_pv and 'PvPoke\'s default IVs' in m_pv
+
+
+# ---------------------------------------------------------------------------
+# The real engine, booted on the rendered pages (tests/dive_boot.js)
+# ---------------------------------------------------------------------------
+# The node tests above run single functions; these boot each page's whole
+# inlined engine under a stub DOM, so updateView, the boot sequence and the
+# inline onchange's window.playChanged are what is tested.
+
+BOOT_JS = ROOT / 'tests' / 'dive_boot.js'
+
+
+def _boot(page, tmp_path, hash_='', stored='', actions=()):
+    path = tmp_path / 'page.html'
+    path.write_text(page)
+    res = subprocess.run(['node', str(BOOT_JS), str(path), hash_, stored,
+                          json.dumps(list(actions))],
+                         capture_output=True, text=True, check=True,
+                         timeout=60)
+    out = json.loads(res.stdout)
+    assert out['booted'] and out['errors'] == [], out['errors']
+    for s in out['snaps']:
+        assert 'error' not in s, s
+    return out['snaps']
+
+
+def _wins(grid, n_s, n_o):
+    """Wins per IV over every scenario and opponent (score > 500)."""
+    from gopvpsim.battle import WIN_RATING
+    per = n_s * n_o
+    return [sum(v > WIN_RATING for v in grid[i * per:(i + 1) * per])
+            for i in range(len(grid) // per)]
+
+
+@pytest.mark.render
+@pytest.mark.node
+def test_boot_opens_on_the_analysis_play_and_honors_the_readers_choice(
+        pages, tmp_path):
+    page = pages['strat']
+    td = _data(page)['tierDiff']['0_pvpoke']
+    want_marks = {oi: 'differs' if n else 'same under both'
+                  for oi, n in enumerate(td['n'])}
+    boot = _boot(page, tmp_path)[0]
+    assert boot['mode'] == STRAT and boot['sels']['policy-sel'] == 'pogodives'
+    # updatePlayNotes runs in updateView (pre-fix mutant without it: the
+    # rows stay blank)
+    assert {m[0]: m[1] for m in boot['marks']} == want_marks
+    assert len(boot['marks']) == len(td['n'])
+    assert 'differs' in want_marks.values()
+    # playApplyStored runs at boot: the reader's stored choice and the URL
+    # hash win over the page default (without it: STRAT both times)
+    assert _boot(page, tmp_path, stored='pvpoke')[0]['mode'] == 'pvpoke'
+    assert _boot(page, tmp_path, hash_='#play=pvpoke',
+                 stored='pogodives')[0]['mode'] == 'pvpoke'
+    # a malformed hash value does not kill the boot (pre-fix: URIError)
+    assert _boot(page, tmp_path, hash_='#play=%')[0]['mode'] == STRAT
+    # The header select's inline onchange calls the global playChanged
+    # (the engine runs inside an async IIFE; the harness calls
+    # window.playChanged and fails if it is not exported).
+    snaps = _boot(page, tmp_path, actions=[
+        {'set': 'policy-sel', 'to': 'pvpoke'},
+        {'set': 'policy-sel', 'to': 'pogodives'}])
+    assert [s['mode'] for s in snaps] == [STRAT, 'pvpoke', STRAT]
+    assert snaps[1]['stored'] == 'pvpoke' and 'play=pvpoke' in snaps[1]['hash']
+    assert snaps[2]['stored'] == 'pogodives'
+    # Off the analysis play the note says the tiers stay as computed on it,
+    # naming the play as the header line does (JS <-> PLAY_COMPUTED_ON).
+    m = re.search(r'Tier colors and anchors stay as computed on (.*?)\.',
+                  snaps[1]['note'])
+    assert m and R.PLAY_COMPUTED_ON['pogodives'].startswith(m.group(1))
+    assert 'Tier colors' not in snaps[2]['note']
+    pv = _boot(pages['pvpoke'], tmp_path, actions=[
+        {'set': 'policy-sel', 'to': 'pogodives'}])
+    m = re.search(r'stay as computed on (.*?)\.', pv[1]['note'])
+    assert m and R.PLAY_COMPUTED_ON['pvpoke'] == m.group(1)
+
+
+@pytest.mark.render
+@pytest.mark.node
+def test_boot_without_a_play_select_stays_on_the_opening_play(pages,
+                                                             tmp_path):
+    """updateView composes the mode from the selects; with no Play select
+    (identical tiers, or a strat-only page) it keeps the play the page
+    opened on. Pre-fix fallback ('pvpoke'): the first updateView moved
+    both pages to 'pvpoke', a grid the strat-only page does not have."""
+    for name in ('same', 'stratonly'):
+        page = pages[name]
+        assert 'id="policy-sel"' not in page
+        snaps = _boot(page, tmp_path, actions=[
+            {'set': 'yaxis-sel', 'to': 'avgScore'},
+            {'ev': 'getScores(0, state.oppIvMode) ? 1 : 0'}])
+        assert [s['mode'] for s in snaps] == [STRAT] * 3, name
+        assert snaps[2]['val'] == 1
+
+
+@pytest.mark.render
+@pytest.mark.node
+def test_boot_wins_axes_read_the_shown_play(pages, tmp_path):
+    """The wins y-axes, the per-shield baselines and the winsMirror
+    matchups-kept count read the grid of the play shown. Moveset 2 of the
+    fixture loses mirror wins on the strat, so the two grids' counts
+    differ. Pre-fix (literal 'pvpoke' / 'rank1'): the strat play showed
+    the PvPoke counts, and a strat-only page had no wins axis at all."""
+    page = pages['strat']
+    data = _data(page)
+    assert data['tierDiff']['2_pvpoke']['mirrorDown']
+    pv_key = "getScoreKey(2, 'pvpoke')"
+    grids = ("[Array.from(getScores(2, 'pvpoke')), "
+             "Array.from(getScores(2, '%s')), nS, nO]" % STRAT)
+    # winsMirror reads the shown play's grid: with the PvPoke grid hidden
+    # the strat play still counts (the pre-fix source gave NaN)
+    hide_pv = ("(function() { var k = %s, s = SCORES[k]; SCORES[k] = undefined;"
+               " state.yAxisMode = 'winsMirror'; var r = _computeMatchupsKept(0);"
+               " state.yAxisMode = 'winsPvpoke'; SCORES[k] = s; return r; })()"
+               % pv_key)
+    snaps = _boot(page, tmp_path, actions=[
+        {'set': 'moveset-sel', 'to': '2'},
+        {'set': 'yaxis-sel', 'to': 'winsPvpoke'},
+        {'ev': grids},
+        {'ev': 'computeYValues(2)'},
+        {'ev': "(_perShieldCacheKey = null, _ensurePerShieldBaselines(2),"
+               " _perShieldCacheKey)"},
+        {'ev': hide_pv},
+        {'set': 'policy-sel', 'to': 'pvpoke'},
+        {'ev': 'computeYValues(2)'},
+        {'ev': "(_perShieldCacheKey = null, _ensurePerShieldBaselines(2),"
+               " _perShieldCacheKey)"}])
+    pv_grid, st_grid, n_s, n_o = snaps[3]['val']
+    pv_wins, st_wins = _wins(pv_grid, n_s, n_o), _wins(st_grid, n_s, n_o)
+    assert pv_wins != st_wins
+    assert snaps[4]['mode'] == STRAT and snaps[4]['val'] == st_wins
+    assert snaps[5]['val'].startswith('2|%s|' % STRAT)
+    assert isinstance(snaps[6]['val'], (int, float))
+    assert snaps[8]['mode'] == 'pvpoke' and snaps[8]['val'] == pv_wins
+    assert snaps[9]['val'].startswith('2|pvpoke|')
+    # A strat-only page offers the wins axis (pre-fix gate: 'pvpoke' in
+    # opp_iv_modes, so only 'avgScore') and counts its own grid.
+    only = pages['stratonly']
+    ids = [y['id'] for y in _data(only)['yAxisModes']]
+    assert 'winsPvpoke' in ids
+    so = _boot(only, tmp_path, actions=[
+        {'set': 'yaxis-sel', 'to': 'winsPvpoke'},
+        {'ev': "[Array.from(getScores(0, '%s')), Array.from(computeYValues(0))]"
+               % STRAT}])
+    grid, y = so[2]['val']
+    assert so[2]['yAxisMode'] == 'winsPvpoke'
+    assert y == _wins(grid, n_s, n_o) and max(y) > 0

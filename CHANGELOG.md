@@ -2,6 +2,24 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Play toggle follow-up: real-engine boot tests, scoped wording
+
+Review of 4a08f41: 8 of 16 single-site mutants of P2 passed its tests (the
+node tests ran single functions, never updateView or the boot). New
+`tests/dive_boot.js` boots a rendered page's whole inlined engine under a
+stub DOM; `tests/test_play_toggle.py` now fails on each: the updateView
+no-select fallback, the wins-axis grid at computeYValues /
+per-shield baselines / winsMirror matchups-kept, the strat-only y-axis
+gate, the boot's playApplyStored, updatePlayNotes in updateView, and the
+`window.playChanged` export. Brief: the floor / partition / per-setting /
+"Floor cell in" / mirror lines pinned by a strat-twin differential on the
+Melmetal blob; the standalone subtitle factored into `brief_subtitle`.
+Wording: tierDiff counts sum over all shield scenarios, so the row hover
+says "Across all shield scenarios, N results ..." (was "In this view", false
+for 1v1 on 19 of 58 B_cramorant "differs" rows), and the note says "over all
+opponents and shield scenarios". A malformed `#play=%` no longer kills the
+boot (URIError). Page bytes: inlined engine JS only.
+
 ## 2026-12-16 -- One Play toggle on two-tier dive pages (PLAN2 P2)
 
 CRITIQUE2 F3, F4, fixes 7-8; the three defects the P10 report MEASURED on
