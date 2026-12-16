@@ -61,8 +61,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   (moveset screen, thresholds, anchors, slayer, mirror population,
   gobattlekit export) MOVE to the strat ("leaning", threshold changes are
   fine; `deep_dive.py --analysis-tier pogodives` moves the screen and
-  Phase 2 and records `state['analysis_mode']` / `strat_seats`, the other
-  readers are PLAN2 A3/A4); Master League gets the strat (measured: top-250 ML, 7,918 of
+  Phase 2 and records `state['analysis_mode']` / `strat_seats`, and the
+  mirror slayer follows it; the other readers are PLAN2 A4); Master League gets the strat (measured: top-250 ML, 7,918 of
   562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on); "no difference" is
   computed per opponent row as well as per page; the Cramorant bar becomes
   sheet + U1 vs U1 alone; cold vs migration decided when the rule is final.

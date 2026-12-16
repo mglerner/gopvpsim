@@ -18,7 +18,7 @@ from gopvpsim.pokemon import (
 from gopvpsim.moves import get_moves, type_effectiveness
 from gopvpsim.data import load_rankings, get_default_moveset
 from gopvpsim.moves import parse_types
-from gopvpsim.battle import simulate, pvpoke_dp, pvpoke_simulate_shield
+from gopvpsim.battle import simulate, pvpoke_simulate_shield
 from gopvpsim.anchors import resolve_anchors, tag_iv, ResolvedAnchor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,7 +28,7 @@ from deep_dive_logging import get_logger, worker_log_setup
 # iterate different grids.
 from gopvpsim.formchange import build_form_change_state
 from deep_dive_lib.sweep import (BattleSide, build_battle_pair,
-                                 pool_imap_unordered)
+                                 pool_imap_unordered, tier_policies)
 
 logger = get_logger()
 
@@ -150,7 +150,8 @@ _slayer_state = {}
 def slayer_worker_init(species, focal_types,
                          max_cp, shadow, fm_template, cms_template,
                          shield_scenarios, log_path=None, verbose=False,
-                         focal_mon=None, mechanics=SLAYER_DEFAULT_MECHANICS):
+                         focal_mon=None, mechanics=SLAYER_DEFAULT_MECHANICS,
+                         policy_tier='pvpoke'):
     worker_log_setup(log_path, verbose=verbose)
     _slayer_state['species'] = species
     _slayer_state['focal_types'] = focal_types
@@ -161,6 +162,9 @@ def slayer_worker_init(species, focal_types,
     _slayer_state['shield_scenarios'] = shield_scenarios
     _slayer_state['focal_mon'] = focal_mon
     _slayer_state['mechanics'] = mechanics
+    # The mirror's policy tier ('pvpoke' or 'pogodives'): the tier's policy
+    # on BOTH seats (sweep.tier_policies), like the dive's analysis sweep.
+    _slayer_state['policy_tier'] = policy_tier
 
 
 def slayer_iter_worker(args):
@@ -183,6 +187,7 @@ def slayer_iter_worker(args):
     league_cp = ws['max_cp']
     shadow = ws['shadow']
     mechanics = ws.get('mechanics', SLAYER_DEFAULT_MECHANICS)
+    pol0, pol1 = tier_policies(ws.get('policy_tier', 'pvpoke'), True)
 
     results = {}
     for profile_key, atk_stat, def_stat, hp_stat, a_iv, d_iv, s_iv, lv in focal_profile_chunk:
@@ -209,8 +214,8 @@ def slayer_iter_worker(args):
                 bp0.reset_for_battle(s_focal, opponent=bp1)
                 bp1.reset_for_battle(s_opp, opponent=bp0)
                 res = simulate(bp0, bp1,
-                               charged_policy_0=pvpoke_dp,
-                               charged_policy_1=pvpoke_dp,
+                               charged_policy_0=pol0,
+                               charged_policy_1=pol1,
                                mechanics=mechanics,
                                opening=opening)
                 scores.append(round(res.pvpoke_score(0)))
@@ -270,7 +275,7 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
                                 log_path=None, verbose=False,
                                 reserve_cpus=0, focal_max_level=None,
                                 mechanics=SLAYER_DEFAULT_MECHANICS,
-                                seed=None):
+                                seed=None, policy_tier='pvpoke'):
     """
     Iterative slayer discovery: find IVs that beat the mirror match through
     Nash-style iteration.
@@ -302,7 +307,13 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
     (the L50 pass, when this is the best-buddy L51 one). A (focal, opp) pair
     is served from it only when both sides' battle inputs (IVs, stats and
     level) are identical at the two caps, so it is the same deterministic
-    battle; every other pair is simmed.
+    battle; every other pair is simmed. The seed must come from a run on the
+    same ``policy_tier``.
+
+    ``policy_tier`` ('pvpoke' or 'pogodives') is the policy on both seats of
+    every mirror battle (``sweep.tier_policies``); the dive passes its
+    analysis tier. A disk ``cache`` must be keyed with the same tier
+    (``slayer_cache.compute_cache_key(policy_tier=...)``).
     """
     import multiprocessing
     # slayer_cache is in the same scripts/ directory
@@ -524,7 +535,7 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
             init_args = (species, focal_types,
                          max_cp, shadow, fm_template, cms_template,
                          shield_scenarios, log_path, verbose, focal_mon,
-                         mechanics)
+                         mechanics, policy_tier)
             sim_start = _time.time()
             # Use imap_unordered so we can report progress as workers finish
             # (on the dive's long-lived pool: sweep.pool_imap_unordered).

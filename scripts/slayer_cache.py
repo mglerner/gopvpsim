@@ -74,7 +74,7 @@ def _move_hash(move_dict):
 
 def compute_cache_key(species, league, shadow, fast_move, charged_moves, base_stats,
                       shield_scenarios=None, iv_floor=None, focal_max_level=None,
-                      *, mechanics):
+                      *, mechanics, policy_tier='pvpoke'):
     """
     Build a stable cache key string identifying a slayer-iteration scenario.
 
@@ -97,6 +97,11 @@ def compute_cache_key(species, league, shadow, fast_move, charged_moves, base_st
       run gets a distinct key. Before this the model was absent and
       deep_dive.py force-disabled the slayer disk cache under
       ``--mechanics new``;
+    - ``policy_tier`` -- the policy on both seats of the mirror ('pvpoke' or
+      'pogodives', ``deep_dive_slayer.slayer_worker_init``). Keyed like
+      ``mechanics``: the base value 'pvpoke' (and None) contributes NOTHING,
+      so every existing cached file keeps its key; a strat-tier run keys
+      distinctly;
     NB: as of v5 the engine-source hash and the gamemaster hash are NO LONGER
     part of this key — they live in the per-file ``.json`` sidecar STAMP
     (see ``SlayerCache.save``/``_load``), exactly like the sweep cache's
@@ -126,6 +131,9 @@ def compute_cache_key(species, league, shadow, fast_move, charged_moves, base_st
     # file keeps its key and stays warm; only a 'new' run keys distinctly.
     if mechanics not in (None, 'legacy'):
         h.update(f'mechanics={mechanics}'.encode())
+    # Same rule for the policy tier: nothing for the base tier.
+    if policy_tier not in (None, 'pvpoke'):
+        h.update(f'policy_tier={policy_tier}'.encode())
     return f'{species}_{league}_{h.hexdigest()[:12]}'
 
 

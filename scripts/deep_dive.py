@@ -5591,6 +5591,7 @@ def main():
                             f"max_rounds={args.mirror_slayer_rounds}):")
                 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
                 from slayer_cache import SlayerCache, compute_cache_key
+                from sweep_cache import normalize_policy_for_pair
                 base = get_species(args.species)
                 base_stats_dict = {'atk': base['atk'], 'def': base['def'], 'hp': base['hp']}
                 fast_moves_db, charged_moves_db = get_moves()
@@ -5610,6 +5611,7 @@ def main():
                     iv_floor=args.iv_floor,
                     focal_max_level=_slayer_focal_cap,
                     mechanics=args.mechanics,
+                    policy_tier=analysis_tier,
                 )
                 # The turn-mechanics model is part of cache_key as of 2026-09-02
                 # (compute_cache_key, keyed so 'legacy' contributes nothing and no
@@ -5623,9 +5625,15 @@ def main():
                     # Scenario fields for the v5 sidecar -> let migrate_cache apply
                     # a predicate (e.g. bandaid[910] self-debuff) without unpickling.
                     # Slayer is a MIRROR, so the focal moveset IS both sides.
+                    # A strat-tier mirror adds 'policy' (the sweep column
+                    # tag), absent for PvPoke as in column_key_fields.
                     scenario={'species': args.species, 'league': args.league,
                               'shadow': bool(args.shadow), 'fast': fast_id,
-                              'charged': list(charged_ids)})
+                              'charged': list(charged_ids),
+                              **({} if analysis_tier == 'pvpoke' else
+                                 {'policy': normalize_policy_for_pair(
+                                     analysis_tier, args.species,
+                                     args.species)})})
 
                 # The first slayer round's opponent: PvPoke default
                 try:
@@ -5654,6 +5662,7 @@ def main():
                             log_path=log_path, verbose=args.verbose,
                             reserve_cpus=args.reserve_cpus,
                             mechanics=args.mechanics,
+                            policy_tier=analysis_tier,
                         ))
                     _l50_slayer_seed = (fast_id, list(charged_ids),
                                         list(shield_scenarios),
@@ -6317,6 +6326,7 @@ def main():
                     focal_max_level=_bb_alt_cap,
                     mechanics=args.mechanics,
                     seed=_bb_seed,
+                    policy_tier=analysis_tier,
                 )
                 logger.info(f"    L{_bb_alt_cap:g} cohort in "
                             f"{time.time() - _t_bb:.1f}s")

@@ -2,6 +2,27 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Mirror slayer on the analysis tier
+
+PLAN2 commit A3 (`userdata/lab/hold_bug/p8_design/`). `policy_tier` runs
+through `iterative_slayer_discovery` -> `slayer_worker_init` ->
+`sweep.tier_policies(tier, True)` (the worker hard-coded `pvpoke_dp` x2),
+and `deep_dive.py` passes its `--analysis-tier` to both slayer calls (L50
+and the best-buddy L51 re-convergence) and to the disk-cache key.
+`slayer_cache.compute_cache_key(policy_tier=...)` is keyed like
+`mechanics`: `'pvpoke'`/None contribute nothing, so every existing key is
+unchanged (pinned literals); a strat run keys distinctly and its sidecar
+scenario carries `'policy': 'pogodives_both'` (the sweep column tag). The
+slayer stamp moves with the worker file, so the slayer cache is cold at
+the next bake regardless. Output-neutral for the PvPoke tier (measured:
+a Malamar GL dive, IV floor 4/14/14, 2 slayer rounds, cache off, gives
+identical `slayer_iter_result` to the parent commit unflagged and with
+`--analysis-tier pvpoke`; with `pogodives` all 48 IVs' mirror scores
+move). Tests: `tests/test_slayer_policy_tier.py` (worker == direct
+both-seat strat sims, 6 of 8 Malamar cells differ from PvPoke; pre-fix
+the strat tier got the PvPoke rows, e.g. 0/15/15 vs 15/15/15
+`(714, ...)` where strat play scores `(525, ...)`).
+
 ## 2026-12-15 -- `--analysis-tier` review fixes (tests, docstrings)
 
 Review of the A2 commit (82c068f). Test-only plus two docstrings; no
