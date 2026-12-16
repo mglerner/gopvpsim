@@ -202,23 +202,245 @@ def test_rule_unit_conditions():
 
 
 def test_tier_probe_flags_u1(monkeypatch):
-    """_TIER_PROBE watching a PvPoke-tier side flags a battle where U1
-    would throw (Pangoro 0-0) and stays False where it would not
-    (Tinkaton, same pair), without changing the PvPoke-tier battle."""
-    for sp0, sp1, expect in (('Pangoro', 'Tinkaton', True),
-                             ('Tinkaton', 'Pangoro', False)):
+    """_TIER_PROBE watching one PvPoke-tier side (a one-item tuple) flags a
+    battle where U1 would throw (Pangoro 0-0, in either seat) and stays
+    False where it would not (Tinkaton, same pair), without changing the
+    PvPoke-tier battle. Pre-tuple the probe was [bp, flag]."""
+    for sp0, sp1, seat, expect in (('Pangoro', 'Tinkaton', 0, True),
+                                   ('Tinkaton', 'Pangoro', 0, False),
+                                   ('Tinkaton', 'Pangoro', 1, True)):
         a = _mon(sp0, 'ultra', 0)
         b = _mon(sp1, 'ultra', 0)
         ref = simulate(_mon(sp0, 'ultra', 0), _mon(sp1, 'ultra', 0),
                        charged_policy_0=pvpoke_dp,
                        charged_policy_1=pvpoke_dp, log=True)
-        probe = [a, False]
+        probe = [((a, b)[seat],), False]
         monkeypatch.setattr(B, '_TIER_PROBE', probe)
         got = simulate(a, b, charged_policy_0=pvpoke_dp,
                        charged_policy_1=pvpoke_dp, log=True)
         monkeypatch.setattr(B, '_TIER_PROBE', None)
         assert probe[1] is expect
         assert got.timeline == ref.timeline and got.timeline
+
+
+# ---------------------------------------------------------------------------
+# Two-side tier probe: an unflagged both-PvPoke battle IS the both-strat one
+# ---------------------------------------------------------------------------
+#
+# The sweep shares a cell between the PvPoke tier (pvpoke_dp on both seats)
+# and the strat tier (pogodives_dp on both seats) when _TIER_PROBE, watching
+# BOTH seats, stays False. FAILING-FIRST RECORD: before the tuple API the
+# probe was [bp, flag] and watched one side ("probe[0] is bp"), so a
+# two-seat tuple watched nobody and every one of the 490 differing cells of
+# the full grid below went unflagged; the one-side probe [bp0, flag] missed
+# 84 of them (MEASURED 2026-12-15, GL pool minus megas, 6 focals, default
+# IVs, 9 starts x focal bait on/off = 7,020 cells). The probe also lacked
+# simulate()'s Cramorant mirror exemption (it flagged 18 mirror cells the
+# strat plays as PvPoke + U1); _sheet_active is now the one predicate.
+
+_NINE = [(x, y) for x in range(3) for y in range(3)]
+_GL_FOCALS = ('Medicham', 'Malamar', 'Cramorant', 'Mimikyu',
+              'Aegislash (Shield)', 'Quagsire (Shadow)')
+# Fast-tier subset: an opponent-driven focal (Medicham, flagged by the
+# opponent's side only), a U1-heavy focal (Malamar), Cramorant as focal, as
+# opponent and in the mirror, Mimikyu, Aegislash, a shadow on each seat.
+_FAST_PAIRS = (
+    ('Medicham', 'Hydreigon (Shadow)'), ('Medicham', 'Cramorant'),
+    ('Malamar', 'Corviknight (Shadow)'), ('Cramorant', 'Azumarill'),
+    ('Cramorant', 'Cramorant'), ('Cramorant', 'Empoleon'),
+    ('Mimikyu', 'Hydreigon'), ('Aegislash (Shield)', 'Aegislash (Shield)'),
+    ('Aegislash (Shield)', 'Cramorant'), ('Quagsire (Shadow)', 'Melmetal'),
+)
+
+
+def _gl_mon(display):
+    """Great-league BattlePokemon at PvPoke's default moveset and IVs;
+    ``display`` may end in ' (Shadow)'."""
+    from .test_battle import _make_battle_pokemon
+    shadow = display.endswith(' (Shadow)')
+    base = display[:-len(' (Shadow)')] if shadow else display
+    fast, charged = get_default_moveset(base, 'great', shadow=shadow)
+    ivs = pvpoke_default_ivs(base, 'great', shadow=shadow)[1:]
+    return _make_battle_pokemon(base, fast, charged, 'great', 0, *ivs,
+                                shadow=shadow)
+
+
+def _gl_pool():
+    """The GL dive opponent pool, minus megas (their default movesets need
+    the mega rankings file)."""
+    from pathlib import Path
+    path = (Path(__file__).resolve().parents[1]
+            / 'opponent_pools' / 'gl_top50_plus_cs.txt')
+    out = []
+    for line in path.read_text().splitlines():
+        name = line.split('|')[0].split('#')[0].strip()
+        if name and '(Mega)' not in name and name not in out:
+            out.append(name)
+    return out
+
+
+def _full(r):
+    return (r.winner, r.turns, tuple(r.hp_remaining),
+            tuple(r.energy_remaining), tuple(r.shields_remaining),
+            r.pvpoke_score(0), r.pvpoke_score(1))
+
+
+def _tier_cells(pairs, with_log):
+    """Per cell (pair x 9 starts x focal bait on/off), as the sweep runs
+    it -- one pair of BattlePokemon reused via reset_for_battle and ONE
+    shared ``opening`` dict across every policy of the pair: the PvPoke
+    result with the probe off and with the two-seat probe on, the probe
+    flags (both seats, seat 0 only, seat 1 only) and the both-strat
+    result. With ``with_log``, cells the two-seat probe leaves unflagged
+    also get both tiers' logged timelines (log=True, no opening)."""
+    cells = []
+    for focal, opp in pairs:
+        a, b = _gl_mon(focal), _gl_mon(opp)
+        opening = {}
+
+        def run(s, p0, p1, watched=None, **kw):
+            a.reset_for_battle(s[0], opponent=b)
+            b.reset_for_battle(s[1], opponent=a)
+            probe = None if watched is None else [watched, False]
+            B._TIER_PROBE = probe
+            try:
+                r = simulate(a, b, charged_policy_0=p0, charged_policy_1=p1,
+                             **kw)
+            finally:
+                B._TIER_PROBE = None
+            return r, (probe[1] if probe else None)
+
+        for bait in (True, False):
+            pv0 = (pvpoke_dp if bait
+                   else functools.partial(pvpoke_dp, bait_shields=False))
+            st0 = (pogodives_dp if bait
+                   else functools.partial(pogodives_dp, bait_shields=False))
+            for s in _NINE:
+                off, _ = run(s, pv0, pvpoke_dp, opening=opening)
+                on, flag = run(s, pv0, pvpoke_dp, (a, b), opening=opening)
+                _, flag0 = run(s, pv0, pvpoke_dp, (a,), opening=opening)
+                _, flag1 = run(s, pv0, pvpoke_dp, (b,), opening=opening)
+                strat, _ = run(s, st0, pogodives_dp, opening=opening)
+                cell = dict(key=(focal, opp, bait, s), off=_full(off),
+                            on=_full(on), strat=_full(strat), flag=flag,
+                            flag0=flag0, flag1=flag1)
+                if with_log and not flag:
+                    cell['log_pv'] = run(s, pv0, pvpoke_dp, log=True)[0]
+                    cell['log_st'] = run(s, st0, pogodives_dp, log=True)[0]
+                cells.append(cell)
+    return cells
+
+
+def _check_tier_cells(cells, floors, share='flag'):
+    """The soundness and neutrality assertions shared by the fast and the
+    full grid, sharing on the probe flag named by ``share`` ('flag' = both
+    seats watched, 'flag0' = seat 0 only, the negative control); returns
+    the counts."""
+    n = dict(cells=len(cells), unflagged=0, flagged_diff=0, opp_only=0,
+             one_side_missed=0, logs=0)
+    for c in cells:
+        assert c['on'] == c['off'], ('probe changed the battle', c['key'])
+        assert c['flag'] == (c['flag0'] or c['flag1']), c['key']
+        differ = c['strat'] != c['off']
+        if not c[share]:
+            n['unflagged'] += 1
+            assert not differ, ('unflagged cell differs', c['key'],
+                                c['off'], c['strat'])
+            if 'log_pv' in c:
+                assert _full(c['log_pv']) == c['off'], c['key']
+                assert c['log_st'].timeline == c['log_pv'].timeline, c['key']
+                assert (_extract_battle_log(c['log_st'])
+                        == _extract_battle_log(c['log_pv'])), c['key']
+                n['logs'] += 1
+        elif differ:
+            n['flagged_diff'] += 1
+        if c['flag1'] and not c['flag0']:
+            n['opp_only'] += 1
+        # What a seat-0-only probe would have shared wrongly.
+        if differ and not c['flag0']:
+            n['one_side_missed'] += 1
+    for k, floor in floors.items():
+        assert n[k] >= floor, (k, n[k], floor)
+    return n
+
+
+def test_two_side_tier_probe_shares_only_identical_battles():
+    """Fast grid (the _FAST_PAIRS, 180 cells): an unflagged two-seat probe
+    means the both-strat result equals the both-PvPoke one on winner,
+    turns, both scores, HP, energy, shields and the logged timeline /
+    charged log; the probe never changes the battle (probe on == off).
+    Negative control: the same check sharing on a seat-0-only probe
+    ([(bp0,), flag]) FAILS -- MEASURED 29 differing cells on this grid
+    that it leaves unflagged. Today: 122 unflagged, 58
+    flagged-and-different, 29 flagged by the opponent's seat only."""
+    cells = _tier_cells(_FAST_PAIRS, with_log=True)
+    _check_tier_cells(cells, dict(cells=180, unflagged=90, flagged_diff=30,
+                                  opp_only=15, one_side_missed=15, logs=90))
+    with pytest.raises(AssertionError, match='unflagged cell differs'):
+        _check_tier_cells(cells, {}, share='flag0')
+
+
+@pytest.mark.slow
+def test_two_side_tier_probe_full_gl_grid():
+    """The same proof on the full grid: 6 focals x the GL pool (megas
+    excluded) x 9 starts x focal bait on/off. MEASURED 2026-12-15: 7,020
+    cells, 6,506 unflagged, 490 flagged-and-different, 84 flagged by the
+    opponent's seat only; a seat-0-only probe misses 84 differing cells."""
+    pool = _gl_pool()
+    assert {'Cramorant', 'Medicham', 'Malamar'} <= set(pool)
+    pairs = [(f, o) for f in _GL_FOCALS for o in pool]
+    cells = _tier_cells(pairs, with_log=False)
+    _check_tier_cells(cells, dict(cells=5000, unflagged=4000,
+                                  flagged_diff=250, opp_only=40,
+                                  one_side_missed=40))
+    with pytest.raises(AssertionError, match='unflagged cell differs'):
+        _check_tier_cells(cells, {}, share='flag0')
+
+
+def test_seat0_only_probe_is_unsound_on_opponent_driven_cell():
+    """Negative control on the opponent-driven pair: Medicham vs Hydreigon
+    (Shadow) has cells (MEASURED 6) where watching seat 0 alone leaves the
+    probe False while the both-strat battle differs; the opponent's seat
+    flags every one of them, so the two-seat probe does."""
+    cells = _tier_cells([('Medicham', 'Hydreigon (Shadow)')],
+                        with_log=False)
+    bad = [c for c in cells if c['strat'] != c['off'] and not c['flag0']]
+    assert len(bad) >= 2
+    assert all(c['flag'] and c['flag1'] for c in bad)
+
+
+def test_sheet_active_is_the_marking_and_the_probe_predicate():
+    """simulate()'s sheet marking and the tier probe read ONE predicate,
+    _sheet_active: for a Cramorant focal on the strat in every start,
+    against a non-Cramorant and against a Cramorant, the marking
+    (``_pogodives`` after a both-strat simulate) equals _sheet_active, and
+    _tier_probe_on on the PvPoke tier equals it too. FAILING-FIRST: the
+    probe checked only the sheet row, so in the mirror it returned True in
+    the 6 sheet-row starts where the marking is False (092beeb's mirror
+    exemption)."""
+    marked = {False: 0, True: 0}
+    for opp in ('Azumarill', 'Cramorant'):
+        a, b = _gl_mon('Cramorant'), _gl_mon(opp)
+        for s in _NINE:
+            a.reset_for_battle(s[0], opponent=b)
+            b.reset_for_battle(s[1], opponent=a)
+            simulate(a, b, charged_policy_0=pogodives_dp,
+                     charged_policy_1=pogodives_dp)
+            mark = a._pogodives
+            assert mark == B._sheet_active(a, b), (opp, s)
+            a.reset_for_battle(s[0], opponent=b)
+            b.reset_for_battle(s[1], opponent=a)
+            simulate(a, b, charged_policy_0=pvpoke_dp,
+                     charged_policy_1=pvpoke_dp)
+            assert a._pogodives is False
+            B._TIER_PROBE = [(a, b), False]
+            try:
+                assert B._tier_probe_on(a, b) == mark, (opp, s)
+            finally:
+                B._TIER_PROBE = None
+            marked[opp == 'Cramorant'] += mark
+    assert marked[False] >= 5          # sheet rows vs a non-Cramorant
+    assert marked[True] == 0           # mirror exemption
 
 
 # ---------------------------------------------------------------------------
@@ -264,6 +486,56 @@ def test_tier_share_skips_no_start():
     assert (ref.pvpoke_score(0), got.pvpoke_score(0)) == (426, 500)
     scen = [(x, y) for x in range(3) for y in range(3)]
     assert _tier_skip_si(scen) == ()
+
+
+def test_quad_tier_probe_matches_unshared_sweeps(monkeypatch):
+    """The sweep quad (_sweep_worker_quad, which sets _TIER_PROBE to the
+    focal seat ``[(bp0,), flag]`` while its pogodives twins keep the
+    opponent on pvpoke_dp) returns the same scores and energies as four
+    unshared _sweep_worker runs (pvpoke / pogodives x bait / no-bait).
+    Great, top-3 stat-product IVs, Malamar (U1-heavy) and Cramorant
+    (sheet; vs Azumarill and in the mirror). FAILING-FIRST: with the
+    engine's tuple probe and the sweep's old ``[bp0, flag]`` the quad
+    raised TypeError (a BattlePokemon is not iterable). MEASURED today:
+    13 (Malamar) and 15 (Cramorant) cells where the pogodives bait row
+    differs from the pvpoke bait row."""
+    _scripts_path()
+    from deep_dive_lib import sweep as S
+
+    monkeypatch.setattr(S, '_worker_state', {})
+    cases = (('Malamar', ('Corviknight (Shadow)', 'Clefable'), 6),
+             ('Cramorant', ('Azumarill', 'Cramorant'), 6))
+    for focal, opps, floor in cases:
+        fast, charged = get_default_moveset(focal, 'great')
+        msets = []
+        for o in opps:
+            shadow = o.endswith(' (Shadow)')
+            f, c = get_default_moveset(o.replace(' (Shadow)', ''), 'great',
+                                       shadow=shadow)
+            msets.append((f, list(c)))
+        meta = S.compute_iv_metadata(focal, 'great', False)
+        top = sorted(range(len(meta)),
+                     key=lambda i: -meta[i]['stat_product'])[:3]
+        p = S._sweep_prepare(focal, fast, list(charged), 'great', False,
+                             list(opps), msets, _NINE, opp_iv_mode='pvpoke',
+                             use_sweep_cache=False, signature_dedup=False,
+                             iv_subset=sorted(top))
+        S._sweep_worker_init(*p.initargs)
+        chunk = [x for ch in p.chunks for x in ch]
+        assert len(chunk) == 6
+        quad = S._sweep_worker_quad((chunk, 0))
+        unshared = []
+        for pol in (pvpoke_dp,
+                    functools.partial(pvpoke_dp, bait_shields=False),
+                    pogodives_dp,
+                    functools.partial(pogodives_dp, bait_shields=False)):
+            S._worker_state['focal_policy'] = pol
+            unshared.append(S._sweep_worker(chunk))
+        for q, u in zip(quad, unshared):
+            assert q[0] == u[0] and q[1] == u[1], focal
+        n_diff = sum(x != y for k in quad[0][0]
+                     for x, y in zip(quad[0][0][k], quad[2][0][k]))
+        assert n_diff >= floor, (focal, n_diff)
 
 
 def test_tier_key_never_aliases_pogodives():

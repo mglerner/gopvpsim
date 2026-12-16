@@ -591,37 +591,65 @@ def _cram_tank_mult(attacker, defender, damage, attacker_energy_after=None):
 
 
 # Tier-sensitivity probe. None (the default) = off. A caller sets it to a
-# two-item list [bp, False] around a simulate() in which ``bp`` plays the
-# pvpoke tier (its ``_pogodives`` flag False); every read of the pogodives
-# rules for ``bp`` -- the Dive rule when ``bp`` decides, the tank rule when
-# ``bp`` is the shielding defender, at the real shield decision and in
-# would_shield's model of it -- then also evaluates the rule as the
-# pogodives tier would (the flag True when ``bp``'s start row is not None)
-# and sets item 1 to True when the read's boolean outcome differs. Those
-# reads are the only places the two tiers part (pogodives_dp and
-# pogodives_shield only delegate), and the extra evaluation writes only the
-# damage caches, whose entries are functions of their keys. A battle that
+# two-item list [watched, False] around a simulate() in which every side in
+# the tuple ``watched`` plays the pvpoke tier (its ``_pogodives`` flag
+# False); membership is by identity (``is``), never ``==``. For each
+# watched ``bp``, every read of the pogodives rules for ``bp`` -- the Dive
+# rule when ``bp`` decides, the tank rule when ``bp`` is the shielding
+# defender, at the real shield decision and in would_shield's model of it
+# -- then also evaluates the rule as the pogodives tier would (the flag
+# True when _sheet_active(bp, opponent), the predicate simulate()'s
+# marking uses) and sets item 1 to True when the read's boolean outcome
+# differs. Those reads are the only places the two tiers part
+# (pogodives_dp and pogodives_shield only delegate), and the extra
+# evaluation writes only the damage caches, whose entries are functions of
+# their keys. A battle that
 # ends with item 1 still False is therefore the battle the pogodives tier
 # fights, decision for decision. Rule U1 is watched too: at each decision
 # where ``bp``'s policy chose a fast move, _strat_u1 sets item 1 when U1
-# would throw (in every start scenario, U1 has no sheet row). The probe
-# watches ``bp`` only; the opponent's U1 is not probed.
+# would throw (in every start scenario, U1 has no sheet row). Only the
+# watched sides are probed: to share battles between both-pvpoke and
+# both-pogodives sims, watch both seats (a side left out is not probed, and
+# its U1 and sheet reads can part the tiers unflagged).
 _TIER_PROBE: "list | None" = None
 
 
-def _tier_probe_on(bp) -> bool:
-    """Whether the tier probe watches ``bp`` now and has not fired yet."""
+def _tier_watches(probe, bp) -> bool:
+    """Whether ``bp`` is (by identity) one of the probe's watched sides."""
+    for w in probe[0]:
+        if w is bp:
+            return True
+    return False
+
+
+def _sheet_active(bp, opponent) -> bool:
+    """Whether a pogodives-tier ``bp`` runs a _POGODIVES_SHEET row against
+    ``opponent``: its start scenario (``bp._start_shields``) has a row, and
+    the opponent is not a Cramorant. The one predicate shared by
+    simulate()'s marking and the tier probe (_tier_probe_on), so the probe
+    can never watch fewer sheet reads than the strat makes."""
+    return (_POGODIVES_SHEET.get(bp._start_shields) is not None
+            # Mirror exemption: no sheet against a Cramorant. The rows
+            # were tuned against PvPoke's AI; sheet vs sheet has no
+            # stable best reply (both Dive on one turn, CMP decides), so
+            # the mirror falls back to PvPoke + U1 for both sides.
+            and _base_species_id(opponent) != 'cramorant')
+
+
+def _tier_probe_on(bp, opponent) -> bool:
+    """Whether the tier probe watches ``bp`` (facing ``opponent``) now and
+    has not fired yet."""
     probe = _TIER_PROBE
-    return (probe is not None and probe[0] is bp and not probe[1]
+    return (probe is not None and not probe[1] and _tier_watches(probe, bp)
             and not bp._pogodives
-            and _POGODIVES_SHEET.get(bp._start_shields) is not None)
+            and _sheet_active(bp, opponent))
 
 
 def _cram_gate_below(ratio, attacker, defender, **kw) -> bool:
     """``ratio < _cram_dive_gate_dpe(attacker, defender, **kw)``, under the
     tier probe (see _TIER_PROBE)."""
     below = ratio < _cram_dive_gate_dpe(attacker, defender, **kw)
-    if _TIER_PROBE is not None and _tier_probe_on(attacker):
+    if _TIER_PROBE is not None and _tier_probe_on(attacker, defender):
         attacker._pogodives = True
         try:
             if (ratio < _cram_dive_gate_dpe(attacker, defender, **kw)) != below:
@@ -636,7 +664,7 @@ def _tier_probe_tank(attacker, defender, damage, attacker_energy_after,
     """Tier probe (see _TIER_PROBE) of a prey-holding defender's tank read
     whose plain outcome ``damage * _cram_tank_mult(...) < defender.hp`` was
     ``below``."""
-    if _tier_probe_on(defender):
+    if _tier_probe_on(defender, attacker):
         defender._pogodives = True
         try:
             if (damage * _cram_tank_mult(attacker, defender, damage,
@@ -1005,7 +1033,7 @@ def _strat_u1(attacker: "BattlePokemon",
                 f"(energy={attacker.energy}, hp={attacker.hp})")
         return idx
     probe = _TIER_PROBE
-    if (probe is not None and probe[0] is attacker and not probe[1]
+    if (probe is not None and not probe[1] and _tier_watches(probe, attacker)
             and _strat_threat_override(attacker, defender) is not None):
         probe[1] = True
     return None
@@ -4522,12 +4550,8 @@ def simulate(
         pokemon[_i]._start_shields = _start
         pokemon[_i]._pogodives = (
             (_has_pogodives_marker(_cp) or _has_pogodives_marker(_sp))
-            and _POGODIVES_SHEET.get(_start) is not None
-            # Mirror exemption: no sheet against a Cramorant. The rows
-            # were tuned against PvPoke's AI; sheet vs sheet has no
-            # stable best reply (both Dive on one turn, CMP decides), so
-            # the mirror falls back to PvPoke + U1 for both sides.
-            and _base_species_id(pokemon[1 - _i]) != 'cramorant')
+            # Sheet row for this start, mirror exemption (_sheet_active).
+            and _sheet_active(pokemon[_i], pokemon[1 - _i]))
         # Universal strat rules (U1): every start, charged policy only.
         pokemon[_i]._strat_universal = _has_pogodives_marker(_cp)
     timeline  = []
@@ -4828,7 +4852,7 @@ def simulate(
     # the strat, or watched by the tier probe on the PvPoke tier (_strat_u1;
     # the probe is set around a whole simulate() call).
     _u1 = tuple(p._strat_universal or (_TIER_PROBE is not None
-                                       and _TIER_PROBE[0] is p)
+                                       and _tier_watches(_TIER_PROBE, p))
                 for p in pokemon)
     # pvpoke_dp's early wait, hoisted: when _opening_shareable holds (plain
     # pvpoke_dp on both seats, both init caches built against each other with

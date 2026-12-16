@@ -2,6 +2,25 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Tier probe watches a tuple of sides; one sheet predicate
+
+Pipeline commit 1 of the both-sides strat tier
+(`userdata/lab/hold_bug/p5_pipeline/`). `battle._TIER_PROBE` is now
+`[watched_tuple, flag]` with identity membership (`_tier_watches`) at
+`_tier_probe_on`, `_strat_u1` and the `_u1` precompute, so the sweep can
+watch both seats when both play the strat. Root cause: the probe watched one
+side, and on the GL grid (6 focals x the GL pool minus megas x 9 starts x
+focal bait on/off, 7,020 cells) a seat-0-only probe leaves 84 of the 490
+both-strat differences unflagged; watching both seats leaves 0. The sheet
+activation (row present AND opponent not Cramorant) is one helper,
+`_sheet_active`, read by `simulate()`'s marking and by `_tier_probe_on`;
+before, the probe lacked 092beeb's mirror exemption (18 over-flagged mirror
+cells, sound but a second copy that could drift). Output-neutral with the
+probe off: probe-off and both-strat results equal HEAD's on all 7,020 cells;
+profile_slayer 10,057-10,168 sims/s vs HEAD 9,960-10,163. The sweep quad
+watches `(bp0,)` (its strat twins still run the opponent on PvPoke).
+Tests: `tests/test_strat_threat_override.py`.
+
 ## 2026-12-15 -- Cramorant sheet: off in the mirror
 
 Michael's call after the both-sides re-measure. The sheet's rows were tuned

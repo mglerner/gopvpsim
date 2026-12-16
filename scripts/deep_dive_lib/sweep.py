@@ -651,10 +651,11 @@ def _sweep_worker_quad(item):
     shaped like ``_sweep_worker``'s.
 
     Each pvpoke bait scenario is simmed with both battle._BAIT_PROBE and
-    battle._TIER_PROBE on the focal side. A cell whose tier probe stays
-    False is the pogodives-tier battle too, so its cells are copied; the
-    others are simmed again with pogodives_dp (with the bait probe, which
-    likewise decides whether the pogodives no-bait cell is that battle).
+    battle._TIER_PROBE on the focal side (watched tuple ``(bp0,)``). A
+    cell whose tier probe stays False is the pogodives-tier battle too, so
+    its cells are copied; the others are simmed again with pogodives_dp
+    (with the bait probe, which likewise decides whether the pogodives
+    no-bait cell is that battle).
     The pogodives no-bait cell comes from the pvpoke no-bait battle when
     that one's tier probe stayed False (the pvpoke no-bait cell is the
     bait cell when its bait probe stayed False, with the same tier reads),
@@ -753,7 +754,9 @@ def _sweep_chunk(pair_chunk, joint, quad_skip=None):
                 continue
             if quad:
                 probe = [bp0, not probe_on, True]
-                tprobe = [bp0, not probe_on]
+                # Focal seat only: the pogodives twins still run the
+                # opponent on pvpoke_dp, so only the focal's reads part them.
+                tprobe = [(bp0,), not probe_on]
                 _battle._BAIT_PROBE = probe if probe_on else None
                 _battle._TIER_PROBE = tprobe if probe_on else None
                 try:
@@ -811,7 +814,7 @@ def _quad_rows(bp0, bp1, shield_scenarios, cells, sensitive, tier_flags,
     for (s_focal, s_opp), cell, flagged, tflag in zip(
             shield_scenarios, cells, sensitive, tier_flags):
         if flagged:
-            tprobe = [bp0, not probe_on]
+            tprobe = [(bp0,), not probe_on]
             _battle._TIER_PROBE = tprobe if probe_on else None
             try:
                 cell = sim_cell(bp0, bp1, s_focal, s_opp, nobait_policy,
