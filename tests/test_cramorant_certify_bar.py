@@ -204,7 +204,19 @@ def test_check_record_refuses_old_bar_stride_and_artifact_ss(tmp_path):
                                       'ss_source': 'page'}}}
     assert CC.check_record(rec, str(tmp_path), ['great']) == []
     old = {k: v for k, v in rec.items() if k not in ('record_version', 'bar')}
-    assert any('re-certify' in p for p in CC.check_record(old, str(tmp_path), ['great']))
+    # A pre-bar record still certifies the focal-only page it hashed
+    # (before this rule every publish was blocked until the both-seat
+    # bake: the live record failed with 10 "UNCERTIFIED ... not the page"
+    # lines), but never a both-seat page, nor a version-1 record.
+    assert CC.check_record(old, str(tmp_path), ['great']) == []
+    assert any('re-certify' in p for p in CC.check_record(
+        {**old, 'record_version': 1}, str(tmp_path), ['great']))
+    a.write_text('<script>var DATA = {"stratSeats": "both"};\n')
+    moved = json.loads(json.dumps(old))
+    moved['pages'][CC.page_key(a)]['sha256'] = CC.page_sha256(a)
+    both = CC.check_record(moved, str(tmp_path), ['great'])
+    assert len(both) == 1 and 're-certify' in both[0]
+    a.write_text('page a')
     s13 = CC.check_record({**rec, 'stride': 13}, str(tmp_path), ['great'])
     assert len(s13) == 1 and 'stride is 13' in s13[0]
     pre = json.loads(json.dumps(rec))

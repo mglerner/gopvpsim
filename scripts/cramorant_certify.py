@@ -656,18 +656,31 @@ def page_sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _strat_seats(path):
+    """DATA.stratSeats of a dive page, or None (also for a non-dive file)."""
+    m = re.search(r'<script>var DATA = (\{.*?\});\n', Path(path).read_text(), re.S)
+    return json.loads(m.group(1)).get('stratSeats') if m else None
+
+
 def check_record(record, website, leagues):
     """Problems (list of strings; empty = pass) with publishing the pages
     currently rendered under ``website`` on the strength of ``record``."""
     probs = []
-    if (record.get('record_version') != RECORD_VERSION
-            or record.get('bar') != BAR):
-        probs.append(f'record is bar {record.get("bar")!r} (version '
-                     f'{record.get("record_version")}); the bar is {BAR!r} '
-                     f'(version {RECORD_VERSION}): re-certify')
-    if record.get('stride') != 1:
-        probs.append(f'record stride is {record.get("stride")}; only a '
-                     f'stride-1 record certifies a page for publishing')
+    # A record written before the bar moved (no record_version) still
+    # certifies the exact focal-only pages it hashed: those pages have no
+    # both-seat tier to hold to the new bar, and the sha256 check below
+    # pins them byte for byte. Without this, nothing can be published
+    # between the bar change and the first both-seat bake.
+    legacy = 'record_version' not in record and 'bar' not in record
+    if not legacy:
+        if (record.get('record_version') != RECORD_VERSION
+                or record.get('bar') != BAR):
+            probs.append(f'record is bar {record.get("bar")!r} (version '
+                         f'{record.get("record_version")}); the bar is {BAR!r} '
+                         f'(version {RECORD_VERSION}): re-certify')
+        if record.get('stride') != 1:
+            probs.append(f'record stride is {record.get("stride")}; only a '
+                         f'stride-1 record certifies a page for publishing')
     for k in ('bar_failures', 'exemption_violations', 'selftest_mismatches'):
         if record.get(k, 1):
             probs.append(f'record is not clean: {k} = {record.get(k)}')
@@ -685,6 +698,10 @@ def check_record(record, website, leagues):
                 probs.append(f'{key}: rendered page has no certification entry')
             elif rec.get('sha256') != page_sha256(p):
                 probs.append(f'{key}: page changed since it was certified')
+            elif legacy:
+                if _strat_seats(p) == 'both':
+                    probs.append(f'{key}: both-seat page, but the record '
+                                 f'predates the bar {BAR!r}: re-certify')
             elif rec.get('ss_source') != 'page':
                 probs.append(f'{key}: certified on SS from '
                              f'{rec.get("ss_source")!r}, not the page')

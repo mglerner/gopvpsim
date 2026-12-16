@@ -2,6 +2,16 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Cramorant publish gate: pre-bar record still certifies its pages
+
+`cramorant_certify.py --check-record` (gate in `publish_website.sh`) refused
+the live record after the bar moved to sheet + U1 vs U1 (0071736), so no
+publish of any kind could pass until the both-seat bake plus the stride-1
+certification (measured: 10 "UNCERTIFIED ... not the page" lines, exit 1). A
+record with no `record_version` / `bar` now certifies the focal-only pages it
+hashed (sha256 unchanged); a both-seat page under such a record is refused.
+Test: `test_check_record_refuses_old_bar_stride_and_artifact_ss`.
+
 ## 2026-12-16 -- Page probe on both tiers; matchup web --policy (PLAN2 A7)
 
 `probe_page_cells.py` re-sims the strat keys (`0_pvpoke{,:nobait}:pogodives`,
