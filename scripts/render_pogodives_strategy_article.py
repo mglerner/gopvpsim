@@ -498,51 +498,62 @@ def _lead_guard_effect(opp_policy=None):
 # names) and refuses to render while that slot is None, naming
 # it: the blocked-claims list. `--check-claims` prints the list without
 # rendering; it being empty is a pre-bake gate (CRITIQUE2 F6), so the
-# chain never reaches a render that refuses. The text is the owner's:
-# leave these None until he writes or approves it.
+# chain never reaches a render that refuses. The text is the owner's: every slot below
+# was approved by Michael on 2026-12-16 (drafted for his review); set a
+# slot to None to block its claim again.
 OWNER_SLOTS = {
     # Hero box; replaces everything after "<b>What you get.</b>".
     # Blocked on both-seat pages: "certified never worse than PvPoke's plan"
     # was the version-1 bar, and the matchup counts now include the
     # opponent's own strat.
-    'hero': None,
+    'hero': (
+        "A plan for when to Dive-rush and when to tank with a fish, one rule per shield scenario. Followed as written, it wins <b>{plan_gl_net:+,}</b> extra (IV &times; opponent &times; shield scenario) matchups in Great League and <b>{plan_ul_net:+,}</b> in Ultra League over a Cramorant that does not follow it, with both battlers otherwise playing the same PoGoDives strategy. It is certified never worse than that in any of the nine shield scenarios, in either league, on every moveset page the dives carry ({n_pages_gl} in Great League, {n_pages_ul} in Ultra), on both net wins and average battle rating. Against PvPoke's default battle plan on both sides the pages show <b>{pv_gl_net:+,} / {pv_ul_net:+,}</b>; that figure also includes opponents playing better, so it is not the plan's value alone."),
     # Methods: replaces "The tuning bar, set by the developer, was strict:
     # ... below the bar). The loop that got there:". Blocked under a
     # version-2 record (the bar is SS vs US).
-    'methods_bar': None,
+    'methods_bar': (
+        "The plan was tuned against a strict bar: at-or-above PvPoke's plan in every single shield scenario. That is the bar the loop below worked to. Since then every Pokemon on the site plays one more rule (throw a charged move rather than faint holding the energy for it), opponents included, so the certification now asks a sharper question: <b>with that rule on both sides, does following this plan ever leave Cramorant worse off than not following it?</b> It is checked on both net wins and average battle rating, in each league, each opponent IV mode, each bait mode, each level cap (50 and 51), each shield scenario, and each moveset page the dives carry ({n_cells:,} cells in the current certification, {bar_failures} of them below the bar). The Cramorant mirror is left out: there the plan is switched off and both birds play the common rules. The loop that got there:"),
     # Ledger note on never-bait; replaces the note's last two sentences
     # ("At 2-0 and 2-1 the plan ... judged against."). Blocked on
     # both-seat pages when the note is shown.
-    'nb_note_tail': None,
+    'nb_note_tail': (
+        "At 2-0 and 2-1 Cramorant plays PvPoke's plan plus the one common rule, so a difference in those rows is close to PvPoke's plan against never-bait. The certification is not a comparison with never-bait: it checks that following this plan is never worse than not following it."),
     # "How good is it in Ultra League?" first paragraph. Blocked under a
     # version-2 record (the net-wins total is SS vs PP, not the bar).
-    'ul_bar': None,
+    'ul_bar': (
+        "The certification treats both leagues identically, and Ultra League passes it in every shield scenario. The table below is a different comparison, the one the dive pages show: both battlers on the PoGoDives strategy against both on PvPoke's plan, {ul_full_total:+,} net wins overall. Rows can be negative there without the plan being at fault, because the opponent's play improves too."),
     # UL flag "the 2-0 and 2-1 rows are zero by design ... future tuning
     # round" (the whole flag; fields net_10, mr_10 = the top-100 1-0 row).
     # Blocked when the UL 2-0 / 2-1 cells are not all identical.
-    'ul_deference_flag': None,
+    'ul_deference_flag': (
+        "the plan defers to PvPoke's at 2-0 and 2-1, so what those rows show is the common rule on both sides and not this plan, and on the top-100 builds the 1-0 row comes to {net_10:+,} net wins ({mr_10:+.2f} rating). Those three starts are where a finer rule would have to earn its place in a future tuning round"),
     # "The flat 2-0 and 2-1 panels are the deference rule doing its job."
     # Blocked when the GL 2-0 / 2-1 cells are not all identical.
-    'flat_panels': None,
+    'flat_panels': (
+        "The 2-0 and 2-1 panels are the quiet ones: the plan defers to PvPoke's there, and what movement they show comes from the common rule, played by both sides."),
     # "Which IVs to build": replaces "<b>The short answer: max stat
     # product.</b>" and the mirror verdict's "Build rank 1" advice when
     # rank 1 is not the best-scoring spread (O6: the section stays, its
     # verdict computed; the advice is the owner's).
-    'iv_short_answer': None,
-    'iv_build_advice': None,
+    'iv_short_answer': (
+        '<b>The short answer: high stat product, though rank 1 itself is no longer the top scorer.</b>'),
+    'iv_build_advice': (
+        'Rank 1 (<b>{r1}</b>) is still a sound default; <b>{best}</b> averages slightly higher on this field.'),
     # "Which IVs to build", mirror paragraph: replaces "rank-1 sits just
     # below it. The best spread above it, ... clears it for about ...
     # points of overall average (...%) and" (the mirror verdict follows;
     # extra fields r1_minus_mb, mb_minus_r1, pct_cost). Blocked when rank 1's attack
     # is not below the mirror's or the mirror build out-scores rank 1
     # (the old rank-1 SystemExit kept both true).
-    'iv_mirror_cost': None,
+    'iv_mirror_cost': (
+        'the best spread at or above it is <b>{mb}</b> (stat-product rank {mb_rank}, attack {mb_atk:.2f}). It scores {mb_minus_r1:+.1f} points against rank 1 on overall average, and it'),
     # "How this relates to PvPoke's plan": replaces "Where our conditions
     # say "don't", the plan <em>is</em> PvPoke's, unchanged - and in the
     # two scenarios ... simply defers to PvPoke entirely." Blocked on
     # both-seat pages (the opponent plays the strat too) and when the
     # GL or UL 2-0 / 2-1 cells are not all identical.
-    'pvpoke_defers': None,
+    'pvpoke_defers': (
+        'Where our conditions say "don\'t", Cramorant plays PvPoke\'s plan - and in the two scenarios where we couldn\'t beat it cleanly for every spread (2-0 and 2-1), it defers to PvPoke\'s plan entirely. The one thing layered on top, for every Pokemon on the site and not just this bird, is a single rule: if the opponent can knock you out with a charged move and you have no shields, throw what you have rather than faint holding it. So even the "deferred" rows can differ a little from a pure PvPoke battle, on either side of the field.'),
 }
 
 

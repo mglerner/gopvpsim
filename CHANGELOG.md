@@ -2,6 +2,15 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Cramorant strategy article: owner-approved text in the ten slots
+
+`render_pogodives_strategy_article.OWNER_SLOTS` now carries the text Michael
+approved (hero = the plan's own value first, `plan_gl_net` / `plan_ul_net`;
+the rest as drafted for his review), so a both-seat render no longer refuses
+with "blocked claims". Tests: the blocking tests empty the slots themselves;
+`test_shipped_owner_text_renders_on_both_seat_pages` formats every shipped
+slot on a both-seat site (pre-change: every slot None, render refused).
+
 ## 2026-12-16 -- Strategy article: the plan's own value for the owner slots
 
 `render_pogodives_strategy_article.py` gives the `hero`, `methods_bar` and

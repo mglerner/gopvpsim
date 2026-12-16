@@ -120,9 +120,26 @@ def test_owner_slots_block_until_filled(monkeypatch):
     assert art._claim('hero', cond, {'n': 1234}, 'original') == 'x 1,234'
 
 
-def test_every_owner_slot_ships_empty():
-    """The slots are the owner's text; Claude does not fill them."""
-    assert art.OWNER_SLOTS and all(v is None for v in art.OWNER_SLOTS.values())
+def _empty_slots(monkeypatch):
+    monkeypatch.setattr(art, 'OWNER_SLOTS', dict.fromkeys(art.OWNER_SLOTS))
+
+
+def test_shipped_owner_text_renders_on_both_seat_pages(tmp_path, monkeypatch):
+    """The slots carry the owner-approved text (2026-12-16; before that
+    every slot shipped None and a both-seat render refused with 'blocked
+    claims'). Each must format with the fields its site passes."""
+    assert all(art.OWNER_SLOTS.values())
+    _site(tmp_path, monkeypatch, 'both', _rec(2, n=1440), rank7_best=True,
+          moves_2x=True)
+    assert art.build(tmp_path / 'o', check_claims=True) == []
+    art.build(tmp_path / 'o')
+    html = (tmp_path / 'o' / 'index.html').read_text()
+    for s in ('over a Cramorant that does not follow it',
+              'asks a sharper question', '(1,440 cells',
+              'the quiet ones', 'still a sound default',
+              'it defers to PvPoke\'s\nplan entirely'.replace('\n', ' '),
+              'not a comparison with never-bait'):
+        assert s in html, s
 
 
 def test_rows_identical():
@@ -260,6 +277,7 @@ def test_focal_only_render_keeps_every_v1_sentence(tmp_path, monkeypatch):
 
 
 def test_both_seat_pages_block_the_false_claims(tmp_path, monkeypatch):
+    _empty_slots(monkeypatch)
     _site(tmp_path, monkeypatch, 'both', _rec(2), rank7_best=True,
           moves_2x=True)
     blocked = art.build(tmp_path / 'o', check_claims=True)
@@ -312,6 +330,7 @@ def test_pvpoke_defers_blocks_on_focal_pages_with_moved_rows(tmp_path,
                                                              monkeypatch):
     """Focal-only pages whose 2-0 row moved: the "defers to PvPoke
     entirely" sentence is false even without the both-seat strat."""
+    _empty_slots(monkeypatch)
     _site(tmp_path, monkeypatch, None, _rec(1), moves_2x=True)
     blocked = art.build(tmp_path / 'o', check_claims=True)
     assert {'pvpoke_defers', 'flat_panels', 'ul_deference_flag'} <= set(blocked)
@@ -326,6 +345,7 @@ def test_mirror_cost_sentence_blocks_when_best_is_the_mirror_build(
     points of overall average (-0.6%)" under "rank-1 sits just below it"
     (15/0/0 is the best and the mirror build); before C4 the rank-1 SystemExit
     kept that sentence true."""
+    _empty_slots(monkeypatch)
     _site(tmp_path, monkeypatch, None, _rec(1), high_atk_best=True)
     blocked = art.build(tmp_path / 'o', check_claims=True)
     assert 'iv_mirror_cost' in blocked
