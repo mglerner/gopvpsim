@@ -4,8 +4,9 @@ dropped-vs-rank-1 matchups from already-rendered deep-dive HTML -- no re-sim.
 
 Each dive embeds the full 4096-IV x scenario x opponent score grid (SCORES_GZ).
 For every IV we emit the matchups the rank-1 spread wins but this IV loses (even
-shields), against the dive's default opponents (moveset 0, oppIvMode 'pvpoke',
-baiting on). The on-device screen looks up an owned mon's IV in this artifact.
+shields), against the dive's default opponents (moveset 0, baiting on, on the
+dive's analysis tier: `grid_key`). The on-device screen looks up an owned mon's
+IV in this artifact.
 
 Convention note: this is a THIRD "Gives up vs #1" surface, not a copy of either
 other one. It matches the Python CLI's (owned_breakdown.py) reference spread
@@ -63,13 +64,29 @@ def decode(b64):
     return struct.unpack(f'<{len(raw) // 2}H', raw)
 
 
+def grid_key(data, sgz):
+    """The SCORES_GZ key the bundle reads: moveset 0 on the page's analysis
+    mode (DATA.analysisMode, which a page that bakes both policy tiers
+    carries), else the first baked mode of that tier, so a page whose cards
+    are computed on the PoGoDives strat exports the strat grid (PLAN2 A5).
+    A page without the field (single-tier) reads the key ending `_pvpoke`,
+    as before."""
+    am = data.get('analysisMode')
+    if am:
+        strat = am.endswith(':pogodives')
+        for m in [am] + list(data.get('oppIvModes') or []):
+            if m.endswith(':pogodives') == strat and f'0_{m}' in sgz:
+                return f'0_{m}'
+    return (next((k for k in sgz if k.endswith('_pvpoke')), None)
+            or next(iter(sgz)))
+
+
 def _lost_cells(path):
     """Shared core: per-IV set of even-shield (opp, scenario) cells the rank-1
     spread wins but this IV loses. Returns (data, opps, scen, even_idx, ref,
     {iv_idx: {(oi, si), ...}})."""
     data, sgz = parse_dive(path)
-    key = (next((k for k in sgz if k.endswith('_pvpoke')), None)
-           or next(iter(sgz)))
+    key = grid_key(data, sgz)
     scores = decode(sgz[key])
     nO, nS = data['nOpponents'], data['nScenarios']
     opps = data.get('opponentsDisplay') or data['opponents']

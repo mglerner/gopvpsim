@@ -69,8 +69,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   Phase 2 and records `state['analysis_mode']` / `strat_seats`, and the
   mirror slayer follows it, and every server-side analysis reader, the
   mirror population and the dive card's robustness read that tier only,
-  `deep_dive_rendering.analysis_modes`; still on PvPoke play: the page's
-  default view / JS readers (PLAN2 P2), the owned bundle (A5), compare
+  `deep_dive_rendering.analysis_modes`, and so does the gobattlekit owned
+  bundle (`export_owned_breakdown_bundle.grid_key`); still on PvPoke play: the page's
+  default view / JS readers (PLAN2 P2), compare
   pages, CD articles, bake dashboard, joint-IV / Worlds); Master League gets the strat (measured: top-250 ML, 7,918 of
   562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on); "no difference" is
   computed per opponent row as well as per page; the Cramorant bar is

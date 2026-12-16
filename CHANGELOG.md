@@ -2,6 +2,20 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- gobattlekit owned bundle on the analysis tier (PLAN2 A5)
+
+CRITIQUE2 fix 15. `export_owned_breakdown_bundle.py` took the first
+SCORES_GZ key ending `_pvpoke` on every page, so a page analysed on the
+PoGoDives strat exported the PvPoke-tier grid. It now reads moveset 0 on
+`DATA.analysisMode` (else the first baked mode of that tier; a page
+without the field, single-tier, keeps the old rule): `grid_key`.
+`owned_breakdown.won_set` takes `tier` (`sweep.tier_policies`, both
+seats; default `'pvpoke'`, the CLI unchanged). Pre-fix: the strat page
+exported `0_pvpoke`; `won_set` had no tier. The blob fields gobattlekit's
+`export_thresholds.py` reads (`resolved_anchors`, `moveset_data[0]['meta']`)
+are pinned on a strat-analysis blob; no gobattlekit edit. Tests:
+`tests/test_owned_bundle_analysis_tier.py`.
+
 ## 2026-12-16 -- Two-tier blob guards (PLAN2 P6)
 
 CRITIQUE2 fix 16. `verify_overnight.py` step 2 now loads the newest

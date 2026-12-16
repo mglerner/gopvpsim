@@ -45,7 +45,7 @@ from gopvpsim.pokemon import (
     cp as calc_cp, iv_rank,
 )
 from gopvpsim.moves import get_moves
-from gopvpsim.battle import simulate, pvpoke_dp, BattlePokemon
+from gopvpsim.battle import simulate, BattlePokemon
 from gopvpsim.data import get_default_moveset
 from gopvpsim.user_collection import (
     parse_csv_text, get_species_name, eligible_final_forms,
@@ -56,6 +56,7 @@ from deep_dive import _parse_opponent_pool_line
 # Re-exported on purpose: bottle_cap_advisor.py imports EVEN_SHIELDS from
 # here, and this module is its shieldset-shaped entry point.
 from deep_dive_lib.shields import EVEN_SHIELDS
+from deep_dive_lib.sweep import tier_policies
 
 _FAST, _CHARGED = get_moves()
 
@@ -100,15 +101,20 @@ def make_bp(species, fast, charged, ivs, shields, league, shadow, max_level):
 
 
 def won_set(species, fast, charged, ivs, shadow, opponents, league,
-            my_level, opp_level, shieldset=EVEN_SHIELDS):
-    """Set of (opp_display, (shf, sho)) this spread wins over shieldset."""
+            my_level, opp_level, shieldset=EVEN_SHIELDS, tier='pvpoke'):
+    """Set of (opp_display, (shf, sho)) this spread wins over shieldset.
+
+    ``tier`` is the policy on both seats (``sweep.tier_policies``):
+    'pvpoke' (PvPoke play, the default) or 'pogodives' (the PoGoDives
+    strat)."""
+    pol0, pol1 = tier_policies(tier, True)
     won = set()
     for o in opponents:
         for shf, sho in shieldset:
             bp0, _ = make_bp(species, fast, charged, ivs, shf, league, shadow, my_level)
             bp1, _ = make_bp(o['base'], o['fast'], o['charged'], (15, 15, 15),
                              sho, league, o['shadow'], opp_level)
-            r = simulate(bp0, bp1, charged_policy_0=pvpoke_dp, charged_policy_1=pvpoke_dp)
+            r = simulate(bp0, bp1, charged_policy_0=pol0, charged_policy_1=pol1)
             if r.pvpoke_score(0) > r.pvpoke_score(1):
                 won.add((o['display'], (shf, sho)))
     return won
