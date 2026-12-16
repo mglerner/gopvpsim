@@ -927,9 +927,13 @@ def export_blob(blob_path, out_dir, movesets='all', verify=False):
 
 
 def write_manifest(out_dir):
-    """Write manifest.json (atomically) listing every .pgdx file in ``out_dir``."""
+    """Write manifest.json (atomically) listing every .pgdx file in ``out_dir``.
+
+    Refuses (nothing written) when a file is of another format version: the
+    page reads one version, so a v2 manifest listing a v1 file would ship a
+    page that fails on that Pokemon. Re-export or delete the files named."""
     out_dir = Path(out_dir)
-    files, seen = [], {}
+    files, seen, other = [], {}, []
     for p in sorted(out_dir.glob('*.pgdx')):
         m = FILE_RE.match(p.name)
         if not m:
@@ -939,6 +943,9 @@ def write_manifest(out_dir):
         if sha[:8] != m.group('sha8'):
             raise ExportError(f'{p.name}: content hash does not match its name')
         h, _, hcrc = unpack(data)
+        if h.get('version') != FORMAT_VERSION:
+            other.append(f"{p.name} (v{h.get('version')})")
+            continue
         key = (h['slug'], h['moveset']['index'], h['level_cap']['variant'], h['kind'])
         if key in seen:
             raise ExportError(f'{p.name} duplicates {seen[key]}')
@@ -949,6 +956,9 @@ def write_manifest(out_dir):
                       'variant': h['level_cap']['variant'], 'bytes': len(data), 'sha256': sha,
                       'stamps': h['stamps'], 'header_crc32': hcrc,
                       'core_file': h.get('core_file')})
+    if other:
+        raise ExportError(f'{len(other)} file(s) not pgdx v{FORMAT_VERSION}: {", ".join(other)}; '
+                          're-export or delete them')
     names = {f['file'] for f in files}
     for f in files:
         if f['kind'] == 'scores' and f['core_file'] not in names:

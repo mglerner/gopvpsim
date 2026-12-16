@@ -89,9 +89,9 @@ async function until(pred, what) {
 async function wp1(j) {
   const cores = [];
   for (const p of j.cores) cores.push(await MR.readCore(fs.readFileSync(p)));
-  const report = MR.compileMetaReport(cores, j.opponents);
+  const report = MR.compileMetaReport(cores, j.opponents, j.policy);
   const model = { files: cores.map(c => ({ core: c })), report, opponents: j.opponents,
-    cmp: MR.cmpPairs(cores), damage: MR.damageSteps(cores, j.static) };
+    cmp: MR.cmpPairs(cores), damage: MR.damageSteps(cores, j.static), play: j.policy };
   for (const k of j.undealt || []) model.damage.entries[k].form_change_status = 'not_dealt_at_start';
   const facts = MR.pairFacts(model);
   const pre = Object.assign({}, model, { report: null });
@@ -990,6 +990,78 @@ def test_pipeline_opens_on_the_analysis_play_and_switches(node_run, both_tier_ex
     js = node_run({'op': 'pipeline', 'data': str(both_tier_export['same']), 'ivs': [5, 10, 12], 'query': q,
                    'play': 'pvpoke'})
     assert js['play_info']['same'] is True and js['play'] == 'pogodives'
+
+
+def _shifted_scores(core, delta):
+    """CAP-threshold scores with the threshold moved up by ``delta`` raw
+    attack (a strat grid that wins fewer rows than the PvPoke one)."""
+    raw = core['spreads']['raw_atk']
+    out = {}
+    for m in core['header']['modes']:
+        S = np.empty((len(raw), len(SCEN), len(OPPS)), int)
+        for oi, o in enumerate(core['header']['opponents']):
+            ora = o['by_iv_setting'][m['opp_iv_setting']]['raw_atk']
+            S[:, :, oi] = np.where(raw > ora + delta, 600, 400)[:, None]
+        out[m['name']] = S.reshape(-1).tolist()
+    return out
+
+
+@pytest.fixture(scope='module')
+def strat_shift_cores(tmp_path_factory):
+    """One 300-spread file on both plays (strat threshold 3 raw attack above
+    the PvPoke one) and the single-tier file of the strat grids alone."""
+    d = tmp_path_factory.mktemp('strat_shift')
+    refs = [(0, 15, 15), (4, 15, 13)]                     # SP rank 1 and the PvPoke default
+    ivs = [iv for iv in _random_ivs(300, 3) if iv not in refs][:298] + refs
+    core = ME.read_core(ME.build_core(make_state(ivs=ivs), 0))
+    pv, stv = _shifted_scores(core, 0.0), _shifted_scores(core, 3.0)
+    out = {'ivs': ivs}
+    for name, st in (('both', _with_strat(make_state(ivs=ivs, scores=copy.deepcopy(pv)), stv)),
+                     ('strat', make_state(ivs=ivs, scores=stv))):
+        out[name] = d / f'{name}.pgdx'
+        out[name].write_bytes(ME.build_core(st, 0))
+    return out
+
+
+def test_copy_lines_and_pair_cells_count_the_shown_play(node_run, strat_shift_cores):
+    """A both-tier file shown on the strat: copyLines' 'IV-decided scenarios
+    won' (the Mine view's cards) and pairCells' baseline read the strat's
+    baiting mode, so they equal the strat-only file's. Pre-fix copyLines
+    counted the PvPoke-play outcome against the strat's decided cells
+    (MEASURED here: 397 of 600 copies wrong; e.g. IV 7/13/4 at the pvpoke
+    setting 'won 4 / 4' against 0 / 4), in Python and JS alike."""
+    opps = ['Azumarill', 'Registeel']
+    paths = strat_shift_cores
+    both, strat = (ME.read_core(paths[k].read_bytes()) for k in ('both', 'strat'))
+    static = MA.damage_static_for_headers([both['header']])
+
+    def model(core, play):
+        rep = MA.compile_meta_report([core], opps, policy=play or 'pvpoke')
+        return {'report': rep, 'cmp': MA.cmp_pairs([core]), 'damage': MA.damage_steps([core], static),
+                'files': [core], 'play': play}
+    mb, ms = model(both, 'pogodives'), model(strat, None)
+    copies = [[0, list(map(int, iv)), s] for iv in paths['ivs'] for s in MA.SETTINGS]
+    py_b = [MA.copy_lines(mb, i, ivs, s) for i, ivs, s in copies]
+    py_s = [MA.copy_lines(ms, i, ivs, s) for i, ivs, s in copies]
+    assert [x['counts'] for x in py_b] == [x['counts'] for x in py_s]
+    assert min(x['counts']['decided']['of'] for x in py_s) >= 4             # decided cells exist
+    assert len({x['counts']['decided']['won'] for x in py_s}) >= 2
+    # the pre-fix count (the PvPoke play's outcome on the strat report's cells) is wrong in many copies
+    pre = [MA.copy_lines(dict(mb, play=None), i, ivs, s) for i, ivs, s in copies]
+    assert sum(a['counts']['decided'] != b['counts']['decided'] for a, b in zip(pre, py_s)) >= 300
+    # the JS port, on the strat play, equals the Python reference
+    job = {'op': 'wp1', 'opponents': opps, 'static': static, 'quotes': [], 'copies': copies, 'pair_damage': [],
+           'pair_cells': [[0, 0, s] for s in MA.SETTINGS]}
+    js_b = node_run(dict(job, cores=[str(paths['both'])], policy='pogodives'))
+    js_s = node_run(dict(job, cores=[str(paths['strat'])]))
+    strict_equal(_jsonable(py_b), js_b['copies'])
+    # pairCells: the mirror's baseline on the strat = the strat-only file's (pre-fix shape: modes['pvpoke']
+    # of a strat report cell is undefined)
+    base = [[c['scen'], c['baseline']] for cells in js_b['pair_cells'] for c in cells]
+    assert base == [[c['scen'], c['baseline']] for cells in js_s['pair_cells'] for c in cells]
+    assert sum(b is not None for _, b in base) >= 4
+    js_p = node_run(dict(job, cores=[str(paths['both'])], policy='pvpoke'))
+    assert base != [[c['scen'], c['baseline']] for cells in js_p['pair_cells'] for c in cells]
 
 
 def test_play_switch_markup(node_run):

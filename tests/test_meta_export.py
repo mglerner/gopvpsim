@@ -12,6 +12,7 @@ import copy
 import gzip
 import json
 import pickle
+import re
 
 import numpy as np
 import pytest
@@ -625,8 +626,44 @@ def test_strat_grids_without_the_both_seat_marker_are_refused():
 def test_format_version_agrees_with_the_js_reader():
     """meta_export.FORMAT_VERSION and meta_report_engine.js FORMAT_VERSION
     bump together (a mismatch makes the page refuse every file)."""
-    import re
-    js = (REPO_ROOT / 'scripts' / 'meta_report_engine.js').read_text()
-    m = re.findall(r"CORE_FORMAT = 'pgdx-core', SCORES_FORMAT = 'pgdx-scores', FORMAT_VERSION = (\d+);", js)
-    assert len(m) == 1
+    from tests.conftest import strip_js
+    js = strip_js((REPO_ROOT / 'scripts' / 'meta_report_engine.js').read_text())
+    m = re.findall(r'\bFORMAT_VERSION\s*=\s*(\d+)\s*;', js)
+    assert len(m) == 1                        # a commented-out copy is not code (strip_js)
     assert int(m[0]) == ME.FORMAT_VERSION >= 2
+    # the scan ignores a comment: scanner self-test
+    assert re.findall(r'\bFORMAT_VERSION\s*=\s*(\d+)\s*;', strip_js('// FORMAT_VERSION = 1;\nconst FORMAT_VERSION = 2;')) == ['2']
+
+
+def test_a_mixed_version_export_is_refused_before_a_page_ships(tmp_path):
+    """An export directory holding a file of another pgdx version (a v1 file
+    a v2 --all left behind: a refused or not re-exported blob). Pre-fix
+    write_manifest listed it under a v2 manifest and check_export_version
+    passed (MEASURED: 'manifest version 2', the page then failed on that
+    Pokemon); now write_manifest refuses, naming the file, and the page
+    builder refuses a manifest that lists one."""
+    BP = load_script('build_meta_report_page')
+    out = tmp_path / 'out'
+    ME.export_blob(_write_blob(tmp_path, make_state()), out)
+    man = ME.write_manifest(out)                         # positive control: an all-v2 export passes
+    BP.check_export_version(out)
+    core_f = next(f['file'] for f in man['files'] if f['kind'] == 'core')
+    old = _with_header((out / core_f).read_bytes(), lambda h: h.update(version=1, slug='Azumarill_great_spring'))
+    old_name = ME.file_name('Azumarill_great_spring', 0, 'default', 'core', old)
+    (out / old_name).write_bytes(old)
+    before = (out / 'manifest.json').read_bytes()
+    with pytest.raises(ME.ExportError, match=rf'not pgdx v{ME.FORMAT_VERSION}: {re.escape(old_name)} \(v1\)'):
+        ME.write_manifest(out)
+    assert (out / 'manifest.json').read_bytes() == before            # nothing written
+    # a v2 manifest that lists it anyway (as the pre-fix write_manifest wrote it)
+    doc = json.loads(before)
+    doc['files'].append(dict(doc['files'][0], file=old_name, slug='Azumarill_great_spring', core_file=None,
+                             kind='core'))
+    (out / 'manifest.json').write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match=rf'1 listed file\(s\) not pgdx v{ME.FORMAT_VERSION}: {re.escape(old_name)}'):
+        BP.check_export_version(out)
+    # main reports the refusal as a failure
+    rd = tmp_path / 'replay'
+    rd.mkdir()
+    _write_blob(rd, make_state())
+    assert ME.main(['--all', '--replay-dir', str(rd), '--out', str(out)]) == 1

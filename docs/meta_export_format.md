@@ -78,6 +78,12 @@ One export directory holds, per (dive, moveset, level-cap variant):
 `core_file` is null for CORE files and names the paired CORE file for SCORES
 files. `header_crc32` is the file's header CRC32 (see Container).
 
+`write_manifest` refuses (writes nothing) when the directory holds a file of
+another format version, naming it: re-export or delete it. A v1 file left by
+a refused or skipped export would otherwise sit under a v2 manifest and fail
+on the page. `build_meta_report_page.check_export_version` checks the
+manifest's version and every listed file's.
+
 ## Container (both kinds)
 
 ```

@@ -161,6 +161,13 @@ def mode_policy(mode):
     return mode.get('policy', 'pvpoke')
 
 
+def mode_name(setting, baits, play):
+    """The mode name for (opponent-IV setting, focal baits, play), as
+    deep_dive_rendering.compose_mode spells it (meta_report_engine.js
+    modeName)."""
+    return setting + ('' if baits else ':nobait') + (':pogodives' if play == 'pogodives' else '')
+
+
 def compile_meta_report(files, opponents, policy='pvpoke'):
     """Meta report over decoded CORE files.
 
@@ -889,8 +896,9 @@ def copy_lines(model, i, ivs, setting):
     threshold, plus ``won`` = the copy's own simulated outcome in that cell
     (exact, not by the rule). ``totals`` are copy-independent (lines per kind
     and those with top spreads on both sides; IV-decided cells; SP rank 1
-    losses); ``counts`` are the copy's. ``{'row': -1, 'ivs': ivs}`` when the
-    triple is not in the export."""
+    losses); ``counts`` are the copy's (``decided.won``: the setting's baiting
+    mode on ``model['play']``, default PvPoke play). ``{'row': -1, 'ivs':
+    ivs}`` when the triple is not in the export."""
     report, cmp, damage, files = model['report'], model['cmp'], model['damage'], model['files']
     ff = _first_files(files)
     names, fi = [x[0] for x in ff], ff[i][1]
@@ -953,7 +961,9 @@ def copy_lines(model, i, ivs, setting):
         counts[g] = {'reached': sum(x['clears'] for x in L), 'of': len(L)}
     th = [x for x in lines if x['kind'] == 'threshold']
     counts['threshold'] = {'cleared': sum(x['clears'] for x in th), 'of': len(th)}
-    counts['decided'] = {'won': sum(outcome_at(setting, c) == 'win' for c in decided), 'of': len(decided)}
+    # the baiting mode on the play the report was compiled on (model['play'], as the JS model.play)
+    bm = mode_name(setting, True, model.get('play'))
+    counts['decided'] = {'won': sum(outcome_at(bm, c) == 'win' for c in decided), 'of': len(decided)}
     return {'row': row, 'ivs': ivs, 'level': int(sp['level_x2'][row]) / 2, 'cp': int(sp['cp'][row]),
             'sp_rank': int(sp['sp_rank'][row]),
             'stats': {c: (int(col[c][row]) if c == 'hp' else float(col[c][row])) for c in ('raw_atk', 'atk', 'def', 'hp')},

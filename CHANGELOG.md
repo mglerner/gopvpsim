@@ -2,6 +2,24 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Meta Explorer P5 follow-up: one play per count, no mixed versions
+
+Review fixes to c060933. `copyLines` / `meta_analysis.copy_lines` counted
+"IV-decided scenarios won" (the Mine view's cards) in the bare setting's
+mode, always PvPoke play: on a both-tier file shown on the strat the count
+mixed the plays (MEASURED, synthetic: 397 of 600 copies wrong; 7/13/4 at the
+pvpoke setting 4 / 4 against 0 / 4). Both now take the setting's baiting
+mode on the shown play (`model.play`; Python `mode_name`, model key
+`play`). `write_manifest` refuses a directory holding a file of another
+pgdx version (pre-fix it listed a v1 file under a v2 manifest and
+`check_export_version` passed, so the page failed on that mon; the "drops
+Cramorant" note in the P5 entry was wrong: Cramorant stayed listed);
+`check_export_version` also checks every listed file's version. Tests: the
+copyLines / pairCells strat play against a strat-only file, the Mine view on
+the strat (both undo-mutants of c060933's call-site fixes now fail), the
+mixed-version refusal; the FORMAT_VERSION pin scans via `strip_js`. Engine
+hash unchanged (3aacd3306fd3).
+
 ## 2026-12-16 -- Meta Explorer on both plays (PLAN2 P5)
 
 pgdx format v2 (`meta_export.FORMAT_VERSION` and `meta_report_engine.js`,

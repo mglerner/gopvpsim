@@ -331,14 +331,27 @@ def stage_data(data_dir, out_data, link=False):
 def check_export_version(data_dir):
     """The page's reader takes one pgdx version (meta_export.FORMAT_VERSION,
     pinned to meta_report_engine.js); an export of another version would
-    give a page that refuses its own data. Checked before anything is
-    written, so the earlier page and data stay as they were."""
-    from meta_export import FORMAT_VERSION
+    give a page that refuses its own data. The manifest and every file it
+    lists are checked (a manifest of the right version can list a file of
+    another), before anything is written, so the earlier page and data stay
+    as they were."""
+    from meta_export import FORMAT_VERSION, unpack
     man_path = Path(data_dir) / 'manifest.json'
-    v = json.loads(man_path.read_text()).get('version')
+    man = json.loads(man_path.read_text())
+    v = man.get('version')
     if v != FORMAT_VERSION:
         raise ValueError(f'{man_path}: pgdx v{v}, the page reads v{FORMAT_VERSION}; '
                          're-run scripts/meta_export.py --all first')
+    other = []
+    for f in man['files']:
+        p = Path(data_dir) / f['file']
+        if p.exists():                  # a missing file is stage_data's refusal
+            fv = unpack(p.read_bytes())[0].get('version')
+            if fv != FORMAT_VERSION:
+                other.append(f"{f['file']} (v{fv})")
+    if other:
+        raise ValueError(f'{man_path}: {len(other)} listed file(s) not pgdx v{FORMAT_VERSION}: '
+                         f'{", ".join(other)}; re-export or delete them, then re-run meta_export.write_manifest')
 
 
 def build(out, data_dir=None, link=False, metas_dir=METAS_DIR, website_dir=WEBSITE_DIR,

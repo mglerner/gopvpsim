@@ -1922,7 +1922,8 @@
     }
     const th = lines.filter(groups.threshold);
     counts.threshold = { cleared: th.filter(x => x.clears).length, of: th.length };
-    counts.decided = { won: decided.filter(c => outcome(setting, c) === 'win').length, of: decided.length };
+    const bm = modeName(setting, true, model.play);       // the setting's baiting mode on the shown play
+    counts.decided = { won: decided.filter(c => outcome(bm, c) === 'win').length, of: decided.length };
     return { row, ivs, level: sp.level_x2[row] / 2, cp: sp.cp[row], sp_rank: sp.sp_rank[row],
       stats: { raw_atk: sp.raw_atk[row], atk: sp.atk[row], def: sp.def[row], hp: sp.hp[row] }, lines, counts, totals };
   }

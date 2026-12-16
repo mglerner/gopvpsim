@@ -57,7 +57,7 @@ async function vegas(j) {
   await session.loadManifest();
   const meta = Object.assign(MR.parseQuery(j.query), { errors: [] });
   let model = null;
-  await new Promise((res, rej) => { MR.runMeta(session, meta, { onReport: m => { model = m; res(); } }).catch(rej); });
+  await new Promise((res, rej) => { MR.runMeta(session, meta, { play: j.play, onReport: m => { model = m; res(); } }).catch(rej); });
   let index;
   try { index = MR.metaIndex(model); MR.copyLines(model, 0, [0, 0, 0], 'pvpoke'); }
   catch (e) { return { skip: e.message }; }
@@ -67,7 +67,7 @@ async function vegas(j) {
     const view = { mon: i, ivs: c.ivs, cmp: null, setting: c.setting, pair: [null, null], mode: 'mine' };
     const ctx = { model, index, facts: null, summary: null, view, cfg: { moveNames: {} }, mine: { zoom: 'all' } };
     const entries = MRV.copyEntries(ctx);
-    out[c.mon + '|' + c.setting] = { html: MRV.renderMine(ctx), shadow: index.mons[i].shadow,
+    out[c.mon + '|' + c.setting] = { html: MRV.renderMine(ctx), shadow: index.mons[i].shadow, play: model.play,
       entries, results: entries.map(e => MR.copyLines(model, i, e.ivs, c.setting)) };
   }
   return out;
@@ -644,3 +644,65 @@ def test_vegas_cramorant_and_shadow_quagsire(node_run):
     cr = {e['key']: r['counts'] for e, r in zip(out['cramorant|pvpoke']['entries'], out['cramorant|pvpoke']['results'])}
     assert {k: (c['cmp']['first'], c['cmp']['of'], c['fast']['reached'], c['fast']['of']) for k, c in cr.items()
             if k != 'PD'} == {'A': (13, 14, 10, 10), 'B': (10, 14, 5, 10), 'R1': (11, 14, 6, 10)}
+
+
+def test_mine_on_the_strat_play_counts_the_strat(node_run, tmp_path):
+    """A meta whose file carries both plays, shown on the strat: each card's
+    'IV-decided scenarios won' and the per-opponent table read the strat's
+    baiting mode, so both equal the strat-only file's numbers. Pre-fix the
+    card (copyLines) counted the PvPoke play's outcome (MEASURED: B =
+    7/13/4 at the pvpoke setting showed 4 / 4, 0 / 4 on the strat), and a
+    per-opponent lookup by the bare setting name finds no mode on a strat
+    report (TypeError)."""
+    import copy
+    import numpy as np
+    from tests.test_meta_export import _write_blob, make_state
+    from tests.test_meta_report_js import ME, MA, _random_ivs, _shifted_scores, _with_strat
+    refs = [(0, 15, 15), (4, 15, 13)]                     # SP rank 1 and the PvPoke default
+    ivs = [iv for iv in _random_ivs(300, 3) if iv not in refs][:298] + refs
+    core = ME.read_core(ME.build_core(make_state(ivs=ivs), 0))
+    pv, stv = _shifted_scores(core, 0.0), _shifted_scores(core, 3.0)
+    out = tmp_path / 'export'
+    (tmp_path / 'b').mkdir()
+    ME.export_blob(_write_blob(tmp_path / 'b', _with_strat(make_state(ivs=ivs, scores=copy.deepcopy(pv)), stv)), out)
+    ME.write_manifest(out)
+    strat = ME.read_core(ME.build_core(make_state(ivs=ivs, scores=stv), 0))
+    rep = MA.compile_meta_report([strat], ['Azumarill', 'Registeel'])
+    ms = {'report': rep, 'cmp': MA.cmp_pairs([strat]), 'damage': None, 'files': [strat]}
+    sp, h = strat['spreads'], strat['header']
+    top = int(np.argmax(sp['raw_atk']))
+    copies = [[int(sp[k][top]) for k in ('atk_iv', 'def_iv', 'hp_iv')], [7, 13, 4]]
+
+    def mirror_won(ivs, setting):
+        """(won, decided) against Azumarill on the strat-only file, the setting's baiting mode."""
+        row = next(r for r in range(len(sp['atk_iv'])) if [sp['atk_iv'][r], sp['def_iv'][r], sp['hp_iv'][r]] == ivs)
+        m = next(x['index'] for x in h['modes'] if x['name'] == setting)
+        cells = [c for c in rep['focals'][0]['cells'] if c['opponent'] == 'Azumarill' and MA.cell_class(c) != 'none']
+        sc = [x['label'] for x in h['scenarios']]
+        return (sum(bool(strat['win'][m, h['opponent_names'].index('Azumarill'), sc.index(c['scenario']), row])
+                    for c in cells), len(cells))
+    cases = [{'mon': 'azumarill', 'ivs': copies, 'setting': s} for s in ('pvpoke', 'rank1')]
+    res = node_run({'op': 'vegas', 'data': str(out), 'query': '?league=great&mons=azumarill,registeel',
+                    'play': 'pogodives', 'cases': cases})
+    assert 'skip' not in res, res
+    won = []
+    for key, o in res.items():
+        setting = key.split('|')[1]
+        assert o['play'] == 'pogodives'
+        html = o['html']
+        assert_clean(html)
+        cards = by_class(parse(html), 'mine-card')
+        assert [c['attrs']['data-copy'] for c in cards] == ['A', 'B', 'R1', 'PD']
+        tb = section(html, '<section class="mine-table"')
+        for c, e, r in zip(cards, o['entries'], o['results']):
+            C = r['counts']
+            assert f'{C["decided"]["won"]} / {C["decided"]["of"]} IV-decided scenarios won' in text_of(c)
+            want = MA.copy_lines(ms, 0, e['ivs'], setting)['counts']['decided']
+            assert C['decided'] == want, (key, e['key'], C['decided'], want)
+            # the table's mirror row (the only meta Pokemon with a file) = the strat-only recount
+            got = [tuple(map(int, x)) for x in re.findall(rf'<b>{e["key"]}</b> (\d+)/(\d+)', tb)]
+            assert got == [mirror_won(e['ivs'], setting)], (key, e['key'], got)
+            won.append(C['decided']['won'])
+    # non-trivial: IV-decided cells exist and the copies' wins differ
+    assert min(r['counts']['decided']['of'] for o in res.values() for r in o['results']) >= 4
+    assert len(set(won)) >= 2 and max(won) >= 1

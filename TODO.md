@@ -134,7 +134,10 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   rebuild (`build_meta_report_page.check_export_version`) until
   `meta_export.py --all` re-exports (about an hour; the real-export tests
   skip until then); before the bake that re-export refuses the two
-  marker-less Cramorant blobs, dropping Cramorant from the Vegas meta.
+  marker-less Cramorant blobs, so their v1 files stay and `write_manifest`
+  refuses the mixed directory (exit 1, files named): delete the v1
+  Cramorant files by hand to publish the Vegas meta without Cramorant, or
+  re-export after the bake.
 - **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO
   holds; a "throw your lethal move" rule for strat sides (would remove the
   [910] holds U1 loses to when both sides are on the strat).
