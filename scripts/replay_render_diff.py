@@ -320,9 +320,16 @@ def _render_one(args):
 
     state = deep_dive.load_replay_state(args.blob)
     state['replay_blob_path'] = os.path.abspath(args.blob)
-    init_logger(state['species'], state['league'],
-                shadow=state.get('shadow', False),
-                log_file=str(render_dir / 'render.log'))
+    logger, _log_path = init_logger(state['species'], state['league'],
+                                    shadow=state.get('shadow', False),
+                                    log_file=str(render_dir / 'render.log'))
+    # What replay_analysis.py does: focal-only strat grids (no strat_seats
+    # marker) are dropped, not rendered as the both-seat strat.
+    from deep_dive_rendering import drop_unmarked_strat_modes
+    dropped = drop_unmarked_strat_modes(state)
+    if dropped:
+        logger.warning(f"Dropped {len(dropped)} strat modes without the "
+                       f"strat_seats == 'both' marker: {', '.join(dropped)}")
     orig_html = Path(state['html_path'])
     website = render_dir / 'website'
     dive_dir = website / orig_html.parent.name

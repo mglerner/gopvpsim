@@ -29,6 +29,11 @@ the 2026-06-12 morning where they were done by hand):
    index*.html either all newer than the chain start (re-dived) or all
    older (not in this chain). Mixed vintages mean stale split-file
    orphans that downstream consumers would read as current data.
+   Then, for each fresh dive the registry bakes on two policy tiers, its
+   newest replay blob of this chain must carry both-seat strat grids for
+   every PvPoke-tier key, tier_diff and the analysis tier the registry
+   asked for, and (sandbox links on) verified links where the tiers differ
+   (see blob_tier_errors).
 3. pool sanity — every entry a dive's own opponents_file declares must
    appear in that dive's opponent list (see missing_pool_entries), plus
    the older marker-species check on fresh GL dives. Proof the intended
@@ -247,6 +252,170 @@ def vintage_errors(dirs) -> list[str]:
         out.append(f'no {VINTAGE_FILE} in {len(unstamped)} fresh dive dirs: '
                    f'{shown}{more}')
     return out
+
+
+def _cmd_flag(cmd: list[str], flag: str, default: str | None = None):
+    """The value after ``flag`` in an argv list (the last one wins, as in
+    argparse), or ``default``."""
+    vals = [cmd[i + 1] for i, a in enumerate(cmd[:-1]) if a == flag]
+    return vals[-1] if vals else default
+
+
+def blob_tier_errors(state: dict, *, policy: str = 'pvpoke',
+                     analysis_tier: str = 'pvpoke',
+                     sandbox: bool = False) -> list[str]:
+    """One error per way a freshly baked blob falls short of its two tiers.
+
+    ``policy`` / ``analysis_tier`` / ``sandbox`` are what the registry asked
+    of the dive (its deep_dive.py ``--policy``, ``--analysis-tier`` and
+    ``--sandbox-links``); the blob's own ``cli_args_str`` also turns the
+    sandbox check on. Checks (PLAN2 4.3 P6, CRITIQUE2 F10/fix 16):
+
+    - a blob with any strat grid carries ``strat_seats == 'both'`` (else
+      its strat grids are focal-only, and readers would take them as the
+      both-seat strat);
+    - ``policy == 'both'``: every PvPoke-tier grid key (moveset x mode, and
+      its ``@51`` twin) has its strat twin, and the blob carries
+      ``tier_diff`` and ``analysis_mode``;
+    - the recorded ``analysis_mode`` is on the tier the registry asked for;
+    - sandbox links on and the tiers differ: every moveset (one split page)
+      whose named spreads differ somewhere carries at least one verified
+      link, unless every refusal it carries is structural (the builder's
+      own rule, ``sandbox_cells._report``); a missing payload, or a moveset
+      the cap left with no named spread, is an error.
+    """
+    from deep_dive_rendering import parse_policy
+    errs: list[str] = []
+    modes = list(state.get('opp_iv_modes') or [])
+    strat = [m for m in modes if parse_policy(m) == 'pogodives']
+    if strat and state.get('strat_seats') != 'both':
+        errs.append(f"{len(strat)} strat modes but no strat_seats == 'both' "
+                    f"marker (focal-only grids?): {', '.join(strat)}")
+    rec = state.get('analysis_mode')
+    if policy == 'both':
+        from deep_dive_lib import tier_diff as T
+        scores, _energy = T.state_grids(state)
+        pv_keys = [k for k in scores if T.strat_key(k) is not None]
+        missing = [k for k in pv_keys if T.strat_key(k) not in scores]
+        if not pv_keys:
+            errs.append('no PvPoke-tier grid on a --policy both dive')
+        if missing:
+            errs.append(f'no strat grid for {len(missing)} of {len(pv_keys)} '
+                        f'PvPoke-tier keys: {", ".join(missing[:6])}'
+                        + (' ...' if len(missing) > 6 else ''))
+        if not state.get('tier_diff'):
+            errs.append('no tier_diff on a --policy both blob')
+        if not rec:
+            errs.append('no analysis_mode on a --policy both blob')
+    if rec and parse_policy(rec) != analysis_tier:
+        errs.append(f'analysis_mode {rec!r} is not on the {analysis_tier!r} '
+                    'tier the registry asked for')
+    sandbox = sandbox or ('--sandbox-links'
+                          in (state.get('cli_args_str') or '').split())
+    if sandbox and policy == 'both':
+        errs += _sandbox_link_errors(state)
+    return errs
+
+
+def _sandbox_link_errors(state: dict) -> list[str]:
+    """``blob_tier_errors``' sandbox check (see there)."""
+    from deep_dive_lib import sandbox_cells as SC
+    from deep_dive_lib import tier_diff as T
+    td = state.get('tier_diff') or {}
+    if not any(any(e['n']) for e in td.values()):
+        return []
+    box = state.get('sandbox')
+    if not box:
+        return ['sandbox links on and the tiers differ, but the blob '
+                'carries no sandbox payload']
+    scores, energy = T.state_grids(state)
+    n_cells = len(state['shield_scenarios']) * len(state['opponent_names'])
+    ivs_by_ms = box.get('ivsByMoveset') or {}
+    errs = []
+    for mi in range(len(state['moveset_data'])):
+        pairs = SC._moveset_pairs(scores, mi)
+        if not pairs:
+            continue
+        ivs = ivs_by_ms.get(mi) or ivs_by_ms.get(str(mi)) or []
+        if not ivs:
+            errs.append(f'moveset {mi}: sandbox payload names no spread')
+            continue
+        n_diff = sum(len(SC._differing(scores[pk], scores[sk],
+                                       energy.get(pk), energy.get(sk),
+                                       iv, n_cells))
+                     for pk, sk in pairs for iv in ivs)
+        acts = {k: box['acts'][k]
+                for k in SC._moveset_keys(box.get('acts') or {}, mi)}
+        codes = SC._codes({k: box['none'][k]
+                           for k in SC._moveset_keys(box.get('none') or {},
+                                                     mi)})
+        if (n_diff and not SC._count(acts)
+                and (not codes or set(codes) - SC.STRUCTURAL_CODES)):
+            errs.append(f'moveset {mi}: {n_diff} differing named cells and '
+                        f'0 sandbox links (refusals {dict(codes)})')
+    return errs
+
+
+def _load_blob(path: Path) -> dict:
+    import gzip
+    import pickle
+    with gzip.open(path, 'rb') as fh:
+        return pickle.load(fh)
+
+
+def two_tier_blob_errors(dirs, cutoff: float, replay_dir: Path | None = None,
+                         dives: list[dict] | None = None
+                         ) -> tuple[list[str], int]:
+    """``(errors, blobs checked)`` for the fresh dive dirs whose registry
+    dive bakes a strat tier (``--policy both`` / ``pogodives``).
+
+    Each such dir's newest replay blob written since ``cutoff`` (file name
+    from ``meta_export.state_slug`` of the dive, then matched on the blob's
+    own ``html_path`` dir, since two dives can share a species) goes
+    through :func:`blob_tier_errors`. A fresh two-tier dir with no fresh
+    blob is an error: the page cannot be re-rendered or exported. Single-
+    tier dives are not loaded (a blob load is seconds and GBs)."""
+    from meta_export import BLOB_RE, state_slug
+    from run_website_dives import DIVES, build_command
+    replay_dir = Path(replay_dir or REPO / 'userdata' / 'replay')
+    by_slug = {d['slug']: d for d in (DIVES if dives is None else dives)}
+    fresh_blobs = sorted(
+        (p for p in replay_dir.glob('*.replay.pkl.gz')
+         if p.stat().st_mtime >= cutoff and BLOB_RE.match(p.name)),
+        key=lambda p: p.stat().st_mtime, reverse=True)
+    errors: list[str] = []
+    checked = 0
+    for d in dirs:
+        name = Path(d).name
+        dive = by_slug.get(name)
+        if dive is None:
+            continue
+        cmd = build_command(dive)
+        policy = _cmd_flag(cmd, '--policy', 'pvpoke')
+        if policy == 'pvpoke':
+            continue
+        want = state_slug(dive)
+        state = None
+        for p in fresh_blobs:
+            if BLOB_RE.match(p.name).group(2) != want:
+                continue
+            st = _load_blob(p)
+            if Path(st.get('html_path') or '').parent.name == name:
+                state, blob = st, p
+                break
+            del st
+        if state is None:
+            errors.append(f'{name}: two-tier dive has no replay blob '
+                          f'written this chain ({want})')
+            continue
+        checked += 1
+        for e in blob_tier_errors(
+                state, policy=policy,
+                analysis_tier=_cmd_flag(cmd, '--analysis-tier', 'pvpoke'),
+                sandbox='--sandbox-links' in cmd):
+            errors.append(f'{name} ({blob.name}): {e}')
+        del state
+    return errors, checked
 
 
 def load_resolutions() -> list[dict]:
@@ -519,6 +688,21 @@ def main() -> int:
         print(f'  ERR {ln}')
     if not vin and fresh_dirs:
         print('  OK  one engine + gamemaster vintage across all fresh dirs')
+
+    # 2c. Two-tier blobs ------------------------------------------------
+    # A dive that bakes the strat tier must leave a blob with both-seat
+    # strat grids for every PvPoke-tier key, tier_diff, the analysis tier
+    # the registry asked for and (sandbox flag on) links where tiers differ.
+    try:
+        tier_errs, n_blobs = two_tier_blob_errors(fresh_dirs, cutoff)
+    except Exception as e:                                   # noqa: BLE001
+        tier_errs, n_blobs = [f'two-tier blob check could not run: {e}'], 0
+    for ln in tier_errs:
+        errors.append(ln)
+        print(f'  ERR {ln}')
+    if not tier_errs and n_blobs:
+        print(f'  OK  {n_blobs} two-tier blobs carry both tiers, tier_diff '
+              f'and their analysis tier')
 
     # 3. Pool sanity --------------------------------------------------
     print('[3/5] pool sanity (markers: ' + ', '.join(args.markers) + ')')

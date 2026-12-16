@@ -709,6 +709,43 @@ def analysis_page_mode(obj, default='pvpoke'):
     return rec if rec in own else own[0]
 
 
+def drop_unmarked_strat_modes(state):
+    """Drop a replay state's strat modes when it lacks the both-seat marker.
+
+    A blob whose strat grids are both-seat (``sweep.tier_policies``) carries
+    ``state['strat_seats'] == 'both'``; blobs baked before that (the two
+    Cramorant blobs) hold FOCAL-ONLY strat grids under the same mode strings.
+    A re-render of such a blob would present them as the both-seat strat, so
+    the re-render paths call this first: it removes those modes from
+    ``opp_iv_modes`` and from every mode-keyed dict of each moveset
+    (``scores``, ``energy``, their ``_l51`` twins, ``scores_base``), in
+    place, and returns the dropped modes (the caller logs them). The
+    PvPoke-tier grids are untouched, so the page renders as a single-tier
+    PvPoke page. A marked state, or one with no strat modes, is returned
+    unchanged (``[]``). Raises ValueError, changing nothing, when every
+    mode is an unmarked strat mode (an old ``--policy pogodives`` blob has
+    nothing left to render). Export / certifier paths refuse instead
+    (``joint_iv_meta.extract``); a page must not silently mix the two."""
+    if state.get('strat_seats') == 'both':
+        return []
+    drop = [m for m in state.get('opp_iv_modes') or []
+            if parse_policy(m) == 'pogodives']
+    if not drop:
+        return []
+    if len(drop) == len(state['opp_iv_modes']):
+        raise ValueError(
+            'every mode of this blob is a strat grid without the '
+            "strat_seats == 'both' marker (focal-only); nothing to render")
+    state['opp_iv_modes'] = [m for m in state['opp_iv_modes']
+                             if m not in drop]
+    for md in state.get('moveset_data') or []:
+        for value in md.values():
+            if isinstance(value, dict):
+                for m in drop:
+                    value.pop(m, None)
+    return drop
+
+
 def mode_pretty_label(composite_mode):
     """Human-readable label for a composite mode, e.g. for dropdowns."""
     opp_iv, bait = parse_mode(composite_mode)

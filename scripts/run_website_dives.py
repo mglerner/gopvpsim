@@ -237,6 +237,24 @@ def check_opponent_pools(*, allow_stale=False):
     raise ValueError(msg)
 
 
+def check_sandbox_preflight(dives):
+    """Preflight: when any dive to run bakes sandbox links, node and the
+    ``../pvpoke`` checkout must be usable and that checkout's gamemaster the
+    one our engine simulates with (``sandbox_cells.preflight``).
+
+    Each dive runs the same check at its own start, but a sandbox dive late
+    in the list would fail hours into the chain; this fails in seconds.
+    Returns the ``../pvpoke`` commit, or None when no dive needs it. Raises
+    ValueError on a failed check."""
+    if not any('--sandbox-links' in build_command(d) for d in dives):
+        return None
+    from deep_dive_lib import sandbox_cells
+    try:
+        return sandbox_cells.preflight()
+    except sandbox_cells.SandboxBuildError as e:
+        raise ValueError(f'Sandbox-link preflight failed: {e}') from e
+
+
 def main():
     check_cup_slugs(DIVES)
     # A DIVE_OVERRIDES key that names no dive drops that dive's moveset pin /
@@ -276,6 +294,7 @@ def main():
     if not dives:
         print("No matching dives found.")
         return
+    check_sandbox_preflight(dives)
 
     print(f"Found {len(dives)} dive(s) to run:\n")
     for d in dives:

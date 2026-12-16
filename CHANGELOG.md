@@ -2,6 +2,29 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Two-tier blob guards (PLAN2 P6)
+
+CRITIQUE2 fix 16. `verify_overnight.py` step 2 now loads the newest
+replay blob of this chain for each fresh dive the registry bakes on a strat
+tier (`--policy both` / `pogodives`; today the two Cramorant dives;
+single-tier blobs are not loaded) and fails it, by name, when strat grids
+lack `strat_seats == 'both'`, a PvPoke-tier key (moveset x mode, `@51`
+too) has no strat twin, `tier_diff` or `analysis_mode` is missing,
+`analysis_mode` is off the registry's `--analysis-tier`, or (sandbox links
+on, from the registry or the blob's command line) a page whose named
+spreads differ carries no verified link and not only structural refusals
+(the builder's own rule); a fresh two-tier dir with no fresh blob fails
+too (`blob_tier_errors`, `two_tier_blob_errors`). Re-render
+(`replay_analysis.py`, `replay_render_diff.py`) drops the strat modes of a
+blob without the marker with a warning
+(`deep_dive_rendering.drop_unmarked_strat_modes`) instead of rendering
+focal-only grids as the strat or refusing the blob; MEASURED on the
+2026-12-10 Cramorant GL blob: 4 modes dropped, 5 pages rendered in 53 s.
+`run_website_dives.py` runs `sandbox_cells.preflight` (node, `../pvpoke`
+at our gamemaster) once before the first dive when any dive bakes sandbox
+links. Pre-fix: no blob check existed, and a re-render showed the
+focal-only grids as the strat. Tests: `tests/test_two_tier_blob_guards.py`.
+
 ## 2026-12-16 -- Cramorant instruments on both seats, no-mixed-tier guard (PLAN2 C3)
 
 Owner decision D6. `cramorant_mini_sweep.run_slice` (and through it

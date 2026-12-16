@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import deep_dive  # noqa: E402
 from deep_dive_logging import init_logger  # noqa: E402
+from deep_dive_rendering import drop_unmarked_strat_modes  # noqa: E402
 
 
 def main():
@@ -59,8 +60,17 @@ def main():
     # what dump_replay_state was handed (tests/test_sweep_cache.py pins the
     # round trip), and a key it invented would break it.
     state['replay_blob_path'] = os.path.abspath(args.blob)
-    init_logger(state['species'], state['league'],
-                shadow=state.get('shadow', False), log_file='/dev/null')
+    logger, _log_path = init_logger(state['species'], state['league'],
+                                    shadow=state.get('shadow', False),
+                                    log_file='/dev/null')
+    # A blob baked before the both-seat strat (no strat_seats marker) holds
+    # focal-only strat grids: render it without them rather than as the
+    # strat, and rather than refusing the whole blob (PLAN2 P6).
+    dropped = drop_unmarked_strat_modes(state)
+    if dropped:
+        logger.warning(f"Dropped {len(dropped)} strat modes without the "
+                       f"strat_seats == 'both' marker (focal-only grids): "
+                       f"{', '.join(dropped)}")
 
     if args.html:
         state['html_path'] = args.html
