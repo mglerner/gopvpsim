@@ -76,9 +76,14 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 - **Strat cells link to a PvPoke sandbox replay** of our line
   (`scripts/pvpoke_sandbox.py`), built now, not a caveat. The module is
   ready (PLAN2 X1, CHANGELOG 2026-12-16: mirrors, move-id links, @51
-  levels, `verify_urls` batch, `replay_mismatches`). Open: the bake-time
-  builder and payload (X2); owner call O7 (`PAGE_LINK_PARTIAL_BUFFS`); one
-  real-browser check of an @51 and a mirror link before publish.
+  levels, `verify_urls` batch, `replay_mismatches`), and so is the
+  bake-time builder (X2, `deep_dive_lib/sandbox_cells.py`, `deep_dive.py
+  --sandbox-links`, OFF until the registry flip turns it on with `--policy
+  both`). Open: the page link logic (X3; an energy-lead key's link needs the
+  `9999-9999/<e>-0` hp / energy pair); which-build examples are not yet
+  named spreads (computed from the blob at render, after the builder runs);
+  owner call O7 (`PAGE_LINK_PARTIAL_BUFFS`); one real-browser check of an
+  @51 and a mirror link before publish.
 - **Strategy page on the site** (Michael 2026-12-15): what the strat does,
   each rule and each decision taken, and tables of what it gains and gives
   up (per league; the stated limits; Cramorant; the mirror).

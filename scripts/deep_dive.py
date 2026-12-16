@@ -102,7 +102,8 @@ from deep_dive_logging import init_logger, get_logger
 # purpose is get_rankings_for: tests/test_opp_meta_ranks.py reads it as
 # deep_dive.get_rankings_for.
 from deep_dive_lib import (categories, mirror_population, opponents, render,
-                           robustness, score_pack, sweep, tier_diff)
+                           robustness, sandbox_cells, score_pack, sweep,
+                           tier_diff)
 
 logger = get_logger()
 
@@ -1305,6 +1306,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                               bb_split=None,
                               analysis_mode=None,
                               strat_seats=None,
+                              sandbox=None,
                               ):
     """Generate a single-page interactive HTML with JS-driven dropdowns.
 
@@ -1364,6 +1366,10 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     strat_seats: the blob's ``state['strat_seats']`` (``'both'`` when its
         strat grids are both-seat; None for a blob baked before the
         marker). Emitted as ``DATA.stratSeats`` on a two-tier page only.
+
+    sandbox: this page's ``sandbox_cells.page_payload`` (verified PvPoke
+        sandbox scripts of the named spreads, PLAN2 X2), or None. Emitted
+        as ``DATA.sandbox`` on a two-tier page only.
 
     """
     opp_iv_modes = opp_iv_modes or ['pvpoke']
@@ -3127,6 +3133,13 @@ def generate_interactive_html(species, league, moveset_data, html_path,
             data_obj['stratSeats'] = strat_seats
         data_obj['tierDiff'] = _td
         data_obj['oppSpecs'] = [_opp_spec(_oi) for _oi in range(n_opponents)]
+        # Only the grids this page embeds (a best-buddy no-op page carries
+        # no @51 keys).
+        if sandbox:
+            data_obj['sandbox'] = {
+                **sandbox,
+                **{_t: {_k: _v for _k, _v in sandbox[_t].items()
+                        if _k in score_arrays} for _t in ('acts', 'none')}}
     html += f'<script>var DATA = {json.dumps(data_obj)};\n'
     html += f'var SCORES_GZ = {json.dumps(packed_scores)};\n'
     if packed_energy:
@@ -4405,6 +4418,7 @@ def _split_pages(state, split_files, wb):
             cup_label=state.get('cup_label'),
             analysis_mode=state.get('analysis_mode'),
             strat_seats=state.get('strat_seats'),
+            sandbox=sandbox_cells.page_payload(state.get('sandbox'), [mi]),
             which_build_html=which_build.get(mi),
             which_build_presets=which_build_presets.get(mi),
             which_build_cards=which_build_cards.get(mi),
@@ -4446,6 +4460,8 @@ def _single_page(state, wb):
         cup_label=state.get('cup_label'),
         analysis_mode=state.get('analysis_mode'),
         strat_seats=state.get('strat_seats'),
+        sandbox=sandbox_cells.page_payload(
+            state.get('sandbox'), list(range(len(state['moveset_data'])))),
         which_build_html=which_build.get(0),
         which_build_presets=which_build_presets.get(0),
         which_build_cards=which_build_cards.get(0),
@@ -4937,6 +4953,15 @@ def main():
                              "'pogodives' (needs --policy pogodives or "
                              "both). Recorded in the replay blob as "
                              "state['analysis_mode'].")
+    parser.add_argument('--sandbox-links', action='store_true',
+                        help="Two-tier dives (--policy both): at the end of "
+                             "the bake, re-sim the cells where the tiers "
+                             "differ at the page's named spreads, transcribe "
+                             "them into pvpoke.com sandbox scripts and verify "
+                             "each offline (node + ../pvpoke); stored as "
+                             "state['sandbox'] / DATA.sandbox. Fails the dive "
+                             "when node or ../pvpoke is unusable. Off by "
+                             "default.")
     parser.add_argument('--energy-lead', default='off',
                         choices=['off', 'on'],
                         help="Energy-lead sim axis (safe-switch / closer "
@@ -5013,6 +5038,17 @@ def main():
     if args.analysis_tier == 'pogodives' and args.policy == 'pvpoke':
         parser.error('--analysis-tier pogodives needs the strat grids: '
                      'pass --policy pogodives or --policy both')
+    # Sandbox links verify through node + ../pvpoke at the END of the bake:
+    # check both are usable now, not after hours of sims.
+    _sandbox_commit = None
+    if args.sandbox_links:
+        if args.policy != 'both':
+            parser.error('--sandbox-links links the cells where the two '
+                         'tiers differ: pass --policy both')
+        try:
+            _sandbox_commit = sandbox_cells.preflight()
+        except sandbox_cells.SandboxBuildError as e:
+            parser.error(str(e))
     # A cup dive reads every default moveset (focal, opponents, mirror, page
     # links) from the cup rankings; the environment carries that to the
     # spawned workers too. Cleared for a league dive so a stray value in the
@@ -6519,6 +6555,16 @@ def main():
         _state_td = tier_diff.state_tier_diff(state)
         if _state_td:
             state['tier_diff'] = _state_td
+        # Verified PvPoke sandbox scripts where the tiers differ at the named
+        # spreads (PLAN2 X2): before the blob dump, so a re-render from the
+        # blob needs no node. Off by default.
+        if args.sandbox_links:
+            _sandbox = sandbox_cells.build(
+                state, [sp_rank_array(md['meta'])
+                        for md in state['moveset_data']],
+                commit=_sandbox_commit)
+            if _sandbox:
+                state['sandbox'] = _sandbox
         # The mirror population (docs/expert_verdict_plan.md "Mirror
         # population: decision of record"):
         # needs the finished state (it reads the page's own builds off it),

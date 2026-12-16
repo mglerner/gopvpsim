@@ -2,6 +2,33 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Dive: bake-time sandbox scripts (PLAN2 X2)
+
+New `scripts/deep_dive_lib/sandbox_cells.py`, behind `deep_dive.py
+--sandbox-links` (default off: default dives unchanged; needs `--policy
+both`). On a two-tier dive it takes each moveset's named spreads (PvPoke
+default, stat-product rank 1, each tier's avg-score and most-wins rank 1 of
+the analysis key, then the other keys; at most `MAX_NAMED_SPREADS = 8`),
+re-sims every cell where the tiers' score or energy differ on every tier
+pair (an @51 cell whose spread did not move is copied from its L50 twin),
+checks both re-sims equal the grid (`g` if not), transcribes the strat
+battle, verifies the URL the page will build in one `verify_urls` batch
+and stores `state['sandbox']` (PLAN2 4.2 shape; `DATA.sandbox` per page via
+`page_payload`, keys renumbered, page keys only). 1 MB per-page cap drops
+spreads from the end of the list. Fails loudly: node / `../pvpoke` missing
+or gamemaster skew at argument time, and a page with cells to link but no
+verified link. Not yet named: which-build examples (render-time, from the
+blob). Measured in-process, caches off, 3 workers (lab
+`userdata/lab/hold_bug/p8_design/x2/`): Malamar GL 64 spreads, 1 page,
+1,988 links (all verified), 102 KB, 1.0 s; Cramorant GL 216 spreads, 3
+pages, 7,346 links + 296 `c`, at most 186 KB / page, 3.4 s; Cramorant GL
+1,000 spreads, 2 pages, 5,214 links, 260 KB, 2.9 s (about 0.55 ms per
+link). Projected (inferred, 8 named spreads, every page as diff-heavy as
+these): about 5k links, 250 KB, 2.5 s per page, about 42 min over 1,005
+pages; fits the 14 h chain, so the spread set is not trimmed. Tests:
+`tests/test_sandbox_cells.py`, `tests/test_sandbox_cells_node.py`
+(local_artifacts).
+
 ## 2026-12-16 -- Sandbox links: events, mirrors, batch verify, @51 (PLAN2 X1)
 
 `scripts/pvpoke_sandbox.py` + `pvpoke_url_run.js`, offline (node + the
