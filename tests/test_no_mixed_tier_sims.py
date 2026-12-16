@@ -44,6 +44,9 @@ ALLOWLIST = {
         'lab: sheet-constant perturbations through the policy lab',
     'statfx_lab.py':
         'lab: move-identity variants under PvPoke play',
+    'strat_grid.py':
+        "the strategy page's SP / PS configs (one seat adopts the strat) "
+        'are mixed by definition; PP and SS are tier_policies tiers',
 }
 
 # Floors (today's counts at C3: 31 simulate calls, 15 with both seats

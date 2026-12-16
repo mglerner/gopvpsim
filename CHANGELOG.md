@@ -2,6 +2,24 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Strategy page grid: `strat_grid.py` (PLAN2 S1)
+
+New `scripts/strat_grid.py`: every ordered pair of a league's top-250
+(PvPoke defaults, mirrors included) x 9 shield scenarios under PP, SP, PS
+and SS, each seat from `sweep.tier_policies` (focal-only bait axis, as on
+the pages). Leagues GL, UL and ML on the Mega Master League rankings
+(megas in our engine). Writes `userdata/strat_grid/<league>_<on|off>.npz`
+(cells, resumable, refused on a stale engine / gamemaster / roster stamp)
+and `.json` (stamps incl. rankings date, the cells' sha256; SP / SS / PS
+vs PP counts over all, non-Cramorant, mega-adopter and vs-mega cells; by
+opponent shields; U1-throw and fainted-holding counters; example cells).
+`load_grid` refuses a mismatched stamp or a changed cells file. Not run
+for production; MEASURED 40-46k battles/s at 3 workers, about 1 min per
+league x bait. Tests: `tests/test_strat_grid.py` (cells == direct
+`simulate()`, U1 counter == the engine's debug lines, counts recomputed
+from cells, stamps, resume, pool == inline). Engine hash unchanged
+(3aacd3306fd3).
+
 ## 2026-12-16 -- Chain and runbook for the both-seat Cramorant bar (PLAN2 C5)
 
 The overnight chain's Cramorant step (`overnight_redive.sh`, label
