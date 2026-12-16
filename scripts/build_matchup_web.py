@@ -12,10 +12,10 @@ Resolution mirrors the dive opponent side:
     and inline `| fast= | charged=` overrides supported),
   - movesets via gopvpsim.data.get_default_moveset unless overridden,
   - IVs via gopvpsim.pokemon.pvpoke_default_ivs (PvPoke UI defaults),
-  - sims via gopvpsim.battle.simulate with the pvpoke_dp policy on both
-    seats, the same invocation the scripts/battle.py CLI uses; or, with
-    --policy pogodives, the PoGoDives strat on both seats
-    (deep_dive_lib.sweep.tier_policies).
+  - sims via gopvpsim.battle.simulate with the PoGoDives strat on both
+    seats (deep_dive_lib.sweep.tier_policies), the default; or, with
+    --policy pvpoke, the pvpoke_dp policy on both seats, the same
+    invocation the scripts/battle.py CLI uses.
 
 Standalone by design: NOT wired into build_website_index.py or the
 publish scripts (that's a later human decision).
@@ -62,10 +62,9 @@ LEAGUE = 'great'
 SHIELD_SCENARIOS = [(a, b) for a in (0, 1, 2) for b in (0, 1, 2)]
 DEFAULT_POOL = os.path.join(os.path.dirname(__file__), '..',
                             'opponent_pools', 'gl_top50_plus_cs.txt')
-# The play both seats use (PLAN2 A7). Stays PvPoke play until the owner
-# decides whether the matchup web follows the dives' strat default (open
-# owner decision O3).
-DEFAULT_POLICY = 'pvpoke'
+# The play both seats use (PLAN2 A7; owner decision O3: the matchup web
+# follows the dives' strat default). --policy pvpoke gives PvPoke play.
+DEFAULT_POLICY = 'pogodives'
 DEFAULT_OUT = os.path.join(os.path.dirname(__file__), '..',
                            'userdata', 'website', 'matchups', 'index.html')
 
@@ -510,8 +509,8 @@ def main():
                              'pool and needs no dive output.')
     parser.add_argument('--policy', default=DEFAULT_POLICY,
                         choices=['pvpoke', 'pogodives'],
-                        help='play on both seats: pvpoke (pvpoke_dp, the '
-                             'default) or pogodives (the PoGoDives strat)')
+                        help='play on both seats: pogodives (the PoGoDives '
+                             'strat, the default) or pvpoke (pvpoke_dp)')
     parser.add_argument('--limit', type=int, default=None,
                         help='only use the first N resolvable pool entries '
                              '(quick correctness/timing check)')

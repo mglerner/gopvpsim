@@ -64,9 +64,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 - **Handoff: waiting on Michael:** the strategy page's twelve passages (drafts C1-C12,
   `~/coding/reports/cramorant-article-slot-drafts-2026-12-16.html`, also
   `userdata/lab/hold_bug/p12_build/partC_drafts.json`; they go in
-  `articles/pogodives-strat.toml`, then the page needs site wiring); ML IV
-  guides on our strategy (`run_iv_guides.GUIDE_POLICY`, needs guide sandbox
-  links first); the matchup web default; a reply to the community reporter.
+  `articles/pogodives-strat.toml`, then the page needs site wiring); a
+  reply to the community reporter.
 - **NO BAKE YET.** U1 is in the engine (CHANGELOG 2026-12-15) and the
   sweep's strat tier runs it on both seats (`sweep.tier_policies`, column
   tag `pogodives_both`), the quad shares identical battles per cell
@@ -106,13 +105,12 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   pages open on the strat and the narrative's headline numbers follow it;
   still on PvPoke play: compare pages (`compare_loadouts` reads
   `0_pvpoke`), the CD articles' opponent-IV variants, bake dashboard,
-  joint-IV / Worlds, the matchup web:
-  `build_matchup_web.py --policy` exists, default PvPoke until owner call
-  O3); Master League gets the strat (measured: top-250 ML, 7,918 of
+  joint-IV / Worlds; the matchup web follows the strat,
+  `build_matchup_web.DEFAULT_POLICY`, Michael 2026-12-16); Master League gets the strat (measured: top-250 ML, 7,918 of
   562,500 cells change for the adopter, 59 wins gained / 0 lost, bait on;
-  the ML IV guides can run on it, `run_iv_guides.GUIDE_POLICY`, still
-  `pvpoke` until owner call O4, and their links still open PvPoke's own
-  line: sandbox links for the guides are not built); "no difference" is
+  the ML IV guides run on it, `run_iv_guides.GUIDE_POLICY`, Michael
+  2026-12-16, one tier and no toggle; their links still open PvPoke's own
+  line, with a note on the page: sandbox links for the guides are not built); "no difference" is
   computed per opponent row as well as per page; the Cramorant bar is
   sheet + U1 vs U1 alone (`cramorant_certify.py`, PLAN2 C2); cold vs
   migration decided when the rule is final.

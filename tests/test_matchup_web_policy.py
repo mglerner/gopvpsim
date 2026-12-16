@@ -60,19 +60,22 @@ def _n_diff(x, y):
                if x[k][i][j] is not None)
 
 
-def test_default_is_pvpoke_play_on_both_seats(entries):
-    assert W.DEFAULT_POLICY == 'pvpoke'
+def test_default_is_the_strat_on_both_seats(entries):
+    # Owner decision O3: the matchup web follows the dives' strat default.
+    # Pre-decision value: 'pvpoke'.
+    assert W.DEFAULT_POLICY == 'pogodives'
     scores, n_sims, _ = W.run_matrix(entries)
     assert n_sims == 4 * 3 * 9
-    assert scores == _direct(entries, pvpoke_dp)
-    assert W.run_matrix(entries, policy='pvpoke')[0] == scores
+    assert scores == _direct(entries, pogodives_dp)
+    assert W.run_matrix(entries, policy='pvpoke')[0] == _direct(
+        entries, pvpoke_dp)
 
 
 def test_pogodives_plays_the_strat_on_both_seats(entries):
     st = W.run_matrix(entries, policy='pogodives')[0]
     assert st == _direct(entries, pogodives_dp)
     # non-trivial: the strat moves some cells of this pool
-    pv = W.run_matrix(entries)[0]
+    pv = W.run_matrix(entries, policy='pvpoke')[0]
     assert _n_diff(pv, st) >= 1
 
 
@@ -93,6 +96,6 @@ def test_cli_policy_flag_and_subtitle(entries, tmp_path, monkeypatch):
                                    re.S).group(1)
     assert 'strategy: PoGoDives (both sides)' in subtitles['pogodives']
     assert 'PoGoDives' not in subtitles['pvpoke']
-    # the default is PvPoke play; elapsed seconds may differ between runs
+    # the default is the strat; elapsed seconds may differ between runs
     strip = lambda t: re.sub(r'\(\d+s\)', '', t)
-    assert strip(subtitles[None]) == strip(subtitles['pvpoke'])
+    assert strip(subtitles[None]) == strip(subtitles['pogodives'])

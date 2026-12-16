@@ -58,12 +58,13 @@ FLOOR_10_SPECIES = frozenset({
 })
 DEFAULT_IV_FLOOR = 12
 
-# The play every guide sims on, both seats (PLAN2 A6, owner decision O4,
-# open): 'pvpoke' (pvpoke_dp, today's guides) or 'pogodives' (the strat,
-# one tier, no toggle). THE switch: the overnight chain runs this script
-# without --policy, so flipping this constant flips the chain's guides, and
-# verify_overnight checks every fresh guide against it.
-GUIDE_POLICY = 'pvpoke'
+# The play every guide sims on, both seats (PLAN2 A6; owner decision O4:
+# the guides follow the strat): 'pogodives' (the strat, one tier, no
+# toggle) or 'pvpoke' (pvpoke_dp, the guides before that decision). THE
+# switch: the overnight chain runs this script without --policy, so this
+# constant sets the chain's guides, and verify_overnight checks every fresh
+# guide against it.
+GUIDE_POLICY = 'pogodives'
 
 
 def physical_cores():

@@ -166,9 +166,10 @@ def test_page_states_the_play_only_on_a_strat_guide():
 
 # --- run_iv_guides: the switch and the preflight ---------------------------
 
-def test_guide_policy_constant_defaults_to_pvpoke():
-    # O4 is open: today's chain bakes PvPoke-play guides.
-    assert rig.GUIDE_POLICY == 'pvpoke'
+def test_guide_policy_constant_is_the_strat():
+    # Owner decision O4: the chain's guides follow the strat. Pre-decision
+    # value: 'pvpoke'.
+    assert rig.GUIDE_POLICY == 'pogodives'
 
 
 def test_run_one_passes_the_play_to_the_analysis(monkeypatch):
@@ -179,19 +180,26 @@ def test_run_one_passes_the_play_to_the_analysis(monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, '', '')
     monkeypatch.setattr(rig.subprocess, 'run', fake_run)
     monkeypatch.setattr(rig, 'ROOT', os.devnull + '_no_such_root')
-    rig.run_one('Metagross', policy='pogodives')
     rig.run_one('Metagross')
+    rig.run_one('Metagross', policy='pvpoke')
     analysis = [c for c in calls if c[1] == rig.ANALYSIS]
     assert len(analysis) == 2
+    # The chain's default play is the strat, passed by flag (the analysis
+    # itself defaults to pvpoke). Pre-decision the default call carried no
+    # flag.
     i = analysis[0].index('--policy')
     assert analysis[0][i + 1] == 'pogodives'
-    # The default play passes no flag (the analysis defaults to pvpoke), so
-    # the default command line stays what the watch views parse. Pre-fix
-    # (ab416f1) it carried '--policy pvpoke' and both views read the species
-    # as '--policy pvpoke Metagross'.
-    assert rig.GUIDE_POLICY == 'pvpoke'
+    # PvPoke play passes no flag. Pre-fix (ab416f1) it carried
+    # '--policy pvpoke' and both watch views read the species as
+    # '--policy pvpoke Metagross'.
     assert '--policy' not in analysis[1]
     assert analysis[1][-1] == 'Metagross'
+    # Both watch views skip the flag and its value.
+    import chain_status
+    import iv_guides_status
+    cmd = ' '.join(analysis[0])
+    assert iv_guides_status._species_from_cmd(cmd) == 'Metagross'
+    assert chain_status._ml_species_from_cmd(cmd) == 'Metagross'
 
 
 def _main(monkeypatch, capsys, tmp_path, *args):

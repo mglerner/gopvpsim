@@ -2,6 +2,15 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- ML IV guides and the matchup web follow the strat (owner calls O3, O4)
+
+Michael's call: `run_iv_guides.GUIDE_POLICY` and
+`build_matchup_web.DEFAULT_POLICY` go from `pvpoke` to `pogodives` (both
+seats, one tier, no toggle; `--policy pvpoke` still gives PvPoke play).
+The switches were already in (PLAN2 A6 / A7). Guide matchup links still
+open PvPoke's own battle, with the page's note; guide sandbox links are
+not built.
+
 ## 2026-12-16 -- Registry flip: every dive on both tiers, strat analysis, sandbox links (PLAN2 R1)
 
 Michael's D2/D1 switch. `dive_registry.DEFAULT_POLICY` / `DEFAULT_ANALYSIS_TIER`
