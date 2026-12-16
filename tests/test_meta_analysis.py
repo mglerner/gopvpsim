@@ -290,7 +290,7 @@ def _ds_opp(name, species, shadow, moveset, pvpoke, rank1, variant=None):
 
 def _ds_file(species, shadow, label, atk, df, rank, r1, pd, opps, raw=None):
     """A decoded-CORE stand-in: only what damage_steps reads."""
-    return {'header': {'format': 'pgdx-core', 'version': 1, 'league': 'great', 'cup': None,
+    return {'header': {'format': 'pgdx-core', 'version': ME.FORMAT_VERSION, 'league': 'great', 'cup': None,
                        'stamps': {'engine_hash': 'e', 'gamemaster_hash': 'g'}, 'slug': species + '_great',
                        'species': species, 'shadow': shadow, 'focal': {'form_change': False},
                        'moveset': {'label': label},
@@ -483,6 +483,8 @@ def _vegas_cores():
     if not (export / 'manifest.json').is_file():
         pytest.skip('no userdata/meta_export/manifest.json')
     man = json.loads((export / 'manifest.json').read_text())
+    if man.get('version') != ME.FORMAT_VERSION:          # an export older than the format
+        pytest.skip(f"userdata/meta_export is pgdx v{man.get('version')}, the reader v{ME.FORMAT_VERSION}")
     meta = tomllib.loads((REPO_ROOT / 'metas' / 'vegas-2027-day2.toml').read_text())
     fs = {(f['species'], f['shadow']): f for f in man['files'] if f['kind'] == 'core' and f['variant'] == 'default'
           and f['moveset_index'] == 0 and f['league'] == meta['league'] and f['cup'] is None}

@@ -35,6 +35,21 @@
       b('pvpoke', 'PvPoke default') + b('rank1', 'SP rank 1') + '</div>' + gloss('settings', 'opponent-IV setting');
   }
 
+  // The dive pages' play labels (deep_dive_rendering.PLAY_LABELS).
+  const PLAY_LABELS = { pogodives: 'PoGoDives strat (both sides)', pvpoke: 'PvPoke play' };
+  MRV.PLAY_LABELS = PLAY_LABELS;
+  /** The play switch (PLAN2 P5): only when every file of the meta carries
+   *  both plays; a sentence instead when they give identical results. */
+  function playSwitch(model) {
+    const pi = model.playInfo;
+    if (!pi || pi.plays.length < 2) return '';
+    if (pi.same) return '<span class="mh-seg-l">Play: PoGoDives strat and PvPoke play give identical results in this meta</span>';
+    const b = v => `<button type="button" data-play="${v}" aria-pressed="${model.play === v}">${esc(PLAY_LABELS[v])}</button>`;
+    return `<div class="mh-seg" role="group" aria-label="Play"><span class="mh-seg-l">Play:</span>` +
+      b('pogodives') + b('pvpoke') + '</div>' + gloss('play', 'play');
+  }
+  MRV.playSwitch = playSwitch;
+
   /** (ctx) -> the masthead: breadcrumb, title, league line with the
    *  "Change meta" button (it shows the app's meta picker, #meta-app,
    *  ctx.pickerOpen), the setting switch and the mode / copy-link
@@ -53,7 +68,7 @@
       `<div class="mh-meta"><span>${esc(LEAGUE_NAME[model.league] || model.league)} League${model.cup ? `, ${esc((cfg.cupNames || {})[model.cup] || model.cup)}` : ''} . ${n} Pokemon</span>` +
       `<button type="button" class="mh-change" data-action="change-meta" aria-controls="meta-app" aria-expanded="${!!ctx.pickerOpen}">` +
       'Change meta</button></div>' +
-      `<div class="mh-ctl">${settingSwitch(settingOf(ctx))}<span class="mh-tools">${tools}</span>` +
+      `<div class="mh-ctl">${settingSwitch(settingOf(ctx))}${playSwitch(model)}<span class="mh-tools">${tools}</span>` +
       `<details class="mh-more"><summary>More</summary><div class="mh-more-b">${tools}</div></details></div>` +
       '</header>';
   }

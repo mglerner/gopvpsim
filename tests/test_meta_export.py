@@ -226,8 +226,9 @@ def test_integrity_checks_each_fire_on_valid_deflate(built):
         ME.read_core(_with_header(core_b, bump_crc))
     with pytest.raises(ME.PgdxError, match='data length'):
         ME.read_core(_with_header(core_b, lambda h: h.update(data_bytes=h['data_bytes'] + 8)))
-    with pytest.raises(ME.PgdxError, match='expected pgdx-core v1'):
-        ME.read_core(_with_header(core_b, lambda h: h.update(version=2)))
+    # a v1 file (before the strat tier, PLAN2 P5) is refused by the v2 reader
+    with pytest.raises(ME.PgdxError, match='expected pgdx-core v2, got pgdx-core v1'):
+        ME.read_core(_with_header(core_b, lambda h: h.update(version=1)))
     b = bytearray(core_b)
     b[16] ^= 0x01                                   # header CRC32 field
     with pytest.raises(ME.PgdxError, match='header length / CRC32'):
@@ -522,23 +523,110 @@ def test_real_blob_export_matches_the_blob(tmp_path):
     assert h['focal']['form_change'] is True      # Aegislash changes form in battle
 
 
-def test_policy_overlay_modes_are_omitted_and_named():
-    """A dive baked with the PoGoDives strat tier (Cramorant) carries extra
-    'x:pogodives' modes. Pre-fix the exporter raised ExportError('unsupported
-    opponent-IV mode') and such a dive had no export at all."""
-    st = make_state()
+def both_tier_state(seed=1, marker=True, analysis='pvpoke:pogodives'):
+    """make_state() plus the strat tier, interleaved as deep_dive bakes it
+    (policy innermost). The strat grid copies the PvPoke grid except a few
+    cells per mode, so the tiers differ but mostly agree (as real ones do)."""
+    st = make_state(seed=seed)
     base = list(st['opp_iv_modes'])
+    rng = np.random.default_rng(seed + 7)
     for md in st['moveset_data']:
-        for m in base:
-            md['scores'][m + ':pogodives'] = [1000 - s for s in md['scores'][m]]
+        for k, m in enumerate(base):
+            v = np.asarray(md['scores'][m]).copy()
+            flip = rng.choice(len(v), size=3 + k, replace=False)
+            v[flip] = 1000 - v[flip]
+            md['scores'][m + ':pogodives'] = v.tolist()
     st['opp_iv_modes'] = [x for m in base for x in (m, m + ':pogodives')]
-    core = ME.read_core(ME.build_core(st, 0))
-    assert [m['name'] for m in core['header']['modes']] == base
-    assert [m['index'] for m in core['header']['modes']] == list(range(len(base)))
-    assert core['header']['omitted_modes'] == [m + ':pogodives' for m in base]
+    if marker:
+        st['strat_seats'] = 'both'
+    if analysis is not None:
+        st['analysis_mode'] = analysis
+    return st
+
+
+def test_strat_modes_are_appended_and_pvpoke_indices_hold():
+    """PLAN2 P5: a both-tier blob exports its strat modes, after the PvPoke
+    ones. Pre-fix (FORMAT_VERSION 1) the exporter dropped them
+    (header omitted_modes == the 4 strat modes, n_modes == 4)."""
+    st = both_tier_state()
+    base = list(MODES)
+    core_b = ME.build_core(st, 0)
+    core = ME.read_core(core_b)
+    h = core['header']
+    names = [m['name'] for m in h['modes']]
+    assert names == base + [m + ':pogodives' for m in base] and h['n_modes'] == 8
+    assert [m['index'] for m in h['modes']] == list(range(8))
+    assert [m['policy'] for m in h['modes']] == ['pvpoke'] * 4 + ['pogodives'] * 4
+    assert 'omitted_modes' not in h
+    assert h['default_policy'] == 'pogodives' and h['strat_seats'] == 'both'
+    # the PvPoke-tier part is exactly a single-tier file's
     plain = ME.read_core(ME.build_core(make_state(), 0))
-    assert plain['header']['omitted_modes'] == []
-    assert np.array_equal(core['outcome'], plain['outcome']) and core['outcome'].any()
-    st['opp_iv_modes'] = base + ['pvpoke:mystery']
+    assert [{k: v for k, v in m.items()} for m in h['modes'][:4]] == plain['header']['modes']
+    assert np.array_equal(core['outcome'][:4], plain['outcome']) and plain['outcome'].any()
+    assert np.array_equal(core['ref_scores'][:, :4], plain['ref_scores'])
+    for m in h['modes']:
+        B = _blob_scores(st, m['name'])
+        assert np.array_equal(core['outcome'][m['index']], np.sign(B - 500) + 1)
+    # exact scores round-trip; strat modes are coded against their PvPoke twins
+    dec = ME.read_scores(ME.build_scores(st, 0, core_bytes=core_b), core)
+    for m in h['modes']:
+        assert np.array_equal(dec['scores'][m['index']], _blob_scores(st, m['name']))
+    assert [c['ref'] for c in dec['header']['codes']] == [None, 'pvpoke', None, 'rank1'] + base
+
+
+def test_tier_diff_counts_equal_a_recount():
+    """header tier_diff per PvPoke-tier mode == tier_diff.pair_diff over the
+    blob's own grids (scores only); non-trivial: some n > 0."""
+    from deep_dive_lib import tier_diff as TD
+    st = both_tier_state()
+    h = ME.read_core(ME.build_core(st, 0))['header']
+    md = st['moveset_data'][0]
+    assert sorted(h['tier_diff']) == sorted(MODES)
+    tot = 0
+    for m in MODES:
+        want = TD.pair_diff(md['scores'][m], md['scores'][m + ':pogodives'], None, None,
+                            len(SCEN), len(OPPS), [])
+        got = h['tier_diff'][m]
+        assert got['strat_mode'] == m + ':pogodives'
+        assert (got['n'], got['up'], got['down']) == (want['n'], want['up'], want['down'])
+        tot += sum(got['n'])
+    assert tot >= 4 * 3                       # every mode has flipped cells
+    # a single-tier file carries none of it
+    plain = ME.read_core(ME.build_core(make_state(), 0))['header']
+    assert plain['tier_diff'] == {} and plain['default_policy'] == 'pvpoke'
+    assert plain['strat_seats'] is None
+
+
+def test_default_policy_follows_the_analysis_tier():
+    for am, want in (('pvpoke', 'pvpoke'), ('pvpoke:pogodives', 'pogodives'), (None, 'pvpoke')):
+        h = ME.read_core(ME.build_core(both_tier_state(analysis=am), 0))['header']
+        assert h['default_policy'] == want, am
+
+
+def test_strat_grids_without_the_both_seat_marker_are_refused():
+    """A blob baked before the both-seat strat (no strat_seats == 'both',
+    e.g. the two pre-marker Cramorant blobs) holds focal-only strat grids.
+    Pre-fix the exporter dropped them silently (omitted_modes) and exported
+    the PvPoke tier; now it refuses the blob."""
+    st = both_tier_state(marker=False)
+    with pytest.raises(ME.ExportError, match="no strat_seats == 'both'"):
+        ME.build_core(st, 0)
+    st['strat_seats'] = 'focal'
+    with pytest.raises(ME.ExportError, match="no strat_seats == 'both'"):
+        ME.build_core(st, 0)
+    # positive control: the same state with the marker exports
+    st['strat_seats'] = 'both'
+    assert ME.read_core(ME.build_core(st, 0))['header']['n_modes'] == 8
+    st['opp_iv_modes'] = list(st['opp_iv_modes']) + ['pvpoke:mystery']
     with pytest.raises(ME.ExportError, match='unsupported opponent-IV mode'):
         ME.build_core(st, 0)
+
+
+def test_format_version_agrees_with_the_js_reader():
+    """meta_export.FORMAT_VERSION and meta_report_engine.js FORMAT_VERSION
+    bump together (a mismatch makes the page refuse every file)."""
+    import re
+    js = (REPO_ROOT / 'scripts' / 'meta_report_engine.js').read_text()
+    m = re.findall(r"CORE_FORMAT = 'pgdx-core', SCORES_FORMAT = 'pgdx-scores', FORMAT_VERSION = (\d+);", js)
+    assert len(m) == 1
+    assert int(m[0]) == ME.FORMAT_VERSION >= 2

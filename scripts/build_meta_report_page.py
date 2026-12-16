@@ -328,8 +328,23 @@ def stage_data(data_dir, out_data, link=False):
     return len(manifest['files'])
 
 
+def check_export_version(data_dir):
+    """The page's reader takes one pgdx version (meta_export.FORMAT_VERSION,
+    pinned to meta_report_engine.js); an export of another version would
+    give a page that refuses its own data. Checked before anything is
+    written, so the earlier page and data stay as they were."""
+    from meta_export import FORMAT_VERSION
+    man_path = Path(data_dir) / 'manifest.json'
+    v = json.loads(man_path.read_text()).get('version')
+    if v != FORMAT_VERSION:
+        raise ValueError(f'{man_path}: pgdx v{v}, the page reads v{FORMAT_VERSION}; '
+                         're-run scripts/meta_export.py --all first')
+
+
 def build(out, data_dir=None, link=False, metas_dir=METAS_DIR, website_dir=WEBSITE_DIR,
           sprites=True, sprite_cache=SPRITE_CACHE, warn=None):
+    if data_dir:
+        check_export_version(data_dir)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     staged = (stage_sprites(out, sprite_species(data_dir), sprite_cache, warn)

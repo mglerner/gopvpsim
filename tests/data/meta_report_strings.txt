@@ -58,8 +58,8 @@ Drag to resize. Double-click: fit the whole matrix / reset.
 Each Pokemon uses its dive's
 Each cell is simulated from full HP and zero energy; a game after switches is a different state.
 Enter three IVs from 0 to 15, like 2/14/7.
-Every matchup is simulated twice: with the opponent at PvPoke\'s default IVs and at
-Every matchup is simulated twice: with the opponent at PvPoke\'s default IVs and at its
+Every matchup is simulated with the opponent at PvPoke\'s default IVs and at
+Every matchup is simulated with the opponent at PvPoke\'s default IVs and at its
 Every move, charged moves and the other opponent-IV setting
 Every pairing: row = A, column = B
 Files from different bakes are never combined in one report.
@@ -101,6 +101,8 @@ Per-hit damage from stats at the start of battle (no buffs or debuffs); not a si
 Pick B in the matrix
 Pick a named meta or add Pokemon to build a report.
 Pick a named meta or enter a league and a list of Pokemon. Everything
+Play: PoGoDives strat and PvPoke play give identical results in this meta
+PoGoDives strat (both sides)
 Point at a cell to preview the pair. Click to keep it open; click it again to release it.
 Pokemon as a focal; no suffix is the export\'s primary moveset (m0).
 Pre-shadow Attack of every spread, one row per Pokemon
@@ -108,6 +110,7 @@ Preview: click the cell to keep this pair open.
 PvPoke battle rating, 0-1000: above 500 is a win, exactly 500 a tie, below 500 a loss.
 PvPoke default vs default:
 PvPoke default; band = its top 200
+PvPoke play: both sides use PvPoke\'s battle AI. PoGoDives strat: both sides use it plus
 PvPoke\'s default IVs for this league.
 Resize the matrix column: drag, or arrow keys; double-click fits the whole matrix, again resets
 Rows sorted by top-200 median pre-shadow Attack
@@ -147,7 +150,7 @@ Type two names, e.g. qua cle
 Under one of the two opponent-IV settings.
 Waiting for the simulations...
 Wins vs (shields, row Pokemon first)
-[data-action],[data-setting],[data-hist],[data-bin],[data-pair],[data-mon],[data-focus]
+[data-action],[data-setting],[data-play],[data-hist],[data-bin],[data-pair],[data-mon],[data-focus]
 a mode references a later mode
 and damage per hit with it is not shown.
 and the same-direction rule classifies at least 97% of spreads correctly.
@@ -202,12 +205,13 @@ ladderRows: model.files and model.cmp.pokemon disagree
 less damage per hit. Per-hit arithmetic from stats at the start of battle, not a simulated battle.
 lines in view cleared by
 loses it; a number = that many merged);
-manifest.json is not a pgdx-manifest v1
+manifest.json is not a pgdx-manifest v
 mixed bake stamps (engine, gamemaster): [
 no CAP race in the top 200
 no SCORES file in the manifest
 no export file for "
 no move data for "
+no play (policy tier) is in every file
 no type data for "
 not a .pgdx file (bad magic)
 not decided by IVs
@@ -241,7 +245,9 @@ simulated Pokemon x opponent x shield 1v1s,
 spreads into win / no win, under both opponent-IV settings.
 spreads win, under both opponent-IV settings.
 starts the battle in another form: its CAP numbers use the stats of
+steps do not depend on it.
 that is not the form it starts the battle in.
+the PoGoDives rules. Simulated results on this page follow the play shown; charged attack priority and damage
 the same in the column's top 200
 this one\'s, so which of the two wins CAP depends on the IVs of both.
 top 200 by SP (each row scaled to itself)

@@ -158,7 +158,7 @@ async function run(j) {
   if (j.op === 'report') {
     const cores = [];
     for (const p of j.cores) cores.push(await MR.readCore(fs.readFileSync(p)));
-    const r = await attempt(async () => { j.result = MR.compileMetaReport(cores, j.opponents); });
+    const r = await attempt(async () => { j.result = MR.compileMetaReport(cores, j.opponents, j.policy); });
     return r.ok ? { ok: true, report: j.result } : r;
   }
   if (j.op === 'cmp') {
@@ -186,7 +186,7 @@ async function run(j) {
     await session.loadManifest();
     const q = MR.parseQuery(j.query);
     const events = [];
-    const model = await MR.runMeta(session, q, {
+    const model = await MR.runMeta(session, q, { play: j.play,
       onCores: () => events.push('cores'), onReport: () => events.push('report') });
     // SCORES on demand, every focal in turn (what "Show exact scores" does for one)
     if (model.report) {
@@ -199,6 +199,8 @@ async function run(j) {
       mons: model.mons.map(m => ({ token: m.token, id: m.id, name: m.name || null, focal: !!m.entry,
         unknown: !!m.unknown, note: m.note || null, error: m.error, loadError: m.loadError || null })),
       files: model.files.map(m => m.entry.core.file), opponents: model.opponents,
+      play: model.play === undefined ? null : model.play, play_info: model.playInfo || null,
+      scores: model.scores.map(x => (x ? Object.keys(x).sort() : null)),
       damage: model.damage === undefined ? 'unset' : model.damage, damage_error: model.damageError || null };
     if (model.report) {
       out.checks = model.files.map((m, i) => { const r = MR.checkModelSpread(model, i, j.ivs); return r && checkRows(r); });
@@ -403,7 +405,7 @@ def _corruptions(core_b, sc_b):
     cases['section_crc'] = (_with_header(core_b, bump_crc), None, True)
     cases['data_length'] = (_with_header(core_b, lambda hh: hh.update(data_bytes=hh['data_bytes'] + 8)),
                             None, True)
-    cases['format_version'] = (_with_header(core_b, lambda hh: hh.update(version=2)), None, True)
+    cases['format_version'] = (_with_header(core_b, lambda hh: hh.update(version=ME.FORMAT_VERSION - 1)), None, True)
     cases['no_section_table'] = (_with_header(core_b, lambda hh: hh.pop('sections')), None, True)
 
     def win_without_notloss(a):
@@ -844,6 +846,173 @@ def test_pipeline_on_a_synthetic_export(node_run, synth_export):
     assert html.count('<table') >= 1 and html.count('<table') == html.count('<div class="scroll"><table')
 
 
+# ------------------------------------------------- both plays (PLAN2 P5)
+
+def _with_strat(st, strat_scores, analysis='pvpoke:pogodives'):
+    """A state with the PoGoDives-strat modes beside the PvPoke ones, as a
+    --policy both dive bakes them (policy innermost, strat_seats marker)."""
+    base = list(st['opp_iv_modes'])
+    for m in base:
+        st['moveset_data'][0]['scores'][m + ':pogodives'] = strat_scores[m]
+    st['opp_iv_modes'] = [x for m in base for x in (m, m + ':pogodives')]
+    st['strat_seats'] = 'both'
+    st['analysis_mode'] = analysis
+    return st
+
+
+def _strat_name(m):
+    return m[:-len(':pogodives')] if m.endswith(':pogodives') else m
+
+
+def _strip_strat(rep):
+    """A report with ':pogodives' dropped from every mode name (to compare a
+    strat report with a single-tier one)."""
+    rep = copy.deepcopy(rep)
+    for f in rep['focals']:
+        for c in f['cells']:
+            c['modes'] = {_strat_name(k): dict(v, mode=_strat_name(v['mode'])) for k, v in c['modes'].items()}
+            for r in c['robust']:
+                r['modes'] = [_strat_name(m) for m in r['modes']]
+    return rep
+
+
+@pytest.fixture(scope='module')
+def both_tier_cores(tmp_path_factory):
+    """One 300-spread Azumarill file on both plays (CAP-threshold scores; the
+    strat grid has flipped rows, so its robust rows differ) and the two
+    single-tier files holding each play's grids."""
+    d = tmp_path_factory.mktemp('both')
+    ivs = _random_ivs(300, 3)
+    core = ME.read_core(ME.build_core(make_state(ivs=ivs), 0))
+    pv, stv = _threshold_scores(core, 0, 3), _threshold_scores(core, 6, 9)
+    out = {}
+    for name, st in (('both', _with_strat(make_state(ivs=ivs, scores=copy.deepcopy(pv)), stv)),
+                     ('pvpoke', make_state(ivs=ivs, scores=pv)), ('strat', make_state(ivs=ivs, scores=stv))):
+        out[name] = d / f'{name}.pgdx'
+        out[name].write_bytes(ME.build_core(st, 0))
+    return out
+
+
+def test_robust_rows_on_a_both_tier_file_follow_the_play(node_run, both_tier_cores):
+    """robustness pairs exactly two modes per bait flag; a both-tier file has
+    four. Pre-fix (no play filter) every robust row of a both-tier file was
+    silently dropped (0 rows); now each play's report equals the single-tier
+    file's of the same grids, in Python and in the JS port."""
+    opps = ['Azumarill', 'Registeel']
+    c = {k: ME.read_core(p.read_bytes()) for k, p in both_tier_cores.items()}
+    reps = {}
+    for pol, single in (('pvpoke', 'pvpoke'), ('pogodives', 'strat')):
+        py = _jsonable(MA.compile_meta_report([c['both']], opps, policy=pol))
+        js = node_run({'op': 'report', 'cores': [str(both_tier_cores['both'])], 'opponents': opps, 'policy': pol})
+        assert js['ok'], js
+        strict_equal(py, js['report'])
+        want = _jsonable(MA.compile_meta_report([c[single]], opps))
+        assert _strip_strat(py) == want
+        reps[pol] = py
+        k = _nontrivial(py)
+        assert k['robust'] >= 2 and k['contested'] >= 6, (pol, k)
+    # the two plays' reports differ (the strat grid has flipped rows)
+    assert _strip_strat(reps['pogodives']) != reps['pvpoke']
+    # the pre-fix value: all four modes of a bait flag in one pairing -> no robust row
+    h = c['both']['header']
+    cells = reps['pvpoke']['focals'][0]['cells']
+    hit = [k for k, x in enumerate(cells) if x['robust']]
+    assert hit
+    for k in hit:
+        oi = h['opponent_names'].index(cells[k]['opponent'])
+        si = [x['label'] for x in h['scenarios']].index(cells[k]['scenario'])
+        cell = {m['name']: MA.analyze_cell(c['both'], m['index'], oi, si) for m in h['modes']}
+        assert MA.robustness(cell, h['modes']) == []
+    # no default argument change for a single-tier file
+    strict_equal(_jsonable(MA.compile_meta_report([c['pvpoke']], opps)),
+                 node_run({'op': 'report', 'cores': [str(both_tier_cores['pvpoke'])], 'opponents': opps})['report'])
+
+
+def test_play_choice_precedence_and_rules(node_run, both_tier_cores):
+    calls = [['?play=pvpoke', '#play=pogodives', 'pogodives', 'pogodives'],
+             ['?pair=a', '#x&play=pvpoke', 'pogodives', 'pogodives'],
+             ['', '', 'pvpoke', 'pogodives'], ['', '', 'junk', 'pogodives'],
+             ['?play=%E0%A4%A', '', None, 'pvpoke'], ['?play=strat', '', None, None]]
+    got = node_run({'op': 'calls', 'calls': [{'fn': 'playWanted', 'args': a} for a in calls]})
+    assert [g['value'] for g in got] == ['pvpoke', 'pvpoke', 'pvpoke', 'pogodives', 'pvpoke', None]
+    info = {'plays': ['pvpoke', 'pogodives'], 'dflt': 'pogodives', 'same': False}
+    got = node_run({'op': 'calls', 'calls': [
+        {'fn': 'pickPlay', 'args': [info, 'pvpoke']}, {'fn': 'pickPlay', 'args': [info, None]},
+        {'fn': 'pickPlay', 'args': [dict(info, same=True), 'pvpoke']},
+        {'fn': 'pickPlay', 'args': [dict(info, plays=['pvpoke'], dflt='pvpoke'), 'pogodives']},
+        {'fn': 'modeName', 'args': ['rank1', False, 'pogodives']}, {'fn': 'modeName', 'args': ['pvpoke', True, 'pvpoke']},
+        {'fn': 'modeName', 'args': ['pvpoke', True, None]}]})
+    assert [g['value'] for g in got] == ['pvpoke', 'pogodives', 'pogodives', 'pvpoke',
+                                         'rank1:nobait:pogodives', 'pvpoke', 'pvpoke']
+    # modeName spells the exporter's names
+    names = [m['name'] for m in ME.read_core(both_tier_cores['both'].read_bytes())['header']['modes']]
+    assert set(names) == {'pvpoke', 'pvpoke:nobait', 'rank1', 'rank1:nobait', 'pvpoke:pogodives',
+                          'pvpoke:nobait:pogodives', 'rank1:pogodives', 'rank1:nobait:pogodives'}
+
+
+@pytest.fixture(scope='module')
+def both_tier_export(tmp_path_factory):
+    d = tmp_path_factory.mktemp('both_export')
+    ivs = [iv for iv in _random_ivs(300, 7) if iv != (5, 10, 12)] + [(5, 10, 12)]
+    core = ME.read_core(ME.build_core(make_state(ivs=ivs), 0))
+    out = {}
+    for name, stv in (('differ', _threshold_scores(core, 6, 2)), ('same', _threshold_scores(core, 0, 1))):
+        st = _with_strat(make_state(ivs=ivs, scores=_threshold_scores(core, 0, 1)), stv)
+        out[name] = d / name
+        (d / f'b_{name}').mkdir()
+        ME.export_blob(_write_blob(d / f'b_{name}', st), out[name])
+        ME.write_manifest(out[name])
+    return out
+
+
+def test_pipeline_opens_on_the_analysis_play_and_switches(node_run, both_tier_export):
+    """runMeta: a meta whose every file was analysed on the strat opens on it;
+    a wanted play the files carry is shown; identical plays fall back to the
+    default (the page shows a sentence, not a switch). SCORES on demand fetch
+    the shown play's cells only."""
+    q = '?league=great&mons=azumarill,registeel'
+    d = both_tier_export['differ']
+    man = json.loads((d / 'manifest.json').read_text())
+    core_f = next(f['file'] for f in man['files'] if f['kind'] == 'core')
+    cores = [ME.read_core((d / core_f).read_bytes())]
+    by_mode = {m['name']: m['index'] for m in cores[0]['header']['modes']}
+    for want, shown in ((None, 'pogodives'), ('pvpoke', 'pvpoke'), ('pogodives', 'pogodives')):
+        js = node_run({'op': 'pipeline', 'data': str(d), 'ivs': [5, 10, 12], 'query': q, 'play': want})
+        assert js['refusal'] is None and js['play'] == shown, (want, js['play'])
+        assert js['play_info'] == {'plays': ['pvpoke', 'pogodives'], 'dflt': 'pogodives', 'same': False}
+        py = _jsonable(MA.compile_meta_report(cores, ['Azumarill', 'Registeel'], policy=shown))
+        strict_equal(py, js['report'])
+        assert _nontrivial(py)['robust'] >= 1
+        idx = {int(k.split('|')[0]) for k in js['scores'][0]}
+        assert idx and all((i >= 4) == (shown == 'pogodives') for i in idx), (shown, idx)
+        assert all(cores[0]['header']['modes'][i]['policy'] == shown for i in idx)
+    assert by_mode['pvpoke:pogodives'] == 4
+    js = node_run({'op': 'pipeline', 'data': str(both_tier_export['same']), 'ivs': [5, 10, 12], 'query': q,
+                   'play': 'pvpoke'})
+    assert js['play_info']['same'] is True and js['play'] == 'pogodives'
+
+
+def test_play_switch_markup(node_run):
+    both = {'plays': ['pvpoke', 'pogodives'], 'dflt': 'pogodives', 'same': False}
+    got = node_run({'op': 'calls', 'calls': [
+        {'fn': 'playSwitch', 'args': [{'playInfo': both, 'play': 'pogodives'}]},
+        {'fn': 'playSwitch', 'args': [{'playInfo': dict(both, same=True), 'play': 'pogodives'}]},
+        {'fn': 'playSwitch', 'args': [{'playInfo': {'plays': ['pvpoke'], 'dflt': 'pvpoke', 'same': False},
+                                       'play': 'pvpoke'}]},
+        {'fn': 'playSwitch', 'args': [{}]}]})
+    sw, same, single, none = [g['value'] for g in got]
+    assert '<button type="button" data-play="pogodives" aria-pressed="true">PoGoDives strat (both sides)</button>' in sw
+    assert '<button type="button" data-play="pvpoke" aria-pressed="false">PvPoke play</button>' in sw
+    assert sw.index('data-play="pogodives"') < sw.index('data-play="pvpoke"') and 'data-gloss="play"' in sw
+    assert 'data-play' not in same and 'give identical results in this meta' in same
+    assert single == '' and none == ''
+    # the labels are the dive pages' (one toggle across the site)
+    load_script('deep_dive_rendering')
+    import deep_dive_rendering as R
+    for k, v in R.PLAY_LABELS.items():
+        assert f'>{v}</button>' in sw, k
+
+
 def test_pipeline_reports_stale_files_per_mon(node_run, synth_export, tmp_path):
     """P4: a CORE file whose size or header CRC32 disagrees with the manifest
     is refused for that mon only ('stale data'); the rest still render."""
@@ -942,6 +1111,24 @@ def test_named_meta_schema(tmp_path):
     assert BP.load_meta(tmp_path / 'x.toml')['entries'][0]['shadow'] is True      # positive control
 
 
+def test_page_build_refuses_an_export_of_another_version(synth_export, tmp_path):
+    """A v1 export (before PLAN2 P5) under the v2 reader would publish a
+    page that refuses its own data (publish_website.sh rebuilds meta/ from
+    the existing export). The builder refuses first and writes nothing."""
+    old = tmp_path / 'old_export'
+    shutil.copytree(synth_export, old)
+    man = json.loads((old / 'manifest.json').read_text())
+    (old / 'manifest.json').write_text(json.dumps(dict(man, version=ME.FORMAT_VERSION - 1)))
+    out = tmp_path / 'site' / 'meta'
+    out.mkdir(parents=True)
+    (out / 'index.html').write_text('the earlier page')
+    with pytest.raises(ValueError, match=f'pgdx v{ME.FORMAT_VERSION - 1}, the page reads v{ME.FORMAT_VERSION}'):
+        BP.build(out, data_dir=old, sprites=False)
+    assert (out / 'index.html').read_text() == 'the earlier page' and not (out / 'data').exists()
+    page, n = BP.build(out, data_dir=synth_export, sprites=False)      # positive control
+    assert n >= 2 and page.read_text() != 'the earlier page'
+
+
 def test_built_page_has_engine_metas_and_no_outside_urls(synth_export, tmp_path):
     import re
     from gopvpsim.attribution import PVPOKE_ATTRIBUTION_HTML
@@ -996,7 +1183,12 @@ def _real_manifest():
     p = EXPORT_DIR / 'manifest.json'
     if not p.is_file():
         pytest.skip('no userdata/meta_export/manifest.json')
-    return json.loads(p.read_text())
+    man = json.loads(p.read_text())
+    if man.get('version') != ME.FORMAT_VERSION:
+        # an export older than the format (e.g. before the strat tier, v2):
+        # the page refuses it too; a meta re-export brings these back
+        pytest.skip(f"userdata/meta_export is pgdx v{man.get('version')}, the reader v{ME.FORMAT_VERSION}")
+    return man
 
 
 def _real_cores(man, league):
@@ -1432,7 +1624,7 @@ def _ds_boundary_files():
         dfs = (dfs * 2)[:n]
         ats = (ats * 2)[:n]
         rank = (rng.permutation(n) + 1).tolist()
-        files.append({'header': {'format': 'pgdx-core', 'version': 1, 'league': 'great', 'cup': None,
+        files.append({'header': {'format': 'pgdx-core', 'version': ME.FORMAT_VERSION, 'league': 'great', 'cup': None,
                                  'stamps': {'engine_hash': 'e', 'gamemaster_hash': 'g'}, 'slug': sp,
                                  'species': sp, 'shadow': sh, 'focal': {'form_change': False},
                                  'moveset': {'label': label},
@@ -2135,16 +2327,16 @@ def _view_model():
 
 def test_view_url_round_trip_errors_and_old_hashes(node_run):
     V = lambda **kw: dict({'pair': [None, None], 'cell': None, 'setting': 'pvpoke', 'hist': 'all',
-                           'mode': 'board', 'mon': None, 'ivs': [], 'cmp': None}, **kw)
+                           'mode': 'board', 'mon': None, 'ivs': [], 'cmp': None, 'play': None}, **kw)
     rounds = [V(), V(pair=[0, None]), V(pair=[0, 2], cell='1v2', setting='rank1', hist='top'),
               V(pair=[3, 3], cell='0v0'), V(mode='mine'), V(mode='mine', mon=1, ivs=[[2, 14, 7], [0, 15, 15]], cmp='B'),
-              V(mode='mine', mon=2, cmp='R1')]
+              V(mode='mine', mon=2, cmp='R1'), V(play='pvpoke'), V(pair=[0, None], play='pogodives')]
     parse = ['', '?meta=x&pair=quagsire,clefable&cell=2v1&setting=rank1&hist=top',
              '?pair=quagsire:m1,quagsire_shadow',                          # a second moveset file: same Pokemon
              '?pair=quagsire,nope', '?pair=quagsire,clefable,clefable', '?pair=quagsire&cell=1v1', '?pair=quagsire,clefable&cell=3v0',
              '?setting=rank2&hist=some&view=tv&mode=mini', '?ivs=1-2-3', '?mon=clefable&ivs=1-2-3,1-16-3,x,4-5-6&cmp=C',
              '?mon=clefable&ivs=' + ','.join(['1-1-1'] * 7), '?mon=lickitung', '?cmp=A',
-             '?pair=quagsire%3Am1,clefable']
+             '?pair=quagsire%3Am1,clefable', '?play=pogodives&setting=rank1', '?play=strat']
     hashes = ['#f0-o2', '#f3-o1', '#f2-o4', '#focal-1', '#focal-3', '#findings-defhp', '#how-to-read', '#cmp',
               '#detail-targets', '#f9-o0', '#nonsense', '']
     got = node_run({'op': 'view', 'model': _view_model(), 'parse': parse, 'round': rounds, 'hash': hashes})
@@ -2153,7 +2345,8 @@ def test_view_url_round_trip_errors_and_old_hashes(node_run):
     assert [r['q'] for r in got['round']] == [
         '', '&pair=quagsire', '&pair=quagsire,clefable&cell=1v2&setting=rank1&hist=top',
         '&pair=corsola_galarian,corsola_galarian&cell=0v0', '&mode=mine',
-        '&mode=mine&mon=quagsire_shadow&ivs=2-14-7,0-15-15&cmp=B', '&mode=mine&mon=clefable&cmp=R1']
+        '&mode=mine&mon=quagsire_shadow&ivs=2-14-7,0-15-15&cmp=B', '&mode=mine&mon=clefable&cmp=R1',
+        '&play=pvpoke', '&pair=quagsire&play=pogodives']
     p = got['parse']
     assert p[0] == {'view': V(), 'errors': []}
     assert p[1] == {'view': V(pair=[0, 2], cell='2v1', setting='rank1', hist='top'), 'errors': []}
@@ -2172,6 +2365,9 @@ def test_view_url_round_trip_errors_and_old_hashes(node_run):
     assert p[11] == {'view': V(), 'errors': ['mon: no Pokemon "lickitung" in this meta']}
     assert p[12] == {'view': V(), 'errors': ['cmp: needs mon']}
     assert p[13] == {'view': V(pair=[0, 2]), 'errors': []}
+    # the play (PLAN2 P5): a view key like setting; unknown values are dropped with a message
+    assert p[14] == {'view': V(setting='rank1', play='pogodives'), 'errors': []}
+    assert p[15] == {'view': V(), 'errors': ['play: unknown value "strat"']}
     h = got['hash']
     E = lambda **kw: dict({'pair': None, 'mode': None, 'mon': None, 'scroll': None}, **kw)
     assert h == [E(pair=[0, 2]), E(pair=[0, 1]), E(pair=[2, None]), E(mode='mine', mon=1), E(mode='mine', mon=0),

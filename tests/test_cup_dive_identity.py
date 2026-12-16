@@ -207,7 +207,7 @@ NODE = r"""
 const MR = require(process.argv[1]);
 const f = (slug, league, cup, mi, kind, core) => ({ file: `${slug}.m${mi}.${kind}`, kind, league, cup, slug,
   species: 'S', shadow: false, variant: 'default', moveset_index: mi, moveset_label: 'L', core_file: core });
-const man = { format: 'pgdx-manifest', version: 1, files: [
+const man = { format: 'pgdx-manifest', version: 2, files: [
   f('Guzzlord_great', 'great', null, 0, 'core'), f('Guzzlord_great', 'great', null, 0, 'scores', 'Guzzlord_great.m0.core'),
   f('Guzzlord_great_euic2027', 'great', 'euic2027', 0, 'core'),
   f('Guzzlord_great_euic2027', 'great', 'euic2027', 0, 'scores', 'Guzzlord_great_euic2027.m0.core'),

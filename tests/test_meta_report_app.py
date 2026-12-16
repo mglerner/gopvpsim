@@ -287,6 +287,27 @@ async function controller() {
 (async () => {
   let r;
   if (job.op === 'controller') r = await controller();
+  else if (job.op === 'play') {
+    // the play switch (PLAN2 P5) on a meta whose files carry both plays
+    const pressed = Q => Q.qa('[data-play]').map(b => [b.getAttribute('data-play'), b.getAttribute('aria-pressed')]);
+    const tiles = Q => Q.qa('#meta-report .htile').map(txt);
+    const P = load('?meta=test-meta');
+    await P.report();
+    r = { open: { url: P.url(), buttons: pressed(P), store: P.store['pgd.play'] || null, tiles: tiles(P) } };
+    P.click('[data-play="pvpoke"]');
+    await P.until(() => pressed(P).some(x => x[0] === 'pvpoke' && x[1] === 'true'), 'the switch');
+    await P.report();
+    r.toggled = { url: P.url(), buttons: pressed(P), store: P.store['pgd.play'] || null, tiles: tiles(P) };
+    const R = load('?meta=test-meta', { storage: P.store });          // a later visit keeps the choice
+    await R.report();
+    r.stored = { url: R.url(), buttons: pressed(R) };
+    const H = load('?meta=test-meta', { hash: '#play=pvpoke' });       // the dive pages' link form
+    await H.report();
+    r.hash = { url: H.url(), buttons: pressed(H) };
+    const U = load('?meta=test-meta&play=pogodives', { storage: { 'pgd.play': 'pvpoke' } });   // the address wins
+    await U.report();
+    r.query = { url: U.url(), buttons: pressed(U) };
+  }
   else if (job.op === 'phone') {
     const P = load('?meta=test-meta&pair=azumarill,registeel', { width: 390 });
     await P.report();
@@ -318,6 +339,65 @@ def drive(built_page, two_species_export, tmp_path_factory):
 @pytest.fixture(scope='module')
 def walk(drive):
     return drive('controller')
+
+
+@pytest.fixture(scope='module')
+def both_play_page(tmp_path_factory):
+    """two_species_export's two focals, each also on the PoGoDives strat (a
+    strat grid with flipped rows, so the plays' reports differ), analysed on
+    the strat; and the built page over it."""
+    from tests.test_meta_report_js import _with_strat
+    from gopvpsim import pokemon as P
+    d = tmp_path_factory.mktemp('export_both')
+    out = d / 'out'
+    ivs = [iv for iv in _random_ivs(300, 7) if iv != (5, 10, 12)] + [(5, 10, 12)]
+    for k, (species, label) in enumerate((('Azumarill', None), ('Registeel', 'LOCK_ON / FLASH_CANNON, ZAP_CANNON'))):
+        st = make_state(ivs=ivs)
+        if label:
+            ix = {(e['atk_iv'], e['def_iv'], e['sta_iv']): e for e in P.iv_rank(species, league='great')}
+            st['species'] = species
+            st['moveset_data'][0].update(label=label, meta=[
+                [a, b, h, ix[(a, b, h)]['level'], ix[(a, b, h)]['cp'], ix[(a, b, h)]['atk'],
+                 ix[(a, b, h)]['def_'], ix[(a, b, h)]['hp']] for a, b, h in ivs])
+        core = ME.read_core(ME.build_core(st, 0))
+        st['moveset_data'][0]['scores'] = _threshold_scores(core, 2 * k, 1 + k)
+        _with_strat(st, _threshold_scores(core, 40, 5 + k))
+        blob = d / f'20261206_000000_{species}_great.replay.pkl.gz'
+        with gzip.open(blob, 'wb') as f:
+            pickle.dump(st, f)
+        ME.export_blob(blob, out)
+    ME.write_manifest(out)
+    site = d / 'site'
+    (site / 'metas').mkdir(parents=True)
+    (site / 'metas' / 'test-meta.toml').write_text(META_TOML)
+    page, _ = BP.build(site / 'meta', data_dir=out, metas_dir=site / 'metas', sprite_cache=site / 'none')
+    return page
+
+
+@pytest.mark.node
+def test_play_switch_opens_on_the_strat_remembers_and_recompiles(both_play_page, tmp_path):
+    """PLAN2 P5 / 4.1: the Meta Explorer's play switch opens on the play the
+    files were analysed on (the strat), and a choice goes to the address
+    (play=), to the dive pages' storage key (pgd.play) and recompiles the
+    report; a later visit, the dive pages' #play= and the address follow the
+    dive pages' precedence. Pre-fix: no switch, and the strat modes made
+    every robust row disappear."""
+    h = tmp_path / 'harness.js'
+    h.write_text(HARNESS)
+    jp = tmp_path / 'job.json'
+    jp.write_text(json.dumps({'op': 'play', 'page': str(both_play_page),
+                              'data': str(both_play_page.parent / 'data'), 'present': '0-0-0'}))
+    res = subprocess.run(['node', str(h), str(FAKEDOM), str(jp)], capture_output=True, text=True, timeout=300)
+    assert res.returncode == 0, res.stdout[-3000:] + res.stderr[-3000:]
+    r = json.loads(res.stdout)
+    strat, pv = [['pogodives', 'true'], ['pvpoke', 'false']], [['pogodives', 'false'], ['pvpoke', 'true']]
+    assert r['open']['buttons'] == strat and r['open']['store'] is None and 'play=' not in r['open']['url']
+    assert r['toggled']['buttons'] == pv and r['toggled']['store'] == 'pvpoke'
+    assert 'play=pvpoke' in r['toggled']['url']
+    assert r['open']['tiles'] and r['toggled']['tiles'] and r['open']['tiles'] != r['toggled']['tiles']
+    assert r['stored']['buttons'] == pv
+    assert r['hash']['buttons'] == pv and 'play=pvpoke' in r['hash']['url']
+    assert r['query']['buttons'] == strat and 'play=pogodives' in r['query']['url']
 
 
 # ------------------------------------------------------------- controller

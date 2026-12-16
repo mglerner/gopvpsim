@@ -97,7 +97,8 @@
     const { core } = subject(ctx), h = core.header, name = ctx.index.mons[j].name;
     const foc = ctx.model.report.focals[ctx.index.mons[ctx.view.mon].fi];
     const steps = res.lines.filter(l => l.opponent === j && isFastStep(l) && l.in_top);
-    const mode = h.modes.find(m => m.name === ctx.view.setting).index, oi = h.opponent_names.indexOf(name);
+    const mn = MR.modeName(ctx.view.setting, true, ctx.model.play);
+    const mode = h.modes.find(m => m.name === mn).index, oi = h.opponent_names.indexOf(name);
     const cells = foc.cells.filter(c => c.opponent === name && MR.cellClass(c) !== 'none');
     const sc = c => h.scenarios.findIndex(x => x.label === c.scenario);
     return { cmp: res.lines.find(l => l.kind === 'cmp' && l.opponent === j) || null,
@@ -186,7 +187,7 @@
         seen.add(k);
         const sc = r.scores[si];
         const word = sc > MR.WIN_SCORE ? 'win' : sc === MR.WIN_SCORE ? 'tie' : 'loss';
-        const nb = r.rec.modes[si].endsWith(':nobait') ? ', no baiting' : '';
+        const nb = r.rec.modes[si].split(':').indexOf('nobait') >= 0 ? ', no baiting' : '';
         items.push(`<li>${esc(r.cell.opponent)} ${esc(r.cell.scenario)}${nb}: ${scoreHtml(sc)} (${word}) . SP rank 1: ${scoreHtml(r.rank1[si])}</li>`);
       }
       return `<details class="mine-exact"><summary>Exact scores (${items.length})</summary>` +

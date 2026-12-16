@@ -729,8 +729,8 @@ const job = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
 
 def _vegas(tmp_path, cases, sweep=False):
     bp = load_script('build_meta_report_page')
-    if not (EXPORT_DIR / 'manifest.json').is_file():
-        pytest.skip('no userdata/meta_export/manifest.json')
+    from tests.test_meta_report_js import _real_manifest
+    _real_manifest()                      # skips: no export, or one older than the format
     meta = bp.load_meta(REPO_ROOT / 'metas' / 'vegas-2027-day2.toml')
     job = {'data': str(EXPORT_DIR), 'damage': bp.damage_data(EXPORT_DIR), 'moves': bp.move_names(), 'sweep': sweep,
            'query': '?league=great&mons=' + ','.join(e['mon'] for e in meta['entries']), 'cases': cases}

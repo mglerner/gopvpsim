@@ -2,6 +2,34 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-16 -- Meta Explorer on both plays (PLAN2 P5)
+
+pgdx format v2 (`meta_export.FORMAT_VERSION` and `meta_report_engine.js`,
+pinned equal by `test_format_version_agrees_with_the_js_reader`; the
+manifest follows). A both-tier blob exports its strat modes after the
+PvPoke-play ones (PvPoke indices unchanged), each mode record carries
+`policy`, the header `default_policy` (the blob's analysis tier),
+`strat_seats` and `tier_diff` (per opponent: cells that differ, won only on
+the strat, won only on PvPoke play; scores only). Pre-fix the strat modes
+were dropped (`omitted_modes`). A strat mode is coded against its PvPoke
+twin, so MEASURED on the 12-10 Cramorant GL blob (focal-only grids, marker
+set in a scratch copy): core 69,384 -> 82,272 B, scores 196,936 -> 232,544
+B (+18%, not the doubling PLAN2 feared). A blob with strat modes and no
+`strat_seats == 'both'` is refused (pre-fix: exported PvPoke-only).
+Single-tier exports: every section byte-identical to the v1 exporter's
+(MEASURED: synthetic, l51, Aegislash Shield / Quagsire / Melmetal GL), the
+header gains the three keys and `policy`. Reader: a report is compiled on
+one play (`compile_meta_report(..., policy=)` and its JS port); pre-fix the
+four modes per bait flag made `robustness` drop every robust row. The
+masthead gets a Play switch when every file carries both plays (a sentence
+when every `tier_diff` count is 0); choice precedence `play=` query, then
+the dive pages' `#play=` and `pgd.play`, then `default_policy`; files with
+no common play are refused. `build_meta_report_page` refuses an export of
+another version before writing (publish rebuilds meta/ from the export).
+The v2 page on a v2 re-export of the 14 Vegas blobs passes the 9 Vegas
+tests (MEASURED, scratch export, Cramorant PvPoke-only). Engine hash
+unchanged (3aacd3306fd3).
+
 ## 2026-12-16 -- Dive: sparse PvPoke-tier grids (PLAN2 P4)
 
 On a page that bakes both tiers, each PvPoke-tier grid of `SCORES_GZ` /

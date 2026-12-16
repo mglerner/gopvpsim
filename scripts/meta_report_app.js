@@ -17,7 +17,7 @@
   const IVS_KEY = 'pogo-meta-ivs';          // localStorage: {"{league}|{monKey}": ["2-14-7", ...]}
   const SPLIT_KEY = 'pogo-meta-split';      // localStorage: the matrix column's width in px (wide screens)
   const PHONE = 600;                        // px; the CSS breakpoint of every view
-  const HOOKS = '[data-action],[data-setting],[data-hist],[data-bin],[data-pair],[data-mon],[data-focus]';
+  const HOOKS = '[data-action],[data-setting],[data-play],[data-hist],[data-bin],[data-pair],[data-mon],[data-focus]';
 
   function startPage(doc, win) {
     const cfg = JSON.parse(doc.getElementById('meta-config').textContent);
@@ -49,6 +49,8 @@
     let view = emptyView();
     let viewErrors = [], loadingNote = '';
     let pendingSearch = win.location.search, pendingHash = win.location.hash || '';
+    // the play asked for by the address (query or the dive pages' #play=), read once
+    const urlPlay = MR.playWanted(win.location.search, win.location.hash, null, null);
     let pickerOpen = false, glossFrom = null, pendingFocus = null;
     let mine = { error: null, scores: null, sel: null, zoom: 'top' };
     let hover = null;                       // [a, b]: the matrix cell under the pointer (a preview, not in the URL)
@@ -112,7 +114,7 @@
         mons: ids.map(parseMonToken), errors: [] };
     }
     function metaChanged(rerenderPicker) {
-      view = Object.assign(emptyView(), { setting: view.setting, hist: view.hist });
+      view = Object.assign(emptyView(), { setting: view.setting, hist: view.hist, play: view.play });
       viewErrors = [];
       writeUrl();
       if (rerenderPicker) {
@@ -207,7 +209,7 @@
     function focusKey(el) {
       if (!el || !el.getAttribute) return null;
       if (el.id) return '#' + el.id;
-      const keys = ['data-action', 'data-pair', 'data-cell', 'data-mon', 'data-focus', 'data-setting', 'data-hist',
+      const keys = ['data-action', 'data-pair', 'data-cell', 'data-mon', 'data-focus', 'data-setting', 'data-play', 'data-hist',
         'data-copy', 'data-zoom', 'data-line', 'data-mode'];
       const sel = keys.filter(k => el.getAttribute(k) !== null).map(k => `[${k}="${el.getAttribute(k)}"]`).join('');
       // a matrix cell shares data-pair with rule rows and ladder marks: keep the focus in the matrix
@@ -263,8 +265,11 @@
         return;
       }
       status.textContent = 'Loading...';
+      let stored = null;
+      try { stored = win.localStorage.getItem(MR.PLAY_STORE_KEY); } catch (e) { /* private mode */ }
       await runMeta(session, meta, {
         isStale: stale,
+        play: view.play || urlPlay || MR.playWanted('', '', stored, null),
         onCores: () => { if (!stale()) status.textContent = 'Analyzing...'; },
         onPairs: m => {
           if (stale()) return;
@@ -276,6 +281,7 @@
             const old = pendingHash.length > 1 ? mapOldHash(pendingHash, m) : null;
             if (old && old.pair) view = Object.assign(emptyView(), { setting: view.setting, pair: old.pair });
             if (old && old.mon !== null) view = Object.assign(emptyView(), { setting: view.setting, mode: 'mine', mon: old.mon });
+            if (!view.play && urlPlay) view.play = urlPlay;
             pendingHash = old && old.scroll ? old.scroll : '';
             if (view.mode === 'mine' && view.mon === null) view.ivs = [];
           }
@@ -314,6 +320,16 @@
         const card = doc.getElementById('pair');
         if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' });
       }
+    }
+    /** The play switch: remembered across the site (the dive pages' key),
+     *  put in the address, and the report recompiled on that play. */
+    function setPlay(p) {
+      if (!model || model.play === p || !model.playInfo || model.playInfo.plays.indexOf(p) < 0) return;
+      try { win.localStorage.setItem(MR.PLAY_STORE_KEY, p); } catch (e) { /* private mode */ }
+      view.play = p;
+      resetMine();
+      writeUrl();
+      rebuild();
     }
     function resetMine() { mine = { error: null, scores: null, sel: null, zoom: mine.zoom }; }
     function openPair(spec, cell) {
@@ -428,6 +444,7 @@
         }
       }
       if (el.getAttribute('data-setting') !== null) { setView({ setting: el.getAttribute('data-setting') }); return; }
+      if (el.getAttribute('data-play') !== null) { setPlay(el.getAttribute('data-play')); return; }
       if (el.getAttribute('data-hist') !== null) { setView({ hist: el.getAttribute('data-hist') }); return; }
       if (el.getAttribute('data-bin') !== null) {
         const box = el.closest('.pc-hist');

@@ -136,11 +136,22 @@ Then the view keys (`parseView` / `serializeView`), all optional:
 | `pair`    | `<id>` or `<id>,<id>` | slot A (and B)                                             |
 | `cell`    | `0v0` .. `2v2`        | selected shield scenario, A's shields first (needs `pair`) |
 | `setting` | `rank1`               | opponent-IV setting; absent = PvPoke default IVs           |
+| `play`    | `pvpoke`, `pogodives` | the play shown (written once chosen); see below            |
 | `hist`    | `top`                 | CAP chart population; absent = all 4096 spreads            |
 | `mode`    | `mine`                | My Pokemon                                                 |
 | `mon`     | `<id>`                | the My Pokemon subject (implies `mode=mine`)               |
 | `ivs`     | `a-d-h,a-d-h,...`     | copies (needs `mon`); at most 6                            |
 | `cmp`     | `B` (a copy letter)   | the copy compared in My Pokemon                            |
+
+The play (PLAN2 P5): when every file of the meta carries both plays
+(PvPoke play and the PoGoDives strat, docs/meta_export_format.md
+"Plays"), the masthead has a play switch; the report is compiled on the
+play shown. The play asked for is `play=` in the query, else `#play=` in
+the hash (the dive pages' link form), else localStorage `pgd.play` (the
+dive pages' key), else the files' `default_policy` (the strat when every
+file says so). A choice is stored under `pgd.play` and written as
+`play=`. When every file's `tier_diff` counts are 0 the switch is a
+sentence. Files with no play in common are refused.
 
 Nothing is dropped silently: a malformed token, an unknown league, an id
 with no export file, an unknown moveset and each invalid view key show a

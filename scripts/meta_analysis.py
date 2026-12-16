@@ -156,13 +156,20 @@ def robustness(cell_modes, modes):
     return out
 
 
-def compile_meta_report(files, opponents):
+def mode_policy(mode):
+    """A mode record's policy tier ('pvpoke' / 'pogodives')."""
+    return mode.get('policy', 'pvpoke')
+
+
+def compile_meta_report(files, opponents, policy='pvpoke'):
     """Meta report over decoded CORE files.
 
     ``files``: list of ``read_core`` results (one per focal / moveset /
     variant). ``opponents``: the meta's opponent names, in display order.
-    Raises ValueError when the files must not be combined
-    (``compatibility_problems``)."""
+    ``policy``: the play shown; only that tier's modes enter the cells (a
+    both-tier file has two modes per bait flag and opponent-IV setting on
+    each tier, and ``robustness`` pairs exactly two). Raises ValueError when
+    the files must not be combined (``compatibility_problems``)."""
     headers = [f['header'] for f in files]
     probs = compatibility_problems(headers)
     if probs:
@@ -194,10 +201,11 @@ def compile_meta_report(files, opponents):
             oi = idx[o]
             caveat = h['focal']['form_change'] or h['opponents'][oi]['form_change']
             for si, sc in enumerate(h['scenarios']):
-                modes = {m['name']: analyze_cell(f, m['index'], oi, si) for m in h['modes']}
+                shown = [m for m in h['modes'] if mode_policy(m) == policy]
+                modes = {m['name']: analyze_cell(f, m['index'], oi, si) for m in shown}
                 foc['cells'].append({'opponent': o, 'scenario': sc['label'],
                                      'form_change_caveat': caveat, 'modes': modes,
-                                     'robust': robustness(modes, h['modes'])})
+                                     'robust': robustness(modes, shown)})
         report['focals'].append(foc)
     return report
 

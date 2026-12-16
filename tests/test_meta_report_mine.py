@@ -605,8 +605,8 @@ def test_chooser_lists_the_meta_in_order_without_cards(node_run):
 
 @pytest.mark.local_artifacts
 def test_vegas_cramorant_and_shadow_quagsire(node_run):
-    if not (EXPORT_DIR / 'manifest.json').is_file():
-        pytest.skip('no userdata/meta_export/manifest.json')
+    from tests.test_meta_report_js import _real_manifest
+    _real_manifest()                      # skips: no export, or one older than the format
     load_script('meta_export')                         # puts src/ on sys.path for the builder
     BP = load_script('build_meta_report_page')
     cases = [{'mon': 'cramorant', 'ivs': [[2, 14, 7], [0, 15, 14]], 'setting': s} for s in ('pvpoke', 'rank1')]

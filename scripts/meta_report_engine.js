@@ -24,7 +24,9 @@
 
   // =================================================================== (a)
   const PREAMBLE = 20, TRAILER = 8, CONTAINER_VERSION = 1;
-  const CORE_FORMAT = 'pgdx-core', SCORES_FORMAT = 'pgdx-scores', FORMAT_VERSION = 1;
+  // v2 (PLAN2 P5): strat-tier modes and their header fields; bumps with
+  // meta_export.FORMAT_VERSION (tests/test_meta_export.py pins the two).
+  const CORE_FORMAT = 'pgdx-core', SCORES_FORMAT = 'pgdx-scores', FORMAT_VERSION = 2;
   const WIN_SCORE = 500;
   const TIE = 0, WIN = 1, LOSS = 2, ESC = 3, SHIFT = 12, VMASK = 0xFFF, SAME = 0xFFFF;
   const ORDER_KEYS = [null, 'dah', 'adh', 'dha', 'hda', 'ahd'];
@@ -524,6 +526,12 @@
         }
       }
     }
+    // a report shows one play (policy tier); it must be in every file
+    const plays = headers.filter(h => h.modes && h.modes.length)
+      .map(h => new Set(h.modes.map(m => m.policy || 'pvpoke')));
+    if (plays.length && !Array.from(plays[0]).some(p => plays.every(x => x.has(p)))) {
+      probs.push('no play (policy tier) is in every file');
+    }
     return probs;
   }
   MR.compatibilityProblems = compatibilityProblems;
@@ -684,9 +692,62 @@
 
   function focalName(h) { return h.species + (h.shadow ? ' (Shadow)' : ''); }
 
+  // ---- the play (policy tier) a report is compiled on (PLAN2 4.1 / P5) ----
+  // A v2 file lists PvPoke-play modes, then (on a both-tier dive) the
+  // PoGoDives-strat modes. A report shows ONE play: robustness pairs exactly
+  // two modes per bait flag, so the other tier's modes stay out.
+  const PLAYS = ['pvpoke', 'pogodives'];
+  const PLAY_STORE_KEY = 'pgd.play';      // the dive pages' key: one choice across the site
+  MR.PLAYS = PLAYS;
+  MR.PLAY_STORE_KEY = PLAY_STORE_KEY;
+  /** meta_analysis.mode_policy. */
+  function modePolicy(m) { return m.policy || 'pvpoke'; }
+  MR.modePolicy = modePolicy;
+  /** The mode name for (opponent-IV setting, focal baits, play), as
+   *  deep_dive_rendering.compose_mode spells it. */
+  function modeName(setting, baits, play) {
+    return setting + (baits ? '' : ':nobait') + (play === 'pogodives' ? ':pogodives' : '');
+  }
+  MR.modeName = modeName;
+  /** The plays every file carries (PLAYS order), the play a meta opens on
+   *  (the strat when every file's analysis was on it, else PvPoke play) and
+   *  `same`: both plays present and every file's tier_diff counts are 0 (the
+   *  page then shows a sentence, not a switch). */
+  function playInfo(cores) {
+    const has = p => cores.length > 0 && cores.every(c => c.header.modes.some(m => modePolicy(m) === p));
+    const plays = PLAYS.filter(has);
+    const dflt = plays.indexOf('pogodives') >= 0 && cores.every(c => c.header.default_policy === 'pogodives')
+      ? 'pogodives' : (plays.indexOf('pvpoke') >= 0 ? 'pvpoke' : plays[0] || 'pvpoke');
+    const same = plays.length === 2 && cores.every(c =>
+      Object.keys(c.header.tier_diff || {}).every(k => c.header.tier_diff[k].n.every(x => x === 0)));
+    return { plays, dflt, same };
+  }
+  MR.playInfo = playInfo;
+  function playFromUrl(s) {
+    const m = String(s || '').match(/[?#&]play=([^&#]*)/);
+    let v = null;
+    // a malformed escape (a hand-edited link) is ignored
+    if (m) { try { v = decodeURIComponent(m[1]); } catch (e) { v = null; } }
+    return PLAYS.indexOf(v) >= 0 ? v : null;
+  }
+  /** The play asked for: `play=` in the query, else in the hash (the dive
+   *  pages' form), else the stored choice, else dflt. Unknown values are
+   *  ignored. */
+  function playWanted(search, hash, stored, dflt) {
+    return playFromUrl(search) || playFromUrl(hash) || (PLAYS.indexOf(stored) >= 0 ? stored : null) || dflt;
+  }
+  MR.playWanted = playWanted;
+  /** The play a run shows: the wanted one when every file carries it and the
+   *  plays differ, else the meta's default. */
+  function pickPlay(info, want) {
+    return !info.same && want && info.plays.indexOf(want) >= 0 ? want : info.dflt;
+  }
+  MR.pickPlay = pickPlay;
+
   /** compile_meta_report as a generator: yields after each (focal, opponent)
    *  so a caller can hand the event loop back; returns the report. */
-  function* compileSteps(files, opponents) {
+  function* compileSteps(files, opponents, policy) {
+    policy = policy || 'pvpoke';
     const headers = files.map(f => f.header);
     const probs = compatibilityProblems(headers);
     if (probs.length) throw new Error('incompatible export files: ' + probs.join('; '));
@@ -712,10 +773,10 @@
         const oi = idx.get(o);
         const caveat = h.focal.form_change || h.opponents[oi].form_change;
         h.scenarios.forEach((sc, si) => {
-          const modes = {};
-          for (const m of h.modes) modes[m.name] = analyzeCell(f, m.index, oi, si);
+          const modes = {}, shown = h.modes.filter(m => modePolicy(m) === policy);
+          for (const m of shown) modes[m.name] = analyzeCell(f, m.index, oi, si);
           foc.cells.push({ opponent: o, scenario: sc.label, form_change_caveat: caveat,
-            modes, robust: robustness(modes, h.modes) });
+            modes, robust: robustness(modes, shown) });
         });
         yield;
       }
@@ -724,8 +785,8 @@
     return report;
   }
 
-  function compileMetaReport(files, opponents) {
-    const it = compileSteps(files, opponents);
+  function compileMetaReport(files, opponents, policy) {
+    const it = compileSteps(files, opponents, policy);
     for (;;) { const r = it.next(); if (r.done) return r.value; }
   }
   MR.compileMetaReport = compileMetaReport;
@@ -934,8 +995,8 @@
   MR.formChangeStatus = formChangeStatus;
 
   /** compileMetaReport, yielding to the event loop every ~budgetMs (P6). */
-  async function compileMetaReportAsync(files, opponents, budgetMs, isStale) {
-    const it = compileSteps(files, opponents);
+  async function compileMetaReportAsync(files, opponents, budgetMs, isStale, policy) {
+    const it = compileSteps(files, opponents, policy);
     let t0 = Date.now();
     for (;;) {
       const r = it.next();
@@ -1044,8 +1105,8 @@
    *  core, scores}}}; default level-cap variant only. A limited cup's files
    *  are their own scope, apart from the plain league dives. */
   function indexManifest(manifest) {
-    if (!manifest || manifest.format !== 'pgdx-manifest' || manifest.version !== 1) {
-      throw new Error('manifest.json is not a pgdx-manifest v1');
+    if (!manifest || manifest.format !== 'pgdx-manifest' || manifest.version !== FORMAT_VERSION) {
+      throw new Error(`manifest.json is not a pgdx-manifest v${FORMAT_VERSION}`);
     }
     const idx = {};
     const byFile = new Map(manifest.files.map(f => [f.file, f]));
@@ -1173,7 +1234,8 @@
   /** The whole pipeline for one meta (used by the page and by node):
    *  resolve -> CORE files -> compatibility -> CAP pairs and damage steps
    *  (CORE-only) -> report. Callbacks: onCores(model), onPairs(model) (cmp and
-   *  damage set, report not yet), onReport(model), isStale(). SCORES files
+   *  damage set, report not yet), onReport(model), isStale(); hooks.play is
+   *  the play asked for (model.play is the one shown, pickPlay). SCORES files
    *  load only on demand (loadFocalScores). Returns the model (null when stale). */
   async function runMeta(session, meta, hooks) {
     hooks = hooks || {};
@@ -1213,6 +1275,8 @@
     model.files = files;
     model.opponents = names;
     model.isStale = stale;
+    model.playInfo = playInfo(files.map(m => m.core));
+    model.play = pickPlay(model.playInfo, hooks.play);
     if (hooks.onCores) hooks.onCores(model);
     const probs = compatibilityProblems(files.map(m => m.core.header));
     if (probs.length) { model.refusal = probs; if (hooks.onReport) hooks.onReport(model); return model; }
@@ -1225,7 +1289,7 @@
       }
       if (hooks.onPairs) hooks.onPairs(model);
       if (stale()) return null;
-      model.report = await compileMetaReportAsync(files.map(m => m.core), names, 30, stale);
+      model.report = await compileMetaReportAsync(files.map(m => m.core), names, 30, stale, model.play);
       if (model.report === null || stale()) return null;
     }
     if (hooks.onReport) hooks.onReport(model);
@@ -1919,6 +1983,7 @@
     const msKey = ms => JSON.stringify([ms[0], ms[1].slice().sort()]);     // charged moves in any order
     const sameMs = (h, oppMs) => oppMs !== null && oppMs !== undefined && msKey(parseMovesetLabel(h.moveset.label)) === msKey(oppMs);
     const seatChecked = setting === 'pvpoke' && sameMs(hA, asOpp(hB, nA)) && sameMs(hB, asOpp(hA, nB));
+    const bm = modeName(setting, true, model.play);
     const rowsA = focalRows(fa), rowsB = focalRows(fb);
     const find = (foc, opp, scen) => foc.cells.find(c => c.opponent === opp && c.scenario === scen) || null;
     const res = (score, mine) => (score === null || score === undefined ? null
@@ -1926,9 +1991,9 @@
     return SCEN_LABELS.map(scen => {
       const m = SCEN_RE.exec(scen), mirror = `${m[2]}v${m[1]}`;
       const ca = find(fa, nB, scen), cb = find(fb, nA, mirror);
-      let baseline = ca ? res(ca.modes[setting].ref_scores.pvpoke_default, 'A') : null;
+      let baseline = ca ? res(ca.modes[bm].ref_scores.pvpoke_default, 'A') : null;
       if (baseline !== null && seatChecked && cb) {
-        const other = res(cb.modes[setting].ref_scores.pvpoke_default, 'B');
+        const other = res(cb.modes[bm].ref_scores.pvpoke_default, 'B');
         if (other !== null && other !== baseline) baseline = 'seat';
       }
       return { scen, a_rows: rowsA.filter(x => x.cell === ca && ca !== null),
@@ -1945,7 +2010,7 @@
 
   function emptyView() {
     return { pair: [null, null], cell: null, setting: 'pvpoke', hist: 'all', mode: 'board',
-      mon: null, ivs: [], cmp: null };
+      mon: null, ivs: [], cmp: null, play: null };
   }
   MR.emptyView = emptyView;
 
@@ -1980,6 +2045,7 @@
       if (ok.indexOf(v) >= 0) set(v); else errors.push(`${key}: unknown value "${v}"`);
     };
     enumKey('setting', ['pvpoke', 'rank1'], v => { view.setting = v; });
+    enumKey('play', PLAYS, v => { view.play = v; });
     enumKey('hist', ['top', 'all'], v => { view.hist = v; });
     enumKey('mode', ['board', 'mine'], v => { view.mode = v; });
     if (q.has('mon')) {
@@ -2016,6 +2082,7 @@
     if (pair.length) parts.push('pair=' + pair.map(id).join(','));
     if (view.cell && pair.length === 2) parts.push('cell=' + view.cell);
     if (view.setting === 'rank1') parts.push('setting=rank1');
+    if (view.play) parts.push('play=' + view.play);
     if (view.hist === 'top') parts.push('hist=top');
     if (view.mode === 'mine') parts.push('mode=mine');
     if (view.mon !== null && view.mon !== undefined) {

@@ -113,8 +113,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   CHANGELOG 2026-12-16). Open: the public strings await Michael's review
   (list in the P2 report); row marks are on the opponent-filter list only
   (not the compare table or matchup-diff lists); the strategy-page link
-  (`DATA.stratPage`, S1/S2); site tagline and attribution (P3); the Meta
-  Explorer (P5); pre-existing raw PvPoke-tier mode names in the brief
+  (`DATA.stratPage`, S1/S2); site tagline and attribution (P3);
+  pre-existing raw PvPoke-tier mode names in the brief
   ("Fails in: rank1:nobait", "Floor cell in pvpoke:nobait"); the view note
   and row hovers count over all shield scenarios (`tierDiff` has no
   per-scenario split; the text now says so); the "Wins vs mirror cohort"
@@ -122,10 +122,19 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   `mirrorWinsByIv`); the scatter hover's reference-IV diff still tests
   `=== 'rank1'` (a `rank1:*` view diffs against the PvPoke-default IV).
   Sparse PvPoke-tier grids (P4, CHANGELOG 2026-12-16) are in behind
-  `deep_dive.SPARSE_PVPOKE_TIER` (on): owner call O2, and the same
-  question for the Meta Explorer export (P5). A re-render changes every
+  `deep_dive.SPARSE_PVPOKE_TIER` (on): owner call O2 (the Meta Explorer
+  export needs no sparse format: strat modes are coded against their
+  PvPoke twins, P5). A re-render changes every
   Cramorant page's sha: re-run the certifier after the last one
   (CRITIQUE2 F6).
+- **Meta Explorer** carries both plays (PLAN2 P5, CHANGELOG 2026-12-16):
+  pgdx v2, a Play switch on the dive pages' key. Open: its public strings
+  await Michael's review (list in the P5 report); the live
+  `userdata/meta_export` is v1, so `publish_website.sh` stops at the meta/
+  rebuild (`build_meta_report_page.check_export_version`) until
+  `meta_export.py --all` re-exports (about an hour; the real-export tests
+  skip until then); before the bake that re-export refuses the two
+  marker-less Cramorant blobs, dropping Cramorant from the Vegas meta.
 - **Follow-up rules, unmeasured:** holder-with-shields deaths; fast-KO
   holds; a "throw your lethal move" rule for strat sides (would remove the
   [910] holds U1 loses to when both sides are on the strat).

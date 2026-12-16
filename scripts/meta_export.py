@@ -61,7 +61,10 @@ TRAILER_TAG = b'PEND'
 CONTAINER_VERSION = 1
 PREAMBLE = 20                     # magic + 4 x u32
 TRAILER = 8                       # u32 total length + 'PEND'
-CORE_FORMAT, SCORES_FORMAT, FORMAT_VERSION = 'pgdx-core', 'pgdx-scores', 1
+# v2 (PLAN2 P5): strat-tier modes appended after the PvPoke-tier ones, each
+# mode record carries ``policy``; headers carry default_policy, strat_seats
+# and tier_diff. meta_report_engine.js FORMAT_VERSION must match.
+CORE_FORMAT, SCORES_FORMAT, FORMAT_VERSION = 'pgdx-core', 'pgdx-scores', 2
 MANIFEST_FORMAT = 'pgdx-manifest'
 WIN_SCORE = 500                   # > 500 win, == 500 tie, < 500 loss
 REFERENCES = ('sp_rank_1', 'pvpoke_default')
@@ -251,26 +254,73 @@ def check_gamemaster(stamps):
                           f'current gamemaster is {cur}; refusing to recompute stats')
 
 
-# Policy-tier overlays a dive may bake beside the PvPoke-policy modes (the
-# PoGoDives strat tier, e.g. Cramorant). The export carries the PvPoke-policy
-# modes only, so every dive's file holds the same comparable mode set; the
-# overlay modes are named in the header's ``omitted_modes``.
-OVERLAY_TIERS = ('pogodives',)
+# Policy tiers (PLAN2 P5). The bare mode strings are PvPoke play
+# (``pvpoke_dp`` on both seats); ``...:pogodives`` modes are the PoGoDives
+# strat (``pogodives_dp`` on both seats). The file lists every PvPoke-tier
+# mode first, in blob order, then every strat mode, so a PvPoke-tier mode
+# keeps the index it has in a single-tier file.
+PVPOKE_TIER, STRAT_TIER = 'pvpoke', 'pogodives'
 
 
-def omitted_modes(modes):
-    return [m for m in modes if set(m.split(':')[1:]) & set(OVERLAY_TIERS)]
+def mode_policy(mode):
+    return STRAT_TIER if STRAT_TIER in mode.split(':')[1:] else PVPOKE_TIER
+
+
+def check_strat_seats(state):
+    """Strat grids are exported only from a blob whose strat grids are
+    both-seat (``state['strat_seats'] == 'both'``). Older blobs hold
+    FOCAL-ONLY strat grids under the same mode strings; the export refuses
+    such a blob rather than present them as the both-seat strat."""
+    strat = [m for m in state['opp_iv_modes'] if mode_policy(m) == STRAT_TIER]
+    if strat and state.get('strat_seats') != 'both':
+        raise ExportError(f"strat modes {strat} but no strat_seats == 'both' marker "
+                          '(focal-only strat grids); refusing to export them')
 
 
 def mode_records(modes):
+    ordered = ([m for m in modes if mode_policy(m) == PVPOKE_TIER]
+               + [m for m in modes if mode_policy(m) == STRAT_TIER])
     out = []
-    skip = set(omitted_modes(modes))
-    for i, m in enumerate(x for x in modes if x not in skip):
+    for i, m in enumerate(ordered):
         parts = m.split(':')
-        if parts[0] not in ('pvpoke', 'rank1') or not set(parts[1:]) <= {'nobait'}:
+        if parts[0] not in ('pvpoke', 'rank1') or not set(parts[1:]) <= {'nobait', STRAT_TIER}:
             raise ExportError(f'unsupported opponent-IV mode {m!r}')
         out.append({'index': i, 'name': m, 'opp_iv_setting': parts[0],
-                    'focal_baits': 'nobait' not in parts[1:]})
+                    'focal_baits': 'nobait' not in parts[1:], 'policy': mode_policy(m)})
+    return out
+
+
+def default_policy(state, modes):
+    """The play the reader opens on: the blob's analysis tier when the file
+    carries it, else PvPoke play."""
+    am = state.get('analysis_mode')
+    pol = mode_policy(am) if am else PVPOKE_TIER
+    return pol if any(m['policy'] == pol for m in modes) else PVPOKE_TIER
+
+
+def _twin(modes, m, policy):
+    """The record with ``m``'s opponent-IV setting and bait flag on ``policy``."""
+    return next((x for x in modes if x['policy'] == policy and x['focal_baits'] == m['focal_baits']
+                 and x['opp_iv_setting'] == m['opp_iv_setting']), None)
+
+
+def tier_diff(S, modes):
+    """Per PvPoke-tier mode with a strat twin: ``{n, up, down}``, each a list
+    over opponents of (scenario, spread) cells whose score differs between
+    the tiers / that the focal wins only on the strat / only on PvPoke play
+    (scores only: the export carries no energy). ``{}`` for a single-tier
+    file. S is (mode, opponent, scenario, spread)."""
+    out = {}
+    for m in modes:
+        t = _twin(modes, m, STRAT_TIER) if m['policy'] == PVPOKE_TIER else None
+        if t is None:
+            continue
+        p, s = S[m['index']], S[t['index']]
+        pw, sw = p > WIN_SCORE, s > WIN_SCORE
+        out[m['name']] = {'strat_mode': t['name'],
+                          'n': (p != s).sum(axis=(1, 2)).tolist(),
+                          'up': (sw & ~pw).sum(axis=(1, 2)).tolist(),
+                          'down': (pw & ~sw).sum(axis=(1, 2)).tolist()}
     return out
 
 
@@ -384,6 +434,7 @@ def _context(state, mi, variant, blob=None):
     max_level = float(bb['alt_cap']) if variant == 'l51' else None
     spreads = spread_table(state, meta, max_level)
     n = len(spreads['hp'])
+    check_strat_seats(state)
     modes = mode_records(list(state['opp_iv_modes']))
     settings = sorted({m['opp_iv_setting'] for m in modes})
     scen = [(int(f), int(o)) for f, o in state['shield_scenarios']]
@@ -427,7 +478,9 @@ def _context(state, mi, variant, blob=None):
         'scenarios': [{'index': i, 'focal_shields': f, 'opponent_shields': o, 'label': f'{f}v{o}'}
                       for i, (f, o) in enumerate(scen)],
         'modes': modes,
-        'omitted_modes': omitted_modes(list(state['opp_iv_modes'])),
+        'default_policy': default_policy(state, modes),
+        'strat_seats': state.get('strat_seats'),
+        'tier_diff': tier_diff(S, modes),
         'mode_opp_iv_setting': {m['name']: m['opp_iv_setting'] for m in modes},
         'opponent_names': names,
         'win_rule': 'win = score > 500, tie = score == 500, loss = score < 500',
@@ -598,9 +651,17 @@ def _encode_mode(codes, orders):
 
 
 def _mode_refs(modes):
-    """nobait mode -> index of the EARLIER bait mode with the same opponent-IV setting."""
-    bait = {m['opp_iv_setting']: m['index'] for m in modes if m['focal_baits']}
-    refs = [None if m['focal_baits'] else bait.get(m['opp_iv_setting']) for m in modes]
+    """Index of the EARLIER mode each mode is coded against: a strat mode
+    against its PvPoke-tier twin (the tiers mostly agree, so most cells
+    collapse to the 0xFFFF marker), else a nobait mode against the bait mode
+    of its opponent-IV setting and tier; None when there is no such mode."""
+    refs = []
+    for m in modes:
+        t = _twin(modes, m, PVPOKE_TIER) if m['policy'] == STRAT_TIER else None
+        if t is None and not m['focal_baits']:
+            t = next((x for x in modes if x['focal_baits'] and x['policy'] == m['policy']
+                      and x['opp_iv_setting'] == m['opp_iv_setting']), None)
+        refs.append(None if t is None else t['index'])
     return [r if r is not None and r < i else None for i, r in enumerate(refs)]
 
 
@@ -902,8 +963,9 @@ def write_manifest(out_dir):
 def compatibility_problems(headers):
     """Reasons a set of file headers must not be combined in one meta (empty = OK).
 
-    Refuses mixed formats/versions, leagues, cups, bake stamps, and an
-    opponent that appears under one name with different stats or moveset."""
+    Refuses mixed formats/versions, leagues, cups, bake stamps, an
+    opponent that appears under one name with different stats or moveset,
+    and files with no play (policy tier) in common."""
     probs = []
     if not headers:
         return probs
@@ -925,6 +987,10 @@ def compatibility_problems(headers):
             if prev[0] != sig:
                 probs.append(f"opponent {o['name']!r} differs between {prev[1]} and {h['slug']}")
                 by_name[o['name']] = (sig, h['slug'])
+    # a report shows one play (policy tier); it must be in every file
+    plays = [{m.get('policy', PVPOKE_TIER) for m in h['modes']} for h in headers if h.get('modes')]
+    if plays and not set.intersection(*plays):
+        probs.append('no play (policy tier) is in every file')
     return probs
 
 

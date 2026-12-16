@@ -83,7 +83,7 @@
     '<dt>Top 200</dt><dd>The 200 spreads of a Pokemon with the highest stat product (ties by spread order). Shares and ' +
     'counts marked "top 200" use only these spreads.</dd>' +
     '<dt>PvPoke default (spread)</dt><dd>A Pokemon\'s spread at PvPoke\'s default IVs for this league.</dd>' +
-    '<dt>Opponent-IV setting</dt><dd>Every matchup is simulated twice: with the opponent at PvPoke\'s default IVs and at its ' +
+    '<dt>Opponent-IV setting</dt><dd>Every matchup is simulated with the opponent at PvPoke\'s default IVs and at its ' +
     'SP rank 1 IVs. In damage steps the same two settings fix the side whose IVs do not vary. Every number that depends ' +
     'on the setting names it ("vs PvPoke-default ..." or "vs SP-rank-1-IV ...").</dd>' +
     '<dt>Focal Pokemon</dt><dd>The Pokemon whose spreads are varied: every spread of it is simulated against every ' +
@@ -141,7 +141,7 @@
   const STAT_SHORT = { atk: 'pre-shadow Attack', def: 'Defense', hp: 'HP' };
   /** The "?" buttons' fixed definitions (data-gloss key -> [term, text]). */
   const GLOSSARY = {
-    settings: ['Opponent-IV setting', 'Every matchup is simulated twice: with the opponent at PvPoke\'s default IVs and at ' +
+    settings: ['Opponent-IV setting', 'Every matchup is simulated with the opponent at PvPoke\'s default IVs and at ' +
       'its SP rank 1 IVs. In damage steps the same two settings fix the side whose IVs do not vary. Numbers that depend ' +
       'on the setting name it.'],
     top200: ['Top 200', 'The 200 spreads of a Pokemon with the highest stat product (Attack x Defense x HP).'],
@@ -161,6 +161,11 @@
     winshare: ['Spreads that win', 'The share of all spreads that win the fresh 1v1. A range runs from the lowest to the ' +
       'highest share over the opponent-IV settings, shield scenarios and baiting the row covers.'],
   };
+  // The play switch (PLAN2 P5): wording shared with the dive pages
+  // (deep_dive_rendering.PLAY_LABELS / PLAY_HELP; tests pin the labels).
+  GLOSSARY.play = ['Play', 'PvPoke play: both sides use PvPoke\'s battle AI. PoGoDives strat: both sides use it plus ' +
+    'the PoGoDives rules. Simulated results on this page follow the play shown; charged attack priority and damage ' +
+    'steps do not depend on it.'];
   GLOSSARY['damage-step'] = GLOSSARY.step;
   MRV.GLOSSARY = GLOSSARY;
   /** The gloss popover for one key (fixed wording; the app places it). */
