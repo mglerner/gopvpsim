@@ -410,6 +410,60 @@ def small_dive_html(tmp_path_factory):
     return out.read_text()
 
 
+# A both-tier dive whose tiers DIFFER (PLAN2 A4): Malamar GL, `--policy both
+# --analysis-tier pogodives`, on a 36-spread IV subset against six opponents
+# (the mirror among them), cache off, no blob under userdata/. Malamar is the
+# map's D8 case (its mirror and self-debuff lines move under the strat), so
+# the analysis read from either tier is visibly different.
+BOTH_TIER_OPPONENTS = ['Malamar', 'Azumarill', 'Medicham', 'Galvantula',
+                       'Sableye (Shadow)', 'Lanturn']
+BOTH_TIER_ARGS = [
+    'Malamar', '--league', 'great', '--no-active-variants',
+    '--species-iv-floor', '12,13,13', '--top-movesets', '2',
+    '--policy', 'both', '--analysis-tier', 'pogodives',
+    '--no-thresholds', '--no-mirror-slayer', '--best-buddy', 'off',
+    '--no-cache', '--no-sweep-cache', '--no-replay-dump',
+    '--quiet', '--log-file', '/dev/null',
+]
+
+
+@pytest.fixture(scope='session')
+def both_tier_state(tmp_path_factory):
+    """The render state of ONE real both-tier dive (BOTH_TIER_ARGS), with
+    its replay blob written under a tmp dir (``replay_blob_path`` set, so
+    the which-build section computes). Built once per session (a few
+    seconds: sims, no render). Returns the state itself: callers that
+    change it must ``copy.deepcopy`` first."""
+    import os
+    dd = load_deep_dive()
+    tmp = tmp_path_factory.mktemp('both_tier')
+    opp_file = tmp / 'opps.txt'
+    opp_file.write_text('\n'.join(BOTH_TIER_OPPONENTS) + '\n')
+    seen = {}
+    real_render = dd.render_dive_html
+    old_argv, old_pin = sys.argv, os.environ.get('GOPVPSIM_PIN_DATA_CACHE')
+    os.environ['GOPVPSIM_PIN_DATA_CACHE'] = '1'
+    dd.render_dive_html = lambda state: seen.setdefault('state', state)
+    sys.argv = (['deep_dive.py'] + BOTH_TIER_ARGS
+                + ['--opponents-file', str(opp_file),
+                   '--reserve-cpus', str(max(0, (os.cpu_count() or 4) - 4)),
+                   '--html', str(tmp / 'unused.html')])
+    try:
+        dd.main()
+    finally:
+        sys.argv = old_argv
+        dd.render_dive_html = real_render
+        if old_pin is None:
+            os.environ.pop('GOPVPSIM_PIN_DATA_CACHE', None)
+        else:
+            os.environ['GOPVPSIM_PIN_DATA_CACHE'] = old_pin
+    state = seen['state']
+    blob = tmp / 'dive.replay.pkl.gz'
+    dd.dump_replay_state(state, path=str(blob))
+    state['replay_blob_path'] = str(blob)
+    return state
+
+
 @pytest.fixture
 def allow_legacy_mechanics(monkeypatch):
     """Opt in to simulate(mechanics='legacy'), which raises by default.

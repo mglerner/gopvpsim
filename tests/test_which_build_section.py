@@ -6554,7 +6554,8 @@ def test_one_arm_s_guard_failure_leaves_the_other_arms_their_section(
              _prepared_stub(1, labels[1], failed=True),
              _prepared_stub(2, labels[2])]
 
-    monkeypatch.setattr(W, 'prepare', lambda state, blob, level='l50': facts)
+    monkeypatch.setattr(W, 'prepare',
+                        lambda state, blob, mode=None, level='l50': facts)
     monkeypatch.setattr(W, 'section_html',
                         lambda af, arm, **kw: f'<section>{arm}</section>')
     monkeypatch.setattr(W, 'card_specs', lambda f, b: [f'card{f["header"]["arm"]}'])

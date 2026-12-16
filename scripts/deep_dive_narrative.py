@@ -17,7 +17,7 @@ from deep_dive_analysis import (
     parse_moveset_label,
     probe_tier_cutoff_flips,
 )
-from deep_dive_rendering import scenario_label
+from deep_dive_rendering import analysis_modes, scenario_label
 from fast_move_class import charmer_context_line, is_charmer_fast_move
 
 
@@ -429,7 +429,9 @@ def _flavor_max_winrates(flavor, data_obj, score_arrays, moveset_idx,
     if n == 0:
         return None
     best = None
-    for mode in data_obj.get('oppIvModes', ['pvpoke']):
+    # The analysis tier's modes only (deep_dive_rendering.analysis_modes).
+    tier_modes = analysis_modes(data_obj)
+    for mode in tier_modes:
         scores = _np_scores(score_arrays, moveset_idx, mode, nIvs, nS, nO)
         if scores is None:
             continue
@@ -471,8 +473,9 @@ def _find_losses_vs_general(flavor, general, data_obj, score_arrays,
         return {}
 
     losses = {}  # opp -> set of scenario tuples
-    all_modes = data_obj.get('oppIvModes', ['pvpoke'])
-    for mode in all_modes:
+    # The analysis tier's modes only (deep_dive_rendering.analysis_modes).
+    tier_modes = analysis_modes(data_obj)
+    for mode in tier_modes:
         scores = _np_scores(score_arrays, moveset_idx, mode, nIvs, nS, nO)
         if scores is None:
             continue

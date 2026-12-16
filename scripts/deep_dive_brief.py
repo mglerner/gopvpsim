@@ -66,6 +66,9 @@ from deep_dive_lib.opponents import (
 # so both must cluster the same bits with the same machinery or the page and
 # the brief would print two partitions under one name.
 import deep_dive_matchup_clusters as clusters
+# The analysis tier (PLAN2 A4): the brief reads its modes only, so a
+# both-tier blob's brief does not count PvPoke and strat views together.
+from deep_dive_rendering import analysis_modes, analysis_page_mode
 
 # ---------------------------------------------------------------------------
 # Selection constants. Every one is a parameter of the stage that uses it and
@@ -2605,13 +2608,19 @@ def _species_types(name):
     return tuple(parse_types(entry)) if entry else ()
 
 
-def compute_brief(state, arm, blob_path, mode='pvpoke', level='l50'):
-    """Run stages 1-12 for one moveset arm and return a plain-dict fact set."""
+def compute_brief(state, arm, blob_path, mode=None, level='l50'):
+    """Run stages 1-12 for one moveset arm and return a plain-dict fact set.
+
+    ``mode`` None is the analysis grid (deep_dive_rendering.
+    analysis_page_mode: 'pvpoke' for a blob without a recorded analysis
+    mode); the other views are the analysis tier's modes."""
+    if mode is None:
+        mode = analysis_page_mode(state)
     league = state['league']
     names = state['opponent_names']
     n_opp = len(names)
     n_sc = len(state['shield_scenarios'])
-    modes = list(state['opp_iv_modes'])
+    modes = analysis_modes(state)
     n_arms = len(state['moveset_data'])
     arm_label = state['moveset_data'][arm]['label']
     ctx = {'blob': os.path.basename(blob_path), 'arm': arm, 'mode': mode}
@@ -6607,7 +6616,7 @@ def gate_recompute(state, arm, blob_path, mode, level, facts, ctx):
         # "points the same way"). Partition implies direction, so the guard
         # asserts the ordering as well as the counts.
         n_part_m = n_ok_m = 0
-        for m in state['opp_iv_modes']:
+        for m in analysis_modes(state):
             sc_m, meta_m = arm_view(state, arm, m, level)
             cube_m = win_cube(sc_m)
             a_m = meta_m[:, AXIS_META_COL[faxis]]
@@ -7501,7 +7510,7 @@ def shared_line_with(facts, earlier):
     return None
 
 
-def render_parts(state, arm, blob_path, facts, mode='pvpoke', level='l50',
+def render_parts(state, arm, blob_path, facts, mode=None, level='l50',
                  same_as=None):
     """Gate an already-computed fact set and return its four rendered parts.
 
@@ -7512,7 +7521,10 @@ def render_parts(state, arm, blob_path, facts, mode='pvpoke', level='l50',
     without re-running, re-ordering or re-implementing the stage-15 gates.
     Every gate below still runs exactly once per rendered section, in the
     order the plan fixes; the standalone brief page is unchanged.
+    ``mode`` None is the analysis grid, as in compute_brief.
     """
+    if mode is None:
+        mode = analysis_page_mode(state)
     ctx = {'blob': os.path.basename(blob_path), 'arm': arm, 'mode': mode,
            'focal': focal_name(facts['header'])}
     gate_recompute(state, arm, blob_path, mode, level, facts, ctx)
@@ -7535,7 +7547,7 @@ def render_parts(state, arm, blob_path, facts, mode='pvpoke', level='l50',
     return headline, strip, fields, evidence
 
 
-def render_facts(state, arm, blob_path, facts, mode='pvpoke', level='l50',
+def render_facts(state, arm, blob_path, facts, mode=None, level='l50',
                  same_as=None):
     """Render an already-computed fact set, running every stage-15 gate."""
     headline, strip, fields, evidence = render_parts(
@@ -7575,9 +7587,12 @@ def json_safe(obj):
     return obj
 
 
-def run_blob(path, out_dir, arms='all', mode='pvpoke', level='l50'):
-    """Write <slug>_brief.html and <slug>_brief.json for one blob."""
+def run_blob(path, out_dir, arms='all', mode=None, level='l50'):
+    """Write <slug>_brief.html and <slug>_brief.json for one blob
+    (``mode`` None: the blob's analysis grid)."""
     state = load_blob(path)
+    if mode is None:
+        mode = analysis_page_mode(state)
     n_arms = len(state['moveset_data'])
     indices = range(n_arms) if arms == 'all' else [int(arms)]
     sections, all_facts = [], []
@@ -7715,7 +7730,9 @@ def main(argv=None):
                          'the working directory by default)')
     ap.add_argument('--arms', default='all',
                     help="'all' or a single arm index (default: all)")
-    ap.add_argument('--mode', default='pvpoke', help='opponent-IV mode')
+    ap.add_argument('--mode', default=None,
+                    help="score-grid mode (default: the blob's analysis "
+                         "mode; 'pvpoke' for a blob without one)")
     ap.add_argument('--level', default='l50', choices=('l50', 'l51'),
                     help='level view (D8: one view per run)')
     ap.add_argument('--sweep', action='store_true',

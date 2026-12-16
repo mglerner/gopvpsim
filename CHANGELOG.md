@@ -2,6 +2,42 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-15 -- Analysis readers read the analysis tier only
+
+PLAN2 commit A4 with CRITIQUE2 F1 and fixes 1-2
+(`userdata/lab/hold_bug/p8_design/`). Root cause: every analysis loop over
+modes iterated ALL page modes, so a both-tier page (today the two Cramorant
+pages, under R1 every page) merged the PvPoke and strat grids under one
+label (dedup keys carry bait, not policy); readers outside the loops read a
+literal `'pvpoke'` grid. New `deep_dive_rendering.analysis_modes(obj)` (the
+analysis tier's page modes; every mode for a blob without
+`analysis_mode`) and `analysis_page_mode(obj, default)` (the one grid; the
+caller's legacy grid without the field), on a state or a page data object
+(`generate_interactive_html(analysis_mode=)` sets `analysisMode` on it and
+drops it before DATA is written). Routed through them: `render.py` (flip
+lines, vs-SP#1 flips, card census, base-form census, anchor-flip records,
+matchup boundaries, narrative, mirror-tier synthesis),
+`probe_tier_cutoff_flips`, `_flavor_max_winrates`,
+`_find_losses_vs_general`, the tier cards' per-shield grid, the L51 pass's
+score arrays, the anchor overlay, the brief (`modes`, floor guard),
+builds' other-mode views, which-build / brief / builds `mode` defaults
+(`None` -> the helper), the mirror population (`render_mode(state)`; the
+bake sweeps the analysis tier), and the dive card: `opp_plane` /
+`opp_iv_robustness` / `_compute_card_robustness` take `policy_tier`
+(Worlds / joint-IV keep `'pvpoke'`). Output-neutral (measured, HEAD vs
+this commit, rendered from captured states): byte-identical pages for the
+render fixture's state (its two tiers are identical cell for cell), its
+single-tier twin, a single-tier Malamar GL dive with slayer, best buddy and
+which-build, and two both-tier Malamar states with the field removed (old
+blobs). Pre-fix: a both-tier Malamar page's analysis sections differed
+from the single-tier strat page's, and a `--policy pogodives` blob's
+which-build raised `KeyError: 'pvpoke'`. Tests:
+`tests/test_analysis_tier_readers.py` (helpers; synthetic both-tier
+readers, pre-fix values recorded; ast census, floor 12 of 16 tier loops,
+planted control, 20 all-mode reads pre-fix; robustness == direct strat
+sims; a real both-tier dive's analysis == its single-tier twin's), shared
+fixture `both_tier_state` in `tests/conftest.py`.
+
 ## 2026-12-15 -- Mirror slayer on the analysis tier
 
 PLAN2 commit A3 (`userdata/lab/hold_bug/p8_design/`). `policy_tier` runs

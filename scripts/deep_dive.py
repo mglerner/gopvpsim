@@ -636,7 +636,7 @@ def _compute_card_robustness(species, focal_fast, focal_charged, focal_shadow,
                              focal_ivs, league, opponent_names,
                              shield_scenarios, opp_movesets=None,
                              k=DEFAULT_CARD_ROBUST_K, mechanics='new',
-                             focal_max_level=None):
+                             focal_max_level=None, policy_tier='pvpoke'):
     """Aggregate opp_iv_robustness for ONE focal IV across the curated pool.
 
     When ``opp_movesets`` (parallel to ``opponent_names``, each a
@@ -648,6 +648,10 @@ def _compute_card_robustness(species, focal_fast, focal_charged, focal_shadow,
     denominator). Without it, falls back to get_default_moveset(base), which
     skips unresolvable names (legacy callers / old replay blobs). Returns
     {'frac','pool','k','scenarios'} or None if nothing resolved.
+
+    ``policy_tier`` is the policy on both seats ('pvpoke' or 'pogodives',
+    sweep.tier_policies): the dive passes its analysis tier, so the card's
+    robustness % is on the same play as its single-IV win %.
     """
     from gopvpsim.data import get_default_moveset
     wins = total = 0.0
@@ -668,7 +672,8 @@ def _compute_card_robustness(species, focal_fast, focal_charged, focal_shadow,
                                   focal_shadow, focal_ivs, base, of, oc,
                                   oshadow, league, shield_scenarios, k=k,
                                   mechanics=mechanics,
-                                  focal_max_level=focal_max_level)
+                                  focal_max_level=focal_max_level,
+                                  policy_tier=policy_tier)
         except Exception as e:  # noqa: BLE001
             logger.debug(f"  card robustness: skipping {name} ({e})")
             r = None
@@ -1298,6 +1303,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                               which_build_cards_l51=None,
                               write_file=True,
                               bb_split=None,
+                              analysis_mode=None,
                               ):
     """Generate a single-page interactive HTML with JS-driven dropdowns.
 
@@ -1347,6 +1353,12 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         build spreads instead of the league cap's, so the card's "pinned"
         note is not printed. Both None on a dive with no best-buddy grid,
         and on one whose L51 brief failed a guard.
+
+    analysis_mode: the blob's ``state['analysis_mode']`` (None for a blob
+        baked before it). The analysis sections, the narrative, the anchor
+        overlay and the card's robustness read the analysis tier's modes
+        only (deep_dive_rendering.analysis_modes); None renders every page
+        mode, as before the field.
 
     """
     opp_iv_modes = opp_iv_modes or ['pvpoke']
@@ -1593,6 +1605,15 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         'ivEfficient': iv_efficient,
         'ivSp': iv_sp, 'spRanks': sp_ranks, 'ivTiers': iv_tiers, 'ivAllTiers': iv_all_tiers,
     }
+    # The analysis readers find the analysis tier through the data object
+    # (deep_dive_rendering.analysis_modes / analysis_page_mode). Dropped
+    # again before DATA is written: the page does not carry it yet.
+    if analysis_mode:
+        data_obj['analysisMode'] = analysis_mode
+    # The page modes the analysis reads, and the one it renders from.
+    tier_modes = rendering.analysis_modes(data_obj)
+    page_analysis_mode = rendering.analysis_page_mode(
+        data_obj, default=opp_iv_modes[0])
 
     # ---- Best-buddy / L51 level metadata (only when the toggle is active) ----
     # The level-dependent IV arrays at the alt cap, parallel to the top-level
@@ -1792,7 +1813,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     if slayer_iter_result:
         ra = slayer_iter_result.get('resolved_anchors', []) or []
         if ra:
-            mset_key = score_key(0, opp_iv_modes[0])
+            mset_key = score_key(0, page_analysis_mode)
             sf = score_arrays.get(mset_key, [])
             if sf:
                 # Build a stub data_obj-shaped dict the aggregator can read.
@@ -2712,7 +2733,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         pass_memo = {}
         ms0_nar, ms0_flavors = _generate_narrative_for_moveset(
             dobj, sarr, 0, scenarios_list, opponent_names or [],
-            opp_iv_modes or [dobj.get('oppIvModes', ['pvpoke'])[0]],
+            tier_modes,
             has_toml_tiers, resolved_anchors=_resolved_anchors,
             species=species, focal_shadow=shadow, pass_memo=pass_memo)
         logger.info(f"  Moveset 0 narrative (pre-render for rename) in "
@@ -2720,7 +2741,8 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         sink = {}
         mc_sink = {}
         a_css, r_html, an_html = generate_analysis_sections(
-            dobj, sarr, 0, opp_iv_modes[0], shield_scenarios, opponent_names,
+            dobj, sarr, 0, page_analysis_mode, shield_scenarios,
+            opponent_names,
             slayer_iter_result=slayer_iter_result, has_toml_tiers=has_toml_tiers,
             anchor_passing_sink=sink, threshold_registry=threshold_registry,
             moveset0_flavors_for_rename=ms0_flavors, focal_shadow=shadow,
@@ -2761,7 +2783,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
             else:
                 nh, _ = _generate_narrative_for_moveset(
                     dobj, sarr, mi, scenarios_list, opponent_names or [],
-                    opp_iv_modes or [dobj.get('oppIvModes', ['pvpoke'])[0]],
+                    tier_modes,
                     has_toml_tiers, resolved_anchors=None,
                     species=species, focal_shadow=shadow)
             if nh:
@@ -2809,7 +2831,8 @@ def generate_interactive_html(species, league, moveset_data, html_path,
                         (dobj['ivA'][_ri], dobj['ivD'][_ri], dobj['ivS'][_ri]),
                         league, opponent_names or [], shield_scenarios,
                         opp_movesets=opp_movesets, k=card_robust_k,
-                        mechanics=mechanics, focal_max_level=robust_max_level)
+                        mechanics=mechanics, focal_max_level=robust_max_level,
+                        policy_tier=parse_policy(page_analysis_mode))
             _cm = _ddcard.build_card_model(
                 dobj, cctx, types=_types, shadow=shadow,
                 robust_winrate=_robust, sprite_uri=_sprite,
@@ -2856,7 +2879,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         _sarr51 = {score_key(mi, mode): md['scores_l51'][mode]
                    for mi, md in enumerate(moveset_data)
                    if md.get('scores_l51')
-                   for mode in opp_iv_modes if mode in md['scores_l51']}
+                   for mode in tier_modes if mode in md['scores_l51']}
 
     _bb_split = bb_split if _bb_pass2 and not write_file else None
     if _bb_split == 'l51':
@@ -3057,6 +3080,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
     for _tiers_key in ('tiers', 'pasteTiers'):
         for _t in (data_obj.get(_tiers_key) or []):
             _t['slug'] = tier_slug(_t.get('original_name') or _t.get('name') or '')
+    data_obj.pop('analysisMode', None)
     html += f'<script>var DATA = {json.dumps(data_obj)};\n'
     html += f'var SCORES_GZ = {json.dumps(packed_scores)};\n'
     if packed_energy:
@@ -3740,15 +3764,19 @@ def _which_build_sections(state):
                 else len(state['moveset_data']))
     import deep_dive_which_build as which_build
     from deep_dive_brief import GuardError
+    # The analysis tier's grid (deep_dive_rendering.analysis_page_mode; an
+    # old blob keeps the 'pvpoke' grid it rendered from).
+    mode = rendering.analysis_page_mode(state)
 
     def _pass(level):
-        facts = which_build.prepare(state, blob_path, level=level)
+        facts = which_build.prepare(state, blob_path, mode=mode, level=level)
         # An arm whose brief failed a guard carries a placeholder instead of
         # facts (which_build.failed_arm_facts): it gets no section, prepare
         # has already logged it, and the arms around it keep theirs.
         live = [arm for arm in range(len(facts))
                 if not facts[arm].get('_failed')]
         html = {arm: which_build.section_html(facts, arm, moveset_idx=0,
+                                              mode=mode,
                                               page_movesets=per_file)
                 for arm in live}
         cards = {arm: which_build.card_specs(facts[arm],
@@ -4329,6 +4357,7 @@ def _split_pages(state, split_files, wb):
             slayer_iter_result_l51=state.get('slayer_iter_result_l51'),
             cup=state.get('cup'),
             cup_label=state.get('cup_label'),
+            analysis_mode=state.get('analysis_mode'),
             which_build_html=which_build.get(mi),
             which_build_presets=which_build_presets.get(mi),
             which_build_cards=which_build_cards.get(mi),
@@ -4368,6 +4397,7 @@ def _single_page(state, wb):
         slayer_iter_result_l51=state.get('slayer_iter_result_l51'),
         cup=state.get('cup'),
         cup_label=state.get('cup_label'),
+        analysis_mode=state.get('analysis_mode'),
         which_build_html=which_build.get(0),
         which_build_presets=which_build_presets.get(0),
         which_build_cards=which_build_cards.get(0),
@@ -6380,7 +6410,7 @@ def main():
         # population: decision of record"):
         # needs the finished state (it reads the page's own builds off it),
         # so it runs here, after every other sweep and BEFORE the blob is
-        # dumped and the page rendered. Pvpoke policy tier only, because
+        # dumped and the page rendered. The analysis tier only, because
         # that is the mode the "Which one to build?" section reads. Skipped
         # without a blob: the section is computed FROM the blob, so a
         # --no-replay-dump render has no reader for the population.
@@ -6388,7 +6418,9 @@ def main():
             state['mirror_population'] = mirror_population.bake(
                 state,
                 [(e[0], e[1]) for e in all_moveset_results],
-                {bm: compose_mode('pvpoke', bm) for bm in _bait_modes},
+                {bm: compose_mode('pvpoke', bm, policy=parse_policy(
+                    mirror_population.render_mode(state)))
+                 for bm in _bait_modes},
                 sweep.iv_sweep_batch, sweep_kwargs,
                 on_select=lambda: _speculate_pages(state))
         _replay_wait = None

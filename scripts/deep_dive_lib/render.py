@@ -398,15 +398,17 @@ def _recompute_tier_assignments(data_obj, plot_tiers):
     data_obj['ivAllTiers'] = iv_all_tiers
 
 
-def _mirror_synth_scores(score_arrays, moveset_idx):
-    """Score array for mirror-tier synthesis: prefer the bait-on pvpoke
-    mode, else fall back to any available mode for this moveset.
+def _mirror_synth_scores(score_arrays, moveset_idx, mode):
+    """Score array for mirror-tier synthesis: prefer ``mode`` (the
+    analysis grid, deep_dive_rendering.analysis_page_mode: 'pvpoke' for a
+    blob without a recorded analysis mode), else fall back to any
+    available mode for this moveset.
 
     A rank1-only or bait-off dive never has a bare '{mi}_pvpoke' key
     (compose_mode yields 'pvpoke:nobait' / 'rank1...'), and the hardcoded
     lookup silently skipped synthesis for those dives.
     """
-    key = f'{moveset_idx}_pvpoke'
+    key = f'{moveset_idx}_{mode}'
     scores = score_arrays.get(key)
     if scores:
         return scores
@@ -420,7 +422,7 @@ def _mirror_synth_scores(score_arrays, moveset_idx):
 
 
 def _generate_narrative_for_moveset(data_obj, score_arrays, moveset_idx,
-                                    scenarios, opponents, opp_iv_modes,
+                                    scenarios, opponents, tier_modes,
                                     has_toml_tiers, resolved_anchors=None,
                                     *, species=None, focal_shadow=False,
                                     pass_memo=None):
@@ -433,6 +435,9 @@ def _generate_narrative_for_moveset(data_obj, score_arrays, moveset_idx,
     ``pass_memo`` is the per-pass memo shared with generate_analysis_sections
     (see _pass_memo_get); None computes everything directly.
 
+    ``tier_modes`` are the page modes of the analysis tier
+    (deep_dive_rendering.analysis_modes), never the whole mode list.
+
     Returns narrative HTML string (may be empty).
     """
     from deep_dive_narrative import (derive_narrative_flavors,
@@ -444,9 +449,9 @@ def _generate_narrative_for_moveset(data_obj, score_arrays, moveset_idx,
     nIvs = data_obj['nIvs']
     nS = len(scenarios)
     nO = len(opponents)
-    _bait_values = {parse_mode(m)[1] for m in opp_iv_modes}
+    _bait_values = {parse_mode(m)[1] for m in tier_modes}
     has_bait_axis = ('bait' in _bait_values and 'nobait' in _bait_values)
-    _energy_values = {parse_energy(m) for m in opp_iv_modes}
+    _energy_values = {parse_energy(m) for m in tier_modes}
     has_energy_axis = len(_energy_values) > 1
     opp_label = data_obj.get('oppLabel', 'opponent')
 
@@ -454,7 +459,7 @@ def _generate_narrative_for_moveset(data_obj, score_arrays, moveset_idx,
     anchor_flip_records = []
     if resolved_anchors:
         _seen = {}
-        for _mode in opp_iv_modes:
+        for _mode in tier_modes:
             bait_mode = parse_mode(_mode)[1]
             energy_mode = parse_energy(_mode)
             _key = f'{moveset_idx}_{_mode}'
@@ -481,7 +486,7 @@ def _generate_narrative_for_moveset(data_obj, score_arrays, moveset_idx,
     # Compute matchup boundaries (always available, no anchors needed)
     all_matchup_boundaries = []
     _mb_seen = {}
-    for _mode in opp_iv_modes:
+    for _mode in tier_modes:
         bait_mode = parse_mode(_mode)[1]
         energy_mode = parse_energy(_mode)
         _key = f'{moveset_idx}_{_mode}'
@@ -524,7 +529,9 @@ def _generate_narrative_for_moveset(data_obj, score_arrays, moveset_idx,
         # rationale. Append-only. Skipped when species was not
         # threaded through (older callers).
         if species:
-            _mirror_scores = _mirror_synth_scores(score_arrays, moveset_idx)
+            _mirror_scores = _mirror_synth_scores(
+                score_arrays, moveset_idx,
+                rendering.analysis_page_mode(data_obj))
             if _mirror_scores:
                 _mirror_tier = _synthesize_mirror_tier(
                     species=species,
@@ -637,9 +644,12 @@ def generate_analysis_sections(data_obj, score_arrays, moveset_idx, opp_iv_mode,
 
     logger.info("  Generating analysis sections...")
 
-    # Determine whether both bait modes were swept (for bait annotations).
-    all_modes = data_obj.get('oppIvModes', [opp_iv_mode])
-    _bait_values = {parse_mode(m)[1] for m in all_modes}
+    # The page modes of the analysis tier (every loop over modes below reads
+    # these, never the whole mode list: a both-tier page's analysis must not
+    # merge the PvPoke and the strat grids). Also decides whether both bait
+    # modes were swept (for bait annotations).
+    tier_modes = rendering.analysis_modes(data_obj, default_modes=[opp_iv_mode])
+    _bait_values = {parse_mode(m)[1] for m in tier_modes}
     has_bait_axis = ('bait' in _bait_values and 'nobait' in _bait_values)
 
     # Resolved anchors are needed by both the slayer-iteration block (much
@@ -719,7 +729,7 @@ def generate_analysis_sections(data_obj, score_arrays, moveset_idx, opp_iv_mode,
     test_set.discard(ref_iv)
     flips = {}
     _sorted_test = sorted(test_set)
-    for _mode in all_modes:
+    for _mode in tier_modes:
         _key = f'{moveset_idx}_{_mode}'
         _sf = score_arrays.get(_key, [])
         if not _sf:
@@ -757,7 +767,7 @@ def generate_analysis_sections(data_obj, score_arrays, moveset_idx, opp_iv_mode,
             # (review F2 -- the old code left that spread with no flip
             # line at all; live on the two Mimikyu UL pages).
             _sp_test = sorted(set(_sorted_test) | {ref_iv})
-            for _mode in all_modes:
+            for _mode in tier_modes:
                 _sf = score_arrays.get(f'{moveset_idx}_{_mode}', [])
                 if not _sf:
                     continue
@@ -844,7 +854,7 @@ def generate_analysis_sections(data_obj, score_arrays, moveset_idx, opp_iv_mode,
     # these LABELS are census.
     _census_boundaries = []
     _cb_seen = set()
-    for _mode in all_modes:
+    for _mode in tier_modes:
         _scores = score_arrays.get(f'{moveset_idx}_{_mode}', [])
         if not _scores:
             continue
@@ -906,7 +916,7 @@ def generate_analysis_sections(data_obj, score_arrays, moveset_idx, opp_iv_mode,
             _base_data_obj['ivHp'] = _base_ivHp
             _base_boundaries = []
             _bb_seen = set()
-            for _mode in all_modes:
+            for _mode in tier_modes:
                 _bscores = scores_base_arrays.get(f'{moveset_idx}_{_mode}', [])
                 if not _bscores:
                     continue
@@ -1033,7 +1043,7 @@ def generate_analysis_sections(data_obj, score_arrays, moveset_idx, opp_iv_mode,
     anchor_flip_records = []
     if resolved_anchors_top:
         _seen: dict = {}  # dedup_key -> rec (merge bait_modes on collision)
-        for _mode in all_modes:
+        for _mode in tier_modes:
             bait_mode = parse_mode(_mode)[1]
             _key = f'{moveset_idx}_{_mode}'
             _scores = score_arrays.get(_key, [])
@@ -1061,7 +1071,7 @@ def generate_analysis_sections(data_obj, score_arrays, moveset_idx, opp_iv_mode,
     # Run before tier cards so they can include boundary bullets.
     all_matchup_boundaries = []
     _mb_seen: dict = {}  # dedup_key -> mb (merge bait_modes on collision)
-    for _mode in all_modes:
+    for _mode in tier_modes:
         bait_mode = parse_mode(_mode)[1]
         _key = f'{moveset_idx}_{_mode}'
         _scores = score_arrays.get(_key, [])
@@ -1110,7 +1120,9 @@ def generate_analysis_sections(data_obj, score_arrays, moveset_idx, opp_iv_mode,
         # `synthesize_mirror_tier` docstring for the gate rationale.
         # Append-only; no existing tier is removed or replaced.
         _focal_species = data_obj.get('species') or ''
-        _mirror_scores = (_mirror_synth_scores(score_arrays, moveset_idx)
+        _mirror_scores = (_mirror_synth_scores(
+                              score_arrays, moveset_idx,
+                              rendering.analysis_page_mode(data_obj))
                           if _focal_species else None)
         if _mirror_scores:
             # Optional state pickle for offline iteration on the synth

@@ -661,6 +661,54 @@ def analysis_mode(state):
     return state.get('analysis_mode') or state['opp_iv_modes'][0]
 
 
+def _recorded_analysis(obj, default_modes=None):
+    """``(page modes, recorded analysis mode or None)`` of a replay state
+    (``opp_iv_modes`` / ``analysis_mode``) or a page data object
+    (``oppIvModes`` / ``analysisMode``, which generate_interactive_html
+    sets from the state while it renders and drops before writing DATA)."""
+    if 'opp_iv_modes' in obj:
+        return list(obj['opp_iv_modes']), obj.get('analysis_mode')
+    modes = obj.get('oppIvModes') or default_modes or ['pvpoke']
+    return list(modes), obj.get('analysisMode')
+
+
+def analysis_modes(obj, default_modes=None):
+    """The page modes the analysis reads: those of the analysis tier.
+
+    ``obj`` is a replay state or a page data object. Every analysis loop
+    over modes (flip lines, census boundaries, anchor-flip records, the
+    brief's other-mode holds, ...) iterates this and not the page's whole
+    mode list, so a both-tier page's analysis never merges PvPoke-tier and
+    strat-tier grids (PLAN2 A4; CRITIQUE2 F1). The order is the page's.
+
+    Without a recorded analysis mode (a blob baked before the field) it is
+    every page mode, as those dives rendered. When no page mode is of the
+    recorded tier (a ``--policy pogodives`` dive analysed on the default
+    PvPoke tier) it is every page mode too, as such a dive rendered before
+    the field existed. ``default_modes`` stands in for a data object that
+    has no ``oppIvModes``."""
+    modes, rec = _recorded_analysis(obj, default_modes)
+    if not rec:
+        return modes
+    tier = parse_policy(rec)
+    return [m for m in modes if parse_policy(m) == tier] or modes
+
+
+def analysis_page_mode(obj, default='pvpoke'):
+    """The ONE page mode the analysis renders from (the grid of the
+    sections, the brief, the which-build section, the mirror population):
+    the recorded analysis mode when the page has that grid, else the first
+    page mode of its tier (``--bait off`` dives analyse bait-on in Phase 2
+    but bake no bait-on grid). Without a recorded mode it is ``default``,
+    the mode the caller used before the field existed, so an old blob
+    renders as it did."""
+    modes, rec = _recorded_analysis(obj)
+    if not rec:
+        return default
+    own = analysis_modes(obj)
+    return rec if rec in own else own[0]
+
+
 def mode_pretty_label(composite_mode):
     """Human-readable label for a composite mode, e.g. for dropdowns."""
     opp_iv, bait = parse_mode(composite_mode)
@@ -2378,7 +2426,10 @@ def render_threshold_tier_cards(data_obj, anchor_flip_records,
                     _target_scen_idx.append(_scen_list.index(pair))
                 except ValueError:
                     _target_scen_idx.append(None)
-            _scores_flat = (score_arrays.get(f'{moveset_idx}_pvpoke')
+            # The analysis grid ('pvpoke' on a blob without a recorded
+            # analysis mode).
+            _scores_flat = (score_arrays.get(
+                f'{moveset_idx}_{analysis_page_mode(data_obj)}')
                             if score_arrays else None)
             _n_opps = data_obj.get('nOpponents', 0)
             _n_scen = len(_scen_list)

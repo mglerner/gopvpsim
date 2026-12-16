@@ -1237,8 +1237,12 @@ def probe_tier_cutoff_flips(data_obj, score_arrays_all, moveset_idx,
         return []
 
     results = []
-    all_modes = data_obj.get('oppIvModes', ['pvpoke'])
-    for mode in all_modes:
+    # The analysis tier's modes only (a both-tier page must not merge the
+    # PvPoke and strat grids). Imported here: deep_dive_rendering imports
+    # this module.
+    from deep_dive_rendering import analysis_modes
+    tier_modes = analysis_modes(data_obj)
+    for mode in tier_modes:
         scores = _np_scores(score_arrays_all, moveset_idx, mode, nIvs, nS, nO)
         if scores is None:
             continue

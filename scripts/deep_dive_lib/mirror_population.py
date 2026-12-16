@@ -44,11 +44,15 @@ Schema (``state['mirror_population']``, version :data:`SCHEMA_VERSION`)::
                'scores': {'bait': int16 (n_iv, n_sc, M),
                           'nobait': int16 (n_iv, n_sc, M)}}, ...]}
 
+``render_mode`` is the page's analysis grid (:func:`render_mode`) and
+``bait_modes`` the swept modes, both on the analysis tier: on a strat
+analysis they carry ``:pogodives`` and both seats play the strat.
+
 ``scores[b][i, si, j]`` is the focal spread ``i`` (the arm's grid, in the
 same order as ``moveset_data[arm]['meta']``) against member
 ``arms[arm]['members'][j]`` in shield scenario ``si``, from the FOCAL's seat
-(row = the focal under pvpoke_dp with that bait mode, column = the opponent
-AI, which always baits). There is no antisymmetry: (i vs j) and (j vs i) are
+(row = the focal under the analysis tier's policy with that bait mode,
+column = the opponent AI, which always baits). There is no antisymmetry: (i vs j) and (j vs i) are
 two different fights.
 
 Only the league cap ('l50') is swept. A best-buddy (L51) page keeps the
@@ -69,9 +73,17 @@ logger = get_logger()
 SCHEMA_VERSION = 1
 N_RANK = 20
 LEVEL = 'l50'
-# The builds are computed exactly as the page computes them: the page's
-# section reads mode 'pvpoke' (deep_dive_which_build.prepare's default).
-RENDER_MODE = 'pvpoke'
+
+
+def render_mode(state):
+    """The mode the builds are computed at, exactly as the page computes
+    them: the page's section reads the analysis grid
+    (deep_dive_rendering.analysis_page_mode, which deep_dive passes to
+    deep_dive_which_build.prepare; 'pvpoke' for a blob without a recorded
+    analysis mode). The bake sweeps the same tier."""
+    from deep_dive_rendering import analysis_page_mode
+    return analysis_page_mode(state)
+
 # The best-buddy level: on a dive whose page carries a best-buddy (L51)
 # which-build section, the selection also computes each arm's brief and
 # builds at this level, for that pass and the speculative page render.
@@ -148,7 +160,7 @@ def take_brief(state, arm, blob_path, mode, level):
     blob's name and date filled in; None when the selection kept none for
     this arm, mode and level. Each kept brief is handed out once."""
     import deep_dive_brief as brief
-    if (mode != RENDER_MODE or level not in (LEVEL, LEVEL_BB)
+    if (mode != render_mode(state) or level not in (LEVEL, LEVEL_BB)
             or _BRIEFS['state'] is not state):
         return None
     facts = _BRIEFS['facts'].pop((level, arm), None)
@@ -231,9 +243,9 @@ def _arm_builds_bb(state, arm):
     import deep_dive_builds as builds
     try:
         facts = brief.compute_brief(state, arm, PRE_RENDER_BLOB,
-                                    mode=RENDER_MODE, level=LEVEL_BB)
+                                    mode=render_mode(state), level=LEVEL_BB)
         kept = copy.deepcopy(facts)
-        res = builds.compute_builds(state, arm, mode=RENDER_MODE,
+        res = builds.compute_builds(state, arm, mode=render_mode(state),
                                     level=LEVEL_BB, facts=facts)
     except brief.GuardError:
         return None, None
@@ -253,13 +265,13 @@ def _arm_builds(state, arm):
     order. The facts are a copy taken before compute_builds sees them."""
     import deep_dive_brief as brief
     import deep_dive_builds as builds
-    ctx = builds.build_ctx(state, arm, mode=RENDER_MODE, level=LEVEL)
+    ctx = builds.build_ctx(state, arm, mode=render_mode(state), level=LEVEL)
     sp1 = int(np.argmin(ctx['sp_rank']))
     try:
         facts = brief.compute_brief(state, arm, PRE_RENDER_BLOB,
-                                    mode=RENDER_MODE, level=LEVEL)
+                                    mode=render_mode(state), level=LEVEL)
         kept = copy.deepcopy(facts)
-        res = builds.compute_builds(state, arm, mode=RENDER_MODE,
+        res = builds.compute_builds(state, arm, mode=render_mode(state),
                                     level=LEVEL, facts=facts)
     except brief.GuardError as e:
         return ({'sp1': sp1, 'builds': {}}, f"{type(e).__name__}: {e}",
@@ -284,10 +296,10 @@ def _log_guard(arm, guard):
 
 
 # What one arm's builds read of ``moveset_data`` (level LEVEL, mode
-# RENDER_MODE): its own label, meta, meta_l51, every scores mode and the
-# RENDER_MODE entry of its scores_l51 and energy (the brief's floor prints
+# render_mode(state)): its own label, meta, meta_l51, every scores mode and the
+# render_mode(state) entry of its scores_l51 and energy (the brief's floor prints
 # the level-51 cut and the energy note beside it), and each other arm's
-# label, meta, meta_l51 and scores[RENDER_MODE] (deep_dive_brief.
+# label, meta, meta_l51 and scores[render_mode(state)] (deep_dive_brief.
 # compute_brief's cross-arm holds), as deep_dive_which_build's parallel
 # pass trims it for the same brief. A worker gets only that; every other
 # key is present but raises _Trimmed.Missing when read, and the parent then
@@ -401,7 +413,7 @@ def _arm_job_bb(shared, own, arm):
 def _trim_bb(state):
     """:func:`trim_state` at LEVEL_BB, as deep_dive_which_build's parallel
     pass trims it for the same brief."""
-    return trim_state(state, RENDER_MODE, 'scores_l51',
+    return trim_state(state, render_mode(state), 'scores_l51',
                       ('label', 'meta', 'meta_l51'), ('scores', 'energy'))
 
 
@@ -471,7 +483,7 @@ def _all_arm_builds(state):
         # Sweeps fill the pool (bake's rank columns): every arm runs as a
         # priority task ahead of their chunks, while the parent feeds and
         # merges them.
-        shared, own = trim_state(state, RENDER_MODE)
+        shared, own = trim_state(state, render_mode(state))
         items = [(own[arm], arm, LEVEL) for arm in range(n)]
         n_parent = 0
         shared_bb = None
@@ -506,7 +518,7 @@ def _all_arm_builds(state):
             for arm in range(n):
                 _keep_bb(state, arm, _arm_builds_bb(state, arm))
         return out
-    shared, own = trim_state(state, RENDER_MODE)
+    shared, own = trim_state(state, render_mode(state))
     jobs = [pool.apply_async(_arm_job, (shared, own[arm], arm))
             for arm in range(1, n)]
     jobs_bb = []
@@ -618,7 +630,8 @@ def select_population(state, arm_builds, n_rank=N_RANK):
                      'builds': blds, 'sp1': sp1,
                      'rank1': rank_cols[0][0]})
     pop = {'version': SCHEMA_VERSION, 'n_rank': int(n_rank), 'level': LEVEL,
-           'render_mode': RENDER_MODE, 'members': members, 'arms': arms}
+           'render_mode': render_mode(state), 'members': members,
+           'arms': arms}
     check_guards(pop)
     return pop
 

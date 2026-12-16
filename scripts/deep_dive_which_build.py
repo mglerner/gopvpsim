@@ -711,7 +711,7 @@ def rounded_cut(plane, axis, T):
     return cut, [int(x) for x in wrong]
 
 
-def compute_masks(state, arm, facts, mode='pvpoke', level='l50'):
+def compute_masks(state, arm, facts, mode=None, level='l50'):
     """Membership masks for the line, each rung above it, the bulk pair, and
     every per-scenario line the Shield scenario control can draw.
 
@@ -726,8 +726,10 @@ def compute_masks(state, arm, facts, mode='pvpoke', level='l50'):
     rounded array plus the indices it gets wrong (:func:`rounded_cut`), which
     is a float and (so far always) an empty list per distinct value instead
     of 684 base64 characters. Pooled by (axis, value) all the same, since
-    scenarios share their values.
+    scenarios share their values. ``mode`` None is the analysis grid.
     """
+    if mode is None:
+        mode = brief.analysis_page_mode(state)
     _scores, meta = brief.arm_view(state, arm, mode, level=level)
     atk, dfn, hp = brief.stat_planes(meta)
     planes = {'atk': atk, 'def': dfn, 'hp': hp}
@@ -4887,7 +4889,7 @@ def _prepare_parallel(state, blob_path, mode, level, pool):
     return all_facts
 
 
-def prepare(state, blob_path, mode='pvpoke', level='l50'):
+def prepare(state, blob_path, mode=None, level='l50'):
     """Compute + gate every arm of a blob, ready for :func:`section_html`.
 
     Returns the list of fact dicts in blob order, each with its four rendered
@@ -4895,9 +4897,13 @@ def prepare(state, blob_path, mode='pvpoke', level='l50'):
     ``_evidence``. The gates run here, once per arm, exactly as the
     standalone brief runs them. Arms after the first run on the dive's
     long-lived worker pool when one is alive and idle (spawn/forkserver
-    dives), with the same results.
+    dives), with the same results. ``mode`` None is the blob's analysis
+    grid (deep_dive_rendering.analysis_page_mode: 'pvpoke' for a blob
+    without a recorded analysis mode).
     """
     from deep_dive_lib import sweep
+    if mode is None:
+        mode = brief.analysis_page_mode(state)
     n_arms = len(state['moveset_data'])
     pool = sweep._shared_pool[1] if sweep._shared_pool is not None else None
     # The pool path ships each arm's score planes at this level and mode;

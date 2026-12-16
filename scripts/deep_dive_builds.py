@@ -502,8 +502,12 @@ def pick_descriptions(descs):
 # per-arm context
 # ---------------------------------------------------------------------------
 
-def build_ctx(state, arm, mode='pvpoke', level='l50'):
-    """Everything both halves of the port read, computed once per arm."""
+def build_ctx(state, arm, mode=None, level='l50'):
+    """Everything both halves of the port read, computed once per arm.
+    ``mode`` None is the analysis grid (deep_dive_brief.compute_brief);
+    the other views are the analysis tier's modes only."""
+    if mode is None:
+        mode = brief.analysis_page_mode(state)
     scores, meta = brief.arm_view(state, arm, mode, level=level)
     n_iv = scores.shape[0]
     win = brief.win_cube(scores)
@@ -536,7 +540,7 @@ def build_ctx(state, arm, mode='pvpoke', level='l50'):
                 'wr': float(win2[:, k].mean()),
             })
     other = {}
-    for m in state['opp_iv_modes']:
+    for m in brief.analysis_modes(state):
         if m == mode:
             continue
         sc_m, _meta_m = brief.arm_view(state, arm, m, level=level)
@@ -1963,14 +1967,17 @@ def run_preset(ctx, sets, frame, preset):
     }
 
 
-def compute_builds(state, arm, mode='pvpoke', level='l50', facts=None,
+def compute_builds(state, arm, mode=None, level='l50', facts=None,
                    clusters_result=None):
     """Every preset's builds for one arm. The module's entry point.
 
     ``facts`` is ``deep_dive_brief.compute_brief``'s output for the same arm
     (S2 reads the brief's floor / rungs / rectangle); it is recomputed here
-    only when the caller has not already got it.
+    only when the caller has not already got it. ``mode`` None is the
+    analysis grid.
     """
+    if mode is None:
+        mode = brief.analysis_page_mode(state)
     ctx = build_ctx(state, arm, mode=mode, level=level)
     if facts is None:
         facts = brief.compute_brief(state, arm, None, mode=mode, level=level)

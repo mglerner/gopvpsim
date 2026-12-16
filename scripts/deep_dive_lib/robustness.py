@@ -36,7 +36,8 @@ from gopvpsim.battle import simulate, pvpoke_dp
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from deep_dive_lib.sweep import make_battle_pokemon, group_ivs_by_stat_profile
+from deep_dive_lib.sweep import (make_battle_pokemon, group_ivs_by_stat_profile,
+                                 tier_policies)
 
 _FORM_CHANGE_SPECIES_CACHE: dict = {}
 
@@ -128,7 +129,7 @@ def opp_plane(focal_species, focal_fast, focal_charged, focal_shadow,
               focal_ivs, opponent, opp_fast, opp_charged, opp_shadow,
               league, shield_scenarios, k=512, dedup='signature',
               mechanics='new', focal_max_level=None, focal_bait=True,
-              cohort=None):
+              cohort=None, policy_tier='pvpoke'):
     """Bool-plane core: ONE fixed focal IV vs an opponent IV cohort.
 
     Sims one representative per dedup group (see _opp_robustness_groups)
@@ -156,6 +157,11 @@ def opp_plane(focal_species, focal_fast, focal_charged, focal_shadow,
     both). The opponent always baits (``pvpoke_dp`` default), matching
     the dive convention and the session-1 probe.
 
+    ``policy_tier``: the policy on BOTH seats (``sweep.tier_policies``:
+    'pvpoke' = ``pvpoke_dp`` x2, 'pogodives' = ``pogodives_dp`` x2). The
+    dive card passes its analysis tier; the Worlds / joint-IV planes keep
+    the default.
+
     ``shield_scenarios`` is materialized and indexed positionally, so
     duplicate scenarios stay distinct columns (and a generator argument
     can't be silently exhausted after the first group).
@@ -177,10 +183,15 @@ def opp_plane(focal_species, focal_fast, focal_charged, focal_shadow,
         focal_bp, focal_species, focal_fast, focal_charged, focal_shadow,
         focal_ivs, opponent, opp_fast, opp_charged, opp_shadow, league, ranked,
         dedup=dedup, focal_max_level=focal_max_level)
-    if focal_bait:
-        focal_policy = pvpoke_dp
+    if policy_tier == 'pvpoke':
+        # The historical objects, kept so the PvPoke planes cannot move.
+        if focal_bait:
+            focal_policy = pvpoke_dp
+        else:
+            focal_policy = functools.partial(pvpoke_dp, bait_shields=False)
+        opp_policy = pvpoke_dp
     else:
-        focal_policy = functools.partial(pvpoke_dp, bait_shields=False)
+        focal_policy, opp_policy = tier_policies(policy_tier, focal_bait)
     won = np.zeros((n, len(scen)), dtype=bool)
     score = np.zeros((n, len(scen)), dtype=np.uint16)
     fill_count = np.zeros(n, dtype=np.int64)
@@ -197,7 +208,7 @@ def opp_plane(focal_species, focal_fast, focal_charged, focal_shadow,
             opp_bp.reset_for_battle(so, opponent=focal_bp)
             res = simulate(focal_bp, opp_bp,
                            charged_policy_0=focal_policy,
-                           charged_policy_1=pvpoke_dp,
+                           charged_policy_1=opp_policy,
                            mechanics=mechanics)
             sc = res.pvpoke_score(0)
             n_sims += 1
@@ -220,7 +231,8 @@ def opp_plane(focal_species, focal_fast, focal_charged, focal_shadow,
 def opp_iv_robustness(focal_species, focal_fast, focal_charged, focal_shadow,
                       focal_ivs, opponent, opp_fast, opp_charged, opp_shadow,
                       league, shield_scenarios, k=512, dedup='signature',
-                      mechanics='new', focal_max_level=None):
+                      mechanics='new', focal_max_level=None,
+                      policy_tier='pvpoke'):
     """Opponent-IV robustness for ONE fixed focal IV vs ONE opponent.
 
     Historical (wins, total) wrapper over ``opp_plane`` -- the "top-512
@@ -239,12 +251,14 @@ def opp_iv_robustness(focal_species, focal_fast, focal_charged, focal_shadow,
     strips the shadow x1.2 from each side's CMP column, so its grouping
     matches the engine's unboosted cmp_atk (2026-06-13 fix) even for
     shadow-mismatched focal/opponent pairs.
+
+    ``policy_tier`` as in ``opp_plane`` (the dive card's analysis tier).
     """
     res = opp_plane(focal_species, focal_fast, focal_charged, focal_shadow,
                     focal_ivs, opponent, opp_fast, opp_charged, opp_shadow,
                     league, shield_scenarios, k=k, dedup=dedup,
                     mechanics=mechanics, focal_max_level=focal_max_level,
-                    focal_bait=True)
+                    focal_bait=True, policy_tier=policy_tier)
     if res is None:
         return None
     won = res[0]
