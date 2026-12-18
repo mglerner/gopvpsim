@@ -81,9 +81,47 @@ def _first_best(*keys):
     return int(order[0])
 
 
+# A dive computes the same pairs several times from the same grid objects:
+# the blob's state['tier_diff'], the sandbox links, the strat sidecar and
+# each page rendered in this process (page keys re-index the movesets, the
+# grids are the dive's own lists). So each pair's result is kept by the
+# IDENTITY of its grids (the entry holds them, so an id is never recycled
+# while it is kept) and the values of the rest, like render._pass_memo_get;
+# a grid changed in place after its first diff would be served stale, and
+# nothing does that. Oldest entries go first past _PAIR_MEMO_CAP, so a
+# process re-rendering many blobs holds about one dive's pairs.
+_PAIR_MEMO = {}
+_PAIR_MEMO_CAP = 512
+
+
+def _pair_parts(pv, st, pv_energy, st_energy, n_scen, n_opp, mirror_idxs):
+    """``(pair_diff entry, PvPoke per-spread totals, strat totals)``
+    through ``_PAIR_MEMO``; callers get their own copy of the entry."""
+    objs = (pv, st, pv_energy, st_energy)
+    vals = (n_scen, n_opp, tuple(mirror_idxs) if mirror_idxs else ())
+    key = tuple(id(o) for o in objs) + vals
+    hit = _PAIR_MEMO.get(key)
+    if hit is None or any(a is not b for a, b in zip(hit[0], objs)):
+        hit = _PAIR_MEMO[key] = (objs, _pair_compute(
+            pv, st, pv_energy, st_energy, n_scen, n_opp, mirror_idxs))
+        while len(_PAIR_MEMO) > _PAIR_MEMO_CAP:
+            del _PAIR_MEMO[next(iter(_PAIR_MEMO))]
+    e, p_tot, s_tot = hit[1]
+    return ({'n': list(e['n']), 'up': list(e['up']),
+             'down': list(e['down']), 'rank1': dict(e['rank1']),
+             'rank1Wins': dict(e['rank1Wins']),
+             'mirrorDown': e['mirrorDown']}, p_tot, s_tot)
+
+
 def pair_diff(pv, st, pv_energy, st_energy, n_scen, n_opp, mirror_idxs):
     """One key's entry (see the module docstring) from the two tiers'
     flat ``[iv][scenario][opponent]`` grids."""
+    return _pair_parts(pv, st, pv_energy, st_energy, n_scen, n_opp,
+                       mirror_idxs)[0]
+
+
+def _pair_compute(pv, st, pv_energy, st_energy, n_scen, n_opp,
+                  mirror_idxs):
     p = _grid(pv, n_scen, n_opp)
     s = _grid(st, n_scen, n_opp)
     differ = p != s
@@ -107,7 +145,7 @@ def pair_diff(pv, st, pv_energy, st_energy, n_scen, n_opp, mirror_idxs):
         'rank1Wins': {'pvpoke': _first_best(pw.sum(axis=(1, 2)), p_tot),
                       STRAT_TIER: _first_best(sw.sum(axis=(1, 2)), s_tot)},
         'mirrorDown': mirror_down,
-    }
+    }, p_tot, s_tot
 
 
 def tier_diff(score_arrays, energy_arrays, n_scen, n_opp, mirror_idxs):
@@ -204,12 +242,15 @@ def strat_summary(state):
         return None
     n_scen = len(state['shield_scenarios'])
     n_opp = len(state['opponent_names'])
-    td = state_tier_diff(state)
+    mirror_idxs = mirror_opp_idxs(state['species'], state['opponent_names'])
+    td = {}
     keys = {}
     for pk, sk in pairs:
-        e = td[pk]
-        p_tot = _grid(scores[pk], n_scen, n_opp).sum(axis=(1, 2))
-        s_tot = _grid(scores[sk], n_scen, n_opp).sum(axis=(1, 2))
+        # The pair memo (above) hands back the totals the diff summed.
+        e, p_tot, s_tot = _pair_parts(
+            scores[pk], scores[sk], energy.get(pk), energy.get(sk),
+            n_scen, n_opp, mirror_idxs)
+        td[pk] = e
         keys[pk] = {
             'strategyKey': sk,
             'cells': int(len(scores[pk])),
