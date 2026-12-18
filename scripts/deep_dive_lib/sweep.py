@@ -671,7 +671,19 @@ def _sweep_worker_quad(pair_chunk):
     return _sweep_chunk(pair_chunk, True, quad=True)
 
 
-def _sweep_chunk(pair_chunk, joint, quad=False):
+def _sweep_worker_quad_patch(pair_chunk):
+    """``_sweep_worker_quad`` with its two pogodives-tier results sent as
+    patches: each is ``('patch', b, cells, n_sims)``, ``b`` the index of
+    the pvpoke result it is applied over (0 for the bait result, 1 for the
+    no-bait one) and ``cells`` the ``((profile_key, opp_idx), scenario
+    index, score, energy, metric)`` of every cell not copied from that
+    result's battle; every other cell is that result's. The parent applies
+    them in ``_sweep_merge_rows``, so only the cells the tier probe sent
+    to a re-sim (or that came from another row) cross the pipe."""
+    return _sweep_chunk(pair_chunk, True, quad=True, patch=True)
+
+
+def _sweep_chunk(pair_chunk, joint, quad=False, patch=False):
     import gopvpsim.battle as _battle
     ws = _worker_state
     species = ws['species']
@@ -738,6 +750,11 @@ def _sweep_chunk(pair_chunk, joint, quad=False):
     # Real sims per output row: a row's cells copied from another row's
     # battle are not counted, its re-sims are.
     n_rows = [0] * len(outs)
+    if patch:
+        # The pogodives rows' cells not copied from their pvpoke row
+        # (_sweep_worker_quad_patch).
+        patches = ([], [])
+        outs = outs[:2]
     for (profile_key, atk_stat, def_stat, hp_stat, a_iv, d_iv, s_iv, lv), oi in pair_chunk:
         opp = opp_cache[oi]
         # One BattlePokemon pair per (profile, opponent), reset between
@@ -794,6 +811,14 @@ def _sweep_chunk(pair_chunk, joint, quad=False):
             rows += more
             for k, n in enumerate(n_more, 1):
                 n_rows[k] += n
+            if patch:
+                # A copied cell is the very tuple of the row it came from.
+                for cells_out, row, base in ((patches[0], rows[2], rows[0]),
+                                             (patches[1], rows[3], rows[1])):
+                    for si, (c, cb) in enumerate(zip(row, base)):
+                        if c is not cb:
+                            cells_out.append(((profile_key, oi), si, *c))
+                rows = rows[:2]
         elif joint:
             rows.append([
                 sim_cell(bp0, bp1, s_focal, s_opp, nobait_policy, opening)
@@ -806,6 +831,10 @@ def _sweep_chunk(pair_chunk, joint, quad=False):
             energy_results[(profile_key, oi)] = [c[1] for c in row]
             if capture_metrics:
                 metrics_results[(profile_key, oi)] = [c[2] for c in row]
+    if patch:
+        return [(*o, n) for o, n in zip(outs, n_rows)] + [
+            ('patch', b, cells, n_rows[b + 2])
+            for b, cells in enumerate(patches)]
     return [(*o, n) for o, n in zip(outs, n_rows)]
 
 
@@ -1238,7 +1267,8 @@ def iv_sweep_batch(calls, take=None):
                         it, jt, preps[it], preps[jt] = quad
                         n_quads += 1
                         stream.submit((ib, jn, it, jt), _sweep_worker_init,
-                                      preps[ib].initargs, _sweep_worker_quad,
+                                      preps[ib].initargs,
+                                      _sweep_worker_quad_patch,
                                       preps[ib].chunks)
                         continue
                     stream.submit((ib, jn), _sweep_worker_init,
@@ -1266,10 +1296,10 @@ def iv_sweep_batch(calls, take=None):
     if stream is not None:
         stream.close()
         for tag, result in stream:
-            pairs = (zip(tag, result) if isinstance(tag, tuple)
-                     else ((tag, result),))
-            for i, res in pairs:
-                _sweep_merge(preps[i], res)
+            ids = tag if isinstance(tag, tuple) else (tag,)
+            if not isinstance(tag, tuple):
+                result = (result,)
+            for i in _sweep_merge_rows([preps[k] for k in ids], ids, result):
                 n_back[i] += 1
                 if n_back[i] == len(preps[i].chunks):
                     out[i] = takes[i](_sweep_finish(preps[i]))
@@ -1351,7 +1381,8 @@ class _BackgroundSweeps:
                                 self._low.append((
                                     ('joint', ib, jn, it, jt), (
                                         _state_seq, _sweep_worker_init,
-                                        blob, _sweep_worker_quad, chunk)))
+                                        blob, _sweep_worker_quad_patch,
+                                        chunk)))
                             continue
                         for chunk in pb.chunks:
                             self._low.append((('joint', ib, jn), (
@@ -1390,14 +1421,14 @@ class _BackgroundSweeps:
             self._tasks.pop(tag[1])._set(result)
             return None
         if tag[0] == 'sweep':
-            pairs = ((tag[1], result),)
+            ids, result = (tag[1],), (result,)
         elif tag[0] == 'joint':
-            pairs = zip(tag[1:], result)
+            ids = tag[1:]
         else:
             return (result,)
-        for i, res in pairs:
+        for i in _sweep_merge_rows([self._preps[k] for k in ids], ids,
+                                   result):
             p = self._preps[i]
-            _sweep_merge(p, res)
             self._n_back[i] += 1
             if self._n_back[i] == len(p.chunks):
                 self._finish(i, p)
@@ -2103,6 +2134,66 @@ def _sweep_prepare_tail(head):
     return p
 
 
+def _sweep_merge_rows(ps, ids, results):
+    """Merge one pool task's results, ``results[k]`` into prep ``ps[k]``,
+    in order, yielding ``ids[k]`` after each. A patch result
+    (``_sweep_worker_quad_patch``) is applied over the earlier result it
+    names (``_sweep_merge_patch``)."""
+    done = []
+    for p, i, res in zip(ps, ids, results):
+        if isinstance(res[0], str):
+            _kind, b, cells, n = res
+            done.append(_sweep_merge_patch(p, results[b], done[b], cells, n))
+        else:
+            done.append(_sweep_merge(p, res))
+        yield i
+
+
+def _sweep_merge_patch(p, base_res, base_ctx, cells, chunk_sims):
+    """Merge a patch result into ``p``: the result ``base_res`` with
+    ``cells`` (``(result key, scenario index, score, energy, metric)``)
+    in place of its cells. With dense planes and no memo rows, the PvPoke
+    result's row arrays (``base_ctx``, from its ``_sweep_merge_dense``) are
+    copied and patched; otherwise the result's dicts are rebuilt and merged
+    as usual."""
+    if base_ctx is not None and not p.capture_metrics and not p.memo_keys:
+        import numpy as _np
+        keys, sc, en, fan, pb = base_ctx
+        if keys:
+            sc = sc.copy()
+            en = en.copy()
+        if cells:
+            if not all(type(c[2]) is int and type(c[3]) is int
+                       for c in cells):
+                raise TypeError("sweep: a pool result row is not all ints")
+            row_of = {k: n for n, k in enumerate(keys)}
+            at = (_np.array([row_of[c[0]] for c in cells], dtype=_np.intp),
+                  _np.array([c[1] for c in cells], dtype=_np.intp))
+            sc[at] = [c[2] for c in cells]
+            en[at] = [c[3] for c in cells]
+        ok = p.__dict__.get('fan_ok')
+        if ok is None:
+            # The PvPoke result's fan-out serves when both preps fan the
+            # same representatives to the same rows and duplicate columns.
+            ok = p.fan_ok = (p.groups_by_opp == pb.groups_by_opp
+                             and p.dups_of_rep == pb.dups_of_rep
+                             and len(p.profile_list) == len(pb.profile_list)
+                             and p.opp_cache is pb.opp_cache
+                             and len(p.shield_scenarios)
+                             == len(pb.shield_scenarios))
+        _dense_scatter(p, keys, sc, en, fan if ok else None)
+        p.n_sims += chunk_sims
+        return None
+    pair_res, pair_en, pair_met = (
+        {k: list(v) for k, v in d.items()} for d in base_res[:3])
+    for k, si, sc, en, mt in cells:
+        pair_res[k][si] = sc
+        pair_en[k][si] = en
+        if pair_met:
+            pair_met[k][si] = mt
+    return _sweep_merge(p, (pair_res, pair_en, pair_met, chunk_sims))
+
+
 def _sweep_merge(p, chunk_result):
     """Merge one chunk of the pool's pair results into ``p``, fanning each
     representative's scores out to every profile in its signature group, as
@@ -2195,6 +2286,31 @@ def _sweep_merge_dense(p, chunk_result):
     numpy assignment per chunk."""
     import numpy as _np
     pair_res, pair_en, _pair_met, chunk_sims = chunk_result
+    keys = list(pair_res)
+    sc = en = None
+    if keys:
+        sc = _np.array([pair_res[k] for k in keys])
+        en = _np.array([pair_en[k] for k in keys])
+        # The per-IV results give simmed cells their Python int type
+        # (_sweep_finish_dense); a pool result is always ints.
+        if sc.dtype.kind != 'i' or en.dtype.kind != 'i':
+            raise TypeError("sweep: a pool result row is not all ints")
+    fan = _dense_scatter(p, keys, sc, en)
+    if p.memo_keys:
+        p.rep_scores.update(pair_res)
+        p.rep_energy.update(pair_en)
+    p.n_sims += chunk_sims
+    return keys, sc, en, fan, p
+
+
+def _dense_scatter(p, keys, sc, en, fan=None):
+    """Write the rows ``sc`` / ``en`` (one per representative key in
+    ``keys``) to every member of its signature group, in its own column
+    and its opponent-dedup duplicates, in ``p``'s dense planes. ``fan`` is
+    the ``(rows, src, ois)`` index arrays of an earlier call with the same
+    keys on a prep with the same fan-out, or None to build them; returns
+    the ones used."""
+    import numpy as _np
     score, energy, simmed = _dense_planes(p)
     rep_members = p.rep_members
     if rep_members is None:
@@ -2203,21 +2319,18 @@ def _sweep_merge_dense(p, chunk_result):
             (profile_list[rep_pos][0], oi): members
             for oi, groups in p.groups_by_opp.items()
             for rep_pos, members in groups}
-    keys = list(pair_res)
     if keys:
-        sc = _np.array([pair_res[k] for k in keys])
-        en = _np.array([pair_en[k] for k in keys])
-        # The per-IV results give simmed cells their Python int type
-        # (_sweep_finish_dense); a pool result is always ints.
-        if sc.dtype.kind != 'i' or en.dtype.kind != 'i':
-            raise TypeError("sweep: a pool result row is not all ints")
-        counts = [len(rep_members[k]) for k in keys]
-        rows = _np.fromiter(
-            (pos for k in keys for pos in rep_members[k]), dtype=_np.intp,
-            count=sum(counts))
-        src = _np.repeat(_np.arange(len(keys)), counts)
-        ois = _np.repeat(_np.fromiter((k[1] for k in keys), dtype=_np.intp,
-                                      count=len(keys)), counts)
+        if fan is None:
+            counts = [len(rep_members[k]) for k in keys]
+            rows = _np.fromiter(
+                (pos for k in keys for pos in rep_members[k]),
+                dtype=_np.intp, count=sum(counts))
+            src = _np.repeat(_np.arange(len(keys)), counts)
+            ois = _np.repeat(_np.fromiter((k[1] for k in keys),
+                                          dtype=_np.intp, count=len(keys)),
+                             counts)
+            fan = rows, src, ois
+        rows, src, ois = fan
         sc = sc[src]
         en = en[src]
         score[rows, ois] = sc
@@ -2235,10 +2348,7 @@ def _sweep_merge_dense(p, chunk_result):
                     score[r_sel, oi] = sc_sel
                     energy[r_sel, oi] = en_sel
                     simmed[r_sel, oi] = True
-    if p.memo_keys:
-        p.rep_scores.update(pair_res)
-        p.rep_energy.update(pair_en)
-    p.n_sims += chunk_sims
+    return fan
 
 
 def _sweep_finish_dense(p):
