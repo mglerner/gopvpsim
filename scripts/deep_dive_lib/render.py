@@ -133,6 +133,28 @@ def _memo_matchup_boundaries(pass_memo, key, scores_flat, nIvs, nS, nO,
     return [dict(mb, scenarios=list(mb['scenarios'])) for mb in mbs]
 
 
+def _memo_mirror_tier(pass_memo, species, scores_flat, nIvs, nS, nO,
+                      data_obj, scenarios, opponents, resolved_anchors,
+                      existing_tiers, focal_shadow):
+    """synthesize_mirror_tier through the per-pass memo (see above). The
+    existing tiers enter only by name (its bail-out test), so their names
+    are part of the key."""
+    def compute():
+        return _synthesize_mirror_tier(
+            species=species, scores_flat=scores_flat, nIvs=nIvs, nS=nS,
+            nO=nO, data_obj=data_obj, scenarios=scenarios,
+            opponents=opponents, resolved_anchors=resolved_anchors,
+            existing_tiers=existing_tiers, focal_shadow=focal_shadow)
+    if pass_memo is None:
+        return compute()
+    objs, vals = _memo_inputs(scores_flat, data_obj, nIvs, nS, nO,
+                              scenarios, opponents, resolved_anchors)
+    vals += (species, bool(focal_shadow),
+             tuple(t.get('name', '') for t in existing_tiers))
+    tier = _pass_memo_get(pass_memo, ('mirror',), objs, vals, compute)
+    return None if tier is None else dict(tier)
+
+
 # Dive-card spread selection. The card names the "Which one to build?"
 # section's own builds (deep_dive_which_build.card_specs) -- one spread per
 # named build, then the standouts -- and this cap is the hard ceiling on how
@@ -533,17 +555,10 @@ def _generate_narrative_for_moveset(data_obj, score_arrays, moveset_idx,
                 score_arrays, moveset_idx,
                 rendering.analysis_page_mode(data_obj))
             if _mirror_scores:
-                _mirror_tier = _synthesize_mirror_tier(
-                    species=species,
-                    scores_flat=_mirror_scores,
-                    nIvs=nIvs, nS=nS, nO=nO,
-                    data_obj=data_obj,
-                    scenarios=scenarios,
-                    opponents=opponents,
-                    resolved_anchors=resolved_anchors or [],
-                    existing_tiers=effective_tiers,
-                    focal_shadow=focal_shadow,
-                )
+                _mirror_tier = _memo_mirror_tier(
+                    pass_memo, species, _mirror_scores, nIvs, nS, nO,
+                    data_obj, scenarios, opponents, resolved_anchors or [],
+                    effective_tiers, focal_shadow)
                 if _mirror_tier:
                     effective_tiers = list(effective_tiers) + [_mirror_tier]
 
@@ -1152,17 +1167,10 @@ def generate_analysis_sections(data_obj, score_arrays, moveset_idx, opp_iv_mode,
                     logger.info(f"  [mirror-synth] state dumped to {_dump_path}")
             except Exception as _e:
                 logger.warning(f"  [mirror-synth] state dump failed: {_e}")
-            _mirror_tier = _synthesize_mirror_tier(
-                species=_focal_species,
-                scores_flat=_mirror_scores,
-                nIvs=nIvs, nS=nS, nO=nO,
-                data_obj=data_obj,
-                scenarios=scenarios,
-                opponents=opponents,
-                resolved_anchors=resolved_anchors_top,
-                existing_tiers=effective_tiers,
-                focal_shadow=focal_shadow,
-            )
+            _mirror_tier = _memo_mirror_tier(
+                pass_memo, _focal_species, _mirror_scores, nIvs, nS, nO,
+                data_obj, scenarios, opponents, resolved_anchors_top,
+                effective_tiers, focal_shadow)
             if _mirror_tier:
                 effective_tiers = list(effective_tiers) + [_mirror_tier]
                 logger.info(f"  Synthesized mirror tier: "
