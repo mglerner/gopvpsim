@@ -920,7 +920,9 @@ def _quad_pair(calls, i, ib, pb, jn, pn, taken):
             or taken(it) or taken(jt)
             or _twin_candidate(calls, min(it, jt)) != max(it, jt)):
         return None
-    pt = _sweep_prepare(**calls[it])
+    # The tier twin differs from ``calls[ib]`` only by the policy axis
+    # (``_tier_candidate``), so it reuses ``pb``'s policy-free steps.
+    pt = _sweep_prepare(**calls[it], _base=pb.head['base'])
     pu = _sweep_prepare_twin(pt, calls[jt])
     fb, ft = _init_fields(pb), _init_fields(pt)
     if not (ft['policy_tier'] == 'pogodives'
@@ -1648,13 +1650,52 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
                    mechanics='new', focal_max_level=None, opp_max_level=None,
                    capture_energy=False, capture_metrics=False, opp_ivs=None,
                    column_memo=None, iv_subset=None, base_max_level=None,
-                   want_results=True):
-    """``iv_sweep``'s parent-side setup, up to the chunks for the pool."""
+                   want_results=True, _base=None):
+    """``iv_sweep``'s parent-side setup, up to the chunks for the pool.
+
+    ``_base`` is the ``head['base']`` of an earlier prep whose call differs
+    from this one only by the bait and policy axes of its opp-IV mode and
+    the ``_PAIR_FREE_KEYS`` (a twin or tier sibling): the opponent stats,
+    IV metadata, profiles and signature groups read neither axis, so they
+    are taken from it; the cache lookup and everything after it is redone."""
     # Split composite mode into opponent-IV, bait, and energy-lead axes.
     opp_iv_mode_simple, bait_mode = parse_mode(opp_iv_mode)
     energy_mult = parse_energy(opp_iv_mode)
     policy_tier = parse_policy(opp_iv_mode)
+    if _base is None:
+        _base = _sweep_prepare_base(
+            species, fast_id, charged_ids, league, shadow, opponents,
+            opp_movesets, opp_iv_mode_simple, energy_mult, iv_floor,
+            threshold_registry, use_sweep_cache, focal_max_level,
+            opp_max_level, opp_ivs, column_memo, iv_subset)
+    (focal_mon, focal_types, fm_template, cms_template, focal_energy,
+     opp_cache, focal_per_iv, iv_meta, _eff_focal_cap, profile_to_indices,
+     profile_data, profile_list, sig_memo) = (
+        _base[k] for k in ('focal_mon', 'focal_types', 'fm_template',
+                           'cms_template', 'focal_energy', 'opp_cache',
+                           'focal_per_iv', 'iv_meta', 'eff_focal_cap',
+                           'profile_to_indices', 'profile_data',
+                           'profile_list', 'sig_memo'))
+    return _sweep_prepare_rest(
+        _base, species, fast_id, charged_ids, league, shadow,
+        shield_scenarios, iv_floor, log_path, verbose, reserve_cpus,
+        signature_dedup, use_sweep_cache, mechanics, capture_energy,
+        capture_metrics, column_memo, base_max_level, want_results,
+        bait_mode, policy_tier, focal_mon, focal_types, fm_template,
+        cms_template, focal_energy, opp_cache, focal_per_iv, iv_meta,
+        _eff_focal_cap, profile_to_indices, profile_data, profile_list,
+        sig_memo)
 
+
+def _sweep_prepare_base(species, fast_id, charged_ids, league, shadow,
+                        opponents, opp_movesets, opp_iv_mode_simple,
+                        energy_mult, iv_floor, threshold_registry,
+                        use_sweep_cache, focal_max_level, opp_max_level,
+                        opp_ivs, column_memo, iv_subset):
+    """``_sweep_prepare``'s steps that read neither the bait nor the policy
+    axis of the opp-IV mode, as a dict a twin or tier sibling reuses
+    (``sig_memo`` collects each opponent's signature groups as they are
+    first built)."""
     fast_moves_db, charged_moves_db = get_moves()
 
     # Raise-on-miss, as the bare next() here always did -- an unknown focal
@@ -1736,7 +1777,25 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
     profile_to_indices, profile_data = group_ivs_by_stat_profile(
         iv_meta, per_iv=focal_per_iv)
     profile_list = [(pk, *dat) for pk, dat in profile_data.items()]
+    return dict(
+        focal_mon=focal_mon, focal_types=focal_types,
+        fm_template=fm_template, cms_template=cms_template,
+        focal_energy=focal_energy, opp_cache=opp_cache,
+        focal_per_iv=focal_per_iv, iv_meta=iv_meta,
+        eff_focal_cap=_eff_focal_cap, profile_to_indices=profile_to_indices,
+        profile_data=profile_data, profile_list=profile_list, sig_memo={})
 
+
+def _sweep_prepare_rest(_base, species, fast_id, charged_ids, league, shadow,
+                        shield_scenarios, iv_floor, log_path, verbose,
+                        reserve_cpus, signature_dedup, use_sweep_cache,
+                        mechanics, capture_energy, capture_metrics,
+                        column_memo, base_max_level, want_results, bait_mode,
+                        policy_tier, focal_mon, focal_types, fm_template,
+                        cms_template, focal_energy, opp_cache, focal_per_iv,
+                        iv_meta, _eff_focal_cap, profile_to_indices,
+                        profile_data, profile_list, sig_memo):
+    """``_sweep_prepare`` from the sweep-cache lookup on."""
     # Sweep disk cache: load per-opponent score columns from previous
     # runs (see scripts/sweep_cache.py); only cache-miss opponents get
     # simmed below. Columns store post-fan-out per-IV float64 scores in
@@ -1841,15 +1900,19 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
     n_profiles = len(profile_list)
     if signature_dedup and sim_ois:
         import deep_dive_signature as sig
-        focal_side = sig.build_focal_side(
-            focal_mon, focal_types, fm_template, cms_template,
-            profile_list, LEAGUE_CAPS[league], shadow)
-        groups_by_opp = {
-            oi: sig.signature_groups(
-                focal_side,
-                sig.build_opp_side(opp_cache[oi], LEAGUE_CAPS[league]))
-            for oi in sim_ois
-        }
+        focal_side = _base.get('focal_side')
+        if focal_side is None and any(oi not in sig_memo for oi in sim_ois):
+            focal_side = _base['focal_side'] = sig.build_focal_side(
+                focal_mon, focal_types, fm_template, cms_template,
+                profile_list, LEAGUE_CAPS[league], shadow)
+        groups_by_opp = {}
+        for oi in sim_ois:
+            groups = sig_memo.get(oi)
+            if groups is None:
+                groups = sig_memo[oi] = sig.signature_groups(
+                    focal_side,
+                    sig.build_opp_side(opp_cache[oi], LEAGUE_CAPS[league]))
+            groups_by_opp[oi] = groups
     else:
         trivial = [(pos, [pos]) for pos in range(n_profiles)]
         groups_by_opp = {oi: trivial for oi in sim_ois}
@@ -1878,7 +1941,7 @@ def _sweep_prepare(species, fast_id, charged_ids, league, shadow,
         iv_meta=iv_meta, focal_per_iv=focal_per_iv,
         profile_to_indices=profile_to_indices, n_ivs_total=n_ivs_total,
         cached_cols=cached_cols, base_cols=base_cols, moved_pks=moved_pks,
-        want_results=want_results))
+        want_results=want_results, base=_base))
 
 
 def _sweep_prepare_twin(p, kw):
@@ -1891,10 +1954,10 @@ def _sweep_prepare_twin(p, kw):
     from ``p``, which only reads them; the memo lookup, the chunks and the
     worker state, which carry the bait axis, are built afresh. With the disk
     sweep cache on, the column hits depend on the bait axis too, so the
-    whole prepare runs again."""
+    prepare runs again from the cache lookup on (``_base``)."""
     head = p.head
     if head['sweep_cache'] is not None:
-        return _sweep_prepare(**kw)
+        return _sweep_prepare(**kw, _base=head['base'])
     _om, bait_mode = parse_mode(kw.get('opp_iv_mode', 'pvpoke'))
     return _sweep_prepare_tail(dict(head, bait_mode=bait_mode,
                                     column_memo=kw.get('column_memo'),
