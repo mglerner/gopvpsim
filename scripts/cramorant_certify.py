@@ -445,7 +445,17 @@ def _sim_unit(task):
     """Pool worker: one (unit, opponent) of a page -> {config:
     uint16[len(CAPS), n_iv, 9]}. Both caps of one focal IV are simmed
     together; a cap-51 focal at the same level as its cap-50 twin is the
-    same Pokemon (opponents stay at the page level), so it is copied."""
+    same Pokemon (opponents stay at the page level), so it is copied.
+
+    With both US and SS (US first, as artifact_configs orders them), each
+    US sim runs under battle._TIER_PROBE watching the focal seat only: US
+    and SS differ only in the focal's sheet flag (U1 is on and the
+    opponent plays pogodives_dp in both), so a scenario whose probe stays
+    False is, decision for decision, the SS battle, and its US score is
+    copied into SS; only the flagged scenarios are simmed again. The count
+    returned is the cells filled (simmed, or SS copied from US); cap-51
+    cells copied from cap 50 are not counted."""
+    from gopvpsim import battle as _battle
     from gopvpsim.pokemon import Pokemon
     from cramorant_mini_sweep import make_focal
     from cramorant_policy_lab import make_bp
@@ -454,6 +464,8 @@ def _sim_unit(task):
                   ivs=tuple(spec[4]))
     pols = {c: config_policies(c, bait) for c in configs}
     out = {c: np.zeros((len(CAPS), len(ivs), 9), dtype='<u2') for c in configs}
+    share = ('SS' in configs and 'US' in configs
+             and configs.index('US') < configs.index('SS'))
     n = 0
     for j, iv in enumerate(ivs):
         levels = [Pokemon.at_best_level('Cramorant', *iv, league=league,
@@ -465,16 +477,32 @@ def _sim_unit(task):
                     out[c][ci, j] = out[c][0, j]
                 continue
             focal = make_focal(league, fast, charged, iv, int(cap))
+            parted = [True] * 9
             for c in configs:
                 for si in range(9):
-                    out[c][ci, j, si] = sim_cell(focal, opp, si, pols[c])
+                    if c == 'SS' and share and not parted[si]:
+                        out[c][ci, j, si] = out['US'][ci, j, si]
+                        n += 1
+                        continue
+                    if c == 'US' and share:
+                        probe = [(focal,), False]
+                        _battle._TIER_PROBE = probe
+                        try:
+                            out[c][ci, j, si] = sim_cell(focal, opp, si,
+                                                         pols[c])
+                        finally:
+                            _battle._TIER_PROBE = None
+                        parted[si] = probe[1]
+                    else:
+                        out[c][ci, j, si] = sim_cell(focal, opp, si, pols[c])
                     n += 1
     return key, out, n
 
 
 def simulate_page(path, league, artifact_dir, stride, configs, pool):
     """Make (or resume) the page's artifact at ``stride``. Returns the
-    number of sims run. Refuses to touch an artifact with other stamps."""
+    number of cells filled (see _sim_unit). Refuses to touch an artifact
+    with other stamps."""
     data, tensors = load_page(path)
     want = artifact_stamps(data, league, tensors, stride)
     apath = artifact_path(artifact_dir, league, data)
@@ -795,8 +823,8 @@ def main():
                     n += simulate_page(p, league, args.artifact_dir,
                                        args.stride, configs, pool)
         dt = time.time() - t0
-        print(f'simulated {n:,} sims ({"+".join(configs)}) in {dt:.0f} s wall '
-              f'= {n / max(dt, 1e-9):,.0f} sims/s at {args.workers} workers')
+        print(f'filled {n:,} cells ({"+".join(configs)}) in {dt:.0f} s wall '
+              f'= {n / max(dt, 1e-9):,.0f} cells/s at {args.workers} workers')
         sys.exit(0)
     exempt = exempt_scenarios()
     probs = artifact_report(args.website, leagues, args.artifact_dir,
