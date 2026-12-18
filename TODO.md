@@ -7,14 +7,14 @@ Current state and next steps only. Replace in place, max 40 lines (gated);
 detail lives in the sections below.
 
 - PoGoDives strategy (section below, "Handoff" bullets first): the code is
-  on main; NOT BAKED, NOT PUBLISHED. Engine frozen at `3aacd3306fd3`; the
-  registry bakes both strategies, analysis on ours, sandbox links on.
-  Michael's order: (1) an auto-optimize session on the new cost, (2) the
-  stride-1 Cramorant certification and pre-dive checklist, (3) bake on his
-  go, (4) publish on a separate go. (1) is IN SETUP, paused (lid), no
-  baseline yet: `userdata/auto-optimize/2026-12-16-strat-cost`, state in
-  `autooptimize/setup/notes.md`. Publishing from this tree is blocked
-  until the bake (section). Waiting on Michael: strategy-page text C1-C12
+  on main; NOT BAKED, NOT PUBLISHED. Engine frozen at `3aacd3306fd3` (the
+  speed work touched no engine file; hash not re-read). The registry bakes
+  both strategies, analysis on ours, sandbox links on. Michael's order:
+  (1) auto-optimize session: merged (CHANGELOG 2026-12-18); (2) NEXT,
+  in a new session: the pre-dive checklist and the stride-1 Cramorant
+  certification; (3) bake on his go; (4) publish on a separate go.
+  Publishing from this tree is blocked until the bake (section). Waiting
+  on Michael: strategy-page text C1-C12
   (`~/coding/reports/cramorant-article-slot-drafts-2026-12-16.html`).
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
@@ -48,18 +48,26 @@ Michael 2026-12-15: the strat is on for everyone in the battle, is the page
 default, and every dive gets a PvPoke toggle that says "no difference" when
 the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 
-- **Handoff: auto-optimize targets** (outputs must stay identical; an engine-hash change
-  is free now, the bake is cold anyway). Benchmark = a registry dive as
-  `run_website_dives.build_command` emits it (Malamar GL, Cramorant UL)
-  against the same dive with `--policy pvpoke`; budget 1.25x typical, 1.5x
-  worst, 14 h chain (never measured). Where the extra goes: the tier probe
-  plus second sims (`sweep._quad_pair`, `battle._TIER_PROBE`); the
-  mirror-population sweeps, which pair 0 of N (`sweep.py` serial path);
-  `sandbox_cells.py` log re-sims; mixed warm/cold cache states get no sharing.
-- **Handoff: after that session, before the bake:** stride-1 Cramorant certification
-  (`cramorant_certify.py --simulate-us --stride 1 --with-ss`, 6-9 h; its
+- **Handoff: before the bake:** stride-1 Cramorant certification
+  (`cramorant_certify.py --simulate-us --stride 1 --with-ss`; its
   artifacts are engine-stamped), the pre-dive checklist, one real-browser
-  check of an @51, an energy-lead and a mirror sandbox link.
+  check of an @51, an energy-lead and a mirror sandbox link. Certifier
+  time: the old 2.9 h figure is 3 workers; a slice ran about 100k sims/s
+  at 16 workers and the US -> SS copy saves about 39% more (slice
+  figures; stride 1 never timed).
+- **Certifier, GL bar fails on a 1-in-17 sample** (stride 17, pre-speed-work
+  code, exit 1, "bar failures: 2 identity violations: 0"): Peck / Dive +
+  Fly, pvpoke/bait, 2v2, @50 and @51: net +243 flips but mean -0.364
+  (offenders Toxapex, Azumarill, Shadow Araquanid, Dondozo, Wartortle).
+  Unknown whether stride 1 fails too; if it does the Cramorant GL page
+  cannot publish as is. Log:
+  `userdata/auto-optimize/2026-12-16-strat-cost/scratch/certifier-gl-A0/out/dive/certify/certify.log`.
+- **Sandbox-link verify is flaky:** Malamar GL's verify step died twice on
+  2026-12-18 with node "url driver failed" and passed on rerun both times.
+  Check that the chain retries or survives it (pre-dive checklist).
+- **Auto-optimize search dir** `userdata/auto-optimize/2026-12-16-strat-cost`
+  is not formally ended (final pairing skipped, Michael 2026-12-18); the
+  dashboard publisher and a JupyterLab may still run. Delete on his word.
 - **Handoff: publishing from this tree is blocked until the bake:** the Meta Explorer
   export is pgdx v1 and `meta_export.py --all` refuses the two old
   Cramorant blobs. Old dive ETAs read low (single-tier timings).

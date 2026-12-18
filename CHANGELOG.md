@@ -2,6 +2,36 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-18 -- Cold two-tier dives about 22% faster, certifier slice 39% (auto-optimize, 9 commits)
+
+Search `userdata/auto-optimize/2026-12-16-strat-cost` on the cost the
+PoGoDives strat added. Benchmark: four cold two-tier registry dives, cache
+on from empty (Malamar GL, Cramorant UL, Registeel UL, Mimikyu GL) plus a
+stride-16 Cramorant certifier slice, 16 workers. Gate: every sim exact on
+both tiers, certifier numbers exact, pages same text and data (0
+mismatches on every kept change). 2117 s -> 1663 / 1637 s (single runs;
+the search's final paired timing was skipped on Michael's call). Commits
+`46afe69`..`0cb26a5`: 22 literal-battle tests first, then
+
+- shared `_sweep_prepare` head once per quad (-1.8% of a two-dive probe);
+- `_sweep_merge` / `_sweep_finish` on dense numpy planes (-37%; peak RSS
+  17.9 -> 16.8 GB);
+- certifier copies the US cell into SS where the tier probe stays quiet
+  (-39% of a certifier slice);
+- quad workers return strat rows as patches (about -4%);
+- sandbox-link re-sims on the dive's pool, tier diff computed once,
+  mirror-tier synthesis memoized (-7.9% together);
+- mirror-slayer rounds sim one profile per battle signature (-7.8%, pairs
+  -42.5 s and -14.6 s). The slayer now depends on the signature;
+  `test_migrate_cache.py`'s slayer test keeps only the one-shot
+  predicate's verdict (Michael's call).
+
+Two-tier over single-tier PvPoke was 1.41x before (Registeel 1.60x) and
+1.30x after the first three changes (busy machine; not re-timed since).
+Not kept: a sparse-delta sweep cache (cache 6.31 -> 3.71 GB but slower in
+4 of 4 pairs; branch `autoopt/5` in the search's clone). No engine file
+changed.
+
 ## 2026-12-16 -- Cramorant certifier: SP vs UP no longer simulated (owner call O6)
 
 Michael's call: `cramorant_certify.SP_UP` goes from `'report'` to `'off'`.
