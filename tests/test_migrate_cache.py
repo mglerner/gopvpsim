@@ -693,27 +693,13 @@ def test_legacy_guard_predicate_was_removed_unrun():
     assert 'legacy_guard_20260922' not in migrate_cache.PREDICATES
 
 
-def test_slayer_path_never_touches_the_signature():
-    """signature_fix_slayer_20260923 is fully blessing BECAUSE the slayer
-    worker never groups by signature. Checked in a clean interpreter:
-    importing the slayer worker (and the sweep helpers it uses) must not
-    load deep_dive_signature, and its source must not call iv_sweep (the
-    one sweep entry point that imports it lazily). Positive control: the
-    scan does see the build_battle_pair call the worker really makes."""
-    import ast
-    import subprocess
-    code = ('import sys; sys.path.insert(0, "scripts"); sys.path.insert(0, "src");'
-            ' import deep_dive_slayer;'
-            ' print("deep_dive_signature" in sys.modules)')
-    out = subprocess.run([sys.executable, '-c', code], capture_output=True,
-                         text=True, cwd=str(REPO_ROOT))
-    assert out.returncode == 0, out.stderr
-    assert out.stdout.strip() == 'False'
-    tree = ast.parse((REPO_ROOT / 'scripts' / 'deep_dive_slayer.py').read_text())
-    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
-        n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-    assert 'iv_sweep' not in names and 'signature_groups' not in names
-    assert 'build_battle_pair' in names                       # positive control
+def test_signature_fix_slayer_predicate_blesses_every_slayer_column():
+    """signature_fix_slayer_20260923 was a one-shot predicate. It blessed
+    every slayer column across the September signature fix because the
+    slayer did no signature grouping at that time. The slayer has since
+    adopted signature grouping; tests/test_slayer_signature_dedup.py
+    guards that grouping against the undeduped slayer. This test pins only
+    the predicate's recorded verdict."""
     assert migrate_cache.PREDICATES['signature_fix_slayer_20260923']({}, {}) is False
 
 

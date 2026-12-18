@@ -275,7 +275,8 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
                                 log_path=None, verbose=False,
                                 reserve_cpus=0, focal_max_level=None,
                                 mechanics=SLAYER_DEFAULT_MECHANICS,
-                                seed=None, policy_tier='pvpoke'):
+                                seed=None, policy_tier='pvpoke',
+                                signature_dedup=True):
     """
     Iterative slayer discovery: find IVs that beat the mirror match through
     Nash-style iteration.
@@ -314,8 +315,14 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
     every mirror battle (``sweep.tier_policies``); the dive passes its
     analysis tier. A disk ``cache`` must be keyed with the same tier
     (``slayer_cache.compute_cache_key(policy_tier=...)``).
+
+    ``signature_dedup`` (default) sims one profile per battle-signature
+    group against each opponent (deep_dive_signature, the sweep's dedup);
+    False sims every profile, the reference the differential test compares
+    against. Both store the same scores.
     """
     import multiprocessing
+    import deep_dive_signature as sig
     # slayer_cache is in the same scripts/ directory
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from slayer_cache import SlayerCache
@@ -382,6 +389,8 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
         if pk not in focal_profile_data:
             focal_profile_data[pk] = (at, df, hp, a_, d_, s_, lv)
     n_unique_profiles = len(focal_profile_data)
+    profile_keys = list(focal_profile_data)  # signature position -> key
+    focal_side = None  # built on the first opponent that needs a grouping
 
     # Seed lookup (see ``seed`` above). seed_opp_ok[i]: IV i's meta is the
     # same at both caps (an opponent's battle inputs ARE its meta).
@@ -452,16 +461,25 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
         # Form-change opponents: an opponent whose full form state matches an
         # earlier one this round is simmed through that one (its alias), and
         # the result is stored under both.
+        # Signature dedup (deep_dive_signature, as in the Phase-2 sweep):
+        # the profiles still missing against an opponent are grouped by
+        # battle signature, only each group's first missing profile is
+        # simmed, and its scores are stored for the group's other missing
+        # profiles too. Only missing profiles join a group's fan-out, so a
+        # stored pair is always either served by the paths above or simmed.
         opps_needing_sim = []
         profile_needs = {}  # profile_key -> [(opp_idx, opp_data), ...]
-        also_put = {}  # (profile_key, simmed opp_idx) -> [aliased opp_idx]
+        # (simmed profile_key, simmed opp_idx) -> [(profile_key, opp_idx)]
+        # whose IVs take that sim's scores; src_of inverts it per pair.
+        targets = {}
+        src_of = {}
         alias_of = {}  # form-state key -> first opponent this round
         n_seeded = 0
         for opp_idx, opp_data in opp_data_list:
-            any_missing = False
             opp_seedable = seed_data is not None and seed_opp_ok[opp_idx]
             alias = (alias_of.setdefault(sim_keys[opp_idx], opp_idx)
                      if form_per_iv else opp_idx)
+            missing = []
             for pk, ivs in focal_profile_to_ivs.items():
                 rep = ivs[0]
                 if (rep, opp_idx) in cache.data:
@@ -474,21 +492,46 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
                         n_seeded += 1
                         continue
                 if alias != opp_idx:
-                    # The alias came first: it is cached by now, or its
-                    # sim for this profile is already queued.
+                    # The alias came first: it is cached by now, or the
+                    # sim serving its pair for this profile is queued.
                     av = cache.data.get((rep, alias))
                     if av is not None:
                         for focal_idx in ivs:
                             cache.put(focal_idx, opp_idx, av)
                     else:
-                        also_put[(pk, alias)].append(opp_idx)
+                        targets[src_of[(pk, alias)]].append((pk, opp_idx))
                     continue
-                profile_needs.setdefault(pk, []).append((opp_idx, opp_data))
-                if form_per_iv:
-                    also_put[(pk, opp_idx)] = []
-                any_missing = True
-            if any_missing:
-                opps_needing_sim.append((opp_idx, opp_data))
+                missing.append(pk)
+            if not missing:
+                continue
+            if signature_dedup and len(missing) > 1:
+                if focal_side is None:
+                    focal_side = sig.build_focal_side(
+                        focal_mon, focal_types, fm_template, cms_template,
+                        [(pk, *dat) for pk, dat in focal_profile_data.items()],
+                        max_cp, shadow)
+                a, d, s, atk_, def_, hp_, lv = iv_meta[opp_idx]
+                groups = sig.signature_groups(focal_side, sig.build_opp_side(
+                    {'mon': focal_mon, 'ivs': (a, d, s), 'level': lv,
+                     'types': focal_types, 'fm': fm_template,
+                     'cms': cms_template, 'atk': atk_, 'def_': def_,
+                     'shadow': shadow}, max_cp))
+                missing_set = set(missing)
+                sim_groups = []
+                for _rep_pos, members in groups:
+                    ms = [profile_keys[p] for p in members
+                          if profile_keys[p] in missing_set]
+                    if ms:
+                        sim_groups.append(ms)
+            else:
+                sim_groups = [[pk] for pk in missing]
+            for ms in sim_groups:
+                key = (ms[0], opp_idx)
+                profile_needs.setdefault(ms[0], []).append((opp_idx, opp_data))
+                targets[key] = [(pk, opp_idx) for pk in ms]
+                for pk in ms:
+                    src_of[(pk, opp_idx)] = key
+            opps_needing_sim.append((opp_idx, opp_data))
 
         n_profiles = len(focal_profile_data)
         n_scen = len(shield_scenarios)
@@ -503,33 +546,25 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
                         f"{n_profiles} unique focal profiles, "
                         f"~{n_round_sims:,} sims to run")
 
-            # Build the focal profile chunks. We sim each unique (atk, def, hp)
-            # exactly once per opponent. After workers return, we expand the
-            # results to all focal IVs that share that profile.
-            # Profiles are grouped by the opponents they still need (one
-            # group, every profile x every opponent needing sim, unless a
-            # seed or a partial cache served some pairs).
-            groups = {}  # tuple of opp idx -> (profile rows, opp list)
+            # Build the chunks per opponent: each opponent's simmed profiles
+            # (signature dedup leaves every opponent its own subset). Split
+            # by sims: about 8 chunks per worker over the round's (profile,
+            # opponent) pairs, each opponent's list cut so every chunk
+            # carries about the same number of pairs. Even chunks keep the
+            # round's last wave short (the round is a barrier); results are
+            # keyed by (profile, opponent) so the cut never changes them.
+            by_opp = {}  # opp_idx -> (profile rows, [(opp_idx, opp_data)])
             for pk, dat in focal_profile_data.items():
-                needs = profile_needs.get(pk)
-                if needs:
-                    g = groups.setdefault(tuple(o for o, _ in needs),
-                                          ([], needs))
-                    g[0].append((pk, *dat))
-            # Split by sims, not profiles: about 8 chunks per worker over
-            # the round's (profile, opponent) pairs, each group cut by
-            # profiles so every chunk carries about the same number of
-            # pairs. Even chunks keep the round's last wave short (the
-            # round is a barrier); results are keyed by (profile, opponent)
-            # so the cut never changes them.
-            n_round_pairs = sum(len(pl) * len(go) for pl, go in groups.values())
+                for o, od in profile_needs.get(pk, ()):
+                    by_opp.setdefault(o, ([], [(o, od)]))[0].append((pk, *dat))
+            n_round_pairs = sum(len(pl) for pl, _ in by_opp.values())
             n_chunks_target = 8 * n_workers
             pairs_per_chunk = max(1, -(-n_round_pairs // n_chunks_target))
             worker_args = []
-            for profile_list, g_opps in groups.values():
-                chunk_size = max(1, -(-pairs_per_chunk // len(g_opps)))
-                worker_args += [(profile_list[i:i+chunk_size], g_opps)
-                                for i in range(0, len(profile_list), chunk_size)]
+            for profile_list, g_opps in by_opp.values():
+                worker_args += [(profile_list[i:i+pairs_per_chunk], g_opps)
+                                for i in range(0, len(profile_list),
+                                               pairs_per_chunk)]
             chunks = worker_args
 
             init_args = (species, focal_types,
@@ -565,9 +600,9 @@ def iterative_slayer_discovery(species, league, shadow, fast_id, charged_ids,
             # Merge into cache, expanding profile results to all matching focal IVs
             merge_start = _time.time()
             for chunk in chunk_results:
-                for (profile_key, opp_idx), scores in chunk.items():
-                    for o in [opp_idx] + also_put.get((profile_key, opp_idx), []):
-                        for focal_idx in focal_profile_to_ivs[profile_key]:
+                for key, scores in chunk.items():
+                    for pk, o in targets[key]:
+                        for focal_idx in focal_profile_to_ivs[pk]:
                             cache.put(focal_idx, o, scores)
             merge_elapsed = _time.time() - merge_start
             if merge_elapsed > 1.0:
