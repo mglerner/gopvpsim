@@ -55,6 +55,7 @@ a bake must not silently ship a page with no links. The check is per
 moveset (a split dive ships one page per moveset), after the size cap.
 """
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -283,6 +284,115 @@ def _put(tree, key, iv, cell, value):
     tree.setdefault(key, {}).setdefault(str(iv), {})[str(cell)] = value
 
 
+class _Replayed:
+    """What :func:`pvpoke_sandbox.replay_mismatches` reads of a battle
+    result (both sides' scores, ending HP and energy), small enough to
+    send back from a pool worker."""
+
+    def __init__(self, r):
+        self.scores = (r.pvpoke_score(0), r.pvpoke_score(1))
+        self.hp_remaining = r.hp_remaining
+        self.energy_remaining = r.energy_remaining
+
+    def pvpoke_score(self, player):
+        return self.scores[player]
+
+
+def _cell(b, task):
+    """Re-sim one candidate cell on both tiers and build its sandbox URL.
+
+    ``(code, detail)`` for a refusal (``detail`` is the transcription
+    error behind a ``v``, else None), or ``(None, (url, replayed, stages,
+    action string))`` for a URL to verify."""
+    mi, iv, l51, mode, pmode, si, oi, s_at, p_at, se_at, pe_at = task
+    r, bp0, bp1 = b.battle(mi, iv, l51, mode, si, oi, tier_diff.STRAT_TIER,
+                           True)
+    rp, _p0, _p1 = b.battle(mi, iv, l51, pmode, si, oi, 'pvpoke', False)
+    if (round(r.pvpoke_score(0)) != s_at
+            or round(rp.pvpoke_score(0)) != p_at
+            or (se_at is not None and r.energy_remaining[0] != se_at)
+            or (pe_at is not None and rp.energy_remaining[0] != pe_at)):
+        return 'g', None
+    _o, ospec = b.opp(oi, rendering.parse_mode(mode)[0])
+    if ospec is None:
+        return 'x', None
+    try:
+        a_list, _auto = S.timeline_to_actions(
+            r, bp0, bp1, partial_buffs=S.PAGE_LINK_PARTIAL_BUFFS)
+        fspec = b.focal_spec(mi, iv, l51)
+        e0 = bp0.initial_energy
+        if e0:
+            fspec.start_hp, fspec.start_energy = 'full', e0
+            ospec = S.PokeSpec(**{**ospec.__dict__, 'start_hp': 'full',
+                                  'start_energy': 0})
+        url = S.sandbox_url(b.cp, fspec, ospec,
+                            b.state['shield_scenarios'][si], a_list,
+                            move_ids=True)
+    except S.SandboxLinkRefused as e:
+        return e.code, None
+    except ValueError as e:
+        return 'v', str(e)
+    stages = [SimpleNamespace(atk_stage=p.atk_stage, def_stage=p.def_stage)
+              for p in (bp0, bp1)]
+    return None, (url, _Replayed(r), stages, S.action_str(a_list))
+
+
+#: The state keys :class:`_Builder` reads; a pool worker gets only these
+#: (and of each moveset only its label and spread tables).
+_BUILDER_KEYS = ('species', 'league', 'shadow', 'opponent_names',
+                 'opp_movesets', 'threshold_registry', 'shield_scenarios',
+                 'mechanics')
+_MOVESET_KEYS = ('label', 'meta', 'meta_l51')
+
+#: Fewer cells than this re-sim in the parent: they take a fraction of a
+#: second there (~0.2-4 ms a cell), about what sending the state to the
+#: workers costs.
+POOL_MIN_CELLS = 256
+
+_worker_builder = {}
+
+
+def _cells_init(slim):
+    _worker_builder['b'] = _Builder(slim)
+
+
+def _cells_task(item):
+    start, chunk = item
+    b = _worker_builder['b']
+    return start, [_cell(b, t) for t in chunk]
+
+
+def _pool_size():
+    """Worker count of the dive's long-lived pool, or None without one."""
+    from deep_dive_lib import sweep
+    return sweep._shared_pool[0] if sweep._shared_pool is not None else None
+
+
+def _run_cells(state, b, tasks, procs):
+    """:func:`_cell` of every task, in task order: on the dive's
+    long-lived pool when one is alive (or as priority tasks beside
+    background sweeps) and there are at least :data:`POOL_MIN_CELLS`,
+    else serially here. Every cell's battles are
+    independent and deterministic, so where they run changes nothing."""
+    from deep_dive_lib import sweep
+    if (len(tasks) < POOL_MIN_CELLS
+            or (procs is None and sweep._background is None)):
+        return [_cell(b, t) for t in tasks]
+    slim = {k: state[k] for k in _BUILDER_KEYS if k in state}
+    slim['moveset_data'] = [{k: md[k] for k in _MOVESET_KEYS if k in md}
+                            for md in state['moveset_data']]
+    # A few chunks per worker balance the load; a chunk per cell would
+    # pay a round trip per two battles.
+    n_chunks = 4 * (procs or os.cpu_count() or 1)
+    size = max(1, -(-len(tasks) // n_chunks))
+    items = [(i, tasks[i:i + size]) for i in range(0, len(tasks), size)]
+    out = [None] * len(tasks)
+    for start, res in sweep.pool_imap_unordered(procs, _cells_init, (slim,),
+                                                _cells_task, items):
+        out[start:start + len(res)] = res
+    return out
+
+
 def build(state, sp_ranks_by_moveset, *, pvpoke_root=None, commit=None):
     """``state['sandbox']`` for a two-tier state (module docstring), or
     None for a single-tier one. ``sp_ranks_by_moveset[mi]`` is the
@@ -310,6 +420,7 @@ def build(state, sp_ranks_by_moveset, *, pvpoke_root=None, commit=None):
     # embeds one) repeats its L50 twin's battles, so those are not re-simmed
     # or re-verified but copied. {battle key: (strat key, iv, cell)}.
     seen, copies = {}, []
+    keys, tasks = [], []   # cells to re-sim, in enumeration order
     n_cand = {}    # moveset index -> differing named cells (before the cap)
     for mi in range(len(state['moveset_data'])):
         pairs = _moveset_pairs(scores, mi)
@@ -335,53 +446,25 @@ def build(state, sp_ranks_by_moveset, *, pvpoke_root=None, commit=None):
                         copies.append(((sk, iv, cell), seen[bkey]))
                         continue
                     seen[bkey] = (sk, iv, cell)
-                    r, bp0, bp1 = b.battle(mi, iv, l51, mode, si, oi,
-                                           tier_diff.STRAT_TIER, True)
-                    rp, _p0, _p1 = b.battle(mi, iv, l51, pmode, si, oi,
-                                            'pvpoke', False)
-                    if (round(r.pvpoke_score(0)) != st[at]
-                            or round(rp.pvpoke_score(0)) != pv[at]
-                            or (se is not None
-                                and r.energy_remaining[0] != se[at])
-                            or (pe is not None
-                                and rp.energy_remaining[0] != pe[at])):
-                        _put(none, sk, iv, cell, 'g')
-                        continue
-                    _o, ospec = b.opp(oi, rendering.parse_mode(mode)[0])
-                    if ospec is None:
-                        _put(none, sk, iv, cell, 'x')
-                        continue
-                    try:
-                        a_list, _auto = S.timeline_to_actions(
-                            r, bp0, bp1,
-                            partial_buffs=S.PAGE_LINK_PARTIAL_BUFFS)
-                        fspec = b.focal_spec(mi, iv, l51)
-                        e0 = bp0.initial_energy
-                        if e0:
-                            fspec.start_hp, fspec.start_energy = 'full', e0
-                            ospec = S.PokeSpec(**{**ospec.__dict__,
-                                                  'start_hp': 'full',
-                                                  'start_energy': 0})
-                        url = S.sandbox_url(
-                            b.cp, fspec, ospec,
-                            state['shield_scenarios'][si], a_list,
-                            move_ids=True)
-                    except S.SandboxLinkRefused as e:
-                        _put(none, sk, iv, cell, e.code)
-                        continue
-                    except ValueError as e:
-                        logger.debug(f'    sandbox: {sk} iv {iv} cell {cell} '
-                                     f'not transcribable: {e}')
-                        _put(none, sk, iv, cell, 'v')
-                        continue
-                    stages = [SimpleNamespace(atk_stage=p.atk_stage,
-                                              def_stage=p.def_stage)
-                              for p in (bp0, bp1)]
-                    pending.append((sk, iv, cell, url, r, stages,
-                                    S.action_str(a_list)))
+                    keys.append((sk, iv, cell))
+                    tasks.append((mi, iv, l51, mode, pmode, si, oi, st[at],
+                                  pv[at], None if se is None else se[at],
+                                  None if pe is None else pe[at]))
+    procs = _pool_size()
+    for (sk, iv, cell), (code, got) in zip(keys, _run_cells(state, b, tasks,
+                                                            procs)):
+        if code is not None:
+            if got is not None:
+                logger.debug(f'    sandbox: {sk} iv {iv} cell {cell} '
+                             f'not transcribable: {got}')
+            _put(none, sk, iv, cell, code)
+            continue
+        url, replayed, stages, act = got
+        pending.append((sk, iv, cell, url, replayed, stages, act))
     t_sim = time.time() - t0
     t1 = time.time()
-    reps = S.verify_urls([p[3] for p in pending], pvpoke_root=pvpoke_root)
+    reps = S.verify_urls([p[3] for p in pending], pvpoke_root=pvpoke_root,
+                         processes=procs or 1)
     t_verify = time.time() - t1
     for (sk, iv, cell, _url, r, stages, act), rep in zip(pending, reps):
         if S.replay_mismatches(rep, r, *stages):

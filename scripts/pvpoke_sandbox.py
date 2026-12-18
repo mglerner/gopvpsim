@@ -1029,8 +1029,14 @@ def verify_url(url, *, pvpoke_root=None, default_ivs='gamemaster',
     return res
 
 
+#: Fewest URLs a node batch of :func:`verify_urls` gets when the URLs are
+#: split over several processes: PvPoke's boot (a fraction of a second)
+#: stays small beside the batch (~0.3 ms a URL).
+VERIFY_MIN_BATCH = 500
+
+
 def verify_urls(urls, *, pvpoke_root=None, default_ivs='gamemaster',
-                driver=URL_DRIVER, page=True):
+                driver=URL_DRIVER, page=True, processes=1):
     """:func:`verify_url` for many URLs in ONE node process (the driver's
     ``--batch`` mode): PvPoke is booted once instead of once per URL.
 
@@ -1038,12 +1044,31 @@ def verify_urls(urls, *, pvpoke_root=None, default_ivs='gamemaster',
     URL does not raise: its dict carries ``'error'`` (the driver's code,
     or ``'EXCEPTION: ...'``), so one bad link cannot hide the rest.  A
     driver crash still raises.
+
+    ``processes`` > 1 splits the URLs into contiguous batches of at least
+    :data:`VERIFY_MIN_BATCH`, run in that many node processes at once.
+    The driver builds every battle fresh per URL, so the results are the
+    same, and they are returned in the same order.
     """
     urls = list(urls)
     if not urls:
         return []
     if any('\n' in u for u in urls):
         raise ValueError('a URL contains a newline; the batch is line-based')
+    n = min(processes, len(urls) // VERIFY_MIN_BATCH)
+    if n < 2:
+        return _verify_batch(urls, pvpoke_root, default_ivs, driver, page)
+    from concurrent.futures import ThreadPoolExecutor
+    size = -(-len(urls) // n)
+    parts = [urls[i:i + size] for i in range(0, len(urls), size)]
+    with ThreadPoolExecutor(len(parts)) as ex:
+        done = ex.map(lambda part: _verify_batch(
+            part, pvpoke_root, default_ivs, driver, page), parts)
+        return [rep for part in done for rep in part]
+
+
+def _verify_batch(urls, pvpoke_root, default_ivs, driver, page):
+    """One node process of :func:`verify_urls` on ``urls``."""
     cmd = ['node', str(driver), '--batch', '--default-ivs', default_ivs]
     if not page:
         cmd.append('--single-run')
