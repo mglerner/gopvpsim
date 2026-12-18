@@ -1134,9 +1134,9 @@ def iv_sweep(species, fast_id, charged_ids, league, shadow,
     Only ``n_sims`` differs from a full sweep (it counts the sims run).
 
     ``want_results=False`` (opt-in) says the caller discards ``results``:
-    when every column is a cache hit, the sweep then returns None in its
-    place and builds no per-IV dicts; every other return value is the same.
-    A sweep that sims anything still returns ``results``.
+    the sweep then returns None in its place and builds no per-IV dicts;
+    every other return value is the same. A ``capture_metrics`` sweep that
+    sims anything still returns ``results``.
 
     Returns (results, n_sims, canonical_scores, canonical_meta, canonical_energy)
     where results is one dict per IV, sorted by avg_score desc, and
@@ -2084,7 +2084,7 @@ def _sweep_prepare_tail(head):
         profile_per_opp={}, profile_energy_per_opp={},
         profile_metrics_per_opp={}, n_sims=0, rep_members=None,
         column_memo=column_memo, memo_keys=memo_keys, memo_rows=memo_rows,
-        rep_scores={}, rep_energy={}, head=head,
+        rep_scores={}, rep_energy={}, head=head, planes=None,
         base_cols=head['base_cols'], moved_pks=head['moved_pks'],
         want_results=head['want_results'])
     if memo_rows:
@@ -2109,7 +2109,13 @@ def _sweep_merge(p, chunk_result):
     the chunk arrives: the parent does this while the workers are still
     simming instead of after the pool. Energy is always present (the worker
     always returns it); ``_sweep_finish`` passes it to the caller only
-    when capture_energy is true."""
+    when capture_energy is true.
+
+    Without capture_metrics the cells go into dense per-profile planes
+    instead (``_sweep_merge_dense``); ``_sweep_finish_dense`` builds the
+    return value from them."""
+    if not p.capture_metrics:
+        return _sweep_merge_dense(p, chunk_result)
     pair_res, pair_en, pair_met, chunk_sims = chunk_result
     profile_per_opp = p.profile_per_opp
     profile_energy_per_opp = p.profile_energy_per_opp
@@ -2167,9 +2173,246 @@ def _sweep_merge(p, chunk_result):
     p.n_sims += chunk_sims
 
 
+def _dense_planes(p):
+    """``p``'s dense cell planes, made on first use: score (float64) and
+    energy (int64) per (profile row, opponent, scenario), and which
+    (profile row, opponent) cells a pool result filled. A profile's row is
+    its position in ``p.profile_list`` (``profile_to_indices`` order)."""
+    if p.planes is None:
+        import numpy as _np
+        shape = (len(p.profile_list), len(p.opp_cache),
+                 len(p.shield_scenarios))
+        p.planes = (_np.zeros(shape, dtype=_np.float64),
+                    _np.zeros(shape, dtype=_np.int64),
+                    _np.zeros(shape[:2], dtype=bool))
+    return p.planes
+
+
+def _sweep_merge_dense(p, chunk_result):
+    """``_sweep_merge`` without capture_metrics: each representative's row
+    goes to every member of its signature group, in its own column and its
+    opponent-dedup duplicates, in the planes of ``_dense_planes``, with one
+    numpy assignment per chunk."""
+    import numpy as _np
+    pair_res, pair_en, _pair_met, chunk_sims = chunk_result
+    score, energy, simmed = _dense_planes(p)
+    rep_members = p.rep_members
+    if rep_members is None:
+        profile_list = p.profile_list
+        rep_members = p.rep_members = {
+            (profile_list[rep_pos][0], oi): members
+            for oi, groups in p.groups_by_opp.items()
+            for rep_pos, members in groups}
+    keys = list(pair_res)
+    if keys:
+        sc = _np.array([pair_res[k] for k in keys])
+        en = _np.array([pair_en[k] for k in keys])
+        # The per-IV results give simmed cells their Python int type
+        # (_sweep_finish_dense); a pool result is always ints.
+        if sc.dtype.kind != 'i' or en.dtype.kind != 'i':
+            raise TypeError("sweep: a pool result row is not all ints")
+        counts = [len(rep_members[k]) for k in keys]
+        rows = _np.fromiter(
+            (pos for k in keys for pos in rep_members[k]), dtype=_np.intp,
+            count=sum(counts))
+        src = _np.repeat(_np.arange(len(keys)), counts)
+        ois = _np.repeat(_np.fromiter((k[1] for k in keys), dtype=_np.intp,
+                                      count=len(keys)), counts)
+        sc = sc[src]
+        en = en[src]
+        score[rows, ois] = sc
+        energy[rows, ois] = en
+        simmed[rows, ois] = True
+        dups_of_rep = p.dups_of_rep
+        if dups_of_rep:
+            for rep_oi in {k[1] for k in keys}:
+                dups = dups_of_rep.get(rep_oi)
+                if not dups:
+                    continue
+                sel = ois == rep_oi
+                r_sel, sc_sel, en_sel = rows[sel], sc[sel], en[sel]
+                for oi in dups:
+                    score[r_sel, oi] = sc_sel
+                    energy[r_sel, oi] = en_sel
+                    simmed[r_sel, oi] = True
+    if p.memo_keys:
+        p.rep_scores.update(pair_res)
+        p.rep_energy.update(pair_en)
+    p.n_sims += chunk_sims
+
+
+def _sweep_finish_dense(p):
+    """``_sweep_finish`` from the planes ``_sweep_merge_dense`` filled
+    (without capture_metrics, unless every column is a cache hit): the same
+    return value, the same cache columns and memo rows.
+
+    Each per-IV ``per_opp`` dict keeps the old key order (the missing
+    columns' (si, oi) keys oi-major in ``missing_ois`` order, then the hit
+    columns' in ``cached_cols`` order) and value types (a simmed cell's
+    score is a Python int, a hit or base-seeded one a float; energies are
+    ints). ``avg_score`` is the exact sum of the cells over their count:
+    integer-valued cells sum exactly in any order; otherwise the builtin
+    sum runs over the cells in canonical (si, oi) order, as before. With
+    ``want_results`` False, ``results`` is None."""
+    import numpy as _np
+    shield_scenarios = p.shield_scenarios
+    capture_energy = p.capture_energy
+    opp_cache = p.opp_cache
+    iv_meta = p.iv_meta
+    profile_to_indices = p.profile_to_indices
+    sweep_cache = p.sweep_cache
+    cached_cols = p.cached_cols or {}
+    missing_ois = list(p.missing_ois)
+    n_sc = len(shield_scenarios)
+    n_opp = len(opp_cache)
+    score, energy, simmed = _dense_planes(p)
+    n_rows = score.shape[0]
+    first = _np.fromiter((idxs[0] for idxs in profile_to_indices.values()),
+                         dtype=_np.intp, count=n_rows)
+
+    # Missing cells no simmed group covered: base-seeded (iv_sweep's
+    # base_max_level) from the column cached at that cap, at the profile's
+    # first IV.
+    holes = ~simmed[:, missing_ois]
+    if holes.any():
+        if p.base_cols is None:
+            bad = holes
+        else:
+            moved = _np.fromiter((pk in p.moved_pks
+                                  for pk in profile_to_indices),
+                                 dtype=bool, count=n_rows)
+            bad = holes & moved[:, None]
+        if bad.any():
+            r, j = _np.argwhere(bad)[0]
+            raise RuntimeError(
+                f"base-seeded sweep: profile {p.profile_list[r][0]} moves "
+                f"but its cell (0, {missing_ois[j]}) was not simmed")
+        for j, oi in enumerate(missing_ois):
+            rr = _np.flatnonzero(holes[:, j])
+            if rr.size:
+                planes = p.base_cols[oi]
+                score[rr, oi] = planes['score'][first[rr]]
+                energy[rr, oi] = planes['energy'][first[rr]]
+
+    # Cache-hit columns: every IV of a profile fights the same battles, so
+    # the profile's first IV reads the stored per-IV column exactly.
+    for oi, planes in cached_cols.items():
+        score[:, oi] = planes['score'][first]
+        energy[:, oi] = planes['energy'][first]
+
+    # Each IV's profile row, in iv_meta order.
+    iv_rows = _np.empty(len(iv_meta), dtype=_np.intp)
+    for r, idxs in enumerate(profile_to_indices.values()):
+        iv_rows[idxs] = r
+
+    # Persist freshly simmed columns (expanded to per-IV order).
+    if sweep_cache is not None and missing_ois:
+        import sweep_cache as swc
+        all_idx = _np.fromiter(
+            (i for idxs in profile_to_indices.values() for i in idxs),
+            dtype=_np.intp)
+        all_rows = iv_rows[all_idx]
+        for oi in missing_ois:
+            opp = opp_cache[oi]
+            score_col = _np.empty((p.n_ivs_total, n_sc), dtype=_np.float64)
+            energy_col = _np.empty((p.n_ivs_total, n_sc), dtype=_np.float64)
+            score_col[all_idx] = score[all_rows, oi]
+            energy_col[all_idx] = energy[all_rows, oi]
+            sweep_cache.put_column(
+                swc.column_key_fields(
+                    opp['species'], opp['shadow'],
+                    opp['ivs'], opp['level'],
+                    opp['fast_id'], opp['charged_ids'],
+                    policy=swc.normalize_policy_for_pair(
+                        p.policy_tier, p.species, opp['species'])),
+                {'score': score_col, 'energy': energy_col})
+
+    # Column memo: as _sweep_finish.
+    if p.memo_keys:
+        profile_list = p.profile_list
+        for oi, mk in p.memo_keys.items():
+            if oi in p.memo_rows:
+                continue
+            reps = [rep_pos for rep_pos, _m in p.groups_by_opp[oi]]
+            keys = [(profile_list[rep_pos][0], oi) for rep_pos in reps]
+            sc = _np.asarray([p.rep_scores[k] for k in keys])
+            en = _np.asarray([p.rep_energy[k] for k in keys])
+            if sc.dtype == _np.int64 and en.dtype == _np.int64:
+                p.column_memo[mk] = (_np.asarray(reps, dtype=_np.int32),
+                                    sc.astype(_np.int32),
+                                    en.astype(_np.int32))
+        p.rep_scores = p.rep_energy = None
+
+    canonical_meta = [(m['atk_iv'], m['def_iv'], m['sta_iv'],
+                       m['level'], m['cp'], m['atk'], m['def_'], m['hp'])
+                      for m in iv_meta]
+    # Canonical order: per IV, si-major then oi. round() is half-to-even,
+    # as np.rint; energies are ints.
+    canon_sc = score.transpose(0, 2, 1)
+    canonical_scores = _np.rint(canon_sc[iv_rows]).astype(
+        _np.int64).ravel().tolist()
+    canonical_energy = (energy.transpose(0, 2, 1)[iv_rows].ravel().tolist()
+                        if capture_energy else None)
+    if not p.want_results:
+        return None, p.n_sims, canonical_scores, canonical_meta, \
+            canonical_energy
+
+    # Per-profile dicts, built from the planes: old key order and types.
+    cols = missing_ois + list(cached_cols)
+    keys = [(si, oi) for oi in cols for si in range(n_sc)]
+    sub = score[:, cols]
+    obj = sub.astype(object)
+    sim_cells = simmed[:, cols]
+    obj[sim_cells] = sub[sim_cells].astype(_np.int64).astype(object)
+    sc_rows = obj.reshape(n_rows, -1).tolist()
+    per_opp_by_row = [dict(zip(keys, row)) for row in sc_rows]
+    if capture_energy:
+        en_rows = energy[:, cols].reshape(n_rows, -1).tolist()
+        en_by_row = [dict(zip(keys, row)) for row in en_rows]
+    count = len(keys)
+    if count != n_sc * n_opp:
+        raise RuntimeError("sweep: a column is neither simmed nor a hit")
+    if _np.array_equal(score, _np.rint(score)):
+        totals = score.sum(axis=(1, 2)).tolist()
+    else:
+        canon_obj = _np.empty((n_rows, n_opp, n_sc), dtype=object)
+        canon_obj[:, cols] = obj
+        totals = [sum(row) for row in
+                  canon_obj.transpose(0, 2, 1).reshape(n_rows, -1).tolist()]
+    avg_by_row = [t / count if count else 0 for t in totals]
+
+    results = []
+    for idx, meta in enumerate(iv_meta):
+        row = iv_rows[idx]
+        result = dict(meta)
+        result['avg_score'] = avg_by_row[row]
+        result['per_opp'] = per_opp_by_row[row]
+        if capture_energy:
+            result['per_opp_energy'] = en_by_row[row]
+        results.append(result)
+
+    results.sort(key=lambda r: r['avg_score'], reverse=True)
+    for i, r in enumerate(results):
+        r['battle_rank'] = i + 1
+    # As _sweep_finish (iv_rank's convention).
+    by_sp = sorted(results,
+                   key=lambda r: (r['stat_product'],
+                                  r['atk_iv'] + r['def_iv'] + r['sta_iv'],
+                                  -r['atk_iv'], -r['def_iv'], -r['sta_iv']),
+                   reverse=True)
+    for i, r in enumerate(by_sp):
+        r['sp_rank'] = i + 1
+    return results, p.n_sims, canonical_scores, canonical_meta, \
+        canonical_energy
+
+
 def _sweep_finish(p):
     """``iv_sweep``'s parent-side tail, after every chunk of the pool's
     results went through ``_sweep_merge``: its return value."""
+    if not p.capture_metrics and not (
+            p.cached_cols and not p.missing_ois and p.base_cols is None
+            and len(p.cached_cols) == len(p.opp_cache)):
+        return _sweep_finish_dense(p)
     species = p.species
     shield_scenarios = p.shield_scenarios
     capture_energy = p.capture_energy
