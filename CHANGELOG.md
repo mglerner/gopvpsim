@@ -36,6 +36,22 @@ Before the first both-seat cold bake (Michael's go, 2026-12-18 night).
   row matches JS comments and the PvPoke view's own sentence on every
   page: its count is never 0.
 
+## 2026-12-19 -- Sandbox links: pool workers get the moveset-variant registry
+
+The bake's first dive (Swalot, EUIC cup) exited 1 after 32 s:
+`sandbox_cells._Builder.opp` in a pool worker raised "No
+defaultIVs['cp1500'] for 'Swalot (Mud Shot / Sludge+Ice Beam)'". Root
+cause: b9b35ec moved the link re-sims onto the dive's pool, and
+`parse_opponent_spec` reads the process-local variant registry, which
+`_cells_init` did not carry (a worker has it only after a slayer task).
+`_cells_init(slim, variants)` now installs the parent's registry. Not an
+engine file; the chain was relaunched. Test:
+`tests/test_sandbox_cells_pool.py::test_worker_init_carries_the_moveset_variant_registry`
+(with the pre-fix failure as its control). Seen on the way: the
+gamemaster has two entries named Swalot (`swalot`, `swalotm`) and
+`pvpoke_links.species_id` returns the second; links are replay-verified,
+so a wrong id refuses the link, not checked further.
+
 ## 2026-12-18 -- Sandbox-link verify: a crashed node driver is run again
 
 Pre-dive checklist finding (L3 x survive). `pvpoke_sandbox._verify_batch`

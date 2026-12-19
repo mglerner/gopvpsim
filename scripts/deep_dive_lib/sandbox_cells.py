@@ -71,7 +71,7 @@ import deep_dive_rendering as rendering
 import pvpoke_links
 import pvpoke_sandbox as S
 from deep_dive_logging import get_logger
-from deep_dive_lib import tier_diff
+from deep_dive_lib import opponents, tier_diff
 from deep_dive_lib.opponents import (parse_opponent_spec, resolve_opp_ivs,
                                      variant_ivs)
 from deep_dive_lib.sweep import BattleSide, build_battle_pair, tier_policies
@@ -352,7 +352,12 @@ POOL_MIN_CELLS = 256
 _worker_builder = {}
 
 
-def _cells_init(slim):
+def _cells_init(slim, variants):
+    # ``parse_opponent_spec`` reads the process-local variant registry: a
+    # worker that has not run a slayer round has none, and a moveset
+    # variant's display name ('Swalot (Mud Shot / Sludge+Ice Beam)') then
+    # reads as a species.
+    opponents._OPPONENT_VARIANT_REGISTRY.update(variants)
     _worker_builder['b'] = _Builder(slim)
 
 
@@ -387,7 +392,9 @@ def _run_cells(state, b, tasks, procs):
     size = max(1, -(-len(tasks) // n_chunks))
     items = [(i, tasks[i:i + size]) for i in range(0, len(tasks), size)]
     out = [None] * len(tasks)
-    for start, res in sweep.pool_imap_unordered(procs, _cells_init, (slim,),
+    variants = dict(opponents._OPPONENT_VARIANT_REGISTRY)
+    for start, res in sweep.pool_imap_unordered(procs, _cells_init,
+                                                (slim, variants),
                                                 _cells_task, items):
         out[start:start + len(res)] = res
     return out

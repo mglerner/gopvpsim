@@ -91,3 +91,27 @@ def test_split_verify_equals_one_batch(both_tier_axes_state, monkeypatch):
     split = real_verify(urls, processes=4)
     assert len(one) == len(urls) and all('score' in r for r in one)
     assert split == one
+
+
+def test_worker_init_carries_the_moveset_variant_registry(monkeypatch):
+    """A pool worker resolves a moveset-variant opponent by its base
+    species. The variant registry is process-local, so ``_cells_init``
+    has to bring it. Pre-fix (2026-12-19) it did not, and the first dive
+    of the bake, Swalot in the EUIC cup (pool line ``Swalot | fast=MUD_SHOT
+    | charged=SLUDGE,ICE_BEAM``), died in ``_Builder.opp`` with
+    "No defaultIVs['cp1500'] for 'Swalot (Mud Shot / Sludge+Ice Beam)'"."""
+    from deep_dive_lib import opponents as O
+    name = 'Swalot (Mud Shot / Sludge+Ice Beam)'
+    slim = {'species': 'Swalot', 'league': 'great', 'shadow': False,
+            'opponent_names': [name],
+            'opp_movesets': [('MUD_SHOT', ['SLUDGE', 'ICE_BEAM'])],
+            'shield_scenarios': [(1, 1)], 'moveset_data': []}
+    monkeypatch.setattr(O, '_OPPONENT_VARIANT_REGISTRY', {})   # a new worker
+    monkeypatch.setattr(X, '_worker_builder', {})
+    # The failure the registry prevents (the control for this test).
+    with pytest.raises(ValueError, match='No defaultIVs'):
+        X._Builder(slim).opp(0, 'pvpoke')
+    X._cells_init(slim, {name: ('Swalot', False)})
+    side, spec = X._worker_builder['b'].opp(0, 'pvpoke')
+    assert side[0] == 'Swalot'
+    assert spec.fast == 'MUD_SHOT' and spec.charged == ['SLUDGE', 'ICE_BEAM']
