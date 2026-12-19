@@ -62,9 +62,6 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   Unknown whether stride 1 fails too; if it does the Cramorant GL page
   cannot publish as is. Log:
   `userdata/auto-optimize/2026-12-16-strat-cost/scratch/certifier-gl-A0/out/dive/certify/certify.log`.
-- **Sandbox-link verify is flaky:** Malamar GL's verify step died twice on
-  2026-12-18 with node "url driver failed" and passed on rerun both times.
-  Check that the chain retries or survives it (pre-dive checklist).
 - **Auto-optimize search dir** `userdata/auto-optimize/2026-12-16-strat-cost`
   is not formally ended (final pairing skipped, Michael 2026-12-18); the
   dashboard publisher and a JupyterLab may still run. Delete on his word.

@@ -2,6 +2,20 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-18 -- Sandbox-link verify: a crashed node driver is run again
+
+Pre-dive checklist finding (L3 x survive). `pvpoke_sandbox._verify_batch`
+raised on the first non-zero node exit, the dive exited 1, and
+`run_website_dives.py` stops the bake at the first failed dive. Node had
+exited that way twice on 2026-12-18 in Malamar GL's link verify (after
+'gamemaster loaded', no message; the rerun passed with the same counts
+both times, cause not found), so a 188-dive bake was unlikely to finish.
+Now a crashed batch is run again, `VERIFY_BATCH_TRIES` = 3 in all, with a
+`RuntimeWarning` per crash and the exit code in the final error. The
+driver is a pure function of its URLs, so a rerun returns the same
+results. Not an engine file. Test: `tests/test_sandbox_driver_retry.py`
+(a stand-in driver that crashes twice; pre-fix both tests fail).
+
 ## 2026-12-18 -- Cold two-tier dives about 22% faster, certifier slice 39% (auto-optimize, 9 commits)
 
 Search `userdata/auto-optimize/2026-12-16-strat-cost` on the cost the

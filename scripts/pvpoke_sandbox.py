@@ -1067,17 +1067,37 @@ def verify_urls(urls, *, pvpoke_root=None, default_ivs='gamemaster',
         return [rep for part in done for rep in part]
 
 
+#: Node processes a batch of :func:`verify_urls` may take before a driver
+#: crash raises. The driver is a pure function of its URLs, so a second
+#: run returns the same results; node has exited non-zero right after
+#: 'gamemaster loaded' with no message on a 23,340-URL dive and passed
+#: unchanged on a rerun (twice, 2026-12-18), and one failed dive stops a
+#: whole bake.
+VERIFY_BATCH_TRIES = 3
+
+
 def _verify_batch(urls, pvpoke_root, default_ivs, driver, page):
-    """One node process of :func:`verify_urls` on ``urls``."""
+    """One node process of :func:`verify_urls` on ``urls`` (a crashed
+    driver is run again, up to :data:`VERIFY_BATCH_TRIES` in all)."""
     cmd = ['node', str(driver), '--batch', '--default-ivs', default_ivs]
     if not page:
         cmd.append('--single-run')
-    out = subprocess.run(
-        cmd, input='\n'.join(urls) + '\n', capture_output=True, text=True,
-        env={**os.environ,
-             'PVPOKE_ROOT': str(pvpoke_root or DEFAULT_PVPOKE_ROOT)})
-    if out.returncode:
-        raise RuntimeError(f'url driver failed:\n{out.stderr}')
+    for tries_left in reversed(range(VERIFY_BATCH_TRIES)):
+        out = subprocess.run(
+            cmd, input='\n'.join(urls) + '\n', capture_output=True,
+            text=True,
+            env={**os.environ,
+                 'PVPOKE_ROOT': str(pvpoke_root or DEFAULT_PVPOKE_ROOT)})
+        if not out.returncode:
+            break
+        if not tries_left:
+            raise RuntimeError(
+                f'url driver failed (exit {out.returncode}, '
+                f'{VERIFY_BATCH_TRIES} tries):\n{out.stderr}')
+        warnings.warn(
+            f'url driver exited {out.returncode} on a batch of {len(urls)} '
+            f'URLs; running it again ({tries_left} tries left). stderr '
+            f'tail: {out.stderr[-300:]!r}', RuntimeWarning, stacklevel=2)
     res = [json.loads(line) for line in out.stdout.splitlines() if line]
     if len(res) != len(urls):
         raise RuntimeError(f'url driver returned {len(res)} results for '
