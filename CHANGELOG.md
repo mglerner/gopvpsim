@@ -2,6 +2,40 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-19 -- Pre-dive checklist, stride-1 Cramorant certification, bake launched
+
+Before the first both-seat cold bake (Michael's go, 2026-12-18 night).
+
+- **Certification (PLAN2 C6):** `cramorant_certify.py --simulate-us
+  --stride 1 --with-ss`, 16 workers, 44 min for ten pages beside other
+  jobs (122k cells/s). Bar (SS vs US): 0 failures, 0 identity violations,
+  selftest exact, GL 6 pages and UL 5; thinnest row GL 2v2, +0.045 mean.
+  The stride-17 sample's two GL failures (Peck / Dive + Fly 2v2) do not
+  occur at stride 1.
+- **Page set (checklist row L4 x freshness):** the strat screen moves it.
+  GL adds Peck / Dive + Hydro Pump and orders the reference Surf, Fly; UL
+  adds Peck / Fly + Surf and drops Peck / Dive. Artifacts from the live
+  pages alone would have failed the chain's `--check-artifact`. The
+  missing three were simulated from both-seat pages (GL: the 2026-12-17
+  search dive; UL: a registry-flag dive, cache off) in
+  `userdata/certify/prebake_site/`; `--check-artifact`, the certifier and
+  the article render (`blocked claims: none`) pass against that site.
+- **PvPoke pulled to `175bbf479`** (Michael): Holiday Cup, mega Master
+  rankings, a search filter in `GameMaster.js`. The four engine files,
+  `pokemon` and `moves` are unchanged (stamp `03e5a8ab48f4`), all four
+  pools match live rankings, curated audit 0 contradicted. Data cache
+  refreshed by `cp` (a copied `groups/*.json` carries a BOM that
+  `data.py` rejects: strip it).
+- **Cold, not migrated:** 0 columns at the engine. Blessing the 433,531
+  PvPoke-tier columns would leave the strat twins unpaired
+  (`sweep._quad_pair` needs the same missing columns), so it saves at
+  most about 23% of sweep time.
+- **Grid:** fast tier green (4244 passed), 188 of 188 dry-run dives on
+  both tiers with strat analysis and links, no `strat_u1_dp` leak, page
+  probe exact on three both-tier pages, 880 GB free. The stale-prose grep
+  row matches JS comments and the PvPoke view's own sentence on every
+  page: its count is never 0.
+
 ## 2026-12-18 -- Sandbox-link verify: a crashed node driver is run again
 
 Pre-dive checklist finding (L3 x survive). `pvpoke_sandbox._verify_batch`
