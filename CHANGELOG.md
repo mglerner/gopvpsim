@@ -36,6 +36,19 @@ Before the first both-seat cold bake (Michael's go, 2026-12-18 night).
   row matches JS comments and the PvPoke view's own sentence on every
   page: its count is never 0.
 
+## 2026-12-19 -- Registry: no sandbox links on the two Minior (Core only) dives
+
+The bake stopped at dive 110 of 188 (04:00, after 11702 s):
+`SandboxBuildError: sandbox links: no PvPoke species id for Minior (Core
+only)`. Root cause: the tier rule (c6d3748) put `--sandbox-links` on
+every dive, and the synthetic variant (`data.SPECIES_VARIANTS`) has no
+PvPoke species; PvPoke's `minior_core` always opens in Meteor, so no
+sandbox URL replays a Core-only battle. `sandbox_links=False` on both
+Core-only `EXTRA_DIVES` (186 of 188 dives carry links). Not an engine
+file; the chain was relaunched (dives 1-109 warm). Test:
+`tests/test_registry_tier_rule.py::test_no_sandbox_links_for_a_focal_pvpoke_cannot_name`
+(failed before the registry edit).
+
 ## 2026-12-19 -- Sandbox links: pool workers get the moveset-variant registry
 
 The bake's first dive (Swalot, EUIC cup) exited 1 after 32 s:

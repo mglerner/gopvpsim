@@ -94,13 +94,16 @@ EXTRA_DIVES = [
     # default), Acrobatics+Ancient Power, Power Gem+Ancient Power -- all
     # render under DEFAULT_TOP_MOVESETS. 'Minior (Core only)' is the
     # synthetic stored-form variant (data.SPECIES_VARIANTS): same Core IV
-    # spreads, no Meteor phase.
+    # spreads, no Meteor phase. PvPoke has no such species (its minior_core
+    # always opens in Meteor), so no sandbox URL can replay a Core-only
+    # battle: sandbox_links=False on both Core-only dives.
     dict(species='Minior (Core)', league='great', shadow=False,
          slug='minior-core-great-league',
          extra_args=['--fast', 'ROLLOUT'],
          reference='ROLLOUT,ACROBATICS,POWER_GEM'),
     dict(species='Minior (Core only)', league='great', shadow=False,
          slug='minior-core-only-great-league',
+         sandbox_links=False,
          extra_args=['--fast', 'ROLLOUT'],
          reference='ROLLOUT,ACROBATICS,POWER_GEM'),
     # Minior UL (2026-10-25, on request; PvPoke UL rank ~550). Same pins as
@@ -116,6 +119,7 @@ EXTRA_DIVES = [
          reference='ROLLOUT,ACROBATICS,POWER_GEM'),
     dict(species='Minior (Core only)', league='ultra', shadow=False,
          slug='minior-core-only-ultra-league',
+         sandbox_links=False,
          extra_args=['--fast', 'ROLLOUT', '--no-single-charged'],
          reference='ROLLOUT,ACROBATICS,POWER_GEM'),
 ]

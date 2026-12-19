@@ -29,6 +29,7 @@ import run_website_dives as rwd  # noqa: E402
 from tests.conftest import load_script  # noqa: E402
 from deep_dive_lib import sandbox_cells as SC  # noqa: E402
 from deep_dive_lib.score_pack import pack_u16  # noqa: E402
+from gopvpsim.data import SPECIES_VARIANTS  # noqa: E402
 
 FLAGS = (('--policy', 'both'), ('--analysis-tier', 'pogodives'),
          ('--sandbox-links', None))
@@ -47,6 +48,8 @@ def test_every_registry_command_carries_the_tier_flags_once():
     for d in dives:
         cmd = rwd.build_command(d, dives)
         for flag, want in FLAGS:
+            if flag == '--sandbox-links' and d['species'] in SPECIES_VARIANTS:
+                continue
             assert cmd.count(flag) == 1, (d['slug'], flag)
             if want is not None:
                 assert _values(cmd, flag) == [want], (d['slug'], flag)
@@ -68,7 +71,27 @@ def test_dry_run_prints_the_analysis_tier_on_every_dive(monkeypatch, capsys):
     out = capsys.readouterr().out.splitlines()
     n = sum('--analysis-tier pogodives' in line for line in out)
     assert n == len(rwd.DIVES) and n >= 150
-    assert sum('--sandbox-links' in line for line in out) == n
+    assert sum('--sandbox-links' in line for line in out) == n - len(
+        [d for d in rwd.DIVES if d['species'] in SPECIES_VARIANTS])
+
+
+def test_no_sandbox_links_for_a_focal_pvpoke_cannot_name():
+    """A synthetic variant ('Minior (Core only)') has no PvPoke species id,
+    so sandbox_cells.build raises on it. Pre-fix (2026-12-19 bake, dive
+    110 of 188): both Core-only dives carried --sandbox-links and the chain
+    stopped on 'no PvPoke species id for Minior (Core only)'."""
+    import pvpoke_links
+    linked = [d for d in rwd.DIVES
+              if '--sandbox-links' in rwd.build_command(d, rwd.DIVES)]
+    assert len(linked) >= 150
+    assert pvpoke_links.species_id('Minior (Core)', False) == 'minior_core'
+    unnamed = [d['slug'] for d in linked
+               if pvpoke_links.species_id(d['species'],
+                                          bool(d.get('shadow'))) is None]
+    assert unnamed == []
+    off = [d['slug'] for d in rwd.DIVES if d not in linked]
+    assert sorted(off) == ['minior-core-only-great-league',
+                           'minior-core-only-ultra-league']
 
 
 def _cmd(**keys):
