@@ -12,9 +12,9 @@ detail lives in the sections below.
   gates green on a standalone re-run (`userdata/logs/ship_gates_20261219.log`).
   The chain's status line still reads `[FAIL]` (its gate step ran before
   four artifact pins were moved, 68dba13), so `verify_overnight.py` is red
-  on chain status only. Michael to look at before publish: the Vegas
-  default-play tile is now 19 / 44 (was 20 / 46); "Handoff: before
-  publish" below. Waiting on Michael: strategy-page text C1-C12
+  on chain status only (not a publish gate). Publish dry run green
+  ("Handoff: before publish" below); Michael to look at: the Vegas
+  default-play tile is now 19 / 44 (was 20 / 46). Waiting on Michael: strategy-page text C1-C12
   (`~/coding/reports/cramorant-article-slot-drafts-2026-12-16.html`).
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
@@ -48,9 +48,14 @@ Michael 2026-12-15: the strat is on for everyone in the battle, is the page
 default, and every dive gets a PvPoke toggle that says "no difference" when
 the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 
-- **Handoff: before publish:** one real-browser check of an @51, an
-  energy-lead and a mirror sandbox link; `cramorant_certify.py
-  --check-record` after the last re-render. The US artifacts
+- **Handoff: before publish:** checked 2026-12-19 on the baked site:
+  `publish_website.sh` dry run green through every gate (tests, links,
+  dashes, `--check-record`); an @51 link (Minior (Core) UL vs Lapras,
+  776) and a mirror link (Shadow G-Weezing UL, 204) show our strat
+  rating on pvpoke.com (headless Chrome; no dive bakes an energy-lead
+  mode). A re-render after this needs the dry run again. 1,024 of
+  670,976 strat cells (17 dives, code `v`) did not replay and carry the
+  plain link labeled as PvPoke's line: not looked into. The US artifacts
   (`userdata/certify/u1only/`, stride 1) cover the strat screen's page
   set (GL 6 pages, UL 5), which is not the live site's. The two Minior
   (Core only) pages carry no sandbox links (PvPoke has no such species).
@@ -126,7 +131,7 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   named spreads (computed from the blob at render, after the builder runs);
   owner calls O7 (`PAGE_LINK_PARTIAL_BUFFS`), the two link tooltips, and
   the `-4-4-1-1` bait digits of a `:nobait` plain link; one real-browser
-  check of an @51, an energy-lead and a mirror link before publish.
+  check per publish ("Handoff: before publish").
 - **Strategy page on the site** (Michael 2026-12-15): what the strat does,
   each rule and each decision taken, and tables of what it gains and gives
   up (per league; the stated limits; Cramorant; the mirror). Grid run and
