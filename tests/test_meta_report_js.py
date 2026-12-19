@@ -2265,21 +2265,21 @@ def test_wp1_analysis_matches_python_on_the_vegas_meta(node_run):
     assert _check_pair_damage(model, js, pd) >= 1
     assert [m['short'] for m in js['index']['mons']][8] == 'G. Corsola'
     # "depends on seat" only where both files hold the same matchup: each side's dive moveset equals
-    # its moveset as the other file's opponent (6 of the 14 differ since the 2026-12-10 bake, 7 before; the old code said 'seat' in 182
+    # its moveset as the other file's opponent (5 of the 14 differ since the 2026-12-19 two-tier bake, 6 on 2026-12-10, 7 before; the old code said 'seat' in 182
     # cells, every one of them a moveset difference)
     def same(i, j):
         o = next(x for x in cores[j]['header']['opponents'] if x['name'] == names[i] and x['variant'] is None)
         f, ch = MA.parse_moveset_label(cores[i]['header']['moveset']['label'])
         return (f, sorted(ch)) == (o['moveset'][0], sorted(o['moveset'][1]))      # charged moves in any order
     differ = {i for i in range(len(names)) if not same(i, i)}
-    assert len(differ) == 6 and names.index('Cramorant') in differ
+    assert len(differ) == 5 and names.index('Cramorant') in differ
     checked = 0
     for (a, b, _), cells in zip(pcs, js['pair_cells']):
         comparable = same(a, b) and same(b, a)
         assert all(c['seat_checked'] == comparable for c in cells), (names[a], names[b])
         checked += comparable
         assert comparable or not any(c['baseline'] == 'seat' for c in cells)
-    assert checked == 8 * 8                                  # the comparable pairs are still compared
+    assert checked == 9 * 9                                  # the comparable pairs are still compared
     ca = js['pair_cells'][cr * len(names) + names.index('Altaria')]
     assert [c['baseline'] for c in ca].count('seat') == 0 and not ca[0]['seat_checked']
 

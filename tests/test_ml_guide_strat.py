@@ -156,7 +156,7 @@ def test_page_states_the_play_only_on_a_strat_guide():
     if not stored:
         pytest.skip('no stored ML guide JSON')
     d = json.loads(stored[0].read_text())
-    assert 'policy' not in d
+    d.pop('policy', None)   # the chain's guides are strat guides (GUIDE_POLICY)
     plain = riv.render(d)
     assert 'Strategy: PoGoDives' not in plain
     strat = riv.render({**d, 'policy': 'pogodives'})

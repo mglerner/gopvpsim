@@ -36,6 +36,26 @@ Before the first both-seat cold bake (Michael's go, 2026-12-18 night).
   row matches JS comments and the PvPoke view's own sentence on every
   page: its count is never 0.
 
+## 2026-12-19 -- Two-tier bake done; four artifact pins moved to it
+
+The chain (third launch, 04:02 to 12:38) baked all 188 dives, the
+Cramorant check came back "US artifact check: OK", "bar failures: 0
+identity violations: 0", and the last step (ship gates) failed on four
+tests that read the machine's own bake output and pinned the previous,
+PvPoke-analysis bake (4 failed, 4258 passed). None is an engine or page
+defect:
+
+- `test_cramorant_page_opponent.py`: the GL page now carries `oppSpecs`;
+  the test asserted its absence. Pyukumuku is still link-less.
+- `test_ml_guide_strat.py`: the stored ML guides are strat guides now
+  (`GUIDE_POLICY`), so the render-only twin strips `policy` itself.
+- `test_meta_report_landing.py`: the Vegas tiles count on the play the
+  page opens on, now the strat: SP rank 1 loses 19 / 44 (PvPoke play 20 /
+  46, still pinned in `test_meta_report_js.py`'s headline).
+- `test_meta_report_js.py`: 5 of the 14 Vegas dive movesets differ from
+  their moveset as an opponent (6 on 2026-12-10), so 9 x 9 pairs are
+  seat-comparable (8 x 8).
+
 ## 2026-12-19 -- Registry: no sandbox links on the two Minior (Core only) dives
 
 The bake stopped at dive 110 of 188 (04:00, after 11702 s):

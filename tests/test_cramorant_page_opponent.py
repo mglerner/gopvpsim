@@ -169,7 +169,7 @@ def test_real_gl_page_pyukumuku_matches_the_tensor_and_selftest_runs(
     monkeypatch.setattr(CC, '_GUARDED', set())
     data, tensors = CC.load_page(GL_PAGE)
     oi = data['opponents'].index('Pyukumuku')
-    assert data['oppLinks'][oi] is None and 'oppSpecs' not in data
+    assert data['oppLinks'][oi] is None
     n = len(data['opponents'])
     ivs = list(range(0, 4096, 1023))
     checked = 0
