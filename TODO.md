@@ -136,9 +136,13 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   each rule and each decision taken, and tables of what it gains and gives
   up (per league; the stated limits; Cramorant; the mirror). Grid run and
   renderer built (PLAN2 S1/S2, `scripts/render_strat_page.py`, CHANGELOG
-  2026-12-16); sample in `userdata/lab/hold_bug/p12_build/`. Open:
-  Michael's text for the twelve empty slots in
-  `articles/pogodives-strat.toml` and review of the page's labels; the
+  2026-12-16); sample in `userdata/lab/hold_bug/p12_build/`; preview
+  with the twelve drafts in place:
+  `userdata/lab/strat_page_preview_20261219/index.html` (its
+  `slots_preview.toml` is the paste source). Open, in order:
+  Michael's text for the eleven empty slots in
+  `articles/pogodives-strat.toml` (methods holds only the credit line,
+  wording his to edit) and review of the page's labels; the
   wiring (render into `articles/pogodives-strat/` with `--publish`, a
   `meta.toml` for the site index, a chain step after the bake, the dives'
   `DATA.stratPage` link); a Cramorant cert section (SS vs US from the
@@ -193,7 +197,18 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   [910] holds U1 loses to when both sides are on the strat).
 - Our Aegislash farm-rule port tests max affordable damage where PvPoke
   tests `bestChargedMove.damage`; not in `docs/pvpoke_divergences.md`.
-- **Reply to the community reporter** (by role only): owed, draft in chat.
+- **Reply to the community reporter:** owed; draft in chat 2026-12-19
+  (site is live with the strat). Before sending: (1) the strategy page
+  up, so the reply can link it and the credit exists (bullet "Strategy
+  page on the site"); (2) re-run the reporter-sheet comparison
+  (`userdata/lab/hold_bug/reporter_sheet/`, 2026-12-17) if the numbers
+  are quoted; the "turns-to-live" cause of the battles their patch
+  misses is a guess, not checked; (3) Michael's answer on the Charcadet
+  Community Day dive he said he would queue (Armarouge, Ceruledge: not in
+  the registry). Michael's exception to the by-role rule (2026-12-19):
+  the reporter is credited by Reddit username on the strategy page's
+  methods slot only (`articles/pogodives-strat.toml`); by role everywhere
+  else.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 

@@ -102,8 +102,11 @@ def sidecar_root(tmp_path_factory, stamps):
 
 
 @pytest.fixture(scope='module')
-def page(grid_dir, sidecar_root):
-    return R.render(grid_dir, sidecar_root)
+def page(grid_dir, sidecar_root, tmp_path_factory):
+    # Empty slots, not the ship file: articles/pogodives-strat.toml fills
+    # as the owner writes it (its methods slot since 2026-12-19).
+    return R.render(grid_dir, sidecar_root,
+                    _slots_file(tmp_path_factory.mktemp('slots')))
 
 
 # ---------------------------------------------------------------- parsing

@@ -85,6 +85,11 @@ authored_by = ""
 
 # Methods and provenance: what the roster is (top-N, PvPoke defaults, not
 # the dive pools), and credit to PvPoke.
+# The credit line below is here on Michael's instruction (2026-12-19:
+# a small credit, by username, in this slot); the wording is a draft for
+# him to edit, and the rest of the passage is still his to write.
 [methods]
-body = ""
-authored_by = ""
+body = """
+The rule for every Pokemon started with a report from Reddit user LeansCenter, who found the fainting-with-energy cases on PvPoke, worked out when they happen and shared a fix of their own. Thank you.
+"""
+authored_by = "mixed"
