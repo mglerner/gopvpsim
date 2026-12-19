@@ -6,15 +6,15 @@ one condensed CHANGELOG.md entry + delete the bullet (gated, .hygiene.toml). -->
 Current state and next steps only. Replace in place, max 40 lines (gated);
 detail lives in the sections below.
 
-- PoGoDives strategy (section below): COLD BAKE LAUNCHED 2026-12-19 on
-  Michael's go (`scripts/overnight_redive.sh`, 188 dives, both tiers;
-  watch: `scripts/chain_status.py --chain overnight`; then
-  `python scripts/verify_overnight.py`). Engine `3aacd3306fd3`, pvpoke
-  `175bbf479` (pulled 12-19: no engine, Pokemon or move change, pools
-  unchanged, gamemaster stamp `03e5a8ab48f4`). Pre-dive checklist and
-  stride-1 Cramorant certification done (CHANGELOG 2026-12-19). NOT
-  PUBLISHED: publish is a separate go. Waiting on Michael: strategy-page
-  text C1-C12
+- PoGoDives strategy (section below): TWO-TIER BAKE FINISHED 2026-12-19, NOT
+  PUBLISHED (publish is a separate go). 188 dives, engine `3aacd3306fd3`,
+  pvpoke `175bbf479`, stamp `03e5a8ab48f4`; Cramorant check green; ship
+  gates green on a standalone re-run (`userdata/logs/ship_gates_20261219.log`).
+  The chain's status line still reads `[FAIL]` (its gate step ran before
+  four artifact pins were moved, 68dba13), so `verify_overnight.py` is red
+  on chain status only. Michael to look at before publish: the Vegas
+  default-play tile is now 19 / 44 (was 20 / 46); "Handoff: before
+  publish" below. Waiting on Michael: strategy-page text C1-C12
   (`~/coding/reports/cramorant-article-slot-drafts-2026-12-16.html`).
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
@@ -52,9 +52,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   energy-lead and a mirror sandbox link; `cramorant_certify.py
   --check-record` after the last re-render. The US artifacts
   (`userdata/certify/u1only/`, stride 1) cover the strat screen's page
-  set (GL 6 pages, UL 5), which is not the live site's; the both-seat
-  pages they were made from are in `userdata/certify/prebake_site/`
-  (delete after the bake's Cramorant step is green).
+  set (GL 6 pages, UL 5), which is not the live site's. The two Minior
+  (Core only) pages carry no sandbox links (PvPoke has no such species).
 - **Auto-optimize search dir** `userdata/auto-optimize/2026-12-16-strat-cost`
   is not formally ended (final pairing skipped, Michael 2026-12-18); the
   dashboard publisher and a JupyterLab may still run. Delete on his word.
@@ -66,7 +65,7 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   `userdata/lab/hold_bug/p12_build/partC_drafts.json`; they go in
   `articles/pogodives-strat.toml`, then the page needs site wiring); a
   reply to the community reporter.
-- **Bake running since 2026-12-19 (Resume block).** U1 is in the engine (CHANGELOG 2026-12-15) and the
+- **Baked 2026-12-19 (Resume block).** U1 is in the engine (CHANGELOG 2026-12-15) and the
   sweep's strat tier runs it on both seats (`sweep.tier_policies`, column
   tag `pogodives_both`), the quad shares identical battles per cell
   between the tiers (`sweep._quad_pair`, batch and background paths, the
