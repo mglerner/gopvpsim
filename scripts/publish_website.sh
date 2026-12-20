@@ -225,7 +225,11 @@ elif [ "$SKIP_VERIFY" = true ]; then
   echo "Skipping ship gates (--skip-verify)."
 else
   echo "Running ship gates (roster: scripts/run_ship_gates.py)..."
-  if ! python "${REPO_ROOT}/scripts/run_ship_gates.py"; then
+  # GOPVPSIM_REUSE_TEST_PASS=1: verify_tests.py skips pytest when the
+  # commit, the artifacts and the game data are exactly those of its last
+  # recorded pass (its docstring). FULL_TESTS=1 forces the suite.
+  if ! GOPVPSIM_REUSE_TEST_PASS="$([ "${FULL_TESTS:-0}" = 1 ] && echo 0 || echo 1)" \
+       python "${REPO_ROOT}/scripts/run_ship_gates.py"; then
     echo
     echo "error: a ship gate failed -- fix the violations or re-run with --skip-verify" >&2
     exit 1

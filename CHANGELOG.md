@@ -2,6 +2,18 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-20 -- Publish reuses an unchanged test pass; re-render memory guard
+
+- **Test gate:** `verify_tests.py` records a fingerprint on every pass
+  (commit with a clean tree, interpreter, name/size/mtime of the artifact
+  dirs the tests read, content of the game-data cache). Under
+  `GOPVPSIM_REUSE_TEST_PASS=1`, which only `publish_website.sh` sets, an
+  equal fingerprint skips pytest (433 s on 2026-12-19). `FULL_TESTS=1`
+  forces the suite. The chain and `verify_overnight.py` always run it.
+- **Re-render:** `rerender_dive_cards.py` refuses more `--jobs` than fit in
+  RAM. A render peaks at 7.9 GB (GL) / 12.1 GB (UL), measured alone; 12
+  jobs on 64 GB swapped and took 244 min for 188 dives.
+
 ## 2026-12-20 -- Strategy page on the site; dives link it
 
 Michael's markup of the preview, then "do whatever else needs to be done
