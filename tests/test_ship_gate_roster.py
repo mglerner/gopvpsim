@@ -36,7 +36,7 @@ def test_verify_tests_gate_is_loud_without_node(monkeypatch):
     assert verify_tests.main() == 1
 
 
-def test_verify_tests_gate_runs_the_fast_tier(monkeypatch):
+def test_verify_tests_gate_runs_the_fast_tier(monkeypatch, tmp_path):
     """With node present, the gate execs pytest -m 'not slow' and
     propagates its return code (subprocess faked -- running the real
     suite from inside itself would recurse)."""
@@ -52,6 +52,11 @@ def test_verify_tests_gate_runs_the_fast_tier(monkeypatch):
         calls.append(argv)
         return _R()
     monkeypatch.setattr(verify_tests.subprocess, 'run', fake_run)
+    # No fingerprint and a stamp of its own: this run must not read, write
+    # or void the real pass record (tests/test_verify_tests_reuse.py covers
+    # the reuse).
+    monkeypatch.setattr(verify_tests, 'fingerprint', lambda: None)
+    monkeypatch.setattr(verify_tests, 'STAMP', tmp_path / 'stamp.json')
     assert verify_tests.main() == 0
     (argv,) = calls
     assert '-m' in argv and 'not slow' in argv and 'pytest' in argv
