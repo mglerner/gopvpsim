@@ -20,7 +20,12 @@ Every number on the page is filled from data:
 Prose is the owner's: ``articles/pogodives-strat.toml`` holds one slot per
 section (ship-mode narrative policy). An empty slot omits its paragraph; a
 filled slot needs ``authored_by`` "human" or "mixed". ``--publish``
-refuses while any slot is empty, and requires the example links.
+refuses while any slot outside ``OPTIONAL_SLOTS`` is empty, and requires
+the example links.
+
+Layout: the intro and the two departures from PvPoke's play (the rule for
+every Pokemon, the Cramorant sheet) are always visible; every table section
+is a ``<details>`` the reader opens.
 
 Example links (``--verify-links``): for the largest SP vs PP losses and
 gains of each grid (Cramorant cells excluded), the cell is re-simulated
@@ -66,6 +71,8 @@ SIDECAR_ROOT = REPO / 'userdata' / 'website'
 SLOTS = ('intro', 'toggle', 'rules_u1', 'rules_cramorant', 'decisions',
          'gains', 'limit_can_ko', 'limit_shields_up', 'limit_mirrors',
          'limit_rankings', 'replay', 'methods')
+# Slots --publish does not require: an empty one only omits its section.
+OPTIONAL_SLOTS = ('decisions',)
 AUTHORED = ('human', 'mixed')
 BAITS = (True, False)
 # Examples shown per grid and direction (largest SP vs PP losses, gains).
@@ -158,6 +165,11 @@ def load_slots(path=SLOTS_TOML):
 
 def empty_slots(slots):
     return [k for k in SLOTS if not slots[k]]
+
+
+def missing_slots(slots):
+    """The empty slots --publish refuses."""
+    return [k for k in empty_slots(slots) if k not in OPTIONAL_SLOTS]
 
 
 def load_grids(grid_dir):
@@ -308,10 +320,24 @@ def slot_html(slots, name):
 
 
 def section(title, sid, inner):
-    return f'<h2 id="{sid}">{esc(title)}</h2>\n{inner}'
+    """A detail section: closed until the reader opens it."""
+    return (f'<details class="fold" id="{sid}">\n'
+            f'<summary>{esc(title)}</summary>\n{inner}</details>\n')
 
 
-def rules_html(grids, slots):
+def changes_html(slots):
+    """The always-visible part: the two places the strategy departs from
+    PvPoke's play."""
+    return (
+        '<h2 id="changes">Where it differs from PvPoke</h2>\n'
+        '<h3>A rule for every Pokemon</h3>\n'
+        + slot_html(slots, 'rules_u1')
+        + '<h3>A sheet for Cramorant</h3>\n'
+        + slot_html(slots, 'rules_cramorant')
+        + f'<p><a href="{CRAMORANT_ARTICLE}">Cramorant: the sheet</a></p>\n')
+
+
+def rules_html(grids):
     rows = [[esc(c) for c in r] for r in RULES]
     act = []
     for pool in G.POOLS:
@@ -328,8 +354,6 @@ def rules_html(grids, slots):
     return section('The rules in force', 'rules', (
         table(['Rule', 'Applies to', 'Acts when', 'What it does'], rows,
               'rules', 'rules-table')
-        + f'<p><a href="{CRAMORANT_ARTICLE}">Cramorant: the sheet</a></p>\n'
-        + slot_html(slots, 'rules_u1') + slot_html(slots, 'rules_cramorant')
         + '<h3>How often the rules act</h3>\n'
         + table(['League', 'Bait', 'Config', 'Battles', 'U1 throws',
                  'U1 throws per 1,000 battles',
@@ -534,6 +558,10 @@ PAGE_CSS = """
   table.num td { text-align: right; }
   table.num td:first-child, table.num td:nth-child(2) { text-align: left; }
   .note, .prov { color: var(--text-muted); font-size: 12.5px; }
+  details.fold { margin: 14px 0; border-top: 1px solid var(--border);
+                 padding-top: 8px; overflow-x: auto; }
+  details.fold > summary { color: var(--heading); font-size: 18px;
+                           font-weight: 600; cursor: pointer; }
 """
 
 
@@ -544,7 +572,7 @@ def render(grid_dir=G.OUT_DIR, sidecar_root=SIDECAR_ROOT,
     and with ``publish`` any empty slot or a render without links."""
     slots = load_slots(slots_path)
     if publish:
-        empty = empty_slots(slots)
+        empty = missing_slots(slots)
         if empty:
             raise StratPageError('empty owner slots in '
                                  f'{slots_path}: ' + ', '.join(empty))
@@ -565,8 +593,9 @@ def render(grid_dir=G.OUT_DIR, sidecar_root=SIDECAR_ROOT,
                 + exs['best'][:EXAMPLES_SHOWN], tag == 'on', pvpoke_root)
     body = (
         '<h1>The PoGoDives strategy</h1>\n'
-        + slot_html(slots, 'intro') + slot_html(slots, 'toggle')
-        + rules_html(grids, slots)
+        + slot_html(slots, 'intro') + changes_html(slots)
+        + slot_html(slots, 'toggle')
+        + rules_html(grids)
         + (section('Decisions', 'decisions', slot_html(slots, 'decisions'))
            if slots['decisions'] else '')
         + gains_html(grids, slots)

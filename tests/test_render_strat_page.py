@@ -375,13 +375,19 @@ def test_empty_slots_render_no_slot_and_publish_refuses(page, grid_dir,
                                                         tmp_path):
     assert 'data-slot=' not in page
     assert 'id="decisions"' not in page       # a slot-only section
+    # Every table section is folded (closed <details>); the two changes
+    # are not.
     for sid in ('rules', 'gains', 'limits', 'replay', 'methods'):
-        assert f'id="{sid}"' in page, sid
+        assert f'<details class="fold" id="{sid}">' in page, sid
+    assert '<details class="fold" id="decisions">' not in page
+    shown = re.sub(r'<details.*?</details>', '', page, flags=re.S)
+    assert '<table' in page and '<table' not in shown
+    assert 'id="changes"' in shown
     with pytest.raises(R.StratPageError) as e:
         R.render(grid_dir, sidecar_root, _slots_file(tmp_path),
                  verify_links=True, publish=True)
     for k in R.SLOTS:
-        assert k in str(e.value)
+        assert (k in str(e.value)) == (k not in R.OPTIONAL_SLOTS), k
 
 
 def test_filled_slots_render_once_each(grid_dir, sidecar_root, tmp_path):
@@ -393,6 +399,9 @@ def test_filled_slots_render_once_each(grid_dir, sidecar_root, tmp_path):
         assert blocks == [f'<p>Text of {k}.</p>\n<p>Second <strong>para'
                           f'</strong> of {k}.</p>'], k
     assert 'id="decisions"' in p
+    folded = ''.join(re.findall(r'<details.*?</details>', p, re.S))
+    for k in ('intro', 'toggle', 'rules_u1', 'rules_cramorant'):
+        assert f'data-slot="{k}"' not in folded, k     # always visible
     with pytest.raises(R.StratPageError, match='needs --verify-links'):
         R.render(grid_dir, sidecar_root, _slots_file(
             tmp_path, lambda k: 'x'), publish=True)
