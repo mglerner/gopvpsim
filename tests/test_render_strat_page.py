@@ -407,6 +407,14 @@ def test_filled_slots_render_once_each(grid_dir, sidecar_root, tmp_path):
             tmp_path, lambda k: 'x'), publish=True)
 
 
+def test_slot_links(grid_dir, sidecar_root, tmp_path):
+    p = R.render(grid_dir, sidecar_root, _slots_file(
+        tmp_path, lambda k: 'See [the site](https://pvpoke.com/x?a=1&b=2).'
+        if k == 'intro' else ''))
+    assert ('<p>See <a href="https://pvpoke.com/x?a=1&amp;b=2">the site</a>.'
+            '</p>') in p
+
+
 @pytest.mark.parametrize('who', ['ai', '', 'claude'])
 def test_slot_text_needs_a_human_author(tmp_path, who):
     with pytest.raises(R.StratPageError, match='authored_by'):

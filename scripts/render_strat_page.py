@@ -49,6 +49,7 @@ import argparse
 import html
 import json
 import logging
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -95,22 +96,23 @@ VIEW_LABELS = {
 SCOPE_LABELS = {'mega_adopter': 'mega focal', 'vs_mega': 'mega opponent'}
 SCEN = ['%d-%d' % s for s in G.SCENARIOS]
 
-# The rules in force: (rule, applies to, acts when, what it does).
+# The rules in force: (rule, applies to, acts when, what it does). "Go down
+# fighting" (GDF) is the page's name for the engine's rule U1.
 RULES = [
-    ('U1: threat override', 'every Pokemon on the PoGoDives strategy',
+    ('Go down fighting (GDF)', 'every Pokemon on the PoGoDives strategy',
      'it would use a fast move, has 0 shields, can afford a charged move, '
      'and the opponent can KO it with a charged move now',
      'throws its highest-damage affordable charged move'),
-    ('U1 refinement: Disguise', 'U1',
+    ('GDF refinement: Disguise', 'GDF',
      "the opponent's charged move would hit an intact Disguise",
      'no throw (the hit deals 1)'),
-    ('U1 refinement: Tempo', 'U1',
+    ('GDF refinement: Tempo', 'GDF',
      'the opponent is mid fast move and cannot act before its next decision',
      'no throw'),
     ('Cramorant sheet', 'Cramorant',
      'its start scenario has a sheet row', 'plays the sheet'),
     ('Mirror exemption', 'Cramorant sheet', 'the opponent is a Cramorant',
-     'no sheet; PvPoke strategy + U1'),
+     'no sheet; PvPoke strategy + GDF'),
 ]
 
 
@@ -314,9 +316,13 @@ def table(headers, rows, cls='num', tid=None):
 
 
 def slot_html(slots, name):
+    """A slot's passage; ``[text](url)`` in it becomes a link."""
     body = slots[name]
-    return (f'<div class="slot" data-slot="{name}">{format_body(body)}'
-            '</div>\n') if body else ''
+    if not body:
+        return ''
+    inner = re.sub(r'\[([^\]]+)\]\(([^)\s]+)\)', r'<a href="\2">\1</a>',
+                   format_body(body))
+    return f'<div class="slot" data-slot="{name}">{inner}</div>\n'
 
 
 def section(title, sid, inner):
@@ -326,15 +332,15 @@ def section(title, sid, inner):
 
 
 def changes_html(slots):
-    """The always-visible part: the two places the strategy departs from
-    PvPoke's play."""
+    """The always-visible part: the two rules, Go down fighting first."""
     return (
-        '<h2 id="changes">Where it differs from PvPoke</h2>\n'
-        '<h3>A rule for every Pokemon</h3>\n'
+        '<h2 id="changes">The two rules</h2>\n'
+        '<h3>Go down fighting (GDF)</h3>\n'
         + slot_html(slots, 'rules_u1')
-        + '<h3>A sheet for Cramorant</h3>\n'
-        + slot_html(slots, 'rules_cramorant')
-        + f'<p><a href="{CRAMORANT_ARTICLE}">Cramorant: the sheet</a></p>\n')
+        + '<h3>The Cramorant strategy</h3>\n'
+        + (slot_html(slots, 'rules_cramorant')
+           or f'<p><a href="{CRAMORANT_ARTICLE}">The Cramorant strategy '
+              'article</a></p>\n'))
 
 
 def rules_html(grids):
@@ -355,8 +361,8 @@ def rules_html(grids):
         table(['Rule', 'Applies to', 'Acts when', 'What it does'], rows,
               'rules', 'rules-table')
         + '<h3>How often the rules act</h3>\n'
-        + table(['League', 'Bait', 'Config', 'Battles', 'U1 throws',
-                 'U1 throws per 1,000 battles',
+        + table(['League', 'Bait', 'Config', 'Battles', 'GDF throws',
+                 'GDF throws per 1,000 battles',
                  'Fainted holding energy (symptom count)',
                  'Fainted holding per 1,000 battles'], act, 'num',
                 'activity-table')))
@@ -593,10 +599,10 @@ def render(grid_dir=G.OUT_DIR, sidecar_root=SIDECAR_ROOT,
                 + exs['best'][:EXAMPLES_SHOWN], tag == 'on', pvpoke_root)
     body = (
         '<h1>The PoGoDives strategy</h1>\n'
-        + slot_html(slots, 'intro') + changes_html(slots)
-        + slot_html(slots, 'toggle')
+        + slot_html(slots, 'intro') + slot_html(slots, 'toggle')
+        + changes_html(slots)
         + rules_html(grids)
-        + (section('Decisions', 'decisions', slot_html(slots, 'decisions'))
+        + (section('Some reasoning behind our changes', 'decisions', slot_html(slots, 'decisions'))
            if slots['decisions'] else '')
         + gains_html(grids, slots)
         + limits_html(grids, sidecars, slots)
