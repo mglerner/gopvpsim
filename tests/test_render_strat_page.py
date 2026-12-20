@@ -443,6 +443,26 @@ def test_cli_writes_only_index(grid_dir, sidecar_root, tmp_path):
     assert [p.name for p in out.iterdir()] == ['index.html']
 
 
+def test_site_writes_the_index_entry_and_publishes(tmp_path, monkeypatch):
+    """--site: the site dir, with meta.toml, always --publish and
+    --verify-links (render is stubbed; its refusals are tested above)."""
+    import tomllib
+    seen = {}
+
+    def fake(*a, **k):
+        seen.update(k)
+        return 'PAGE'
+    monkeypatch.setattr(R, 'render', fake)
+    monkeypatch.setattr(R, 'SITE_DIR', tmp_path / 'site')
+    R.main(['--site'])
+    assert seen == {'verify_links': True, 'publish': True}
+    assert (tmp_path / 'site' / 'index.html').read_text() == 'PAGE'
+    meta = tomllib.loads((tmp_path / 'site' / 'meta.toml').read_text())
+    assert meta['landing'] == 'index.html' and meta['title']
+    with pytest.raises(SystemExit):
+        R.main(['--site', '--out', str(tmp_path / 'x')])
+
+
 def test_real_sidecar_renders(grid_dir, both_tier_state, tmp_path):
     """A sidecar written by tier_diff.strat_summary itself (not the schema
     copy above) fills the dives table."""

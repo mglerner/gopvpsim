@@ -36,11 +36,12 @@ replays our line) are each run through PvPoke's own Battle.js
 the replay matches our battle; the number left out is logged. Without
 the flag the page has no links.
 
-Writes ``index.html`` into ``--out`` (required; nothing is written into the
-site by default and no ``meta.toml`` is written, so the site index does not
-pick the page up).
+Writes ``index.html`` into ``--out`` (no ``meta.toml``, so a copy there
+is not on the site index). ``--site`` writes the site copy instead:
+``userdata/website/articles/pogodives-strat/`` with its ``meta.toml``,
+always with ``--publish`` and ``--verify-links``.
 
-    python scripts/render_strat_page.py --out DIR [--grid-dir DIR]
+    python scripts/render_strat_page.py (--out DIR | --site) [--grid-dir DIR]
         [--sidecar-root DIR] [--slots TOML] [--verify-links] [--publish]
 """
 from __future__ import annotations
@@ -69,6 +70,17 @@ log = logging.getLogger('render_strat_page')
 
 SLOTS_TOML = REPO / 'articles' / 'pogodives-strat.toml'
 SIDECAR_ROOT = REPO / 'userdata' / 'website'
+# The page's place on the site (--site).
+SITE_DIR = SIDECAR_ROOT / 'articles' / 'pogodives-strat'
+# The site index's entry (scripts/build_website_index.py); written by --site.
+META_TOML = (
+    'title       = "The PoGoDives strategy"\n'
+    'description = "AI + human. What the PoGoDives strategy adds to '
+    "PvPoke's battle AI: the Go down fighting rule and the Cramorant "
+    'sheet, with tables of what they change per league, the stated limits '
+    'and example battles to replay on PvPoke."\n'
+    'authorship  = "both"\n'
+    'landing     = "index.html"\n')
 SLOTS = ('intro', 'toggle', 'rules_u1', 'rules_cramorant', 'decisions',
          'gains', 'limit_can_ko', 'limit_shields_up', 'limit_mirrors',
          'limit_rankings', 'replay', 'methods')
@@ -629,8 +641,14 @@ def render(grid_dir=G.OUT_DIR, sidecar_root=SIDECAR_ROOT,
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('--out', type=Path, required=True,
-                    help='directory to write index.html into')
+    where = ap.add_mutually_exclusive_group(required=True)
+    where.add_argument('--out', type=Path,
+                       help='directory to write index.html into')
+    where.add_argument('--site', action='store_true',
+                       help='write the site copy (userdata/website/articles/'
+                            'pogodives-strat/: index.html + meta.toml); '
+                            'implies --publish '
+                            'and --verify-links')
     ap.add_argument('--grid-dir', type=Path, default=G.OUT_DIR)
     ap.add_argument('--sidecar-root', type=Path, default=SIDECAR_ROOT)
     ap.add_argument('--slots', type=Path, default=SLOTS_TOML)
@@ -641,6 +659,8 @@ def main(argv=None):
                     help='refuse empty owner slots; requires --verify-links')
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format='%(message)s')
+    if args.site:
+        args.out, args.publish, args.verify_links = SITE_DIR, True, True
     try:
         page = render(args.grid_dir, args.sidecar_root, args.slots,
                       verify_links=args.verify_links, publish=args.publish)
@@ -648,6 +668,8 @@ def main(argv=None):
         sys.exit(f'render_strat_page: {e}')
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'index.html').write_text(page)
+    if args.site:
+        (args.out / 'meta.toml').write_text(META_TOML)
     empty = empty_slots(load_slots(args.slots))
     if empty:
         log.info('empty owner slots (%d): %s', len(empty), ', '.join(empty))

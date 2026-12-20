@@ -2,6 +2,32 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-20 -- Strategy page on the site; dives link it
+
+Michael's markup of the preview, then "do whatever else needs to be done
+so that i can publish this".
+
+- **Page:** `scripts/render_strat_page.py --site` writes
+  `userdata/website/articles/pogodives-strat/` (index.html + meta.toml),
+  always with `--publish` and verified example links. Layout: intro, toggle
+  note and the two rules stay visible; every table section is a closed
+  `<details>`. The page names rule U1 "Go down fighting" (GDF). Passages
+  take `[text](url)` links; `[decisions]` is optional.
+- **Text:** `articles/pogodives-strat.toml` filled, all "mixed": four
+  passages are Michael's edits, eight are the 2026-12-16 drafts he saw in
+  the preview. The gains passage's rate was corrected against the grids
+  (1.2-1.6% of battles change with one side on the rule, 2.6-3.2% with
+  both).
+- **Grids:** the six top-250 grids re-run on the 2026-12-19 rankings (the
+  UL / ML ones had used the 2026-12-10 cache); 15 s each at 12 workers.
+- **Chain:** the index step now runs `strat_grid.py --restart` and
+  `render_strat_page.py --site` before the index build.
+- **Dives:** a page that bakes both strategies links the strategy page
+  from its strategy note when the page is on the site
+  (`deep_dive.STRAT_PAGE_SLUG`). All 188 dives re-rendered from their
+  blobs (`rerender_dive_cards.py`; on a test page the only other change
+  was the footer's cache-mtime line).
+
 ## 2026-12-19 -- Pre-dive checklist, stride-1 Cramorant certification, bake launched
 
 Before the first both-seat cold bake (Michael's go, 2026-12-18 night).

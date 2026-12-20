@@ -43,6 +43,8 @@ the opponent's charged threat itself.
 
 ## Rule U1: threat override (the rule to ship)
 
+Public name (the strategy page, Michael 2026-12-20): "Go down fighting" (GDF).
+
 When a Pokemon on the strat is about to WAIT (its PvPoke decision is a fast
 move), has 0 shields, can afford a charged move, and the opponent can throw a
 charged move now that would KO it: throw its highest-damage affordable

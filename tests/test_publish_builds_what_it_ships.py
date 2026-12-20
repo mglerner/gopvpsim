@@ -45,7 +45,11 @@ def test_chain_certifies_cramorant_before_the_ship_gates():
     assert [c.split()[1] for c in cmds] == [
         'scripts/cramorant_certify.py', 'scripts/cramorant_certify.py',
         'scripts/render_pogodives_strategy_article.py',
-        'scripts/cramorant_certify.py', 'scripts/build_website_index.py']
+        'scripts/cramorant_certify.py', 'scripts/strat_grid.py',
+        'scripts/render_strat_page.py', 'scripts/build_website_index.py']
+    # the strategy page: fresh grids, then the site copy (--site refuses an
+    # empty passage and verifies its example links)
+    assert '--restart' in cmds[4] and cmds[5].split()[2:] == ['--site']
     assert cmds[0].split()[2:] == ['--check-artifact']
     assert '--out userdata/certify/cramorant_record.json' in cmds[1] and '--selftest' in cmds[1]
     assert '--check-record userdata/certify/cramorant_record.json' in cmds[3]
@@ -78,7 +82,7 @@ def test_chain_cramorant_step_stops_at_a_missing_artifact(tmp_path):
     assert rc != 0 and calls == ['scripts/cramorant_certify.py --check-artifact']
     (tmp_path / 'ok').mkdir()
     rc, calls = _run_cram_step(tmp_path / 'ok', None)
-    assert rc == 0 and len(calls) == 5 and calls[-1] == 'scripts/build_website_index.py'
+    assert rc == 0 and len(calls) == 7 and calls[-1] == 'scripts/build_website_index.py'
 
 
 def test_chain_exports_only_this_bakes_blobs():

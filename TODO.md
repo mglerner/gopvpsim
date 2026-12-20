@@ -6,16 +6,13 @@ one condensed CHANGELOG.md entry + delete the bullet (gated, .hygiene.toml). -->
 Current state and next steps only. Replace in place, max 40 lines (gated);
 detail lives in the sections below.
 
-- PoGoDives strategy (section below): TWO-TIER BAKE FINISHED 2026-12-19, NOT
-  PUBLISHED (publish is a separate go). 188 dives, engine `3aacd3306fd3`,
-  pvpoke `175bbf479`, stamp `03e5a8ab48f4`; Cramorant check green; ship
-  gates green on a standalone re-run (`userdata/logs/ship_gates_20261219.log`).
-  The chain's status line still reads `[FAIL]` (its gate step ran before
-  four artifact pins were moved, 68dba13), so `verify_overnight.py` is red
-  on chain status only (not a publish gate). Publish dry run green
-  ("Handoff: before publish" below); Michael to look at: the Vegas
-  default-play tile is now 19 / 44 (was 20 / 46). Waiting on Michael: strategy-page text C1-C12
-  (`~/coding/reports/cramorant-article-slot-drafts-2026-12-16.html`).
+- PoGoDives strategy (section below): two-tier bake of 2026-12-19, 188
+  dives, engine `3aacd3306fd3`, pvpoke `175bbf479`, stamp `03e5a8ab48f4`.
+  Michael said he was pushing it 2026-12-19 (not checked from here). Since
+  then, unpublished: the strategy page (`articles/pogodives-strat/`,
+  CHANGELOG 2026-12-20) and all 188 dives re-rendered to link it. The
+  chain's status line still reads `[FAIL]` (stale, not a publish gate).
+  Michael to look at: the Vegas default-play tile, 19 / 44 (was 20 / 46).
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
   CPM 52.5-55 patch `userdata/hygiene/agent-worktree-cpm-52.5-55.patch`.
@@ -65,11 +62,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 - **Handoff: publishing from this tree is blocked until the bake:** the Meta Explorer
   export is pgdx v1 and `meta_export.py --all` refuses the two old
   Cramorant blobs. Old dive ETAs read low (single-tier timings).
-- **Handoff: waiting on Michael:** the strategy page's twelve passages (drafts C1-C12,
-  `~/coding/reports/cramorant-article-slot-drafts-2026-12-16.html`, also
-  `userdata/lab/hold_bug/p12_build/partC_drafts.json`; they go in
-  `articles/pogodives-strat.toml`, then the page needs site wiring); a
-  reply to the community reporter.
+- **Handoff: waiting on Michael:** a read of the strategy page's folded
+  passages (eight are the 2026-12-16 drafts, marked "mixed", unedited by
+  him); a reply to the community reporter.
 - **Baked 2026-12-19 (Resume block).** U1 is in the engine (CHANGELOG 2026-12-15) and the
   sweep's strat tier runs it on both seats (`sweep.tier_policies`, column
   tag `pogodives_both`), the quad shares identical battles per cell
@@ -132,25 +127,19 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   owner calls O7 (`PAGE_LINK_PARTIAL_BUFFS`), the two link tooltips, and
   the `-4-4-1-1` bait digits of a `:nobait` plain link; one real-browser
   check per publish ("Handoff: before publish").
-- **Strategy page on the site** (Michael 2026-12-15): what the strat does,
-  each rule and each decision taken, and tables of what it gains and gives
-  up (per league; the stated limits; Cramorant; the mirror). Grid run and
-  renderer built (PLAN2 S1/S2, `scripts/render_strat_page.py`, CHANGELOG
-  2026-12-16); sample in `userdata/lab/hold_bug/p12_build/`; preview
-  with the twelve drafts in place:
-  `userdata/lab/strat_page_preview_20261219/index.html` (its
-  `slots_preview.toml` is the paste source). Open, in order:
-  Michael's text for the eleven empty slots in
-  `articles/pogodives-strat.toml` (methods holds only the credit line,
-  wording his to edit) and review of the page's labels; the
-  wiring (render into `articles/pogodives-strat/` with `--publish`, a
-  `meta.toml` for the site index, a chain step after the bake, the dives'
-  `DATA.stratPage` link); a Cramorant cert section (SS vs US from the
-  record); the UL / ML grids used the 2026-12-10 rankings cache (refetch
-  blocked in the sandbox); the ML pool is Mega Master League only at
-  level 50 (`MASTER_LEVEL`), owner's call; the two example links PvPoke
-  does not replay on the real grids (UL / ML bait off, finalStatBuffs
-  differ while score and HP match; now logged) are unexplained.
+- **Strategy page** (on the site copy since 2026-12-20, CHANGELOG; the
+  page calls rule U1 "Go down fighting", GDF). Open: a Cramorant cert
+  section (SS vs US from the record); the ML pool is Mega Master League
+  only at level 50 (`MASTER_LEVEL`), owner's call; two example links
+  PvPoke does not replay (UL / ML bait off, one each; finalStatBuffs
+  differ while score and HP match; logged, left off the page) are
+  unexplained; the page does not say that GDF is 1v1 play against an
+  opponent that throws its KO at once (Michael 2026-12-20: in 3v3 a
+  shieldless Pokemon often farms on to force that throw; count in
+  `userdata/lab/u1_cheap_throw_20261220/`: in 5,864 of 5,874 GL throws
+  made short of a bigger move, PvPoke play fainted holding energy) beyond
+  one sentence in the intro; dive pages cannot deep-link one battle, so
+  the toggle passage links the Rillaboom GL dive as a whole.
 - **Cramorant (screened 2026-12-15, stride 13, verified; lab
   `userdata/lab/hold_bug/p4_cram/`):** the sheet's marginal value over
   U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat
@@ -166,8 +155,7 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 - **Pages:** the dive page's Strategy toggle, default, "no difference"
   state, rank-1 / mirror view notes and hedged row marks are in (PLAN2 P2,
   CHANGELOG 2026-12-16; public wording owner-approved). Open: row marks are on the opponent-filter list only
-  (not the compare table or matchup-diff lists); the strategy-page link
-  (`DATA.stratPage`, S1/S2); site tagline and attribution (P3);
+  (not the compare table or matchup-diff lists); site tagline and attribution (P3);
   pre-existing raw PvPoke-tier mode names in the brief
   ("Fails in: rank1:nobait", "Floor cell in pvpoke:nobait"); the view note
   and row hovers count over all shield scenarios (`tierDiff` has no
@@ -199,16 +187,15 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   tests `bestChargedMove.damage`; not in `docs/pvpoke_divergences.md`.
 - **Reply to the community reporter:** owed; draft in chat 2026-12-19
   (site is live with the strat). Before sending: (1) the strategy page
-  up, so the reply can link it and the credit exists (bullet "Strategy
-  page on the site"); (2) re-run the reporter-sheet comparison
+  pushed, so the reply can link it; (2) re-run the reporter-sheet comparison
   (`userdata/lab/hold_bug/reporter_sheet/`, 2026-12-17) if the numbers
   are quoted; the "turns-to-live" cause of the battles their patch
   misses is a guess, not checked; (3) Michael's answer on the Charcadet
   Community Day dive he said he would queue (Armarouge, Ceruledge: not in
   the registry). Michael's exception to the by-role rule (2026-12-19):
-  the reporter is credited by Reddit username on the strategy page's
-  methods slot only (`articles/pogodives-strat.toml`); by role everywhere
-  else.
+  the reporter is credited by Reddit username on the strategy page only
+  (intro and methods passages, `articles/pogodives-strat.toml`); by role
+  everywhere else.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 

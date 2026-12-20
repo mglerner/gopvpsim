@@ -315,10 +315,18 @@ def pages(both_tier_state, tmp_path_factory):
              'single': _single_tier(pv, 'pvpoke'),
              'same': _identical_tiers(both_tier_state),
              'stratonly': _single_tier(both_tier_state, 'pogodives')}
+    cases['linked'] = both_tier_state       # a site with the strategy page
     out = {}
     for name, state in cases.items():
         st = copy.deepcopy(state)
-        st['html_path'] = str(tmp_path_factory.mktemp(name) / 'page.html')
+        root = tmp_path_factory.mktemp(name)
+        if name == 'linked':
+            art = root / 'articles' / dd.STRAT_PAGE_SLUG
+            art.mkdir(parents=True)
+            (art / 'index.html').write_text('x')
+            (root / 'dive').mkdir()
+            root = root / 'dive'
+        st['html_path'] = str(root / 'page.html')
         st['split_movesets'] = False
         st.pop('card_path', None)
         R._flip_toggle_seq = 0
@@ -396,6 +404,16 @@ def test_page_opens_on_the_analysis_play(pages):
         # the old axis select (<label>Strategy: ...) is gone; the one
         # control is the header's policy-sel
         assert '<label>Strategy: ' not in page
+
+
+@pytest.mark.render
+def test_strategy_note_links_the_strategy_page_when_on_the_site(pages):
+    link = ('<a id="strat-page-link" href="../articles/pogodives-strat/">'
+            'What the PoGoDives strategy is</a>.')
+    assert pages['linked'].count(link) == 1
+    # no dead link on a site without the page (pre-change: no link at all)
+    assert 'strat-page-link' not in pages['strat']
+    assert pages['linked'].replace(' ' + link, '') == pages['strat']
 
 
 @pytest.mark.render

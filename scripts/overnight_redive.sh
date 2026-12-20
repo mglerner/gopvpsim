@@ -337,8 +337,12 @@ step "Building Reader's Guides" \
 #     One step, and the label still starts "Rebuilding website index", because
 #     the bake dashboard keys its step list on these labels and its layout is
 #     tuned to the current number of steps.
+#     The strategy page rides this step too: its six top-250 grids are
+#     re-run on the bake's engine and rankings (about 15 s each), then the
+#     site copy is rendered with its example links verified on PvPoke
+#     (render_strat_page.py --site refuses an empty passage or a stale grid).
 step "Rebuilding website index (after the Cramorant certification)" \
-    bash -c "python scripts/cramorant_certify.py --check-artifact && python scripts/cramorant_certify.py --league both --selftest 5 --out userdata/certify/cramorant_record.json && python scripts/render_pogodives_strategy_article.py && python scripts/cramorant_certify.py --check-record userdata/certify/cramorant_record.json && python scripts/build_website_index.py"
+    bash -c "python scripts/cramorant_certify.py --check-artifact && python scripts/cramorant_certify.py --league both --selftest 5 --out userdata/certify/cramorant_record.json && python scripts/render_pogodives_strategy_article.py && python scripts/cramorant_certify.py --check-record userdata/certify/cramorant_record.json && python scripts/strat_grid.py --restart --workers 6 && python scripts/render_strat_page.py --site && python scripts/build_website_index.py"
 
 # 9. Final ship-gate sweep -- ALL gates from the shared roster
 #    (run_ship_gates.SHIP_GATES: verify_tests, verify_article_links,

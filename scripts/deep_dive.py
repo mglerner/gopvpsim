@@ -784,6 +784,9 @@ _THEME_FALLBACK_HEX = {
 }
 
 
+# The strategy page (scripts/render_strat_page.py --site), linked from the
+# strategy note of a page that bakes both strategies.
+STRAT_PAGE_SLUG = 'pogodives-strat'
 PLOTLY_CDN = "https://cdn.plot.ly/plotly-2.35.2.min.js"
 PLOTLY_FILENAME = "plotly-2.35.2.min.js"
 PLOTLY_DOWNLOAD_TIMEOUT = 60        # seconds per attempt
@@ -2021,11 +2024,19 @@ def generate_interactive_html(species, league, moveset_data, html_path,
             _play_meta = (f' | <label title="{rendering.PLAY_HELP}">Strategy: '
                           f'<select id="policy-sel" onchange="playChanged()">'
                           f'{_play_opts}</select></label>')
+        # The strategy page's link, only when the page is on the site (as
+        # the article link below: no dead link on a site without it).
+        _strat_link = ''
+        if (Path(html_path).resolve().parent.parent / 'articles'
+                / STRAT_PAGE_SLUG / 'index.html').exists():
+            _strat_link = (f' <a id="strat-page-link" href="../articles/'
+                           f'{STRAT_PAGE_SLUG}/">What the PoGoDives '
+                           'strategy is</a>.')
         _play_note = (
             '<p class="meta" id="play-note">Cards, tiers, builds and the '
             'written analysis on this page are computed on '
             f'{rendering.PLAY_COMPUTED_ON[_play_default]}, played by both '
-            'sides.'
+            f'sides.{_strat_link}'
             '<span id="play-view-note"></span></p>\n')
     elif {parse_policy(m) for m in opp_iv_modes} == {'pogodives'}:
         _play_meta = (' | Strategy: '

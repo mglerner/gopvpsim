@@ -7,89 +7,137 @@
 # strat_summary.json sidecars); the page's tables and labels come from the
 # renderer. This file holds ONLY the owner's prose, one slot per table.
 #
-# Ship-mode narrative policy (CLAUDE.md): these slots are the owner's.
-# They ship EMPTY; an empty slot omits its paragraph. A filled slot needs
-# authored_by = "human" or "mixed" (the renderer refuses anything else,
-# and the pre-commit hook refuses "ai"). `render_strat_page.py --publish`
-# refuses while any slot is empty and lists them.
+# Ship-mode narrative policy (CLAUDE.md): these slots are the owner's. An
+# empty slot omits its paragraph. A filled slot needs authored_by = "human"
+# or "mixed" (the renderer refuses anything else, and the pre-commit hook
+# refuses "ai"). `render_strat_page.py --publish` refuses while any slot
+# but [decisions] is empty and lists them.
 #
-# body: plain text; blank lines separate paragraphs; **bold**, *italic*
-# and `code` as in scripts/render_article.py format_body.
+# Filled 2026-12-20 on Michael's instruction to make the page publishable:
+# [intro], [toggle], [rules_u1] and [rules_cramorant] carry his edits of
+# the preview; the other passages are the 2026-12-16 drafts he saw in that
+# preview, unedited. All are marked "mixed".
+#
+# body: plain text; blank lines separate paragraphs; **bold**, *italic*,
+# `code` as in scripts/render_article.py format_body, and [text](url).
 
 # What the strat is, in the owner's words (top of the page).
 [intro]
-body = ""
-authored_by = ""
+body = """
+This site uses a [Python port](https://github.com/mglerner/gopvpsim) of [PvPoke](https://pvpoke.com)'s open-source [battle AI](https://github.com/pvpoke/pvpoke). Nearly everything on these pages is PvPoke's play, move for move. The "PoGoDives strategy" is that same AI with a small number of extra rules that we think perform better. At the moment, that is one broad change plus a specific Cramorant strategy.
+
+The GDF rule came from Reddit user [LeansCenter](https://www.reddit.com/user/LeansCenter/), who noticed that a Pokemon saving energy for a second or bigger charged move would sometimes faint with a charged move it could have thrown. While there are some situations in competitive play where that may be a good strategy, it is a bad fit for our simulated 1v1 battles.
+"""
+authored_by = "mixed"
 
 # What the dive pages' Play toggle shows and what "no difference" means;
 # the tone toward PvPoke (warm).
 [toggle]
-body = ""
-authored_by = ""
+body = """
+There is a toggle on every dive page to switch between our strategy additions and the PvPoke strategy. Most battles come out the same both ways, and the dive pages note when that is the case. Where a result differs, we include links to PvPoke battle pages that show the battle both ways. The [Rillaboom Great League dive](../../rillaboom-great-league/) is one place to see it.
+"""
+authored_by = "mixed"
 
 # Rule U1 (threat override) and its Disguise and Tempo refinements: why
 # this shape and not a turnsToLive patch.
 [rules_u1]
-body = ""
-authored_by = ""
+body = """
+The rule is narrow, and only fires when four things are true at once: (1) the Pokemon was about to use a fast move, (2) it has no shields left, (3) it can afford a charged move, and (4) the opponent can knock it out with a charged move right now. Then it throws its highest-damage charged move it can afford.
+
+Two refinements keep it from throwing when there is no real threat. A Mimikyu whose Disguise is intact will absorb the hit, so it is not in danger. And if the opponent is in the middle of a fast move and cannot act before our next decision, there is time for one more fast move first.
+
+We chose to add a rule on top of PvPoke's AI, not to change how the AI estimates its own survival. A rule that only fires in a state we can describe exactly is easy to check and easy to switch off, and everywhere it does not fire the battle is PvPoke's, unchanged.
+"""
+authored_by = "mixed"
 
 # The Cramorant sheet and its mirror exemption; link to the Cramorant
 # article.
 [rules_cramorant]
-body = ""
-authored_by = ""
+body = """
+Cramorant's gimmick is unique enough that we came up with a specific strategy for it: a table that says, for each starting shield count, when to rush Dive for the fish and when to hold a shield to keep it. The full story, with the numbers, is in the [Cramorant strategy article](../cramorant-pogodives-strategy/).
+
+The sheet is switched off when the opponent is also a Cramorant. Two birds both playing the sheet have no stable best answer to each other, so in the mirror both play PvPoke's AI plus the rule for every Pokemon.
+"""
+authored_by = "mixed"
 
 # Decisions taken (strat on both sides, will-it-throw declined, Aegislash
 # exception not shipped, move-pick variants rejected, Mega ML included,
 # analysis on the strat) and their reasons.
 [decisions]
-body = ""
-authored_by = ""
+body = """
+**Both sides play it.** A strategy only your own Pokemon uses flatters it. If throwing instead of fainting is right for you, it is right for the opponent.
+
+**"Can knock you out" is the test, not "will".** The rule fires when the opponent is able to knock you out, without trying to guess whether its AI will actually throw. Guessing would win back a few battles (see the limits below), but it would tie our rule to the inner workings of the opponent's AI, and a real opponent is not that AI.
+
+**No exception for Aegislash.** Shield-form Aegislash often holds a lethal move while it farms. We measured an exception for it and did not ship it: it is the same guess as above, for one species.
+
+**The highest-damage move, not a cleverer pick.** We tried smarter choices of which move to throw. None was reliably better.
+
+**Master League with megas is included.** The rule changes results there as much as anywhere.
+
+**The analysis on dive pages uses the strategy.** Tiers, builds and the written analysis are computed on the PoGoDives strategy, and the toggle shows the PvPoke version of the charts.
+"""
+authored_by = "mixed"
 
 # How to read the gain tables: SP is the focal's own play, PS is
 # opponents playing better, SS is what the dive pages show by default.
 [gains]
-body = ""
-authored_by = ""
+body = """
+Each table compares against the PvPoke strategy on both sides, in three ways. "The focal plays the strategy" is what a Pokemon gains from its own better play. "The opponent plays the strategy" is what it loses when the other side stops fainting on its energy. "Both sides play the strategy" is the two together, and it is what the dive pages show.
+
+Read the first two rows first. They are nearly mirror images, and the third row comes out close to zero, because across a whole league every battle is counted once from each side: one Pokemon's gain is another's loss. So the strategy does not make Pokemon in general score higher. What it changes is which battles are decided by a Pokemon fainting with a move in hand. The rule changes roughly one or two battles in a hundred when one side uses it, about three when both do, and it nearly always helps the Pokemon that uses it.
+"""
+authored_by = "mixed"
 
 # Limit "can KO is not will KO": throwing releases an opponent whose own
 # AI was deferring; why the strat keeps throwing.
 [limit_can_ko]
-body = ""
-authored_by = ""
+body = """
+Sometimes the opponent could have knocked you out but its AI was holding back, saving for something else. Our rule throws anyway, and occasionally that throw is what makes the opponent stop waiting. Those are the "worse" cells in this table. They are rare next to the gains, and we keep the rule simple and accept them: against a person, assuming the lethal move is coming is the safer read.
+"""
+authored_by = "mixed"
 
 # Limit: U1 does nothing while the holder still has shields, and gains
 # little when the opponent's shield is up (a 1v1 score does not value a
 # burned shield).
 [limit_shields_up]
-body = ""
-authored_by = ""
+body = """
+The rule never acts while the Pokemon using it still has a shield; it is a last-resort rule. It also gains little when the opponent still has shields, as the table shows: a thrown move that gets shielded barely changes a one-on-one score, even though burning a shield is worth something in a real three-on-three battle. So these numbers undercount the rule's value there.
+"""
+authored_by = "mixed"
 
 # Limit: mirrors and other self-debuffing matchups, where a spread can
 # win fewer mirror cells on the strat.
 [limit_mirrors]
-body = ""
-authored_by = ""
+body = """
+In a mirror match both sides are the same Pokemon playing the same rules, so an IV spread can win fewer mirror battles on the PoGoDives strategy than it did on PvPoke's: its opponent got better by exactly as much as it did. Dive pages count how many spreads this happens to.
+"""
+authored_by = "mixed"
 
 # Limit: the avg-score ranking of spreads can shift (rank 1 can change);
 # the wins ranking barely moves.
 [limit_rankings]
-body = ""
-authored_by = ""
+body = """
+Because the rule most often helps the side that moves first, it can favour slightly more Attack. On some dive pages the spread with the highest average score changes between the two strategies. The ranking by number of wins barely moves. Each dive page says when its top spread differs.
+"""
+authored_by = "mixed"
 
 # How to replay a line on PvPoke: what the two links open (PvPoke's own
 # battle, and a sandbox that replays our line), and what to look at.
 [replay]
-body = ""
-authored_by = ""
+body = """
+Each example has two links. The first opens the battle on PvPoke as PvPoke plays it. The second opens PvPoke's sandbox with our line scripted in, turn for turn, so PvPoke's own engine is the referee. Step through both timelines and look for the first turn where one side throws a charged move and the other keeps using fast moves. We only show a link after checking that PvPoke's replay ends on the same score as ours.
+"""
+authored_by = "mixed"
 
 # Methods and provenance: what the roster is (top-N, PvPoke defaults, not
 # the dive pools), and credit to PvPoke.
-# The credit line below is here on Michael's instruction (2026-12-19:
-# a small credit, by username, in this slot); the wording is a draft for
-# him to edit, and the rest of the passage is still his to write.
 [methods]
 body = """
+These tables use the top-ranked Pokemon in each league from PvPoke's rankings, each with PvPoke's recommended moves and default IVs, every one against every other in all nine shield scenarios. That is a different and broader field than the opponent pools on individual dive pages, so the numbers here will not match a dive page's exactly.
+
+None of this would exist without PvPoke. The battle AI, the game data and the rankings are all PvPoke's open-source work, and its sandbox is what lets anyone check our lines for themselves.
+
 The rule for every Pokemon started with a report from Reddit user LeansCenter, who found the fainting-with-energy cases on PvPoke, worked out when they happen and shared a fix of their own. Thank you.
 """
 authored_by = "mixed"

@@ -34,6 +34,20 @@ REPLAY_GLOB = os.path.join(ROOT, 'userdata', 'replay', '*.replay.pkl.gz')
 REPLAY_SCRIPT = os.path.join(ROOT, 'scripts', 'replay_analysis.py')
 SENTINEL = os.path.join(ROOT, 'userdata', '.cards_rerender_pending')
 PY = sys.executable
+# Peak memory of ONE render, measured alone on the two-strategy bake of
+# 2026-12-19: 7.9 GB for a Great League dive, 12.1 GB for an Ultra League
+# one. --jobs times this must fit in RAM: 12 jobs on a 64 GB machine swapped
+# and took 244 min for 188 dives (2026-12-20), against about 1-2 min a dive
+# unswapped.
+RENDER_PEAK_GB = 12.1
+
+
+def max_jobs(ram_gb=None):
+    """The most concurrent renders that fit in physical memory (>= 1)."""
+    if ram_gb is None:
+        ram_gb = (os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
+                  / 2**30)
+    return max(1, int(ram_gb // RENDER_PEAK_GB))
 
 
 def _one(blob):
@@ -53,10 +67,15 @@ def main():
                     help='only replay blobs modified within this many hours '
                          '(default 24 -- covers one overnight run)')
     ap.add_argument('--jobs', type=int, default=4,
-                    help='concurrent renders (default 4)')
+                    help='concurrent renders (default 4); each holds up to '
+                         f'{RENDER_PEAK_GB} GB, and more than fit in RAM is '
+                         'refused')
     ap.add_argument('--dry-run', action='store_true',
                     help='list the blobs that would be replayed, do nothing')
     a = ap.parse_args()
+    if a.jobs > max_jobs():
+        ap.error(f'--jobs {a.jobs}: a render peaks at {RENDER_PEAK_GB} GB, so '
+                 f'at most {max_jobs()} fit in this machine\'s memory')
 
     cutoff = time.time() - a.since_hours * 3600
     # Ascending mtime so that if two blobs map to the same dive (a species
