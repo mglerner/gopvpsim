@@ -185,17 +185,17 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   [910] holds U1 loses to when both sides are on the strat).
 - Our Aegislash farm-rule port tests max affordable damage where PvPoke
   tests `bestChargedMove.damage`; not in `docs/pvpoke_divergences.md`.
-- **Reply to the community reporter:** owed; draft in chat 2026-12-19
-  (site is live with the strat). Before sending: (1) the strategy page
-  pushed, so the reply can link it; (2) re-run the reporter-sheet comparison
-  (`userdata/lab/hold_bug/reporter_sheet/`, 2026-12-17) if the numbers
-  are quoted; the "turns-to-live" cause of the battles their patch
-  misses is a guess, not checked; (3) Michael's answer on the Charcadet
-  Community Day dive he said he would queue (Armarouge, Ceruledge: not in
-  the registry). Michael's exception to the by-role rule (2026-12-19):
-  the reporter is credited by Reddit username on the strategy page only
-  (intro and methods passages, `articles/pogodives-strat.toml`); by role
-  everywhere else.
+- **Reply to the community reporter:** owed; draft in chat 2026-12-20,
+  written after the strategy page went live (publish 2026-12-20). The
+  reporter-sheet comparison (`userdata/lab/hold_bug/reporter_sheet/`) was
+  re-run 2026-12-20: every cell equals the 2026-12-17 run. Still a guess,
+  not checked: the "turns-to-live" cause of the battles their patch misses.
+  Michael's answer on the Charcadet Community Day dive (Armarouge,
+  Ceruledge: not in the registry): queue it once the Community Day move's
+  stats are reliably known. Michael's exception to the by-role rule
+  (2026-12-19): the reporter is credited by Reddit username on the
+  strategy page only (intro and methods passages,
+  `articles/pogodives-strat.toml`); by role everywhere else.
 
 ## Minior -- open items (port shipped 2026-10-24; record: CHANGELOG 2026-10-24)
 
