@@ -6,27 +6,22 @@ one condensed CHANGELOG.md entry + delete the bullet (gated, .hygiene.toml). -->
 Current state and next steps only. Replace in place, max 40 lines (gated);
 detail lives in the sections below.
 
-- PoGoDives strategy (section below): two-tier bake of 2026-12-19, 188
-  dives, engine `3aacd3306fd3`, pvpoke `175bbf479`, stamp `03e5a8ab48f4`.
-  Michael said he was pushing it 2026-12-19 (not checked from here). Since
-  then, unpublished: the strategy page (`articles/pogodives-strat/`,
-  CHANGELOG 2026-12-20) and all 188 dives re-rendered to link it. The
-  chain's status line still reads `[FAIL]` (stale, not a publish gate).
+- LIVE SITE = the two-tier bake of 2026-12-19 (188 dives, engine
+  `3aacd3306fd3`, pvpoke `175bbf479`, stamp `03e5a8ab48f4`), last published
+  2026-12-21 with the strategy page (`articles/pogodives-strat/`), every
+  dive linking it, and the paired PvPoke links under the GDF rule
+  (CHANGELOG 2026-12-20, 2026-12-21). The chain's status line still reads
+  `[FAIL]` (stale, not a publish gate). A dive re-render changes the
+  Cramorant page hashes: re-run `cramorant_certify.py --out` after one.
   Michael to look at: the Vegas default-play tile, 19 / 44 (was 20 / 46).
+- Michael: send the reply to the community reporter (text settled in chat
+  2026-12-21; "Reply to the community reporter" below); read the eight
+  folded strategy-page passages (2026-12-16 drafts, unedited).
 - Salvage from the 2026-11-19 history rewrite (CHANGELOG):
   `userdata/hygiene/unreachable-archive-20261119/` (skim or delete) and the
   CPM 52.5-55 patch `userdata/hygiene/agent-worktree-cpm-52.5-55.patch`.
-- LIVE SITE = the 2026-12-10 bake, published by Michael 2026-12-11 (PvPoke
-  1f32c43c3, engine `88dc5358afe2`, GL pool 67, 41 EUIC cup dives, the new
-  site index with cup chips, Meta Explorer with Vegas + three EUIC metas;
-  CHANGELOG). The five GL dives the sync dropped were pruned (pages, and
-  since 3ca3bad their Meta Explorer exports too). Snapshot
-  `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB): Michael
-  2026-12-06, "don't delete the snapshot yet".
-- Meta Explorer changes after that publish (0fbb0a0: column-side damage
-  steps as rings, a draggable divider): live only if Michael ran the
-  meta-only push (rebuild `meta/`, rsync it); else the next publish takes
-  them. Check `pogodives.com/meta/` for the divider.
+- Snapshot `~/.cache/gopvpsim/sweep_pre_rebalance_20261205` (49 GB):
+  Michael 2026-12-06, "don't delete the snapshot yet".
 - META EXPLORER, untested by hand: the laptop layout
   (`scripts/meta_report_wide.css`, reference 1288 x 759), the divider drag
   and double-click, hover and the sticky left column, the phone layout.
@@ -35,7 +30,7 @@ detail lives in the sections below.
   unused. Greninja (Mega) has no sprite (404 at the source).
 - Site index: find box and phone layout untested by hand.
 - Then: Reddit Post B (`docs/reddit/post_b/notes.md`; lead Shadow Vigoroth
-  GL; the dive pages now carry the white SP-rank-1 ring, also unpublished).
+  GL).
 - Bake dashboard: Cup and Meta rows and the ETA-by-part line are new
   2026-12-10, seen by Claude only as one-shot renders ("Bake dashboard").
 
@@ -127,7 +122,7 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   owner calls O7 (`PAGE_LINK_PARTIAL_BUFFS`), the two link tooltips, and
   the `-4-4-1-1` bait digits of a `:nobait` plain link; one real-browser
   check per publish ("Handoff: before publish").
-- **Strategy page** (on the site copy since 2026-12-20, CHANGELOG; the
+- **Strategy page** (live since 2026-12-21, CHANGELOG; the
   page calls rule U1 "Go down fighting", GDF). Open: a Cramorant cert
   section (SS vs US from the record); the ML pool is Mega Master League
   only at level 50 (`MASTER_LEVEL`), owner's call; two example links
@@ -138,8 +133,9 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   shieldless Pokemon often farms on to force that throw; count in
   `userdata/lab/u1_cheap_throw_20261220/`: in 5,864 of 5,874 GL throws
   made short of a bigger move, PvPoke play fainted holding energy) beyond
-  one sentence in the intro; dive pages cannot deep-link one battle, so
-  the toggle passage links the Rillaboom GL dive as a whole.
+  one sentence in the intro; dive pages cannot deep-link one battle (the
+  strategy page's three paired links stand in), and their own sandbox
+  links are hard to find (Compare candidates, six spreads, tooltip only).
 - **Cramorant (screened 2026-12-15, stride 13, verified; lab
   `userdata/lab/hold_bug/p4_cram/`):** the sheet's marginal value over
   U1-only is >= 0 in all 720 slice-scenarios, vs PvPoke and vs strat
