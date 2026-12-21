@@ -547,3 +547,26 @@ def test_showcase_links_sit_under_the_rule_unfolded(grid_dir, sidecar_root,
     assert 'https://x/pp' in page and 'https://x/sp' in page
     # without verified links there is no table at all
     assert 'id="showcase"' not in R.render(grid_dir, sidecar_root)
+
+
+def test_a_left_out_replay_link_is_explained(grid_dir, sidecar_root,
+                                             monkeypatch):
+    """A dash in a replay table brings the note; no dash, no note
+    (pre-change: a dash with no explanation)."""
+    monkeypatch.setattr('deep_dive_lib.sandbox_cells.preflight',
+                        lambda *a, **k: None)
+    drop = []
+
+    def fake(meta, cells, examples, bait, pvpoke_root=None):
+        out = {(e['i'], e['j'], e['k']): {'PP': 'https://x/pp',
+                                          'SP': 'https://x/sp'}
+               for e in examples}
+        if drop and out:
+            next(iter(out.values())).pop('PP')
+        return out
+    monkeypatch.setattr(R, 'example_links', fake)
+    assert 'id="no-link-note"' not in R.render(grid_dir, sidecar_root,
+                                               verify_links=True)
+    drop.append(1)
+    page = R.render(grid_dir, sidecar_root, verify_links=True)
+    assert page.count('id="no-link-note"') == 1

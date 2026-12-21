@@ -109,6 +109,13 @@ VIEW_LABELS = {
 }
 SCOPE_LABELS = {'mega_adopter': 'mega focal', 'vs_mega': 'mega opponent'}
 SCEN = ['%d-%d' % s for s in G.SCENARIOS]
+# Under the replay tables when a link is left out (example_links).
+NO_LINK_NOTE = (
+    '<p id="no-link-note">A dash means there is no link for that line: '
+    'PvPoke\'s replay did not match our battle in every detail (score, HP '
+    'and stat changes), so we leave it out. The score shown is still '
+    'ours. PvPoke can reach the same score by a different sequence of '
+    'moves.</p>\n')
 # Battles linked under the GDF rule, always visible: (pool, focal sid,
 # opponent sid, shields). The first two are the community reporter's own
 # cases; the third is a Pokemon stacking energy against Cramorant.
@@ -547,6 +554,7 @@ def limits_html(grids, sidecars, slots):
 
 def replay_html(grids, links, slots):
     parts = [slot_html(slots, 'replay')]
+    all_rows = []
     for pool in G.POOLS:
         for tag in ('on', 'off'):
             m, cells = grids[pool, tag]
@@ -571,6 +579,7 @@ def replay_html(grids, links, slots):
                     rows.append(row)
             if not rows:
                 continue
+            all_rows += rows
             heads = ['', 'Focal', 'Opponent', 'Shields', 'PvPoke strategy',
                      'PoGoDives strategy (focal)', 'Change']
             if links is not None:
@@ -580,6 +589,8 @@ def replay_html(grids, links, slots):
                          f'{esc(BAIT_LABELS[tag])}</h3>\n'
                          + table(heads, rows, 'num',
                                  f'examples-{pool}-{tag}'))
+    if any('-' in r[7:] for r in all_rows):
+        parts.append(NO_LINK_NOTE)
     return section('Replay a line on PvPoke', 'replay', ''.join(parts))
 
 

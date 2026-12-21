@@ -131,8 +131,8 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   PvPoke play keeps Super Power out of a shield it cannot get past
   (divergence 6, `docs/pvpoke_divergences.md`) where PvPoke throws it;
   score and HP agree, the line does not (traced 2026-12-21,
-  `userdata/lab/strat_links_20261221/`), and the page does not say why
-  the link is missing; the page does not say that GDF is 1v1 play against an
+  `userdata/lab/strat_links_20261221/`); a note under the tables says a
+  dash is a left-out link; the page does not say that GDF is 1v1 play against an
   opponent that throws its KO at once (Michael 2026-12-20: in 3v3 a
   shieldless Pokemon often farms on to force that throw; count in
   `userdata/lab/u1_cheap_throw_20261220/`: in 5,864 of 5,874 GL throws
