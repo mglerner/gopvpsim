@@ -296,3 +296,19 @@ def test_league_board_empty_and_optional_blocks():
     out = bwi.render_index([], art, [], worlds={'n_entries': 7},
                            iv_robustness={'href': 'r.html', 'title': 'Robustness'})
     assert 'href="worlds.html"' in out and 'href="r.html"' in out and '<h2>More</h2>' in out
+
+
+def test_meta_order_lists_an_entry_ahead_of_the_title_sort(tmp_path):
+    """meta.toml ``order`` beats the title sort (pre-change: title only,
+    so 'Playing ...' listed above 'The ...'); entries without it keep
+    the title order."""
+    for slug, title, extra in (('a', 'Playing X', ''), ('b', 'The Y', 'order = 1\n'),
+                               ('c', 'Alpha', '')):
+        d = tmp_path / slug
+        d.mkdir()
+        (d / 'index.html').write_text('<html><title>t</title></html>')
+        (d / 'meta.toml').write_text(
+            f'title = "{title}"\ndescription = "d"\nlanding = "index.html"\n'
+            + extra)
+    assert [e['title'] for e in load_entries(tmp_path)] == [
+        'The Y', 'Alpha', 'Playing X']

@@ -80,7 +80,9 @@ META_TOML = (
     'sheet, with tables of what they change per league, the stated limits '
     'and example battles to replay on PvPoke."\n'
     'authorship  = "both"\n'
-    'landing     = "index.html"\n')
+    'landing     = "index.html"\n'
+    # lists above the Cramorant article on the index (owner, 2026-12-21)
+    'order       = 1\n')
 SLOTS = ('intro', 'toggle', 'rules_u1', 'rules_cramorant', 'decisions',
          'gains', 'limit_can_ko', 'limit_shields_up', 'limit_mirrors',
          'limit_rankings', 'replay', 'methods')

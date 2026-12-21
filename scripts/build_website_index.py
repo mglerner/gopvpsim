@@ -281,8 +281,11 @@ def load_entries(base_dir: Path, *, href_prefix: str = '',
             # ({of, vintage, stamp?}), or None for a live entry. See
             # docs/article_archive_plan.md.
             'archive': (meta.get('archive') or None) if meta else None,
+            # Optional meta.toml ``order``: lower lists first; entries
+            # without one keep the title order after those with one.
+            'order': meta.get('order', 100) if meta else 100,
         })
-    entries.sort(key=lambda d: d['title'].lower())
+    entries.sort(key=lambda d: (d['order'], d['title'].lower()))
     return entries
 
 
