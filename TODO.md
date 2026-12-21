@@ -125,10 +125,14 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
 - **Strategy page** (live since 2026-12-21, CHANGELOG; the
   page calls rule U1 "Go down fighting", GDF). Open: a Cramorant cert
   section (SS vs US from the record); the ML pool is Mega Master League
-  only at level 50 (`MASTER_LEVEL`), owner's call; two example links
-  PvPoke does not replay (UL / ML bait off, one each; finalStatBuffs
-  differ while score and HP match; logged, left off the page) are
-  unexplained; the page does not say that GDF is 1v1 play against an
+  only at level 50 (`MASTER_LEVEL`), owner's call; two example rows
+  (UL bait off Cetitan vs Alolan Sandslash 0-2, ML bait off Mega
+  Dragonite vs Kyurem 1-1) show no plain PvPoke link: with bait off our
+  PvPoke play keeps Super Power out of a shield it cannot get past
+  (divergence 6, `docs/pvpoke_divergences.md`) where PvPoke throws it;
+  score and HP agree, the line does not (traced 2026-12-21,
+  `userdata/lab/strat_links_20261221/`), and the page does not say why
+  the link is missing; the page does not say that GDF is 1v1 play against an
   opponent that throws its KO at once (Michael 2026-12-20: in 3v3 a
   shieldless Pokemon often farms on to force that throw; count in
   `userdata/lab/u1_cheap_throw_20261220/`: in 5,864 of 5,874 GL throws
