@@ -51,6 +51,11 @@ def test_fingerprint_moves_with_what_the_tests_read(repo):
     # the surfaces the publish rebuilds do not count
     (r / 'userdata' / 'website' / 'guides' / 'index.html').write_text('new!')
     (r / 'userdata' / 'website' / 'index.html').write_text('new!')
+    # pre-fix: cups.html and support.html (build_website_index writes
+    # them next to index.html) and Finder's .DS_Store moved the
+    # fingerprint, so no publish ever reused a pass
+    for name in ('cups.html', 'support.html', '.DS_Store'):
+        (r / 'userdata' / 'website' / name).write_text('new!')
     assert V.fingerprint(r, cache) == base
     # a dive page does
     page = r / 'userdata' / 'website' / 'dive' / 'index.html'

@@ -49,7 +49,7 @@ does not repeat the ~7 minutes; any change runs the suite. The fingerprint
 (``fingerprint``) is: the commit, with a clean tree required (a dirty tree
 is never reused or recorded); the interpreter; name, size and mtime of
 every file under the artifact dirs the tests read (``ARTIFACT_ROOTS``),
-except the three site surfaces the publish rebuilds from them on every run
+except the site surfaces the publish rebuilds from them on every run
 (``REBUILT``); and the content of the game-data cache's top-level JSON
 files. The chain and verify_overnight.py never set the variable: they
 always run the suite.
@@ -74,7 +74,8 @@ ARTIFACT_ROOTS = ('userdata/website', 'userdata/replay',
                   'userdata/strat_grid')
 # Rebuilt by publish_website.sh on every run from the commit's code and the
 # dirs above, so their mtimes move while nothing the tests see has.
-REBUILT = ('userdata/website/index.html', 'userdata/website/guides',
+REBUILT = ('userdata/website/index.html', 'userdata/website/cups.html',
+           'userdata/website/support.html', 'userdata/website/guides',
            'userdata/website/meta')
 
 
@@ -102,7 +103,7 @@ def fingerprint(repo=REPO_ROOT, cache_dir=None):
             dns[:] = sorted(d for d in dns if Path(dp, d) not in skip)
             for fn in sorted(fns):
                 f = Path(dp, fn)
-                if f in skip:
+                if f in skip or fn == '.DS_Store':
                     continue
                 st = f.stat()
                 h.update(f'{f.relative_to(repo)}\t{st.st_size}\t'
