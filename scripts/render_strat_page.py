@@ -107,6 +107,12 @@ VIEW_LABELS = {
 }
 SCOPE_LABELS = {'mega_adopter': 'mega focal', 'vs_mega': 'mega opponent'}
 SCEN = ['%d-%d' % s for s in G.SCENARIOS]
+# Battles linked under the GDF rule, always visible: (pool, focal sid,
+# opponent sid, shields). The first two are the community reporter's own
+# cases; the third is a Pokemon stacking energy against Cramorant.
+SHOWCASE = (('great', 'rillaboom', 'mawile_shadow', (0, 0)),
+            ('ultra', 'pangoro', 'tinkaton', (0, 0)),
+            ('ultra', 'machamp_shadow', 'cramorant', (1, 1)))
 
 # The rules in force: (rule, applies to, acts when, what it does). "Go down
 # fighting" (GDF) is the page's name for the engine's rule U1.
@@ -343,12 +349,56 @@ def section(title, sid, inner):
             f'<summary>{esc(title)}</summary>\n{inner}</details>\n')
 
 
-def changes_html(slots):
+def showcase_cells(grids):
+    """SHOWCASE resolved against the bait-on grids: {pool: [(i, j, k)]},
+    leaving out a battle whose Pokemon left the pool."""
+    out = {}
+    for pool, focal, opp, shields in SHOWCASE:
+        sids = [e['sid'] for e in grids[pool, 'on'][0]['roster_entries']]
+        if focal in sids and opp in sids:
+            out.setdefault(pool, []).append(
+                (sids.index(focal), sids.index(opp),
+                 G.SCENARIOS.index(shields)))
+    return out
+
+
+def showcase_html(grids, show_links):
+    """Battles to open on PvPoke, both ways, under the GDF rule. Only
+    with verified links, and only a battle with both of them."""
+    if show_links is None:
+        return ''
+    ix = {c: n for n, c in enumerate(G.CONFIGS)}
+    rows = []
+    for pool, cells_ in showcase_cells(grids).items():
+        m, cells = grids[pool, 'on']
+        ros = m['roster_entries']
+        for i, j, k in cells_:
+            got = show_links.get(pool, {}).get((i, j, k), {})
+            if not ('PP' in got and 'SP' in got):
+                continue
+            rows.append(
+                [esc(POOL_LABELS[pool]), esc(display_name(ros[i])),
+                 esc(display_name(ros[j])), SCEN[k]]
+                + [f'<a href="{esc(got[c])}">'
+                   f'{fint(int(cells["score"][ix[c], i, j, k, 0]))}</a>'
+                   for c in ('PP', 'SP')])
+    if not rows:
+        return ''
+    return ('<p>See it on PvPoke. Each score is a link: the first opens '
+            'the battle as PvPoke plays it, the second opens PvPoke\'s '
+            'sandbox with the first Pokemon playing our strategy.</p>\n'
+            + table(['League', 'Pokemon', 'Opponent', 'Shields',
+                     'PvPoke strategy', 'PoGoDives strategy'], rows, 'num',
+                    'showcase'))
+
+
+def changes_html(slots, grids=None, show_links=None):
     """The always-visible part: the two rules, Go down fighting first."""
     return (
         '<h2 id="changes">The two rules</h2>\n'
         '<h3>Go down fighting (GDF)</h3>\n'
         + slot_html(slots, 'rules_u1')
+        + showcase_html(grids, show_links)
         + '<h3>The Cramorant strategy</h3>\n'
         + (slot_html(slots, 'rules_cramorant')
            or f'<p><a href="{CRAMORANT_ARTICLE}">The Cramorant strategy '
@@ -599,7 +649,7 @@ def render(grid_dir=G.OUT_DIR, sidecar_root=SIDECAR_ROOT,
     grids = load_grids(grid_dir)
     m0 = grids['great', 'on'][0]
     sidecars = load_sidecars(sidecar_root, m0['engine'], m0['gamemaster'])
-    links = None
+    links = show_links = None
     if verify_links:
         from deep_dive_lib.sandbox_cells import preflight
         preflight(pvpoke_root)
@@ -609,10 +659,15 @@ def render(grid_dir=G.OUT_DIR, sidecar_root=SIDECAR_ROOT,
             links[pool, tag] = example_links(
                 m, cells, exs['worst'][:EXAMPLES_SHOWN]
                 + exs['best'][:EXAMPLES_SHOWN], tag == 'on', pvpoke_root)
+        show_links = {
+            pool: example_links(grids[pool, 'on'][0], grids[pool, 'on'][1],
+                                [dict(i=i, j=j, k=k) for i, j, k in cells_],
+                                True, pvpoke_root)
+            for pool, cells_ in showcase_cells(grids).items()}
     body = (
         '<h1>The PoGoDives strategy</h1>\n'
         + slot_html(slots, 'intro') + slot_html(slots, 'toggle')
-        + changes_html(slots)
+        + changes_html(slots, grids, show_links)
         + rules_html(grids)
         + (section('Some reasoning behind our changes', 'decisions', slot_html(slots, 'decisions'))
            if slots['decisions'] else '')

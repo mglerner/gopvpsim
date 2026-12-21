@@ -2,6 +2,19 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-21 -- Strategy page: paired PvPoke links under the GDF rule
+
+Three named battles (`SHOWCASE` in `scripts/render_strat_page.py`: the
+community reporter's two cases and a Pokemon stacking energy against
+Cramorant) now sit under the GDF rule, above every fold, each with a
+plain PvPoke link and a verified sandbox link of our line. Reason: the
+dive pages' own sandbox links are hard to find (Compare candidates, six
+named spreads, tooltip only). Same day: the 2026-12-20 publish first
+stopped at the Cramorant record (the dive re-render changed the page
+hashes; re-certified, record otherwise identical), and the test-pass
+reuse never fired because the fingerprint counted `cups.html` and
+`support.html` (`c9fa0c6`).
+
 ## 2026-12-20 -- Publish reuses an unchanged test pass; re-render memory guard
 
 - **Test gate:** `verify_tests.py` records a fingerprint on every pass

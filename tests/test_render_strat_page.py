@@ -514,3 +514,36 @@ def test_example_links_replay_the_printed_scores(grid_dir, sidecar_root):
     # left out are Mega Master bait-off). Before the S2 follow-up the
     # floor was 10, so a focal PokeSpec forced to bait (16 links) passed.
     assert checked >= 17
+
+
+def test_showcase_links_sit_under_the_rule_unfolded(grid_dir, sidecar_root,
+                                                    monkeypatch):
+    """The named battles show both PvPoke links above every fold; a
+    battle missing a link, or a Pokemon outside the pool, shows no row."""
+    a, b, c = POOLS['great'][:3]
+    monkeypatch.setattr(R, 'SHOWCASE', (('great', a, b, (0, 0)),
+                                        ('great', b, c, (1, 1)),
+                                        ('great', 'no_such_mon', a, (0, 0))))
+    grids = R.load_grids(grid_dir)
+    (c1, c2), = R.showcase_cells(grids).values()
+    assert c1[2] == 0 and c2[2] == G.SCENARIOS.index((1, 1))
+
+    def fake(meta, cells, examples, bait, pvpoke_root=None):
+        out = {(e['i'], e['j'], e['k']): {'PP': 'https://x/pp', 'SP': 'https://x/sp'}
+               for e in examples}
+        out.get(c2, {}).pop('SP', None)
+        return out
+    monkeypatch.setattr(R, 'example_links', fake)
+    monkeypatch.setattr('deep_dive_lib.sandbox_cells.preflight',
+                        lambda *a, **k: None)
+    page = R.render(grid_dir, sidecar_root, verify_links=True)
+    rows = _rows(page, 'showcase')
+    assert len(rows) == 1
+    ix = {n: k for k, n in enumerate(G.CONFIGS)}
+    sc = grids['great', 'on'][1]['score']
+    assert rows[0][4:] == [str(int(sc[ix[x], c1[0], c1[1], 0, 0]))
+                           for x in ('PP', 'SP')]
+    assert page.index('id="showcase"') < page.index('<details')
+    assert 'https://x/pp' in page and 'https://x/sp' in page
+    # without verified links there is no table at all
+    assert 'id="showcase"' not in R.render(grid_dir, sidecar_root)
