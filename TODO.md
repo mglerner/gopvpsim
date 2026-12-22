@@ -190,6 +190,15 @@ the baked tiers are identical. Lab evidence: `userdata/lab/hold_bug/`.
   reporter-sheet comparison (`userdata/lab/hold_bug/reporter_sheet/`) was
   re-run 2026-12-20: every cell equals the 2026-12-17 run. Still a guess,
   not checked: the "turns-to-live" cause of the battles their patch misses.
+  A PvPoke patch for rule U1 (2026-12-22, to send to the reporter, who
+  asked for one): `userdata/lab/hold_bug/p7_gdf_patch/` (gitignored; diff
+  against pvpoke `175bbf479`, `Battle.js` + `ActionLogic.js`). Patched
+  PvPoke vs our U1 on both sides: of 839 sampled GL / UL cells where stock
+  PvPoke equals our PvPoke play, 831 exact on score, winner and charged
+  log and 8 (all Cramorant) equal on score and winner with one extra
+  logged throw; the other 113 sampled cells differ before the patch
+  (mostly Aegislash and Mimikyu at the sample's off-default IVs: not
+  looked into, so the Disguise clause is thinly covered).
   Michael's answer on the Charcadet Community Day dive (Armarouge,
   Ceruledge: not in the registry): queue it once the Community Day move's
   stats are reliably known. Michael's exception to the by-role rule

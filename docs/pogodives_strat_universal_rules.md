@@ -227,4 +227,6 @@ one-spread grid could not show:
 Candidate PvPoke patches (ONCE, ONCE_NZ) exist as diffs against `1f32c43c3`
 under `userdata/lab/hold_bug/p2_pvpoke/`; patched PvPoke matches our patched
 engine on 54/54 cells for each. Standing call is not to file upstream; they
-are for sharing with the reporter if Michael wants.
+are for sharing with the reporter if Michael wants. A patch for U1 itself
+(a `goDownFighting` check after `decideAction`, against `175bbf479`) is
+under `userdata/lab/hold_bug/p7_gdf_patch/` with its comparison run.
