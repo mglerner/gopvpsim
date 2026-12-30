@@ -492,6 +492,30 @@ the spread-sets and builds-lattice analyses and the section's v4 (rounds
   that are both material and survive all opponent IV/bait modes); (3)
   objective B under the prior needs the per-scenario win cube. Item (4),
   the product, shipped as v4.
+- **Which-build JSON sidecar for the gobattlekit native app** (asked
+  2026-12-30 by its session; waiting on Michael for priority). Today the
+  app bundles a snapshot its own exporter scrapes; the page's `wb-data`
+  payload is a renderer payload, not a contract. Wanted: a versioned JSON
+  per dive page, listed in the site manifest, numbers not captions.
+  - Identity: page slug, species, shadow, league, moveset, opponent count,
+    decision-matchup count over all shields, level cap, and the manifest's
+    `engine_hash` / `gamemaster_hash` stamps; a `simulated_at` date.
+  - Per shield preset (all / even / 1v1 only): label, decision-matchup
+    count, the ordered builds, the "family around X" regions.
+  - Per build: role (primary, fork, bulk, wide); the member set as an
+    exact list or 4096-bit mask (the app treats the set as truth); size;
+    the rule as structured data (stat floors, Def/HP staircase steps,
+    linear coefficients) plus its text; fit as numbers (extra, missed,
+    exact flag); guaranteed wins as numbers (in the preset, over all
+    shields, how many material, how many hold in every opponent-IV / bait
+    mode, modes run); the best member with its wins and total.
+  - Per family: the same set and rule, and guaranteed wins WITH the shield
+    scope they are counted over (the page prints them over all shields
+    even on the even and 1v1 views).
+  - Related asks from the same session, also open: the live
+    `meta/data/manifest.json` is served uncompressed (1.48 MB; 184 KB
+    gzipped), so gzip it server-side or split it per league; the manifest
+    has no per-dive date.
 - **Rankings-vintage sensitivity** (49507a3, 1d33e7c): opponent PvPoke
   ranks are a LIVE read at render time (`build_opp_meta_ranks` ->
   `get_rankings_for`), so a rankings refresh can change a page's verdict
