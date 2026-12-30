@@ -2,6 +2,19 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-30 -- Dive pages: viewport tag; fidelity clause never prints "100%" for an inexact rule
+
+Both reported by the gobattlekit native-app session. (1) The dive page
+head (`scripts/deep_dive.py`) had only `<meta charset>`, so a phone drew
+it zoomed out; it now carries the viewport tag the other page types
+already had. (2) `_fidelity_clause` and the Rule cell's "~" hover
+(`scripts/deep_dive_which_build.py`) printed `round(jaccard * 100)`, but
+a fit is only called exact from 0.999 up, so a jaccard in [0.995, 0.999)
+read "covers 100% of the same spreads (1 extra, 3 missed)": 62 sentences
+on the 2026-12-19 site. `_fidelity_pct` caps a non-exact fit at 99%; the
+counts were always right. Not on the live site until a re-render and
+publish.
+
 ## 2026-12-21 -- Strategy page: paired PvPoke links under the GDF rule
 
 Three named battles (`SHOWCASE` in `scripts/render_strat_page.py`: the

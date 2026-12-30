@@ -66,3 +66,11 @@ def test_attribution_constants_are_ascii_only():
                         ('support_footer_html', support_footer_html('../'))):
         offenders = sorted({ch for ch in text if ord(ch) > 127})
         assert not offenders, f'{label} carries non-ASCII: {offenders}'
+
+
+@pytest.mark.render
+def test_dive_page_carries_a_viewport_meta_tag(small_dive_html):
+    # Pre-fix the dive page head had only <meta charset>, so a phone drew
+    # it zoomed out at desktop width (reported from the native app).
+    assert ('<meta name="viewport" content="width=device-width, '
+            'initial-scale=1">') in small_dive_html.split('</head>')[0]

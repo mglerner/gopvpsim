@@ -3697,6 +3697,17 @@ def test_an_approximate_rule_is_flagged_on_a_synthetic_build():
         'the member list is the build.')
     assert W._fidelity_clause(b_exact) == (
         'The rule fits exactly: these spreads and no others.')
+    # A non-exact fit never prints "100%": the exact bar is 0.999, so a
+    # jaccard in [0.995, 0.999) rounded up beside nonzero counts. Pre-fix:
+    #   'The rule covers 100% of the same spreads (1 extra, 3 missed); ...'
+    # (62 such sentences on the 2026-12-19 site).
+    b_near = dict(b_exact, description=dict(exact, n_extra=1, n_missing=3,
+                                            jaccard=0.9962))
+    assert W.rule_is_approx(b_near)
+    assert W._fidelity_clause(b_near) == (
+        'The rule covers 99% of the same spreads (1 extra, 3 missed); '
+        'the member list is the build.')
+    assert 'title="99% of the same spreads' in W.rule_cell_html(b_near)
     assert W.build_rule_phrase(b_approx).startswith('roughly ')
     assert 'roughly ' in W.build_summary_phrase(b_approx)
     assert W.card_title_rule(b_approx).startswith('roughly ')

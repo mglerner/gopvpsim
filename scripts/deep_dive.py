@@ -2104,6 +2104,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
 {cli_comment}<html {data_theme_attr()}>
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 {theme_head_script()}
 <title>{species_pretty} {_league_title} IV Dive</title>
 {plotly_tag}

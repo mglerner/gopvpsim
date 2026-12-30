@@ -2042,6 +2042,15 @@ def _pct(x):
     return f"{round(float(x) * 100):.0f}%"
 
 
+def _fidelity_pct(j):
+    """``_pct`` for a rule that is NOT exact: never "100%".
+
+    A fit is only called exact from 0.999 up, so 0.995 <= j < 0.999 used to
+    round to "100%" beside nonzero extra / missed counts.
+    """
+    return f"{min(round(float(j) * 100), 99):.0f}%"
+
+
 def _fidelity_clause(b):
     """How well the printed description reproduces the member list.
 
@@ -2058,7 +2067,7 @@ def _fidelity_clause(b):
     j = float(d['jaccard'])
     if j >= 0.999:
         return 'The rule fits exactly: these spreads and no others.'
-    return (f"The rule covers {_pct(j)} of the same spreads "
+    return (f"The rule covers {_fidelity_pct(j)} of the same spreads "
             f"({brief._n(d['n_extra'])} extra, "
             f"{brief._n(d['n_missing'])} missed); the member list is the "
             f"{what}.")
@@ -3581,7 +3590,7 @@ def rule_cell_html(b, facts=None):
     if not rule_is_approx(b):
         return rule
     d = b['description']
-    title = (f"{_pct(float(d['jaccard']))} of the same spreads "
+    title = (f"{_fidelity_pct(d['jaccard'])} of the same spreads "
              f"({brief._n(d['n_extra'])} extra, "
              f"{brief._n(d['n_missing'])} missed)")
     return (f'<abbr class="wb-approx" title="{_esc(title)}">'

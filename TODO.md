@@ -14,6 +14,10 @@ detail lives in the sections below.
   `[FAIL]` (stale, not a publish gate). A dive re-render changes the
   Cramorant page hashes: re-run `cramorant_certify.py --out` after one.
   Michael to look at: the Vegas default-play tile, 19 / 44 (was 20 / 46).
+- Committed 2026-12-30, NOT live: the dive-page viewport tag and the
+  fidelity-clause 99% cap (CHANGELOG). Needs a re-render and publish. With
+  the tag, a 390 px phone scrolls sideways (page 540 px wide): the
+  `wb-builds-table` in "Which one to build?" runs to 597 px. Not fixed.
 - Michael: send the reply to the community reporter (text settled in chat
   2026-12-21; "Reply to the community reporter" below); read the eight
   folded strategy-page passages (2026-12-16 drafts, unedited).
