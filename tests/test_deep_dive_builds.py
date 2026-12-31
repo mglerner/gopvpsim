@@ -843,3 +843,25 @@ def test_mirror_payload_is_one_mask_and_three_scalars():
     # The cut is a valid >= selector for exactly those spreads.
     assert int((res['ctx']['atk'] >= float(pay['cut'])).sum()) == pay['n']
     assert D.mirror_payload({}) is None
+
+
+def test_a_printed_threshold_keeps_every_digit_print_thr_chose():
+    # Shadow Golisopod Ultra, 2026-12-31: the floor 144.47985... needs four
+    # decimals (144.47 lets other spreads in), and "%g" keeps six
+    # SIGNIFICANT digits, so the rule printed "def >= 144.48" (pre-fix)
+    # beside "fits exactly" and missed 11 of the build's 279 members.
+    vals = np.array([144.4795, 144.47985697199837, 144.4801, 150.0])
+    t = 144.47985697199837
+    p, dp = D.print_thr(t, vals, '>=')
+    assert (p, dp) == (144.4798, 4)
+    planes = {'def': vals, 'hp': np.array([135.0, 135.0, 136.0, 137.0])}
+    text = D.rule_str([('def', '>=', t), ('hp', '>=', 135.0)], planes)
+    assert text == 'def >= 144.4798 and HP >= 135'
+    printed = float(text.split()[2])
+    assert ((vals >= printed) == (vals >= t)).all()
+    assert not ((vals >= 144.48) == (vals >= t)).all()   # what %g printed
+    # the page's two-decimal padding keeps the digits too
+    assert D.display_rule(text) == 'Def >= 144.4798 and HP >= 135'
+    # short thresholds print as before
+    assert [D.thr_text(x) for x in (125.0, 101.4, 150.24)] == [
+        '125', '101.4', '150.24']

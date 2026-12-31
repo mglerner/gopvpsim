@@ -2114,7 +2114,7 @@ def build_desc(b, steps=True):
         # reader applying the printed rule then excluded the boundary member
         # of every step (2026-09-16 round-3 review: the printed rule
         # reproduced 57 of the build's 61 spreads).
-        pairs = '; '.join(f"HP {h:g} -> Def {pr:g}"
+        pairs = '; '.join(f"HP {h:g} -> Def {builds.thr_text(pr)}"
                           for h, _dd, _n, pr in d['steps'])
         return f"{rule}: {pairs}"
     return rule
@@ -3634,7 +3634,7 @@ def _steps_table_html(b):
     d = b['description']
     if not d or not d.get('steps'):
         return ''
-    rows = ''.join(f'<tr><td>{h:g}</td><td>{pr:g}</td></tr>'
+    rows = ''.join(f'<tr><td>{h:g}</td><td>{builds.thr_text(pr)}</td></tr>'
                    for h, _dd, _n, pr in d['steps'])
     return ('<table class="wb-steps"><tr><th>HP</th>'
             f'<th>{_esc(STEPS_HEAD)}</th></tr>' + rows + '</table>')

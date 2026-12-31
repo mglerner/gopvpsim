@@ -195,6 +195,18 @@ def print_thr(t, vals, op):
     return float(t), 6
 
 
+def thr_text(p):
+    """A ``print_thr`` decimal as text, every digit kept.
+
+    Not ``f"{p:g}"``: ``%g`` keeps six SIGNIFICANT digits, so a three-digit
+    stat that needs four decimals (144.4798) printed as 144.48 -- above the
+    floor, beside "the rule fits exactly". On the Shadow Golisopod Ultra
+    page that missed 11 of a build's 279 members (2026-12-31).
+    """
+    s = repr(float(p))
+    return s[:-2] if s.endswith('.0') else s
+
+
 class Scanner:
     """Pre-sorted per-(axis, direction) order so a threshold sweep is O(n)."""
 
@@ -248,7 +260,7 @@ def rule_str(rule, planes):
     for ax, op, t in rule:
         p, _dp = print_thr(t, planes[ax], op)
         word = {'atk': 'atk', 'def': 'def', 'hp': 'HP'}[ax]
-        bits.append(f"{word} {op} {p:g}")
+        bits.append(f"{word} {op} {thr_text(p)}")
     return ' and '.join(bits)
 
 
@@ -394,7 +406,7 @@ def fit_linear_trade(target, planes, n):
     pa, _ = print_thr(aT, atk, '>=')
     pc, _ = print_thr(cT, v, '>=')
     m = (atk >= pa) & (v >= pc)
-    text = f"atk >= {pa:g} and Def + {k:g}*HP >= {pc:g}"
+    text = f"atk >= {thr_text(pa)} and Def + {k:g}*HP >= {thr_text(pc)}"
     return _desc_entry('atk_floor_trade', text, m, target, extra={
         'trade_terms': {'atk_floor': float(pa), 'k': float(k), 'c': float(pc)},
         'trade_k': float(k),
@@ -436,7 +448,7 @@ def fit_frontier(target, planes, n):
         ss_tot = float(((ds - ds.mean()) ** 2).sum())
         r2 = (1.0 - ss_res / ss_tot) if ss_tot > 0 else None
     pa, _ = print_thr(aT, atk, '>=')
-    text = f"atk >= {pa:g} and Def >= d(HP) [{len(steps)} steps]"
+    text = f"atk >= {thr_text(pa)} and Def >= d(HP) [{len(steps)} steps]"
     return _desc_entry('atk_floor_frontier', text, m, target, extra={
         'atk_floor': aT, 'steps': [[a, b, c, e] for a, b, c, e in steps],
         'slope_def_per_hp': slope, 'slope_r2': r2, 'monotone': monotone,

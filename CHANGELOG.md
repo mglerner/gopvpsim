@@ -2,6 +2,19 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-31 -- Which-build rule printed a threshold above its true floor
+
+Found by the gobattlekit app session while switching to the JSON sidecars:
+Shadow Golisopod Ultra printed "Def >= 144.48" beside "fits exactly" where
+the floor is 144.47985, missing 11 of the build's 279 members. Root cause:
+`print_thr` picks the shortest decimal that selects the same spreads
+(144.4798), but `rule_str` and the trade, staircase and step texts then
+formatted it with `%g`, which keeps six significant digits. Now
+`deep_dive_builds.thr_text` prints every digit. 15 rule texts on 8 live
+pages had a number on the wrong side of the true threshold; the app's count
+is that only Golisopod changed membership. Test:
+`test_a_printed_threshold_keeps_every_digit_print_thr_chose`.
+
 ## 2026-12-30 -- Site data for the gobattlekit app: which-build JSON, manifest date, gzip, phone width
 
 Asked for by the gobattlekit native-app session; Michael's calls the same
