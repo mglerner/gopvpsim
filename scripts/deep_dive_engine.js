@@ -1249,7 +1249,10 @@ function loadCollection(csvText) {
     if (requireGender && mon.gender && mon.gender !== requireGender) {
       continue;
     }
-    var csvSpecies = POGOCollection.getSpeciesName(mon.name, mon.form, mon.is_shadow);
+    // A #mons= entry names its species by PvPoke id, already resolved to
+    // the page's own key (mon.species_key); a CSV row is named by Poke Genie.
+    var csvSpecies = mon.species_key ||
+      POGOCollection.getSpeciesName(mon.name, mon.form, mon.is_shadow);
     // Does this mon pertain to the dive's species? Direct match or
     // walkup via preToFinals.
     var matches = (csvSpecies === speciesKey);
@@ -1307,8 +1310,10 @@ function loadCollection(csvText) {
     // the cross-league comparison is sometimes useful ("this spread
     // would clear GH Great if it fit, but it doesn't — consider UL
     // instead").
+    // Not for a plain copy counted as this page's Mega (#mons= only): the
+    // game lowers an over-cap Mega's CP for the battle (monsHashNote).
     var isOverCap = (mon.level != null && stats.level != null &&
-                     mon.level > stats.level);
+                     mon.level > stats.level && !mon.mega_base);
     if (isOverCap) overCapCount++;
     if (matched.length > 0) qualifyingCount++;
 
@@ -2093,8 +2098,13 @@ function renderManualList() {
   var el = document.getElementById('manual-list');
   if (!el) return;
   var mons = state.manualMons || [];
-  if (mons.length === 0) { el.innerHTML = ''; return; }
-  var html = '<b>Manual entries (' + mons.length + '):</b> ';
+  if (mons.length === 0) {
+    el.innerHTML = state.monsHashNote ? escapeHtml(state.monsHashNote) : '';
+    return;
+  }
+  var html = (state.monsHashNote
+              ? '<div style="margin-bottom:4px">' + escapeHtml(state.monsHashNote) + '</div>'
+              : '') + '<b>Manual entries (' + mons.length + '):</b> ';
   var chips = [];
   for (var i = 0; i < mons.length; i++) {
     var m = mons[i];
@@ -2118,6 +2128,80 @@ function renderManualList() {
       removeManualMon(idx);
     });
   }
+}
+
+// ---- Pokemon from the URL hash: #mons=<entry>,<entry>,... ----
+//
+// A link can carry the reader's own Pokemon (the gobattlekit app builds
+// one). Contract: docs/mons_hash_format.md. One entry is
+//   <speciesId>:<atk>/<def>/<sta>[:<level>][:s][:l]
+// with a PvPoke speciesId (`wimpod`, `golisopod_shadow`), IVs 0-15, an
+// optional level, and the flags s (shadow) and l (lucky). The entries join
+// the manual-entry list. Fragment only: nothing here is sent anywhere.
+var MONS_HASH_KEY = 'mons';
+var MONS_HASH_MAX = 200;
+
+// Pure: (location.hash, DATA.collection.speciesIds, megaBaseIds, top level)
+// -> {mons, skipped, truncated, megaBase}. `skipped` counts entries that do
+// not parse or whose species this page does not cover.
+function parseMonsHash(hash, speciesIds, megaBaseIds, maxCpmLevel) {
+  var out = {mons: [], skipped: 0, truncated: 0, megaBase: 0};
+  var m = (hash || '').match(new RegExp('[#&]' + MONS_HASH_KEY + '=([^&]*)'));
+  if (!m) return null;
+  var text;
+  try { text = decodeURIComponent(m[1]); } catch (e) { text = m[1]; }
+  var entries = text.split(',').filter(function(e) { return e !== ''; });
+  if (entries.length > MONS_HASH_MAX) {
+    out.truncated = entries.length - MONS_HASH_MAX;
+    entries = entries.slice(0, MONS_HASH_MAX);
+  }
+  speciesIds = speciesIds || {};
+  megaBaseIds = megaBaseIds || [];
+  for (var i = 0; i < entries.length; i++) {
+    var f = entries[i].split(':');
+    var id = (f[0] || '').toLowerCase();
+    var iv = /^(\d{1,2})\/(\d{1,2})\/(\d{1,2})$/.exec(f[1] || '');
+    var level = null, shadow = false, lucky = false, bad = !iv;
+    for (var j = 2; j < f.length && !bad; j++) {
+      if (f[j] === 's') shadow = true;
+      else if (f[j] === 'l') lucky = true;
+      else if (/^\d+(\.[05])?$/.test(f[j])) level = parseFloat(f[j]);
+      // any other token: a later version's field, ignored
+    }
+    if (!bad) {
+      for (var q = 1; q <= 3; q++) if (parseInt(iv[q], 10) > 15) bad = true;
+    }
+    if (level != null && (level < 1 || level > maxCpmLevel)) bad = true;
+    if (/_shadow$/.test(id)) { shadow = true; id = id.replace(/_shadow$/, ''); }
+    var key = bad ? null : speciesIds[shadow ? id + '_shadow' : id];
+    if (!key) { out.skipped++; continue; }
+    var megaBase = !shadow && megaBaseIds.indexOf(id) >= 0;
+    if (megaBase) out.megaBase++;
+    out.mons.push({
+      name: key.replace(/ \(Shadow\)$/, ''), form: '', species_key: key, cp: 0,
+      atk_iv: parseInt(iv[1], 10), def_iv: parseInt(iv[2], 10),
+      sta_iv: parseInt(iv[3], 10), level: level,
+      is_shadow: shadow, lucky: lucky, mega_base: megaBase,
+    });
+  }
+  return out;
+}
+
+// At load: put the hash's Pokemon on the manual-entry list and run them.
+function applyMonsHash() {
+  if (!DATA.collection) return;
+  var r = parseMonsHash(location.hash, DATA.collection.speciesIds,
+                        DATA.collection.megaBaseIds, levelCap('maxCpm'));
+  if (!r) return;
+  var notes = [r.mons.length + ' Pokemon loaded from the link'];
+  if (r.skipped) notes.push(r.skipped + ' skipped (not this page\'s species, or unreadable)');
+  if (r.truncated) notes.push(r.truncated + ' past the limit of ' + MONS_HASH_MAX + ' left out');
+  if (r.megaBase) notes.push(r.megaBase + ' counted as the Mega at its own best level: ' +
+    'the game lowers an over-cap Mega\'s CP for the battle (assumed to mean its level; not tested by us)');
+  state.monsHashNote = notes.join('; ') + '.';
+  state.manualMons = (state.manualMons || []).concat(r.mons);
+  renderManualList();
+  if (r.mons.length) loadCollection(null);
 }
 
 function setCollectionStatus(text, color) {
@@ -4449,6 +4533,7 @@ _initBestBuddy();
 // once (nIvs, DATA, etc. are all in scope). Safe even if DATA.collection
 // is null — the wire function bails early in that case.
 wireCollectionHandlers();
+applyMonsHash();
 // "Compare candidates" widget (renders empty until you add a spread).
 cmpWireHandlers();
 // ---------------------------------------------------------------------------

@@ -100,7 +100,8 @@ bumps the `version` of the affected format, and the app's maintainers are
 told before the change is published. Adding a key is not a breaking change:
 readers must ignore keys they do not know (`simulated_at` was added that way,
 with no version bump). The sibling contract for the "Which one to build?"
-data is `docs/which_build_export_format.md`.
+data is `docs/which_build_export_format.md`, and the one for links that
+carry a reader's own Pokemon to a dive page is `docs/mons_hash_format.md`.
 
 `write_manifest` refuses (writes nothing) when the directory holds a file of
 another format version, naming it: re-export or delete it. A v1 file left by

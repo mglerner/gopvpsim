@@ -1303,10 +1303,37 @@ def build_collection_data(species, league, shadow, tier_info, best_buddy):
             'tierNames':       [t['name'] for t in tier_info],
             'requireGender':   _require_gender,
         }
+        _collection_data.update(_mons_hash_species(
+            _collection_species_key, _pre_to_finals_subset, shadow))
         if _rank_table_alt is not None:
             _collection_data['rankLookupAlt'] = {
                 _collection_species_key: {_rank_shadow_key: _rank_table_alt}}
     return _collection_data
+
+
+def _mons_hash_species(species_key, pre_to_finals, shadow):
+    """The species a ``#mons=`` link may name on this page, by PvPoke id.
+
+    ``speciesIds`` maps a speciesId to the page's own key for it: the dive's
+    species and each pre-evolution the collection loader already walks up
+    from. ``megaBaseIds`` lists the plain species counted as this page's
+    Mega (docs/mons_hash_format.md); a Shadow cannot Mega Evolve, so a
+    shadow id never maps there.
+    """
+    import re
+    from gopvpsim.pokemon import find_pokemon_entry
+    ids, mega_base = {}, []
+    for key in [species_key] + sorted(pre_to_finals):
+        entry = find_pokemon_entry(key)
+        if entry:
+            ids[entry['speciesId']] = key
+    own = find_pokemon_entry(species_key)
+    if own and 'mega' in (own.get('tags') or []) and not shadow:
+        base = re.sub(r'_mega(_[xyz])?$', '', own['speciesId'])
+        if base != own['speciesId'] and base not in ids:
+            ids[base] = species_key
+            mega_base.append(base)
+    return {'speciesIds': ids, 'megaBaseIds': mega_base}
 
 
 def generate_interactive_html(species, league, moveset_data, html_path,
@@ -2449,7 +2476,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
         # flag that inline next to the selector rather than trying to
         # persist it across files.
         cur = split_info['current']
-        html += '  <label>Moveset: <select id="moveset-nav-sel" onchange="if(this.value)window.location.href=this.value">\n'
+        html += '  <label>Moveset: <select id="moveset-nav-sel" onchange="if(this.value)window.location.href=this.value+window.location.hash">\n'
         for fi, finfo in enumerate(split_info['files']):
             sel = ' selected' if fi == cur else ''
             html += (f'    <option value="{finfo["url"]}"{sel}>'

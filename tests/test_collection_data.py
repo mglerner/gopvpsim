@@ -89,7 +89,7 @@ def test_collection_data_key_order_is_stable():
         'speciesKey', 'isShadow', 'leagueLabel', 'leagueCap', 'maxLevel',
         'shadowAtkBonus', 'shadowDefMult', 'cpm', 'pokemonIndex',
         'preToFinals', 'rankLookup', 'thresholds', 'tierNames',
-        'requireGender',
+        'requireGender', 'speciesIds', 'megaBaseIds',
     ]
     assert list(_build('great')) == expected
     # rankLookupAlt is appended last, only for an active non-no-op

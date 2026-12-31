@@ -2,6 +2,23 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-31 -- Dive pages read a reader's own Pokemon from the link (`#mons=`)
+
+Asked for by Michael through the gobattlekit app session, so the app can
+open a dive page with his copies of that species loaded. A link carries
+`#mons=<speciesId>:<atk>/<def>/<sta>[:<level>][:s][:l],...`; the page adds
+the entries to its manual-entry list at load (`parseMonsHash`,
+`applyMonsHash` in `deep_dive_engine.js`) and says how many it loaded,
+skipped or left out past the limit of 200. Species are PvPoke ids, resolved
+through a map baked per page (`deep_dive._mons_hash_species`): the page's
+species and the pre-evolutions the loader already walks up from. On a Mega
+page a plain copy counts as the Mega at the Mega's best level and is never
+"over cap"; the page states the assumption behind that (the game lowers an
+over-cap Mega's CP for the battle; exact rule not confirmed). The moveset
+selector now keeps the fragment. Contract: `docs/mons_hash_format.md`.
+Checked in headless Chrome on re-rendered Mega Sableye GL and Shadow
+Golisopod UL pages. Tests: `tests/test_mons_hash.py`.
+
 ## 2026-12-31 -- Which-build rule printed a threshold above its true floor
 
 Found by the gobattlekit app session while switching to the JSON sidecars:
