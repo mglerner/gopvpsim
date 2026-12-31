@@ -416,6 +416,14 @@ def test_export_blob_l51_rule_manifest_and_stale_files(tmp_path):
     assert json.loads((out / 'manifest.json').read_text()) == man
     assert sorted(f['file'] for f in man['files']) == names
     assert {f['stamps']['source'] for f in man['files']} == {'bake_stamp'}
+    # The dive's time stamp, from the blob name each header records (pre-fix
+    # the manifest carried no date: KeyError 'simulated_at').
+    assert {f['simulated_at'] for f in man['files']} == {'2026-12-06T00:00:01'}
+    assert ME.simulated_at({'blob': None}) is None
+    # --manifest-only rewrites the same manifest and exports nothing.
+    (out / 'manifest.json').unlink()
+    assert ME.main(['--manifest-only', '--out', str(out)]) == 0
+    assert json.loads((out / 'manifest.json').read_text()) == man
     sc = next(f for f in man['files'] if f['kind'] == 'scores' and f['variant'] == 'l51')
     assert sc['core_file'] in names and sc['core_file'].startswith('Azumarill_great.m0.l51.core.')
     # the l51 file decodes to the l51 arrays, not the default ones

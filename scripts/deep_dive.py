@@ -3953,6 +3953,7 @@ def _which_build_sections(state):
                  for arm in live}
         return facts, html, cards
 
+    import which_build_export
     try:
         all_facts, html, cards = _pass('l50')
         presets = {arm: list((all_facts[arm].get('_builds') or {})
@@ -3961,7 +3962,21 @@ def _which_build_sections(state):
     except (GuardError, FileNotFoundError) as e:
         logger.warning(f"  Which one to build?: omitted "
                        f"({type(e).__name__}: {e})")
+        which_build_export.write_sidecars(state, [])
         return {}, {}, {}, {}, {}
+    # The same builds as JSON beside the page, for other programs (the
+    # gobattlekit app): docs/which_build_export_format.md. League-cap level
+    # only. Written from the facts the section above was rendered from.
+    if state.get('html_path'):
+        if per_file == 1 and len(state['moveset_data']) > 1:
+            wb_pages = {f['moveset_idx']: os.path.basename(f['path'])
+                        for f in _build_split_file_list(
+                            state['moveset_data'], state.get('reference_idx'),
+                            state['html_path'])}
+        else:
+            wb_pages = {arm: os.path.basename(state['html_path'])
+                        for arm in range(len(state['moveset_data']))}
+        which_build_export.write_sidecars(state, all_facts, wb_pages)
     if not _bb_section_active(state):
         return html, presets, cards, {}, {}
     # The best-buddy half. It is NOT allowed to take the whole section down

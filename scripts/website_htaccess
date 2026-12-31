@@ -1,0 +1,7 @@
+# Published as pogodives.com/.htaccess by scripts/publish_website.sh.
+# The host compresses HTML by default but not JSON: meta/data/manifest.json
+# went out at 1.48 MB where gzip makes it 184 KB (measured 2026-12-30).
+# .pgdx files are zlib streams already and are left alone.
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE application/json
+</IfModule>

@@ -926,6 +926,17 @@ def export_blob(blob_path, out_dir, movesets='all', verify=False):
     return records
 
 
+def simulated_at(header):
+    """When the dive wrote the replay blob a file was exported from, as
+    'YYYY-MM-DDTHH:MM:SS' in the baking machine's local time (no offset),
+    read from the blob name the header records. None when it records none."""
+    m = BLOB_RE.match(((header.get('blob') or {}).get('file')) or '')
+    if not m:
+        return None
+    ts = m.group(1)
+    return f'{ts[:4]}-{ts[4:6]}-{ts[6:8]}T{ts[9:11]}:{ts[11:13]}:{ts[13:15]}'
+
+
 def write_manifest(out_dir):
     """Write manifest.json (atomically) listing every .pgdx file in ``out_dir``.
 
@@ -955,7 +966,8 @@ def write_manifest(out_dir):
                       'moveset_index': h['moveset']['index'], 'moveset_label': h['moveset']['label'],
                       'variant': h['level_cap']['variant'], 'bytes': len(data), 'sha256': sha,
                       'stamps': h['stamps'], 'header_crc32': hcrc,
-                      'core_file': h.get('core_file')})
+                      'core_file': h.get('core_file'),
+                      'simulated_at': simulated_at(h)})
     if other:
         raise ExportError(f'{len(other)} file(s) not pgdx v{FORMAT_VERSION}: {", ".join(other)}; '
                           're-export or delete them')
@@ -1037,8 +1049,20 @@ def main(argv=None):
     ap.add_argument('--replay-dir', default=str(REPLAY_DIR))
     ap.add_argument('--verify', action='store_true',
                     help='re-decode every written file and compare with the blob exactly')
+    ap.add_argument('--manifest-only', action='store_true',
+                    help='rewrite manifest.json from the files already in --out; export nothing')
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
+    if a.manifest_only:
+        if a.all or a.slugs:
+            ap.error('--manifest-only takes no slugs and no --all')
+        try:
+            doc = write_manifest(a.out)
+        except (ExportError, PgdxError) as e:
+            logger.error(f'manifest not written: {e}')
+            return 1
+        logger.info(f"manifest: {len(doc['files'])} file(s)")
+        return 0
     if bool(a.all) == bool(a.slugs):
         ap.error('give slugs or --all (not both)')
     until = a.until + '_999999' if a.until and len(a.until) == 8 else a.until

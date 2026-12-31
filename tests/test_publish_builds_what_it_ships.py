@@ -28,6 +28,24 @@ def test_publish_rebuilds_the_meta_explorer_before_the_index_and_gates():
     assert 'meta_export.py' not in code
 
 
+def test_publish_lists_the_which_build_sidecars_and_ships_the_gzip_config():
+    # The app fetches which_build/manifest.json, and JSON is only compressed
+    # because the site carries its own .htaccess; the site tree is not in
+    # git, so both must be (re)built by the publish itself, before the gates
+    # and the rsync.
+    code = _code(PUBLISH)
+    man = code.index('which_build_export.py" --site "$SRC"')
+    ht = code.index('cp "${REPO_ROOT}/scripts/website_htaccess" "${SRC}/.htaccess"')
+    assert man < code.index('run_ship_gates.py') < code.index('rsync -avzh --delete')
+    assert ht < code.index('rsync -avzh --delete')
+    conf = (REPO / 'scripts' / 'website_htaccess').read_text()
+    assert 'AddOutputFilterByType DEFLATE application/json' in conf
+    assert '<IfModule mod_deflate.c>' in conf      # a host without it must not 500
+    # the sidecars and the manifest are not among the publish excludes
+    excl = re.search(r'RSYNC_EXCLUDES=\(([^)]*)\)', code).group(1)
+    assert 'which_build' not in excl and 'htaccess' not in excl
+
+
 def _cram_step():
     step = re.search(r'step "Rebuilding website index[^"]*" \\\n\s+bash -c "([^"]+)"',
                      _code(CHAIN))

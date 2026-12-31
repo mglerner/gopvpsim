@@ -72,11 +72,35 @@ One export directory holds, per (dive, moveset, level-cap variant):
  "files": [{"file", "kind": "core"|"scores", "league", "cup", "slug",
             "species", "shadow", "moveset_index", "moveset_label",
             "variant": "default"|"l51", "bytes", "sha256", "stamps",
-            "header_crc32", "core_file"}]}
+            "header_crc32", "core_file", "simulated_at"}]}
 ```
 
 `core_file` is null for CORE files and names the paired CORE file for SCORES
 files. `header_crc32` is the file's header CRC32 (see Container).
+`simulated_at` is when the dive wrote the replay blob the file was exported
+from, as `"YYYY-MM-DDTHH:MM:SS"` in the baking machine's local time (no UTC
+offset), read from the header's `blob.file`; null when the header names no
+blob. Use it as a date. `python scripts/meta_export.py --manifest-only`
+rewrites the manifest from the files already in the directory.
+
+### Public contract
+
+Programs outside this repo read these files (the gobattlekit app fetches the
+published copy at `meta/data/manifest.json` and the `.pgdx` files it lists),
+so the following are a public contract:
+
+- the manifest's URL, its keys, and the file-name pattern above;
+- the `.pgdx` container and both header / section layouts in this document;
+- the dive page URL pattern: `<species-slug>-<league>-league/` for a league
+  dive and `<species-slug>-<cup>-cup/` for a limited-cup dive, with
+  `index.html` as moveset 0's page.
+
+Removing or renaming a key, changing a key's meaning, or changing a layout
+bumps the `version` of the affected format, and the app's maintainers are
+told before the change is published. Adding a key is not a breaking change:
+readers must ignore keys they do not know (`simulated_at` was added that way,
+with no version bump). The sibling contract for the "Which one to build?"
+data is `docs/which_build_export_format.md`.
 
 `write_manifest` refuses (writes nothing) when the directory holds a file of
 another format version, naming it: re-export or delete it. A v1 file left by

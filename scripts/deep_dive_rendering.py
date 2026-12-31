@@ -281,7 +281,12 @@ DEEP_DIVE_CSS = """
 .dd-flip-detail { margin: 6px 0; }
 .dd-flip-detail summary { cursor: pointer; padding: 4px 0; font-size: 0.9rem; }
 .dd-flip-detail summary:hover { color: var(--accent); }
-.dd-rec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 12px; margin: 12px 0; }
+.dd-rec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr)); gap: 12px; margin: 12px 0; }
+/* Phone widths: a table wider than the screen scrolls inside its own box
+   instead of widening the page (the page carries a viewport tag). */
+@media (max-width: 700px) {
+  .dd-table { display: block; overflow-x: auto; max-width: 100%; }
+}
 .dd-rec-card { background: var(--surface-2); border: 1px solid var(--border-2); border-radius: 6px; padding: 12px; }
 .dd-rec-card h4 { color: var(--title); margin: 0 0 6px; font-size: 1rem; }
 .dd-rec-card p { margin: 3px 0; font-size: 0.88rem; }

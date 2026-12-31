@@ -198,6 +198,18 @@ else
 fi
 echo
 
+# The which-build JSON sidecars (one per dive page, written at render time)
+# are listed in which_build/manifest.json for the gobattlekit app; contract
+# in docs/which_build_export_format.md. Rebuilt here so the list always
+# matches the pages being published.
+echo "Rebuilding the which-build manifest..."
+python "${REPO_ROOT}/scripts/which_build_export.py" --site "$SRC"
+echo
+
+# Server config that ships with the site (gzip for JSON). The site tree is
+# not in git, so the tracked copy is installed on every publish.
+cp "${REPO_ROOT}/scripts/website_htaccess" "${SRC}/.htaccess"
+
 echo "Regenerating index.html..."
 python "${REPO_ROOT}/scripts/build_website_index.py"
 echo

@@ -1801,6 +1801,12 @@ CSS = """
   font-weight: 600; }
 #dd-which-build .wb-builds-table { width: 100%; }
 #dd-which-build .wb-builds-table td { white-space: normal; }
+/* On a phone a table wider than the screen scrolls inside its own box
+   instead of widening the page (the page carries a viewport tag). */
+@media (max-width: 700px) {
+  #dd-which-build table { display: block; overflow-x: auto;
+    max-width: 100%; }
+}
 #dd-which-build .wb-fid { color: var(--text-muted); font-size: 0.76rem; }
 #dd-which-build .wb-swatch { display: inline-block; width: 10px;
   height: 10px; border-radius: 2px; margin-right: 6px;

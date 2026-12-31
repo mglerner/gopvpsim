@@ -6998,3 +6998,52 @@ def test_mirror_cohort_has_its_own_hue_and_sp1_gets_a_reference_ring():
     main = main[:main.index('\n}\n')]
     assert main.rindex('sp1RingTraces(') > main.rindex('_buildHighlightTrace(')
     assert src.count('sp1RingTraces(') >= 3      # the helper + two callers
+
+
+@pytest.mark.local_artifacts
+def test_which_build_sidecar_carries_the_builds_the_section_printed():
+    """scripts/which_build_export.py on a real blob: every region's member
+    mask decodes to exactly the spreads of the build the section printed,
+    and its counts are that build's counts (the gobattlekit app parses the
+    file; contract: docs/which_build_export_format.md)."""
+    import numpy as np
+    import which_build_export as X
+    state, all_facts, _path = prepared_blob(MELMETAL)
+    ab = all_facts[0]['_builds']
+    doc = X.sidecar(state, 0, all_facts[0], 'index.html')
+    json.dumps(doc)
+    meta = ab['ctx']['meta']
+    n_regions = 0
+    for p in doc['presets']:
+        bl = ab['presets'][p['key']]
+        srcs = bl['builds'] + ([bl['wide']] if bl.get('wide') else [])
+        outs = p['builds'] + ([p['wide']] if p['wide'] else [])
+        assert [o['role'] for o in outs] == [s_['role'] for s_ in srcs]
+        for b, src in zip(outs, srcs):
+            n_regions += 1
+            ivs = X.unpack_mask(b['members'])
+            want = sorted(tuple(int(x) for x in meta[i, :3])
+                          for i in np.nonzero(src['_mask'])[0])
+            assert ivs == want and len(ivs) == b['size'] >= 1
+            assert tuple(b['best_member']['iv']) in set(ivs)
+            g = b['guaranteed']
+            assert g['all_shields'] == len(g['cells']) == src['n_guaranteed']
+            assert g['in_preset'] == sum(
+                1 for ci in g['cells']
+                if doc['cells'][ci]['scenario'] in p['scenarios'])
+            assert g['in_preset'] <= p['n_decision_cells']
+            assert g['all_modes'] <= g['all_shields']
+            if b['rule'] is None:
+                assert b['iv_envelope'] is not None
+            else:
+                r = b['rule']
+                assert r['exact'] == (not W.rule_is_approx(src))
+                assert r['text'] == builds_mod.display_rule(
+                    src['description']['rule'])
+        for fi in p['families']:
+            f = doc['families'][fi]
+            assert len(X.unpack_mask(f['members'])) == f['size']
+            assert f['guaranteed']['by_preset'][p['key']] <= (
+                f['guaranteed']['all_shields'])
+    assert n_regions >= 3        # not trivially empty (MEASURED 9)
+

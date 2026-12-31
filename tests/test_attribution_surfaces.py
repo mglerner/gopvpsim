@@ -16,6 +16,8 @@ review flagged. The canonical constants are imported here rather than
 re-typed, so a wording change moves both sides at once and this test keeps
 asserting "the renderer emits THE constant", never a particular sentence.
 """
+import re
+
 import pytest
 
 from gopvpsim.attribution import (
@@ -74,3 +76,17 @@ def test_dive_page_carries_a_viewport_meta_tag(small_dive_html):
     # it zoomed out at desktop width (reported from the native app).
     assert ('<meta name="viewport" content="width=device-width, '
             'initial-scale=1">') in small_dive_html.split('</head>')[0]
+
+
+@pytest.mark.render
+def test_dive_page_does_not_force_a_phone_to_scroll_sideways(small_dive_html):
+    # With the viewport tag a phone lays the page out at ~390 px. Pre-fix
+    # the tier / notable card grid had a hard 480 px column minimum and the
+    # wide tables had no scroll box, so the page came out 540 px wide
+    # (headless Chrome, Altaria GL, 2026-12-30; 390 after).
+    css = small_dive_html
+    assert 'minmax(min(480px, 100%), 1fr)' in css
+    assert 'minmax(480px, 1fr)' not in css
+    assert re.search(r'@media \(max-width: 700px\) \{\s*\.dd-table \{ '
+                     r'display: block; overflow-x: auto;', css)
+

@@ -128,6 +128,14 @@ nested-dict schema without coordinating. (Discoverability detail only —
 read the export tool's README/code for the real contract; it lives with
 the code and won't drift.)
 
+The gobattlekit native app also fetches published site data: the Meta
+Explorer manifest and `.pgdx` files (`docs/meta_export_format.md`, "Public
+contract") and the which-build JSON sidecars
+(`docs/which_build_export_format.md`). Shipped apps parse them, so a
+breaking change to either layout, or to the dive page URL pattern, bumps
+its `version` and is raised with Michael (for the app session) BEFORE it
+is published. Adding a key is not breaking.
+
 ## CD-move prep: verify the gamemaster actually lags before injecting
 
 The `cd_prep` TOML table injects a CD move into the legal pool for

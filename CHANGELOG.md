@@ -2,6 +2,34 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-30 -- Site data for the gobattlekit app: which-build JSON, manifest date, gzip, phone width
+
+Asked for by the gobattlekit native-app session; Michael's calls the same
+day.
+
+- **Which-build sidecar:** `scripts/which_build_export.py` writes
+  `<page-dir>/which_build.m<k>.json` at render time
+  (`deep_dive._which_build_sections`) from the builds the section printed:
+  per preset the builds, the wide region and the families, each with a
+  4096-bit member mask, the rule as structured terms, and guarantee counts
+  as numbers. 15 to 26 KB a file. `publish_website.sh` rebuilds
+  `which_build/manifest.json`. Contract:
+  `docs/which_build_export_format.md` (v1). League-cap level only.
+- **Manifest date:** the Meta Explorer manifest gains `simulated_at` per
+  file, read from the blob name each `.pgdx` header already records, so no
+  re-export (`meta_export.py --manifest-only`). Additive, no version bump.
+- **Contract:** `docs/meta_export_format.md` "Public contract" names the
+  manifest, the `.pgdx` layout and the dive page URL pattern, and the rule
+  that a breaking change bumps the version and is raised before publish.
+- **Gzip:** `scripts/website_htaccess` ships as the site's `.htaccess`
+  (the host compressed HTML but not JSON: the manifest went out at 1.48 MB,
+  184 KB gzipped).
+- **Phone width:** with the viewport tag a dive page came out 540 px wide
+  on a 390 px phone. Cause: the tier / notable card grid's 480 px column
+  minimum (`.dd-rec-grid`), not only the builds table. Now
+  `minmax(min(480px, 100%), 1fr)`, and tables scroll inside their own box
+  under 700 px. Headless Chrome, Altaria GL, every fold open: 390 px.
+
 ## 2026-12-30 -- Dive pages: viewport tag; fidelity clause never prints "100%" for an inexact rule
 
 Both reported by the gobattlekit native-app session. (1) The dive page
