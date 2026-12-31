@@ -23,7 +23,14 @@ day.
   that a breaking change bumps the version and is raised before publish.
 - **Gzip:** `scripts/website_htaccess` ships as the site's `.htaccess`
   (the host compressed HTML but not JSON: the manifest went out at 1.48 MB,
-  184 KB gzipped).
+  184 KB gzipped). The first version listed `application/json` alone, and a
+  type list there replaces the host's default: HTML went out uncompressed
+  for a few minutes after the publish (a dive page at 20.9 MB). The text
+  types are now listed too; that one file was re-uploaded by hand.
+- **Published** the same day: all 188 dives re-rendered from their
+  2026-12-19 blobs with the data cache pinned (same engine and gamemaster
+  stamps), Cramorant re-certified, full publish. Live checks: JSON and HTML
+  gzipped, 1014 sidecars listed, viewport tag present.
 - **Phone width:** with the viewport tag a dive page came out 540 px wide
   on a 390 px phone. Cause: the tier / notable card grid's 480 px column
   minimum (`.dd-rec-grid`), not only the builds table. Now

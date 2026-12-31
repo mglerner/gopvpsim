@@ -40,6 +40,10 @@ def test_publish_lists_the_which_build_sidecars_and_ships_the_gzip_config():
     assert ht < code.index('rsync -avzh --delete')
     conf = (REPO / 'scripts' / 'website_htaccess').read_text()
     assert 'AddOutputFilterByType DEFLATE application/json' in conf
+    # A type list in .htaccess REPLACES the host default: with json alone
+    # (the first version, published 2026-12-30) HTML went out uncompressed,
+    # a dive page at 20.9 MB.
+    assert re.search(r'AddOutputFilterByType DEFLATE[^\n]*\btext/html\b', conf)
     assert '<IfModule mod_deflate.c>' in conf      # a host without it must not 500
     # the sidecars and the manifest are not among the publish excludes
     excl = re.search(r'RSYNC_EXCLUDES=\(([^)]*)\)', code).group(1)

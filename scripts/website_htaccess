@@ -2,6 +2,13 @@
 # The host compresses HTML by default but not JSON: meta/data/manifest.json
 # went out at 1.48 MB where gzip makes it 184 KB (measured 2026-12-30).
 # .pgdx files are zlib streams already and are left alone.
+#
+# The text types are listed too because a type list here REPLACES the
+# host's default one: with application/json alone, HTML stopped being
+# compressed (a dive page went out at 20.9 MB, measured 2026-12-30).
 <IfModule mod_deflate.c>
   AddOutputFilterByType DEFLATE application/json
+  AddOutputFilterByType DEFLATE text/html text/plain text/css text/xml
+  AddOutputFilterByType DEFLATE text/javascript application/javascript application/x-javascript
+  AddOutputFilterByType DEFLATE image/svg+xml application/xml
 </IfModule>
