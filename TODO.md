@@ -503,7 +503,7 @@ the spread-sets and builds-lattice analyses and the section's v4 (rounds
   d(HP) [8 steps]") is not what the page prints ("+ Def/HP staircase (8
   steps)"), though the doc says it is. PENDING PUBLISH: the threshold-digits
   fix (CHANGELOG 2026-12-31) is re-rendered locally
-  (`userdata/logs/rerender_20261231/`) but not live; needs Michael's go,
+  (`userdata/logs/rerender_20261231b/`, dry run green) but not live; needs Michael's go,
   Cramorant re-certified first, data cache pinned.
 - **Rankings-vintage sensitivity** (49507a3, 1d33e7c): opponent PvPoke
   ranks are a LIVE read at render time (`build_opp_meta_ranks` ->
