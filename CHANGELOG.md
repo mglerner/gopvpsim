@@ -2,6 +2,29 @@
 
 Completed/shipped work, reverse chronological.
 
+## 2026-12-31 -- Middle-evolution pages take pre-evolutions; Mega cap note; six sidecar keys
+
+Asked for by Michael after the `#mons=` publish.
+
+- A page for a middle evolution (Wartortle) skipped its pre-evolution
+  (Squirtle) from a link, a CSV and the manual-entry species list. Root
+  cause: the page's `preToFinals` subset came only from the map of final
+  forms, and a middle evolution is nobody's final form.
+  `deep_dive._pre_evolutions` adds them from the gamemaster's forward
+  `family.evolutions` links (its `parent` links are wrong for Raticate).
+  Nine published pages change: Arctibax, Charjabug (2), Eelektrik,
+  Electabuzz, Sealeo, Vigoroth (2), Wartortle. Test:
+  `test_a_middle_evolution_page_accepts_its_pre_evolutions`.
+- Mega pages in a CP-capped league carry a note in "Check my collection"
+  (`_mega_cap_note`): spreads sit at the highest level where the Mega's CP
+  fits, and the game's lowering of an over-cap Mega is assumed, not tested.
+- Which-build JSON, keys added for the gobattlekit app with no version
+  bump: a printed decimal per rule number (`printed`, `*_printed`),
+  `stamps.opponent_pool_hash`, `level_cap.league_max_level`, `species_id`;
+  in the manifest `pgdx` (the matching CORE file), `no_builds`, and a
+  `publish_id` also written into the published Meta Explorer manifest.
+  The staircase `text` doc nit is fixed in the doc.
+
 ## 2026-12-31 -- Dive pages read a reader's own Pokemon from the link (`#mons=`)
 
 Asked for by Michael through the gobattlekit app session, so the app can

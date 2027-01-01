@@ -65,10 +65,24 @@ Terms used below:
 
 ```
 {"format": "pogodives-which-build-manifest", "version": 1,
+ "publish_id": "16 hex digits",
+ "no_builds": ["<dir>/<page file>", ...],
  "files": [{"url", "page", "slug", "species", "shadow", "league", "cup",
             "moveset_index", "moveset_label", "stamps", "simulated_at",
-            "bytes", "sha256"}]}
+            "bytes", "sha256", "species_id", "pgdx"}]}
 ```
+
+- `publish_id` is a hash of every sidecar's and every `.pgdx` file's
+  SHA-256. The same value is written into the published Meta Explorer
+  manifest (`meta/data/manifest.json`, key `publish_id`), so two manifests
+  with one id come from one publish. It changes whenever any listed file
+  does.
+- `no_builds` lists each dive page that has no sidecar because the page
+  prints no builds for that moveset. A page in neither `files` nor
+  `no_builds` is not a dive page of this site.
+- `pgdx` is `{file, sha256}` of the matching Meta Explorer CORE file (file
+  name inside `meta/data/`), or null when the export has none.
+- `species_id` is repeated from the sidecar.
 
 `url` and `page` are paths relative to the site root. `slug` is the dive slug
 the Meta Explorer export uses (`Altaria_great`, `Vigoroth_great_shadow`,
@@ -84,11 +98,12 @@ of another version is on the site.
 | `slug`              | dive slug (see Files)                                               |
 | `page`              | the page's file name inside its directory, e.g. `index.html`        |
 | `species`, `shadow` | focal species name (without " (Shadow)") and shadow flag            |
+| `species_id`        | PvPoke speciesId, shadow suffix included (`golisopod_shadow`)       |
 | `league`, `cup`     | `"great"` / `"ultra"` / ...; limited-cup id or null                 |
 | `moveset`           | `{index, label, fast, charged: [...]}`, move ids as in PvPoke       |
-| `level_cap`         | `{variant: "default", max_level: null}`                             |
+| `level_cap`         | `{variant: "default", max_level: null, league_max_level: 50.0}`     |
 | `mode`              | the mode the builds were computed on, e.g. `"pvpoke:pogodives"`     |
-| `stamps`            | `{engine_hash, gamemaster_hash}` the dive was simulated under       |
+| `stamps`            | `{engine_hash, gamemaster_hash, opponent_pool_hash}`, see below     |
 | `simulated_at`      | `"YYYY-MM-DDTHH:MM:SS"`, see below; null if unknown                 |
 | `blob`              | file name of the replay blob the page was rendered from             |
 | `n_spreads`         | spreads on the grid (4096 unless the dive had an IV floor)          |
@@ -105,6 +120,15 @@ of another version is on the site.
 
 `stamps` are the same hashes the Meta Explorer manifest carries, so equal
 stamps mean the builds and the `.pgdx` scores come from one simulation.
+`opponent_pool_hash` (12 hex digits) is not in the Meta Explorer manifest:
+it hashes the opponent list with the PvPoke rank each opponent held when the
+page was rendered. Ranks are read at render time and decide which cells are
+decision cells, so this hash changes when the rankings do, even with equal
+simulation hashes.
+
+`level_cap.max_level` stays null for the league's own cap (its meaning in
+version 1); `league_max_level` is that cap as a number, the highest level a
+spread on the grid may sit at without best buddy.
 
 `simulated_at` is when the dive wrote its replay blob, in the baking
 machine's local time with no UTC offset. Use it as a date; do not compare it
@@ -199,14 +223,28 @@ members. It is not a rule.
 | key                    | meaning                                          |
 | ---------------------- | ------------------------------------------------ |
 | `family`               | the rule's shape, see below                      |
-| `text`                 | the rule as the page prints it                   |
+| `text`                 | the rule in words, see the note below            |
 | `exact`                | true when the rule selects exactly the members   |
 | `n_rule`               | spreads the rule selects                         |
 | `n_extra`, `n_missing` | selected non-members; members it does not select |
 | `jaccard`              | overlap of the rule's set and the members, 0..1  |
-| `terms`                | `[{stat, op, value}]` for box rules, else null   |
+| `terms`                | `[{stat, op, value, printed}]` for box rules     |
 | `atk_floor`, `steps`   | for the staircase shape, else null               |
+| `atk_floor_printed`    | staircase shape only; absent otherwise           |
 | `trade`                | for the linear shape, else null                  |
+
+`text` is what the page prints for box and linear rules. For a staircase it
+reads "... and Def >= d(HP) [8 steps]", where the page prints "+ Def/HP
+staircase (8 steps)" and a table of the steps.
+
+Printed decimals: every `printed` / `*_printed` value is a string holding
+the decimal the page shows for the number beside it (`terms[i].printed`,
+`atk_floor_printed`, `steps[i].def_printed`, `trade.atk_floor_printed`,
+`trade.floor_printed`, `trade.hp_weight_printed`). Parsed as a number, a
+threshold's printed decimal selects exactly the spreads its exact value
+does, so either may be used to test membership. `hp_weight_printed` is the
+weight to six significant digits and carries no such guarantee; `text` may
+pad a decimal with zeros (`196.50` for `196.5`).
 
 Shapes:
 
@@ -215,11 +253,12 @@ Shapes:
   `op` is `">="` or `"<="`.
 - `atk_floor_frontier`: attack >= `atk_floor` and defense >= the `def_floor`
   of the step whose `hp` equals the spread's HP. `steps[i]` is `{hp,
-  def_floor, n_members, def_shortest}`; an HP value with no step is outside
+  def_floor, n_members, def_shortest, def_printed}`; an HP value with no step is outside
   the rule. `def_shortest` is the shortest decimal that selects the same
   spreads at that HP, which is what the page prints.
 - `atk_floor_trade`: attack >= `trade.atk_floor` and defense +
-  `trade.hp_weight` x HP >= `trade.floor`.
+  `trade.hp_weight` x HP >= `trade.floor`. `trade.atk_floor` and
+  `trade.floor` are already the printed decimals, as numbers.
 
 When `exact` is false, show `n_extra` and `n_missing`; a percentage made from
 `jaccard` rounds to 100 for a rule that still misses spreads.

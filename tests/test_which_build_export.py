@@ -7,6 +7,7 @@ against the builds the section itself was rendered from.
 """
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -60,7 +61,14 @@ def test_sidecar_of_a_dive_with_no_builds_is_still_a_valid_document(prepared):
     assert (doc['format'], doc['version']) == ('pogodives-which-build', 1)
     assert doc['species'] == state['species']
     assert doc['league'] == state['league']
-    assert doc['stamps'] == state['bake_stamp']
+    assert {k: doc['stamps'][k] for k in state['bake_stamp']} == state[
+        'bake_stamp']
+    # Keys the gobattlekit app asked for (all added to v1; pre-change the
+    # document had none of them).
+    assert re.fullmatch(r'[0-9a-f]{12}', doc['stamps']['opponent_pool_hash'])
+    assert doc['species_id'] == X.find_entry_id(state)
+    assert doc['level_cap']['max_level'] is None       # unchanged meaning
+    assert doc['level_cap']['league_max_level'] == 50.0
     assert doc['moveset']['label'] == state['moveset_data'][0]['label']
     assert doc['n_decision_cells'] == len(doc['cells']) == len(
         ab['frame']['cells'])
@@ -91,6 +99,30 @@ def test_write_sidecars_replaces_stale_files_and_the_manifest_lists_them(
     assert row['sha256'] == __import__('hashlib').sha256(data).hexdigest()
     assert json.loads((tmp_path / 'which_build' / 'manifest.json')
                       .read_text()) == man
+    # Added for the app: the sidecar's Meta Explorer file, the pages with
+    # no builds, and one id written into both manifests. Pre-change:
+    # none of these keys, and the pgdx manifest was left untouched.
+    assert row['pgdx'] is None and row['species_id'] == X.find_entry_id(state)
+    assert man['no_builds'] == []
+    (d / 'vintage.toml').write_text('')
+    (d / 'index.html').write_text('')
+    (d / 'index_m1_x.html').write_text('')
+    meta = tmp_path / 'meta' / 'data'
+    meta.mkdir(parents=True)
+    core = {'file': 'a.core.pgdx', 'sha256': 'ab' * 32, 'kind': 'core',
+            'variant': 'default', 'slug': row['slug'], 'moveset_index': 0}
+    (meta / 'manifest.json').write_text(json.dumps(
+        {'format': 'pgdx-manifest', 'version': 2,
+         'files': [core, dict(core, kind='planes', file='a.planes.pgdx')]}))
+    man2 = X.build_manifest(tmp_path)
+    assert man2['no_builds'] == ['malamar-great-league/index_m1_x.html']
+    row2 = next(f for f in man2['files'] if f['moveset_index'] == 0)
+    assert row2['pgdx'] == {'file': 'a.core.pgdx', 'sha256': 'ab' * 32}
+    stamped = json.loads((meta / 'manifest.json').read_text())
+    assert stamped['publish_id'] == man2['publish_id'] != man['publish_id']
+    assert stamped['files'] == [core, dict(core, kind='planes',
+                                           file='a.planes.pgdx')]
+    assert X.build_manifest(tmp_path)['publish_id'] == man2['publish_id']
     # An arm with no builds writes nothing and clears what was there.
     assert X.write_sidecars(state, []) == []
     assert not list(d.glob('which_build.m*.json'))

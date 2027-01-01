@@ -489,20 +489,11 @@ the spread-sets and builds-lattice analyses and the section's v4 (rounds
   that are both material and survive all opponent IV/bait modes); (3)
   objective B under the prior needs the per-scenario win cube. Item (4),
   the product, shipped as v4.
-- **Which-build sidecar, follow-ups** (v1 shipped 2026-12-30, CHANGELOG;
-  contract `docs/which_build_export_format.md`): the best-buddy (level 51)
-  variant is not exported. The app reads v1 (2026-12-31: all 147 of its
-  pages match its old bundle) and asked for six additive keys, none
-  blocking, not yet scheduled by Michael: (1) a printed decimal per rule
-  term guaranteed to select the same spreads, also for `atk_floor` and
-  `trade`; (2) the rankings snapshot date or an opponent-pool hash in
-  `stamps`; (3) the numeric level cap (`max_level` is null at league cap);
-  (4) the PvPoke `speciesId`; (5) the matching `.pgdx` CORE file name or
-  sha256, and one publish id shared by both manifests; (6) an explicit list
-  of dives without builds. Doc nit: a staircase rule's `text` ("and Def >=
-  d(HP) [8 steps]") is not what the page prints ("+ Def/HP staircase (8
-  steps)"), though the doc says it is. `#mons=` gap: a middle-evolution
-  page (Wartortle) accepts no pre-evolution, as the CSV loader does not.
+- **Which-build sidecar, follow-ups** (v1 shipped 2026-12-30, the app's
+  six added keys 2026-12-31, CHANGELOG; contract
+  `docs/which_build_export_format.md`): the best-buddy (level 51) variant
+  is not exported. `#mons=`: a Mega page takes the plain species but not
+  its pre-evolutions (a Froakie on the Mega Greninja page is skipped).
 - **Rankings-vintage sensitivity** (49507a3, 1d33e7c): opponent PvPoke
   ranks are a LIVE read at render time (`build_opp_meta_ranks` ->
   `get_rankings_for`), so a rankings refresh can change a page's verdict

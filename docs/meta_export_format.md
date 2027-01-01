@@ -83,6 +83,12 @@ offset), read from the header's `blob.file`; null when the header names no
 blob. Use it as a date. `python scripts/meta_export.py --manifest-only`
 rewrites the manifest from the files already in the directory.
 
+The published copy (`meta/data/manifest.json` on the site) also carries a
+top-level `publish_id`, written at publish time by
+`which_build_export.build_manifest` and equal to the `publish_id` in
+`which_build/manifest.json` of the same publish. The export directory's own
+manifest does not have it.
+
 ### Public contract
 
 Programs outside this repo read these files (the gobattlekit app fetches the

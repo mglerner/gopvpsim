@@ -48,16 +48,15 @@ Each copy is sent as its own species. A page accepts:
 
 - its own species (on a shadow page, only the shadow id; on a plain page,
   only the plain id);
-- each pre-evolution the collection loader already walks up from (the
-  `preToFinals` map baked into the page), e.g. `wimpod_shadow` on the Shadow
-  Golisopod page;
+- each of its pre-evolutions (the `preToFinals` map baked into the page),
+  e.g. `wimpod_shadow` on the Shadow Golisopod page and `squirtle` on the
+  Wartortle page;
 - on a Mega page, the plain species (`sableye` on the Mega Sableye page),
   never its shadow: a Shadow Pokemon cannot Mega Evolve.
 
 An entry of any other species, or one that does not parse, is skipped and
-counted in the note the page shows ("N skipped"). Known gap, inherited from
-the CSV loader: a page for a middle evolution (Wartortle) accepts no
-pre-evolution (Squirtle), because that map only leads to final forms.
+counted in the note the page shows ("N skipped"). A
+Mega page takes the plain species only, not its pre-evolutions.
 
 ## A plain copy on a Mega page
 

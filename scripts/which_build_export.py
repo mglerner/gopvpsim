@@ -72,15 +72,31 @@ def unpack_mask(text):
             for i in np.nonzero(bits)[0]]
 
 
+def find_entry_id(state):
+    """PvPoke's speciesId for the dive's species (``golisopod_shadow``), or
+    None when the gamemaster has no such entry."""
+    from gopvpsim.pokemon import find_pokemon_entry
+    entry = find_pokemon_entry(
+        state['species'] + (' (Shadow)' if state.get('shadow') else ''))
+    return entry['speciesId'] if entry else None
+
+
 def _spread(meta, idx):
     a, d, s, lv = (meta[idx, k] for k in range(4))
     return {'iv': [int(a), int(d), int(s)], 'level': float(lv)}
 
 
-def _rule(d, envelope):
+def _rule(d, envelope, planes):
     """The rule block: structured terms beside the printed text, or None
-    (with the IV envelope) when no rule fits the member list."""
+    (with the IV envelope) when no rule fits the member list.
+
+    Every ``*printed`` key is the decimal the page prints for that number,
+    as text. Read back as a number it selects the same spreads as the exact
+    value beside it (``deep_dive_builds.print_thr``)."""
     import deep_dive_builds as builds
+
+    def printed(ax, op, t):
+        return builds.thr_text(builds.print_thr(t, planes[ax], op)[0])
     if d is None:
         return None, envelope
     out = {'family': d['family'], 'text': builds.display_rule(d['rule']),
@@ -89,24 +105,31 @@ def _rule(d, envelope):
            'n_missing': int(d['n_missing']), 'jaccard': float(d['jaccard']),
            'terms': None, 'atk_floor': None, 'steps': None, 'trade': None}
     if d.get('terms') is not None:
-        out['terms'] = [{'stat': ax, 'op': op, 'value': float(t)}
+        out['terms'] = [{'stat': ax, 'op': op, 'value': float(t),
+                         'printed': printed(ax, op, t)}
                         for ax, op, t in d['terms']]
     if d.get('steps') is not None:
         out['atk_floor'] = float(d['atk_floor'])
+        out['atk_floor_printed'] = printed('atk', '>=', d['atk_floor'])
         out['steps'] = [{'hp': float(h), 'def_floor': float(df),
-                         'n_members': int(n), 'def_shortest': float(p)}
+                         'n_members': int(n), 'def_shortest': float(p),
+                         'def_printed': builds.thr_text(p)}
                         for h, df, n, p in d['steps']]
     if d.get('trade_terms') is not None:
         t = d['trade_terms']
         out['trade'] = {'atk_floor': float(t['atk_floor']),
-                        'hp_weight': float(t['k']), 'floor': float(t['c'])}
+                        'hp_weight': float(t['k']), 'floor': float(t['c']),
+                        'atk_floor_printed': builds.thr_text(t['atk_floor']),
+                        'hp_weight_printed': f"{t['k']:g}",
+                        'floor_printed': builds.thr_text(t['c'])}
     return out, None
 
 
 def _region(ctx, b, n_scen):
     """One build (or the wide region) of one preset."""
     mw = b['most_winning_member']
-    rule, env = _rule(b['description'], b.get('iv_envelope'))
+    rule, env = _rule(b['description'], b.get('iv_envelope'),
+                      ctx['planes'])
     hon = b['honesty']
     return {
         'role': b['role'],
@@ -151,6 +174,12 @@ def sidecar(state, arm, facts, page=None):
     slug += f"_{state['league']}"
     slug += f"_{state['cup']}" if state.get('cup') else ''
     slug += '_shadow' if state.get('shadow') else ''
+    from gopvpsim.pokemon import bestbuddy_caps
+    # The opponents and the PvPoke rank each held when this page was
+    # rendered: ranks are read live at render time, so this changes when
+    # the rankings do even though the sims did not.
+    pool = json.dumps([[n, c['rank']] for n, c in
+                       zip(ctx['names'], ctx['cells'][:ctx['n_opp']])])
     cells = [{'opponent': ctx['names'][c['oi']], 'scenario': c['scenario'],
               'opponent_rank': (None if c['rank'] is None else int(c['rank'])),
               'grid_win_rate': round(float(c['wr']), 4),
@@ -161,7 +190,7 @@ def sidecar(state, arm, facts, page=None):
         key = f['_mask'].tobytes()
         if key not in fam_index:
             fam_index[key] = len(fam_rows)
-            rule, _env = _rule(f['description'], None)
+            rule, _env = _rule(f['description'], None, ctx['planes'])
             g = np.asarray(f['_g'], dtype=bool)
             by = {}
             for pk in ab['presets']:
@@ -211,14 +240,19 @@ def sidecar(state, arm, facts, page=None):
         'slug': slug,
         'page': page,
         'species': state['species'], 'shadow': bool(state.get('shadow')),
+        'species_id': find_entry_id(state),
         'league': state['league'], 'cup': state.get('cup'),
         'moveset': {'index': int(arm), 'label': label, 'fast': fast,
                     'charged': [c.strip() for c in charged.split(',')
                                 if c.strip()]},
-        'level_cap': {'variant': 'default', 'max_level': None},
+        'level_cap': {'variant': 'default', 'max_level': None,
+                      'league_max_level': float(
+                          bestbuddy_caps(state['league'])[0])},
         'mode': ab['ctx']['mode'],
         'stamps': {'engine_hash': stamp.get('engine_hash'),
-                   'gamemaster_hash': stamp.get('gamemaster_hash')},
+                   'gamemaster_hash': stamp.get('gamemaster_hash'),
+                   'opponent_pool_hash': hashlib.sha256(
+                       pool.encode()).hexdigest()[:12]},
         'simulated_at': simulated_at(blob),
         'blob': blob or None,
         'n_spreads': int(ctx['n_iv']), 'n_opponents': int(ctx['n_opp']),
@@ -268,6 +302,13 @@ def build_manifest(site):
     """
     site = Path(site)
     files = []
+    # The Meta Explorer export of the same publish, when the site has one:
+    # each sidecar names its .pgdx core file, and both manifests get one id.
+    meta_path = site / 'meta' / 'data' / 'manifest.json'
+    meta = json.loads(meta_path.read_text()) if meta_path.is_file() else None
+    core = {(f['slug'], f['moveset_index']): f
+            for f in (meta or {}).get('files', [])
+            if f.get('kind') == 'core' and f.get('variant') == 'default'}
     for p in sorted(site.glob('*/which_build.m*.json')):
         if not FILE_RE.match(p.name):
             continue
@@ -288,10 +329,32 @@ def build_manifest(site):
             'moveset_label': doc['moveset']['label'],
             'stamps': doc['stamps'], 'simulated_at': doc['simulated_at'],
             'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+            'species_id': doc.get('species_id'),
+            'pgdx': (None if (doc['slug'], doc['moveset']['index']) not in core
+                     else {k: core[doc['slug'], doc['moveset']['index']][k]
+                           for k in ('file', 'sha256')}),
         })
+    # Dive pages (a directory with a vintage stamp) that have no sidecar:
+    # the page prints no builds there, so a missing file is not an error.
+    have = {f['page'] for f in files}
+    no_builds = sorted(
+        f'{d.name}/{p.name}' for d in site.iterdir()
+        if (d / 'vintage.toml').is_file()
+        for p in d.glob('index*.html')
+        if f'{d.name}/{p.name}' not in have)
+    publish_id = hashlib.sha256(json.dumps(
+        [[f['url'], f['sha256']] for f in files]
+        + [[f['file'], f['sha256']] for f in (meta or {}).get('files', [])]
+    ).encode()).hexdigest()[:16]
+    if meta is not None:
+        meta['publish_id'] = publish_id
+        tmp = meta_path.with_name('manifest.json.tmp')
+        tmp.write_text(json.dumps(meta, indent=1) + '\n')
+        os.replace(tmp, meta_path)
     out = site / MANIFEST_DIR
     out.mkdir(exist_ok=True)
-    doc = {'format': MANIFEST_FORMAT, 'version': VERSION, 'files': files}
+    doc = {'format': MANIFEST_FORMAT, 'version': VERSION,
+           'publish_id': publish_id, 'no_builds': no_builds, 'files': files}
     tmp = out / 'manifest.json.tmp'
     tmp.write_text(json.dumps(doc, indent=1) + '\n')
     os.replace(tmp, out / 'manifest.json')

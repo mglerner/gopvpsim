@@ -109,6 +109,29 @@ def test_species_id_map_covers_the_page_species_and_its_pre_evolutions():
     assert f('Sableye', {}, False)['megaBaseIds'] == []
 
 
+def test_a_middle_evolution_page_accepts_its_pre_evolutions():
+    # Pre-fix: [] for every species, so a Wartortle page baked
+    # speciesIds == {'wartortle': 'Wartortle'} and skipped a Squirtle.
+    assert dd._pre_evolutions('Wartortle') == ['Squirtle']
+    assert dd._pre_evolutions('Wartortle (Shadow)') == ['Squirtle (Shadow)']
+    assert dd._pre_evolutions('Marill') == ['Azurill']
+    # A final form's pre-evolutions come from _load_pre_to_finals, and the
+    # gamemaster's parent link for Raticate names Alolan Rattata: stay out.
+    assert dd._pre_evolutions('Blastoise') == []
+    assert dd._pre_evolutions('Raticate') == []
+    assert dd._pre_evolutions('Charizard (Mega X)') == []
+    assert dd._pre_evolutions('Squirtle') == []
+
+
+def test_a_mega_page_in_a_capped_league_states_the_over_cap_assumption():
+    # Pre-fix: no such note on any page.
+    note = dd._mega_cap_note('Sableye (Mega)', 'great')
+    assert 'id="mega-cap-note"' in note and '1500' in note
+    assert 'not confirmed' in note and 'not tested' in note
+    assert dd._mega_cap_note('Sableye (Mega)', 'master') == ''
+    assert dd._mega_cap_note('Sableye', 'great') == ''
+
+
 @pytest.mark.render
 def test_a_rendered_page_loads_the_hash_into_the_collection(small_dive_html,
                                                            tmp_path):

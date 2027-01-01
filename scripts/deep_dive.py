@@ -1227,6 +1227,10 @@ def build_collection_data(species, league, shadow, tier_info, best_buddy):
             _relevant = [_f for _f in _finals if _f == _collection_species_key]
             if _relevant:
                 _pre_to_finals_subset[_pre] = _relevant
+        # A middle evolution (Wartortle) is nobody's final form, so the loop
+        # above finds nothing: add its own pre-evolutions (Squirtle).
+        for _pre in _pre_evolutions(_collection_species_key):
+            _pre_to_finals_subset.setdefault(_pre, [_collection_species_key])
         # Rank lookup: {'normal' or 'shadow' → {ivKey → rank}}. The JS
         # matcher reads from this to populate stats.rank, which in turn
         # powers the hover display and any 'onlytop' target in the
@@ -1309,6 +1313,46 @@ def build_collection_data(species, league, shadow, tier_info, best_buddy):
             _collection_data['rankLookupAlt'] = {
                 _collection_species_key: {_rank_shadow_key: _rank_table_alt}}
     return _collection_data
+
+
+def _mega_cap_note(species, league):
+    """On a Mega page in a CP-capped league: say which level the page gives
+    a Mega and what it assumes about an over-cap one. '' everywhere else."""
+    if mega_level(species) is None or LEAGUE_CAPS[league] >= LEAGUE_CAPS['master']:
+        return ''
+    return (
+        '    <div class="collection-instructions" id="mega-cap-note">\n'
+        f'      <b>Mega and the CP cap.</b> Every spread here is {species} at '
+        'the highest level where the Mega\u2019s own CP fits under '
+        f'{LEAGUE_CAPS[league]}, the way PvPoke places it. The game lowers '
+        'an over-cap Mega\u2019s CP for the battle. We take that to mean '
+        'its level drops to the highest one that fits; the exact rule is not '
+        'confirmed and we have not tested it.\n'
+        '    </div>\n')
+
+
+def _pre_evolutions(species_key):
+    """Names of the species that evolve into ``species_key``, at any depth.
+
+    Read from the gamemaster's forward ``family.evolutions`` lists, the same
+    links ``evolution_lines`` walks (its ``family.parent`` links are not
+    reliable: Raticate's names Alolan Rattata). Empty unless ``species_key``
+    itself evolves further: a final form's pre-evolutions come from
+    ``_load_pre_to_finals``."""
+    from gopvpsim.data import load_gamemaster
+    from gopvpsim.pokemon import find_pokemon_entry
+    own = find_pokemon_entry(species_key)
+    if not own or not (own.get('family') or {}).get('evolutions'):
+        return []
+    out, ids = [], [own['speciesId']]
+    while ids:
+        target = ids.pop()
+        for mon in load_gamemaster()['pokemon']:
+            if (target in ((mon.get('family') or {}).get('evolutions') or [])
+                    and mon['speciesName'] not in out):
+                out.append(mon['speciesName'])
+                ids.append(mon['speciesId'])
+    return sorted(out)
 
 
 def _mons_hash_species(species_key, pre_to_finals, shadow):
@@ -2624,6 +2668,7 @@ def generate_interactive_html(species, league, moveset_data, html_path,
             '(and pre-evolutions) qualify for each tier, overlaid on the '
             'scatter plot.\n'
             '    </div>\n'
+            + _mega_cap_note(species, league) +
             '    <textarea id="collection-csv" rows="4" '
             'placeholder="Paste CSV here (first row: Name,Form,CP,...)"></textarea>\n'
             '    <div class="collection-buttons">\n'
