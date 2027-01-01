@@ -1339,15 +1339,14 @@ def _pre_evolutions(species_key):
     reliable: Raticate's names Alolan Rattata). Empty unless ``species_key``
     itself evolves further: a final form's pre-evolutions come from
     ``_load_pre_to_finals``."""
-    from gopvpsim.data import load_gamemaster
-    from gopvpsim.pokemon import find_pokemon_entry
+    from gopvpsim.pokemon import find_pokemon_entry, get_entry_index
     own = find_pokemon_entry(species_key)
     if not own or not (own.get('family') or {}).get('evolutions'):
         return []
     out, ids = [], [own['speciesId']]
     while ids:
         target = ids.pop()
-        for mon in load_gamemaster()['pokemon']:
+        for mon in get_entry_index().values():
             if (target in ((mon.get('family') or {}).get('evolutions') or [])
                     and mon['speciesName'] not in out):
                 out.append(mon['speciesName'])
