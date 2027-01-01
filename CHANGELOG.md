@@ -25,6 +25,15 @@ Asked for by Michael after the `#mons=` publish.
   `publish_id` also written into the published Meta Explorer manifest.
   The staircase `text` doc nit is fixed in the doc.
 
+Published 2027-01-01 after a full re-render (188 dives, log
+`userdata/logs/rerender_20261231d/`), a Cramorant re-certify and a green dry
+run (the first dry run failed `test_gamemaster_lookup_sites` on a linear
+gamemaster loop in `_pre_evolutions`; fixed in 924b824, same output).
+Checked live: both manifests carry one `publish_id`; the Wartortle sidecar
+has the new keys; a `#mons=` link with a Squirtle loads on the Wartortle
+page in headless Chrome; the Mega Sableye page has the note. Not checked on
+a phone.
+
 ## 2026-12-31 -- Dive pages read a reader's own Pokemon from the link (`#mons=`)
 
 Asked for by Michael through the gobattlekit app session, so the app can
