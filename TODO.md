@@ -8,8 +8,8 @@ detail lives in the sections below.
 
 - LIVE SITE = the two-tier bake of 2026-12-19 (188 dives, engine
   `3aacd3306fd3`, pvpoke `175bbf479`, stamp `03e5a8ab48f4`), re-rendered
-  from the same blobs and last published 2026-12-30 (which-build JSON
-  sidecars, viewport tag: CHANGELOG 2026-12-30), with the strategy page (`articles/pogodives-strat/`), every
+  from the same blobs and last published 2026-12-31 (threshold digits, `#mons=` link key:
+  CHANGELOG 2026-12-31), with the strategy page (`articles/pogodives-strat/`), every
   dive linking it, and the paired PvPoke links under the GDF rule
   (CHANGELOG 2026-12-20, 2026-12-21). The chain's status line still reads
   `[FAIL]` (stale, not a publish gate). A dive re-render changes the
@@ -501,10 +501,7 @@ the spread-sets and builds-lattice analyses and the section's v4 (rounds
   sha256, and one publish id shared by both manifests; (6) an explicit list
   of dives without builds. Doc nit: a staircase rule's `text` ("and Def >=
   d(HP) [8 steps]") is not what the page prints ("+ Def/HP staircase (8
-  steps)"), though the doc says it is. PENDING PUBLISH (needs Michael's go;
-  Cramorant re-certified first, data cache pinned): the threshold-digits
-  fix and the `#mons=` link key (both CHANGELOG 2026-12-31); re-render log
-  `userdata/logs/rerender_20261231c/`. `#mons=` gap: a middle-evolution
+  steps)"), though the doc says it is. `#mons=` gap: a middle-evolution
   page (Wartortle) accepts no pre-evolution, as the CSV loader does not.
 - **Rankings-vintage sensitivity** (49507a3, 1d33e7c): opponent PvPoke
   ranks are a LIVE read at render time (`build_opp_meta_ranks` ->

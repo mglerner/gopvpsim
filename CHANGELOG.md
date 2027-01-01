@@ -19,6 +19,12 @@ selector now keeps the fragment. Contract: `docs/mons_hash_format.md`.
 Checked in headless Chrome on re-rendered Mega Sableye GL and Shadow
 Golisopod UL pages. Tests: `tests/test_mons_hash.py`.
 
+Published 2026-12-31 with the threshold fix below, after a full re-render
+(188 dives, log `userdata/logs/rerender_20261231c/`), a Cramorant
+re-certify and a green dry run. Checked live: HTML and JSON gzipped; Shadow
+Golisopod UL page and sidecar read "Def >= 144.4798"; a `#mons=` link on
+that page loaded 2 of 3 entries in headless Chrome. Not checked on a phone.
+
 ## 2026-12-31 -- Which-build rule printed a threshold above its true floor
 
 Found by the gobattlekit app session while switching to the JSON sidecars:
